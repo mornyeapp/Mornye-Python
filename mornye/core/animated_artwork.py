@@ -191,6 +191,12 @@ async def convert_stream_to_webp_async(
 
         if process.returncode != 0:
             detail = (stderr or b"").decode("utf-8", errors="replace").strip()
+            if "Unknown encoder" in detail and "libwebp_anim" in detail:
+                raise AnimatedArtworkError(
+                    "ffmpeg does not include the libwebp_anim encoder; install "
+                    "an FFmpeg build with animated WebP support (typically "
+                    "enabled with --enable-libwebp)"
+                )
             raise AnimatedArtworkError(
                 "ffmpeg could not convert artwork"
                 + (f": {detail[:500]}" if detail else "")

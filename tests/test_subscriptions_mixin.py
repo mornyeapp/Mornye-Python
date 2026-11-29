@@ -337,3 +337,50 @@ def test_the_m3u_on_disk_drops_a_track_that_left_the_playlist(playlist, tmp_path
         "#EXTINF:-1,Artist - Song t2",
         "Song t2 - Artist.flac",
     ]
+
+
+def test_download_all_queues_the_whole_catalogue_of_the_chosen_artists(monkeypatch):
+    """Issue #303: "Check & download" only fetched what was new since the
+    first check, so most of a followed artist's catalogue never downloaded."""
+    api = FakeApi()
+    chosen = subs.add(ARTIST_URL)
+    other = subs.add("https://open.spotify.com/artist/1111111111111111111111")
+    releases = [subs.Release(id="r1", title="One"), subs.Release(id="r2", title="Two")]
+    subs.mark_seen(chosen.id, releases)  # everything already "seen"
+    subs.mark_baselined(chosen.id)
+
+    async def fake_releases(url, groups, *, client=None):
+        return "Artist", releases
+
+    monkeypatch.setattr(subs, "list_releases_async", fake_releases)
+    for release in releases:
+        api.release_tracks[release.url] = [_track(release.id)]
+
+    started = []
+    real_thread = api._redownload_subscriptions_thread
+    api._redownload_subscriptions_thread = lambda chosen_subs, cfg: started.append(
+        ([s.id for s in chosen_subs], cfg)
+    )
+    res = api.redownload_subscriptions([chosen.id], {"quality": "LOSSLESS"})
+    assert res == {"ok": True, "status": "started", "count": 1}
+    # Run the thread's body here, once the start has been seen.
+    for _ in range(50):
+        if started:
+            break
+        import time
+
+        time.sleep(0.01)
+    assert started == [([chosen.id], {"quality": "LOSSLESS"})]
+    real_thread([subs.get(chosen.id)], {"quality": "LOSSLESS"})
+
+    assert sorted(job["source_url"] for job in api.jobs) == [
+        "https://open.spotify.com/album/r1",
+        "https://open.spotify.com/album/r2",
+    ]
+    assert all(job["whole"] for job in api.jobs)
+    assert subs.seen_ids(other.id) == set()
+
+
+def test_download_all_with_nothing_followed_says_so():
+    api = FakeApi()
+    assert api.redownload_subscriptions([], None)["ok"] is False

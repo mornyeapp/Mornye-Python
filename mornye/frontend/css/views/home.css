@@ -677,12 +677,28 @@
 }
 .tr-quality-chip[data-state="hires"] { color: var(--text); border-color: var(--ok); }
 .tr-quality-chip[data-state="error"] { border-style: dashed; }
+.tr-quality-chip.tr-quality-hires {
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  padding: 2px var(--space-2) 2px 2px;
+}
+.tr-quality-chip.tr-quality-hires[data-state="hires"] { border-color: var(--signal); }
+.tr-quality-hires__mark {
+  display: flex; min-width: 38px; min-height: 25px; padding: 2px;
+  flex-direction: column; align-items: center; justify-content: center;
+  border-radius: 2px; background: var(--signal); color: var(--signal-ink);
+  font-size: 7px; font-weight: 800; letter-spacing: .03em; line-height: 1.05;
+}
+.tr-quality-hires__meta { display: flex; flex-direction: column; line-height: 1.15; }
+.tr-quality-hires__service { color: var(--text-muted); font-size: 9px; }
+.tr-quality-hires__spec { font-variant-numeric: tabular-nums; }
 /* On the single-track card they match the duration chip beside them. */
 .track-quality-row .tr-quality { gap: var(--space-2); margin-top: 0; }
 .track-quality-row .tr-quality-chip {
   display: inline-flex; align-items: center;
   padding: var(--space-1) var(--space-3); font-size: var(--text-sm);
 }
+.track-quality-row .tr-quality-chip.tr-quality-hires { padding: var(--space-1) var(--space-2); }
+.track-quality-row .tr-quality-hires__mark { min-width: 44px; min-height: 31px; font-size: 8px; }
 
 .tr-dur { text-align: right; }
 .tr-playcount {
@@ -1652,6 +1668,20 @@ body:has(#album-card:not(.hidden)) #fetchBtn {
     border-top: 1px solid var(--rule);
   }
 }
+/* The full sheet (a track's or an album's six facts) is 300–440px wide. Beside
+   the cover it left the text column ~110px on a card of ~770px (sidebar open,
+   window ~1150–1300px): the title cut to "All'Ulti…", one action button per
+   line, and the sheet drawn over the Download button. On a card narrower than
+   the short sheet's breakpoint above it moves to a row of its own under the
+   cover and the text, its facts in columns. */
+@container albumcard (max-width: 1039px) {
+  #album-tech {
+    width: 100%;
+    flex-basis: 100%;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  }
+  html[data-style="music"] #album-card:not(.artist-mode) #album-tech { margin-top: 0; }
+}
 
 /* A download per row would be a column of signal: neutral until pointed at. */
 .ta-btn.dl { background: transparent; border-color: var(--rule-strong); color: var(--text-2); }
@@ -2074,19 +2104,21 @@ body:has(#album-card:not(.hidden)) #fetchBtn {
 .ah-sec { display: grid; gap: var(--space-3); align-content: start; min-width: 0; }
 .ah-title { margin: 0; color: var(--text); font-size: var(--text-lg); font-weight: 700; }
 .ah-muted { color: var(--text-muted); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The cover gives way before the title does: at mid widths (sidebar open,
+   two columns) a fixed 180px cover left the title a few letters wide. */
 .ah-latest {
-  display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: var(--space-4); align-items: center;
+  display: grid; grid-template-columns: clamp(88px, 38%, 180px) minmax(0, 1fr); gap: var(--space-4); align-items: center;
   padding: var(--space-2); margin: calc(-1 * var(--space-2)); border-radius: var(--radius-2); cursor: pointer;
 }
 .ah-latest:hover { background: var(--raised); }
 .ah-latest:focus-visible { outline: 2px solid var(--signal-strong); }
 .ah-latest-cover {
-  width: 180px; aspect-ratio: 1; display: grid; place-items: center; overflow: hidden;
+  width: 100%; aspect-ratio: 1; display: grid; place-items: center; overflow: hidden;
   background: var(--raised); border-radius: var(--radius-1); box-shadow: 0 8px 24px rgba(var(--shade-rgb), .22);
 }
 .ah-latest-cover img { width: 100%; height: 100%; object-fit: cover; }
 .ah-latest-info { display: grid; gap: 4px; justify-items: start; min-width: 0; }
-.ah-latest-name { color: var(--text); font-size: var(--text-lg); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+.ah-latest-name { color: var(--text); font-size: var(--text-lg); font-weight: var(--weight-medium); overflow-wrap: break-word; max-width: 100%; }
 .ah-top { display: grid; }
 .ah-top-row {
   display: grid; grid-template-columns: 52px minmax(0, 1fr) auto auto; gap: var(--space-3); align-items: center;
@@ -2105,7 +2137,9 @@ body:has(#album-card:not(.hidden)) #fetchBtn {
 }
 .ah-dl:hover { background: var(--signal); border-color: var(--signal); color: var(--signal-ink); }
 .ah-latest-info .ah-dl { margin-top: var(--space-2); }
-@media (max-width: 900px) {
+/* 1100px, not 900: the sidebar takes ~240px of it, so two columns below
+   that leave Latest Release too narrow to read. */
+@media (max-width: 1100px) {
   .artist-highlights { grid-template-columns: 1fr; gap: var(--space-5); }
 }
 @media (max-width: 700px) {
@@ -2113,7 +2147,6 @@ body:has(#album-card:not(.hidden)) #fetchBtn {
   :is(#album-card.artist-mode, #album-card.playlist-mode) #album-actions .act-btn { width: 44px; height: 44px; }
   :is(#album-card.artist-mode, #album-card.playlist-mode) #album-actions .act-btn.primary { width: 56px; height: 56px; }
   .ah-latest { grid-template-columns: 120px minmax(0, 1fr); }
-  .ah-latest-cover { width: 120px; }
   .ah-top-row { grid-template-columns: 44px minmax(0, 1fr) auto; }
   .ah-top-cover { width: 44px; }
   .ah-num { display: none; }

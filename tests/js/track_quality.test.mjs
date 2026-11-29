@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { pick, source } from './load.mjs';
 
 const NAMES = [
-  'escHtml', 'trackQualityKey', 'trackQualityChipsHtml', 'requestTrackQuality',
+  'escHtml', 'trackQualityKey', 'trackQualityChipsHtml', 'requestTrackQuality', 'apiSafe', 'apiErrorText',
   'stopQualityRun', 'checkSelectedQuality',
 ];
 
@@ -48,6 +48,16 @@ test('chips escape what a service said', () => {
   assert.ok(html.includes('Qobuz &lt;b&gt;'));
   assert.ok(html.includes('title="&quot;quoted&quot; &amp; &lt;img&gt;"'));
   assert.equal(fns.trackQualityChipsHtml(undefined), '');
+});
+
+test('hi-res results show a badge and retain the reported format', () => {
+  const { fns } = setup({ tracks: [], answer: () => ok('hires') });
+  const html = fns.trackQualityChipsHtml([
+    { service: 'qobuz', state: 'hires', label: 'Qobuz 24-bit/44.1 kHz', detail: '' },
+  ]);
+  assert.ok(html.includes('tr-quality-hires'));
+  assert.ok(html.includes('aria-label="Hi-Res Audio"'));
+  assert.ok(html.includes('24-bit/44.1 kHz'));
 });
 
 test('a track keeps its key wherever it is in the list', () => {

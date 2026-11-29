@@ -678,7 +678,10 @@
 .scan-bar.indeterminate .scan-bar-fill { width: 30%; animation: scan-bar-slide 1.2s ease-in-out infinite; }
 @keyframes scan-bar-slide { from { left: -30%; } to { left: 100%; } }
 .scan-bar-line { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+/* The tabular digits of the system font (a leading "2") overhang their box
+   to the left: 1px keeps them aligned with the bar and out of the clip. */
 .scan-bar-text {
+  padding-inline-start: 1px;
   color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }

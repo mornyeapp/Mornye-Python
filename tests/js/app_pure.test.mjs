@@ -18,6 +18,27 @@ test('httpUrlOrNull keeps http(s) and refuses script, data and file URLs', () =>
   assert.equal(f.httpUrlOrNull(''), null);
 });
 
+test('Amazon feed links are submitted to metadata fetching', async () => {
+  const url = 'https://music.amazon.com/tracks/B012345678';
+  const fetched = [];
+  const mode = { value: 'link' };
+  const input = { value: url };
+  const app = pick(['onFetch'], {
+    isFetchingData: false,
+    $: (id) => id === 'searchMode' ? mode : id === 'urlInput' ? input : null,
+    window: { pywebview: { api: { fetch_metadata: async (value) => fetched.push(value) } } },
+    setFetchingState() {},
+    highlightRecentCard() {},
+    setStatus() {},
+    logMessage() {},
+    showSkeletonTracks() {},
+  });
+
+  await app.onFetch();
+
+  assert.deepEqual(fetched, [url]);
+});
+
 test('formatEta: seconds, then minutes and padded seconds; nothing for 0', () => {
   assert.equal(f.formatEta(0), '');
   assert.equal(f.formatEta(42), '~42s');
@@ -420,6 +441,18 @@ test('playerRemoteEngine shows the remote state and turns controls into commands
   assert.equal(JSON.stringify(sent), '[["play",{}]]');
 });
 
+test('Discord gets the link of the song playing here', () => {
+  const g = {
+    playerEngine: { kind: 'html', currentTime: 5, paused: false, duration: 120 },
+    listenState: { item: { title: 'Alpha', artist: 'Ann', album: 'A',
+      track_url: 'https://open.spotify.com/track/abc' }, duration: 0 },
+  };
+  const { presenceInfo } = pick(['presenceInfo', 'presenceRemoteInfo'], g);
+  assert.equal(presenceInfo().url, 'https://open.spotify.com/track/abc');
+  g.listenState.item.track_url = '';
+  assert.equal(presenceInfo().url, '');
+});
+
 test('Discord still shows the song while another device plays it', () => {
   const g = {
     playerEngine: { kind: 'remote', currentTime: 42, paused: false, duration: 180 },
@@ -431,7 +464,7 @@ test('Discord still shows the song while another device plays it', () => {
   };
   const { presenceInfo } = pick(['presenceInfo', 'presenceRemoteInfo'], g);
   assert.equal(JSON.stringify(presenceInfo()),
-    '{"title":"Alpha","artist":"Ann","album":"A","duration":200,"position":42,"playing":true}');
+    '{"title":"Alpha","artist":"Ann","album":"A","url":"","duration":200,"position":42,"playing":true}');
   // Paused there: shown paused (Mornye clears the profile then).
   g.playerEngine.paused = true;
   assert.equal(presenceInfo().playing, false);
@@ -439,6 +472,9 @@ test('Discord still shows the song while another device plays it', () => {
   g.connect.devices[0].state = {};
   assert.equal(presenceInfo().title, 'Old');
   assert.equal(presenceInfo().duration, 10);
+  // Its link is the "Open in …" button under the song.
+  g.playerQueue[0].external_url = 'https://open.spotify.com/track/x';
+  assert.equal(presenceInfo().url, 'https://open.spotify.com/track/x');
   // Nothing known anywhere: nothing shown.
   g.playerQueue.length = 0;
   assert.equal(presenceInfo(), null);

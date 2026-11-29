@@ -381,7 +381,7 @@ def test_unreachable_and_permission_errors_are_actionable_and_redacted():
     client = _FakeSMBClient()
     client.deny_write = True
     backend = SMBBackend(_profile(), "alice", "password", client=client)
-    with pytest.raises(DestinationError, match="access was denied") as error:
+    with pytest.raises(DestinationError, match="access (was )?denied") as error:
         backend.test_connection()
     assert "password" not in str(error.value)
     assert "sensitive server" not in str(error.value)
@@ -523,3 +523,24 @@ def test_transient_verification_read_reconnects_and_retries(tmp_path):
     assert len(client.sessions) == 2
     assert client.files[result[0]] == b"audio"
     assert not any(".mornye-part" in name for name in client.files)
+
+
+def test_real_smbclient_errors_are_classified_by_their_ntstatus() -> None:
+    """smbclient raises SMBOSError, whose code is `ntstatus`, not `status`:
+    a read-only share was reported as a generic failure, and a missing
+    file was not recognised as missing."""
+    from smbprotocol.exceptions import SMBOSError
+
+    from mornye.core import network_destinations as ND
+
+    denied = SMBOSError(0xC0000022, "x")
+    missing = SMBOSError(0xC0000034, "x")
+    exists = SMBOSError(0xC0000035, "x")
+    assert ND._is_not_found(missing)
+    assert not ND._is_not_found(denied)
+    assert ND._is_collision(exists)
+
+    backend = ND.SMBBackend.__new__(ND.SMBBackend)
+    message = str(backend._safe_connection_error(denied, writing=True))
+    assert "access denied" in message and "write permission" in message
+    assert "access was denied" in str(backend._safe_connection_error(denied))

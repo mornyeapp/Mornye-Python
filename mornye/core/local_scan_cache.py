@@ -48,7 +48,14 @@ class Stored:
     def matches(self, mtime_ns: int, size: int, now: float | None = None) -> bool:
         """Whether this result still holds for the file as it is on disk."""
         age = (time.time() if now is None else now) - self.scanned_at
-        return self.mtime_ns == mtime_ns and self.size == size and age < MAX_AGE_S
+        return (
+            self.mtime_ns == mtime_ns
+            and self.size == size
+            and age < MAX_AGE_S
+            # Stored before the scan checked files for what needs fixing
+            # (core/library_health.py): worked out again once.
+            and "issues" in self.entry
+        )
 
 
 def _under(path: str, root: Path) -> bool:

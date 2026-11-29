@@ -189,11 +189,15 @@ function switchView(name) {
   document.querySelectorAll('.nav-btn[id^="nav-"]').forEach(b => b.classList.remove('active'));
   $('view-' + name)?.classList.add('active');
   $('nav-' + name)?.classList.add('active');
-  if (name === 'local') loadNetworkShares();
+  if (name === 'local') { loadNetworkShares(); loadLocalAutofix(); }
   if (name === 'queue') { loadStaged(); window.dismissDownloadToast?.(); }
   if (name === 'history') loadHistory();
   if (name === 'settings' && $('tc-general')?.classList.contains('active')) loadStorageUsage();
-  if (name === 'following') loadWeeklyReleases(false);
+  // Here, not only on the sidebar buttons: every other way in (the command
+  // palette, the mobile nav) left these pages on "Loading…".
+  if (name === 'following') { loadWeeklyReleases(false); loadSubscriptions(); }
+  if (name === 'stats') loadStats();
+  if (name === 'explore') loadExploreData();
   if (name === 'player') initPlayerView();
   if (name === 'home') { ensureHomeFeed(); renderMusicRecentSongs(); }
   if (name === 'home') renderPersonalHome();
@@ -611,6 +615,38 @@ function syncModeSeg() {
 // a view (the reason it lives at body level, see index.html).
 let queueDockHome = null;
 
+// ── Backend call errors ──────────────────────────────────────────────────
+// A Python exception (or a dropped connection in --web) rejects the call's
+// promise. Most handlers read the answer as `{status, error}` and had no
+// catch: a rejection left their button disabled on "Saving…"/"Moving…"
+// with nothing said. apiSafe turns the rejection into that same shape.
+function apiErrorText(e) {
+  const text = String(e?.message || e || '').trim();
+  return text && text !== '[object Object]' ? text : 'The app did not answer.';
+}
+
+function apiSafe(call) {
+  return Promise.resolve(call).catch((e) => {
+    console.error('[api]', e);
+    return { status: 'error', ok: false, error: apiErrorText(e) };
+  });
+}
+
+// Whatever still rejects unhandled is said once, not swallowed. Media
+// promises (play() interrupted by the next track) are expected and stay quiet.
+let lastUnhandledToast = { text: '', at: 0 };
+window.addEventListener('unhandledrejection', (event) => {
+  const reason = event.reason;
+  const name = reason?.name || '';
+  if (name === 'AbortError' || name === 'NotAllowedError' || name === 'NotSupportedError') return;
+  const text = apiErrorText(reason);
+  console.error('[unhandled]', reason);
+  const now = Date.now();
+  if (text === lastUnhandledToast.text && now - lastUnhandledToast.at < 5000) return;
+  lastUnhandledToast = { text, at: now };
+  if (typeof toastMgr !== 'undefined' && toastMgr?.error) toastMgr.error(text);
+});
+
 function placeQueueDock(onMusicHome) {
   const dock = $('queue-dock');
   const bar = $('search-bar');
@@ -1004,25 +1040,25 @@ async function openHomePin(key) {
     return;
   }
   // Genres and folders have no page in the Library: they play.
-  const res = await window.pywebview?.api?.get_home_pin_songs?.(key);
+  const res = await apiSafe(window.pywebview?.api?.get_home_pin_songs?.(key));
   if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Could not open this pin.'); return; }
   playHomeSongs(res.songs, 0, true);
 }
 
 async function pinToHome(pin) {
-  const res = await window.pywebview?.api?.pin_to_home?.(pin);
+  const res = await apiSafe(window.pywebview?.api?.pin_to_home?.(pin));
   if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Could not pin to Home.'); return; }
   if (personalHome) { personalHome.pins = res.pins; drawHomeSection('pins'); }
   toastMgr.success(`Pinned ${pin.title} to Home`);
 }
 
 async function unpinFromHome(key) {
-  const res = await window.pywebview?.api?.unpin_from_home?.(key);
+  const res = await apiSafe(window.pywebview?.api?.unpin_from_home?.(key));
   if (res?.status === 'ok' && personalHome) { personalHome.pins = res.pins; drawHomeSection('pins'); }
 }
 
 async function moveHomePinToFront(key) {
-  const res = await window.pywebview?.api?.move_home_pin?.(key, 0);
+  const res = await apiSafe(window.pywebview?.api?.move_home_pin?.(key, 0));
   if (res?.status === 'ok' && personalHome) { personalHome.pins = res.pins; drawHomeSection('pins'); }
 }
 
@@ -1079,14 +1115,14 @@ function renderEditHome() {
 async function saveEditHome() {
   const api = window.pywebview?.api;
   const visible = Object.fromEntries(homeEditDraft.map(s => [s.id, !!s.shown]));
-  const res = await api?.save_home_layout?.(homeEditDraft.map(s => s.id), visible);
+  const res = await apiSafe(api?.save_home_layout?.(homeEditDraft.map(s => s.id), visible));
   if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Could not save Home.'); return; }
   closeEditHome();
   renderPersonalHome({ force: true });
 }
 
 async function resetEditHome() {
-  const res = await window.pywebview?.api?.reset_home_layout?.();
+  const res = await apiSafe(window.pywebview?.api?.reset_home_layout?.());
   if (res?.status === 'ok') { homeEditDraft = res.layout; renderEditHome(); }
 }
 
@@ -2868,7 +2904,9 @@ function artistNameHtml(name, url) {
 function isSongUrl(url) {
   const u = String(url || '').toLowerCase();
   return u.includes('/track/') || u.includes('spotify:track:') || u.includes('watch?v=') || u.includes('youtu.be/')
-    || /music\.apple\.com\/.*\/song\//.test(u) || /music\.apple\.com\/.*\/album\/.*[?&]i=\d+/.test(u);
+    || /music\.apple\.com\/.*\/song\//.test(u) || /music\.apple\.com\/.*\/album\/.*[?&]i=\d+/.test(u)
+    // Amazon Music: /tracks/<asin>, or an album link pointing at one track.
+    || /music\.amazon\.[a-z.]+\/(tracks\/|albums\/[^?#]*[?&]trackasin=)/.test(u);
 }
 
 function artistsCreditHtml(artistsData, joinedNames, fallbackUrl) {
@@ -3018,7 +3056,7 @@ function setAlbumCard(title, artist, coverUrl, quality, description, followers, 
   // An artist link is an artist page even when its provider sends none of
   // Spotify's extras (rank, listeners, verified, biography): Apple Music's
   // artists came without them and lost the photo banner and the name.
-  const isArtistUrl = /\/artist\/|\/browse\/artist|spotify:artist:/i.test(currentUrl || '');
+  const isArtistUrl = /\/artists?\/|\/browse\/artist|spotify:artist:/i.test(currentUrl || '');
   const isArtistCard = !!(artistRank || artistListeners || artistVerified || artistBiography || isArtistUrl);
   setArtistHero(isArtistCard, coverUrl);
   if (isArtistCard) {
@@ -3218,7 +3256,10 @@ function setArtistHero(on, coverUrl) {
   card.classList.toggle('artist-mode', !!on);
   let bg = card.querySelector('.artist-hero-bg');
   const safe = httpUrlOrNull(coverUrl);
-  if (!on || !safe) { bg?.remove(); return; }
+  if (!on) { bg?.remove(); return; }
+  // Kept without a picture too: the banner's dark gradient is what the
+  // white name is drawn on, and removing it left the name white on a white
+  // page for an artist with no photo (an Amazon Music artist, say).
   if (!bg) {
     bg = document.createElement('div');
     bg.className = 'artist-hero-bg';
@@ -3228,7 +3269,13 @@ function setArtistHero(on, coverUrl) {
   }
   const img = bg.querySelector('img');
   img.alt = '';
-  img.src = safe;
+  if (safe) {
+    img.hidden = false;
+    img.src = safe;
+  } else {
+    img.hidden = true;
+    img.removeAttribute('src');
+  }
 }
 
 // Apple Music's artist header, as music.apple.com draws it: the motion
@@ -3300,9 +3347,10 @@ function updateAlbumMeta(trackCount) {
     badgeType = 'SEARCH';
   } else if (isSongUrl(url)) {
     badgeType = 'TRACK';
-  } else if (url.includes('/playlist/')) {
+  } else if (url.includes('/playlist/') || url.includes('/playlists/')) {
+    // Plural paths are Amazon Music's (/playlists/…, /artists/…).
     badgeType = 'PLAYLIST';
-  } else if (url.includes('/artist/') || url.includes('/browse/artist')) {
+  } else if (url.includes('/artist/') || url.includes('/artists/') || url.includes('/browse/artist')) {
     badgeType = 'ARTIST';
   }
 
@@ -4379,7 +4427,7 @@ function renderTracks(tracks, page = 1) {
   // Detect if current view is a playlist so we can show album instead of playcount
   const searchMode = $('searchMode')?.value === 'search';
   const url = (currentUrl || '').toLowerCase();
-  const isPlaylist = url && (url.includes('/playlist/') || (url.includes('list=') && !url.includes('olak5uy_')));
+  const isPlaylist = url && (url.includes('/playlist/') || url.includes('/playlists/') || (url.includes('list=') && !url.includes('olak5uy_')));
   setPlaycountHeaderLabel(isPlaylist ? 'Album' : 'Playcount');
 
   const renderBatch = () => {
@@ -4487,7 +4535,7 @@ function renderTracks(tracks, page = 1) {
       updateAlbumMeta(tracks.length);
       // If this is an artist page, inject the album section above the tracks
       const urlLower = (currentUrl || '').toLowerCase();
-      const isArtist = urlLower.includes('/artist/') || urlLower.includes('spotify:artist:') || urlLower.includes('/browse/artist');
+      const isArtist = urlLower.includes('/artist/') || urlLower.includes('/artists/') || urlLower.includes('spotify:artist:') || urlLower.includes('/browse/artist');
       document.getElementById('artist-tabs-section')?.remove();
       if (isArtist) injectArtistTabs(tracks);
       const isTrackUrl = isSongUrl(urlLower);
@@ -4626,9 +4674,17 @@ function trackQualityKey(t) {
 }
 
 function trackQualityChipsHtml(results) {
-  return (results || []).map(r =>
-    `<span class="tr-quality-chip" data-state="${escHtml(r.state)}" title="${escHtml(r.detail || r.label)}">${escHtml(r.label)}</span>`
-  ).join('');
+  return (results || []).map(r => {
+    const label = String(r.label || '');
+    const title = escHtml(r.detail || label);
+    if (r.state !== 'hires') {
+      return `<span class="tr-quality-chip" data-state="${escHtml(r.state)}" title="${title}">${escHtml(label)}</span>`;
+    }
+
+    const service = r.service === 'qobuz' ? 'Qobuz' : r.service === 'tidal' ? 'TIDAL' : '';
+    const spec = label.replace(/^(?:Qobuz|TIDAL)\s+/i, '') || label;
+    return `<span class="tr-quality-chip tr-quality-hires" data-state="hires" title="${title}"><span class="tr-quality-hires__mark" role="img" aria-label="Hi-Res Audio"><span>HI-RES</span><span>AUDIO</span></span><span class="tr-quality-hires__meta"><span class="tr-quality-hires__service">${escHtml(service)}</span><span class="tr-quality-hires__spec">${escHtml(spec)}</span></span></span>`;
+  }).join('');
 }
 
 function trackQualityHtml(t) {
@@ -4647,7 +4703,7 @@ function paintTrackQuality(key) {
 // Resolves to true when at least one service answered, false when all failed;
 // rejects when there was nothing to ask.
 async function requestTrackQuality(t) {
-  const answer = await window.pywebview.api.check_track_quality(t);
+  const answer = await apiSafe(window.pywebview.api.check_track_quality(t));
   if (answer?.status !== 'ok') throw new Error(answer?.error || 'Quality check failed.');
   const key = trackQualityKey(t);
   trackQualities.set(key, answer.results);
@@ -5707,7 +5763,7 @@ async function importPlaylistCollection({ name, description, cover, tracks, sour
     toastMgr.error('The playlist has no tracks to import.');
     return;
   }
-  const res = await window.pywebview?.api?.import_player_playlist_collection?.(
+  const res = await apiSafe(window.pywebview?.api?.import_player_playlist_collection?.(
     name || 'Imported playlist',
     description || '',
     cover || '',
@@ -5715,7 +5771,7 @@ async function importPlaylistCollection({ name, description, cover, tracks, sour
     playlistLibraryCandidates(tracks),
     '',
     /^https?:\/\//i.test(sourceUrl || '') ? sourceUrl : ''
-  );
+  ));
   if (!res || res.status !== 'ok') {
     toastMgr.error(res?.error || 'Could not import the playlist.');
     return;
@@ -5984,9 +6040,9 @@ function detectUrlType(url) {
   if (!url) return '';
   const u = url.toLowerCase();
   if (isSongUrl(u)) return 'track';
-  if (u.includes('spotify:album:') || u.includes('/album/') || (u.includes('playlist') && u.includes('olak5uy_'))) return 'album';
-  if (u.includes('spotify:playlist:') || u.includes('/playlist/') || (u.includes('list=') && !u.includes('olak5uy_'))) return 'playlist';
-  if (u.includes('spotify:artist:') || u.includes('/artist/') || u.includes('/browse/artist')) return 'artist';
+  if (u.includes('spotify:album:') || u.includes('/album/') || u.includes('/albums/') || (u.includes('playlist') && u.includes('olak5uy_'))) return 'album';
+  if (u.includes('spotify:playlist:') || u.includes('/playlist/') || u.includes('/playlists/') || (u.includes('list=') && !u.includes('olak5uy_'))) return 'playlist';
+  if (u.includes('spotify:artist:') || u.includes('/artist/') || u.includes('/artists/') || u.includes('/browse/artist')) return 'artist';
   return '';
 }
 
@@ -6120,9 +6176,18 @@ async function removeRecent(url) {
 
 // ── Download queue ────────────────────────────────────────────────────────────
 function addToQueue(indices, { requeueFinished = false } = {}) {
-  console.log('addToQueue called', { indices, currentTracksLength: currentTracks.length, queueLengthBefore: queue.length });
   let added = false;
   const skipped = [];
+  // Indexed once: a find() over the whole queue per added track was
+  // quadratic, and a 2,000-track list froze the window while it ran (#302).
+  const sameListItems = new Map();
+  const sameListByPos = new Map();
+  for (const q of queue) {
+    if ((q.source || '') !== (currentUrl || '')) continue;
+    if (q.spotify_id && !sameListItems.has(q.spotify_id)) sameListItems.set(q.spotify_id, q);
+    const posKey = `${q.index}\u0000${q.title}`;
+    if (!sameListByPos.has(posKey)) sameListByPos.set(posKey, q);
+  }
   indices.forEach(i => {
       const t = currentTracks[i];
       if (!t) {
@@ -6145,10 +6210,9 @@ function addToQueue(indices, { requeueFinished = false } = {}) {
       // list as a playlist (own folder + M3U) only when every one of its
       // tracks is selected, so a playlist sharing songs with an earlier one
       // lost them and fell back to loose files in the download folder.
-      const sameList = q => (q.source || '') === (currentUrl || '');
       const duplicate = spotifyId
-        ? queue.find(q => sameList(q) && q.spotify_id === spotifyId)
-        : queue.find(q => sameList(q) && q.index === realIndex && q.title === t.title);
+        ? sameListItems.get(spotifyId)
+        : sameListByPos.get(`${realIndex}\u0000${t.title}`);
       if (duplicate) {
         if (requeueFinished && ['done', 'skipped', 'error'].includes(duplicate.status)) {
           // A playlist rerun also repairs its M3U; the downloader skips audio
@@ -6169,7 +6233,7 @@ function addToQueue(indices, { requeueFinished = false } = {}) {
         skipped.push(duplicate);
         return;
       }
-      queue.push({
+      const entry = {
         id: itemId,
         spotify_id: spotifyId,
         source: currentUrl || '',
@@ -6184,10 +6248,12 @@ function addToQueue(indices, { requeueFinished = false } = {}) {
         progress: 0,
         file_path: '',
         file_size_mb: 0,
-      });
+      };
+      queue.push(entry);
+      sameListItems.set(spotifyId, entry);
+      sameListByPos.set(`${realIndex}\u0000${t.title}`, entry);
     added = true;
   });
-  console.log('queue state after add', { queueLengthAfter: queue.length, queue });
   renderQueue();
   const emptyMsg = $('queue-empty');
   if (emptyMsg) emptyMsg.style.display = queue.length > 0 ? 'none' : 'flex';
@@ -6280,6 +6346,26 @@ function syncTrackRowsWithQueue() {
 // changed are written; renders are coalesced into at most one per frame.
 const queueNodes = new Map();
 let queueRenderScheduled = false;
+// Rows drawn at once. Every row is a live node repainted on each progress
+// tick, and a queue of 2,389 tracks made the page unusable (#302): the rest
+// arrive QUEUE_RENDER_STEP at a time from "Show more". Downloads in progress
+// are always drawn first, so the rows that change are the ones on screen.
+const QUEUE_RENDER_STEP = 200;
+let queueRenderLimit = QUEUE_RENDER_STEP;
+
+function showMoreQueueItems() {
+  queueRenderLimit += QUEUE_RENDER_STEP;
+  renderQueue();
+}
+
+// Pure, for tests: the [item, index] pairs to draw, active ones first, and
+// how many matched in all.
+function queueVisibleSlice(matches, limit) {
+  const active = [];
+  const rest = [];
+  for (const pair of matches) (pair[0].status === 'active' ? active : rest).push(pair);
+  return { shown: active.concat(rest).slice(0, Math.max(0, limit)), total: matches.length };
+}
 
 function renderQueue() {
   if (queueRenderScheduled) return;
@@ -6497,11 +6583,24 @@ function renderQueueNow() {
     place(none);
   }
 
-  visible.forEach(([item, qi]) => {
+  const { shown } = queueVisibleSlice(visible, queueRenderLimit);
+  shown.forEach(([item, qi]) => {
     const el = queueItemNode(item);
     paintQueueItem(el, item, qi);
     place(el);
   });
+  if (visible.length > shown.length) {
+    let more = list.querySelector('.queue-show-more');
+    if (!more) {
+      more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'queue-show-more act-btn secondary';
+      more.addEventListener('click', showMoreQueueItems);
+    }
+    const left = visible.length - shown.length;
+    more.textContent = `Show ${Math.min(left, QUEUE_RENDER_STEP)} more (${left} not shown)`;
+    place(more);
+  }
 
   while (list.children.length > cursor) list.removeChild(list.lastChild);
 
@@ -6728,7 +6827,7 @@ async function copyCliCommand() {
     toastMgr.error('This build cannot build the command.', { title: 'Copy as CLI command' });
     return;
   }
-  const res = await api.get_cli_command(url, buildConfig());
+  const res = await apiSafe(api.get_cli_command(url, buildConfig()));
   if (!res || res.status !== 'ok') {
     toastMgr.error(res?.error || 'Could not build the command.', { title: 'Copy as CLI command' });
     return;
@@ -6776,7 +6875,7 @@ async function startStaged(onlyShown) {
   if (onlyShown && !ids.length) { showToast('Nothing waiting among the items shown.', 'info'); return; }
   const config = await chooseProviderForBatch(buildConfig());
   if (!config) return;
-  const res = await window.pywebview.api.start_staged_items(ids, config);
+  const res = await apiSafe(window.pywebview.api.start_staged_items(ids, config));
   if (res?.ok) showToast(`Starting ${res.started} item${res.started === 1 ? '' : 's'}.`);
   else showToast(res?.error || 'Nothing to start.', 'info');
   loadStaged();
@@ -6825,7 +6924,7 @@ async function finishCurrentDownloads() {
 async function startStagedOne(id) {
   const config = await chooseProviderForBatch(buildConfig());
   if (!config) return;
-  const res = await window.pywebview?.api?.start_staged_items?.([id], config);
+  const res = await apiSafe(window.pywebview?.api?.start_staged_items?.([id], config));
   if (res && !res.ok) showToast(res.error || 'Could not start it.', 'error');
   loadStaged();
 }
@@ -7113,11 +7212,13 @@ async function clearFailedTracks() {
 // count plus a separate status dropdown. Clicking the active one clears it.
 function filterQueue(status) {
   queueFilterStatus = (queueFilterStatus === status) ? null : status;
+  queueRenderLimit = QUEUE_RENDER_STEP;
   renderQueue();
 }
 
 function onQueueSearch(value) {
   queueSearch = value || '';
+  queueRenderLimit = QUEUE_RENDER_STEP;
   renderQueue();
 }
 
@@ -7323,7 +7424,6 @@ document.addEventListener('keydown', (event) => {
 
 // Execute downloads immediately without waiting for previous batches
 async function startDownloadQueue() {
-  console.log('[startDownloadQueue] Starting... Queue status:', queue.map(q => q.status));
   
   // One tracklist per batch: its positions only mean something against the
   // list they came from (issue #277). The oldest waiting item's list goes
@@ -7369,8 +7469,6 @@ async function startDownloadQueue() {
   // is a position in the fetched tracklist, and a second fetch puts a
   // different track at index 0 — the same trap the dedup above sidesteps.
   const batchIds = new Set(waiting.map(w => w.id));
-  console.log('[startDownloadQueue] Indices to download:', indices);
-  console.log('[startDownloadQueue] Config:', config);
   console.log('[startDownloadQueue] pywebview available:', !!window.pywebview?.api);
 
   if (window.pywebview?.api) {
@@ -7379,7 +7477,6 @@ async function startDownloadQueue() {
     // a batch queued up for the next real one to consume.
     dispatchedBatches.push(batchIds);
     try {
-      console.log('[startDownloadQueue] Calling download_tracks with indices:', indices);
       // Send the tracks directly to the Python backend
       const op = window.pywebview.api.download_tracks(indices, config, list);
       console.log('[startDownloadQueue] download_tracks returned:', op);
@@ -7499,10 +7596,6 @@ async function onFetch() {
       return; // Blocca l'esecuzione
     }
 
-    if (url.toLowerCase().includes('amazon.')) {
-      showToast("Amazon links cannot be inserted.");
-      return; 
-    }
   }
 
   if (mode === 'search') {
@@ -8009,7 +8102,7 @@ async function deleteProfile() {
 async function loadProfile() {
   const name = $('profile-select').value;
   if (!name || !window.pywebview?.api) return;
-  const data = await window.pywebview.api.load_profile_data(name);
+  const data = await apiSafe(window.pywebview.api.load_profile_data(name));
   if (!data) return;
   if (data.quality)                $('config-quality').value            = data.quality;
   if (data.filename_format)         $('config-filename').value           = data.filename_format;
@@ -9623,7 +9716,7 @@ function localViewIndices() {
   const terms = localSearchTerms(localQuery);
   const out = [];
   localScanData.forEach((item, i) => {
-    if (item && (!localFilter || localRowState(item) === localFilter)
+    if (item && localPassesFilter(item, localFilter)
         && (!terms.length || localMatchesSearch(item, terms))) out.push(i);
   });
   return out;
@@ -9958,6 +10051,7 @@ function localRowElement(item, i) {
                     <div class="local-title" title="Current: ${escHtml(oldTitle)}">${escHtml(oldTitle)}</div>
                     <div class="local-artist">${escHtml(oldArtist)}</div>
                     <div class="u-ff-jetbrains-mono-monospace u-fs-9_5 u-c-muted u-o-hidden u-text-overflow-ellipsis u-ws-nowrap u-mt-3" title="${escHtml(item.file_path)}">${escHtml(fileName)}</div>
+                    ${localIssueBadgesHtml(item.issues)}
                     <div class="local-actions">
                       <button type="button" class="local-convert-btn" title="Play this file as it is stored" data-onclick="playLocal(${i})">Play</button>
                       <button type="button" class="local-convert-btn" title="Edit the tags, cover and lyrics of this file" data-onclick="openTagEditor(${i})">Edit</button>
@@ -9973,6 +10067,34 @@ function localRowElement(item, i) {
         row.dataset.state = localRowState(item);
         row.dataset.index = String(i);
         return row;
+}
+
+// What the scan found wrong with a file as it is (core/library_health.py).
+const LOCAL_ISSUE_LABELS = {
+  missing_title: 'No title',
+  missing_artist: 'No artist',
+  missing_album: 'No album',
+  missing_cover: 'No cover',
+  lyrics_missing: 'No lyrics',
+  lyrics_unsynced: 'Lyrics not synced',
+  lyrics_zero_stamps: 'Lyrics all at 00:00',
+  lyrics_timing: 'Lyrics timed for another length',
+  lyrics_wrong_script: 'Lyrics in another script',
+};
+
+function localIssueBadgesHtml(issues) {
+  const list = Array.isArray(issues) ? issues : [];
+  if (!list.length) return '';
+  return `<div class="local-issues">${list.map(code =>
+    `<span class="local-issue" data-issue="${escHtml(code)}">${escHtml(LOCAL_ISSUE_LABELS[code] || code)}</span>`).join('')}</div>`;
+}
+
+// 'issues' is a filter of its own, across the match states: a file can be
+// "Ready" to retag and still have no lyrics.
+function localPassesFilter(item, filter) {
+  if (!filter) return true;
+  if (filter === 'issues') return Array.isArray(item.issues) && item.issues.length > 0;
+  return localRowState(item) === filter;
 }
 
 // A result's state in the list: what its row shows and the chips count.
@@ -9994,15 +10116,17 @@ let localFilter = '';
 function renderLocalSummary() {
     const box = $('local-summary');
     if (!box) return;
-    const counts = { matched: 0, review: 0, none: 0, error: 0 };
+    const counts = { matched: 0, review: 0, none: 0, error: 0, issues: 0 };
     let total = 0;
     for (const item of localScanData) {
         if (!item) continue;
         total += 1;
         counts[localRowState(item)] += 1;
+        if (Array.isArray(item.issues) && item.issues.length) counts.issues += 1;
     }
     const chips = [
         ['', `${total} file${total === 1 ? '' : 's'}`, total],
+        ['issues', 'Needs fixing', counts.issues],
         ['matched', 'Ready', counts.matched],
         ['review', 'Check', counts.review],
         ['none', 'No match', counts.none],
@@ -10097,7 +10221,7 @@ async function startConvert() {
   };
   btn.disabled = true;
   btn.textContent = `Converting 0/${convertPaths.length}…`;
-  const res = await window.pywebview?.api?.convert_local_files?.(convertPaths, options);
+  const res = await apiSafe(window.pywebview?.api?.convert_local_files?.(convertPaths, options));
   if (!res || res.status !== 'started') {
     btn.disabled = false;
     btn.textContent = 'Convert';
@@ -10148,7 +10272,7 @@ let tagEditState = null;
 async function openTagEditor(index) {
   const item = localScanData[index];
   if (!item) return;
-  const res = await window.pywebview?.api?.read_file_tags?.(item.file_path);
+  const res = await apiSafe(window.pywebview?.api?.read_file_tags?.(item.file_path));
   if (!res || res.status !== 'ok') {
     toastMgr.error(res?.error || 'Could not read the tags.');
     return;
@@ -10211,8 +10335,8 @@ async function saveTagEditor() {
   const btn = $('tagedit-save-btn');
   btn.disabled = true;
   btn.textContent = 'Saving…';
-  const res = await window.pywebview?.api?.save_file_tags?.(
-    tagEditState.path, edits, lyrics, tagEditState.cover || '', tagEditState.removeCover);
+  const res = await apiSafe(window.pywebview?.api?.save_file_tags?.(
+    tagEditState.path, edits, lyrics, tagEditState.cover || '', tagEditState.removeCover));
   btn.disabled = false;
   btn.textContent = 'Save';
   if (!res || res.status !== 'ok') {
@@ -10243,7 +10367,7 @@ async function openAnalyze(index) {
   $('analyze-status').textContent = 'Drawing the spectrogram…';
   $('analyze-status').classList.remove('hidden');
   $('analyze-modal').classList.remove('hidden');
-  const res = await window.pywebview?.api?.analyze_audio_file?.(item.file_path);
+  const res = await apiSafe(window.pywebview?.api?.analyze_audio_file?.(item.file_path));
   if ($('analyze-modal').classList.contains('hidden')) return;
   if (!res || res.status !== 'ok') {
     $('analyze-status').textContent = res?.error || 'Analysis failed.';
@@ -10273,7 +10397,7 @@ let reorgRoot = '';
 async function openReorganizeDialog() {
   reorgRoot = ($('local-path-input')?.value || '').trim();
   if (!reorgRoot) { toastMgr.info('Scan a folder first.'); return; }
-  const defaults = await window.pywebview?.api?.get_reorganize_defaults?.();
+  const defaults = await apiSafe(window.pywebview?.api?.get_reorganize_defaults?.());
   if (!defaults) { toastMgr.error('Could not load the organizer.'); return; }
   if (!$('reorg-template').value) $('reorg-template').value = defaults.template;
   $('reorg-hint').textContent = 'Placeholders: ' + defaults.placeholders.map(p => '{' + p + '}').join(' ');
@@ -10294,7 +10418,7 @@ function invalidateReorganizePlan() {
 async function previewReorganize() {
   const btn = $('reorg-preview-btn');
   btn.disabled = true;
-  const res = await window.pywebview?.api?.plan_library_reorganize?.(reorgRoot, $('reorg-template').value);
+  const res = await apiSafe(window.pywebview?.api?.plan_library_reorganize?.(reorgRoot, $('reorg-template').value));
   btn.disabled = false;
   if (!res || res.status !== 'ok') {
     $('reorg-summary').textContent = res?.error || 'Could not build the plan.';
@@ -10315,7 +10439,7 @@ async function applyReorganize() {
   const btn = $('reorg-apply-btn');
   btn.disabled = true;
   btn.textContent = 'Moving…';
-  const res = await window.pywebview?.api?.apply_library_reorganize?.(reorgRoot, reorgPlan);
+  const res = await apiSafe(window.pywebview?.api?.apply_library_reorganize?.(reorgRoot, reorgPlan));
   btn.textContent = 'Move files';
   if (!res || res.status !== 'ok') {
     toastMgr.error(res?.error || 'Could not move the files.');
@@ -10476,8 +10600,8 @@ let aiConfig = null;
 async function ensureTranslationLanguages() {
   const sel = $('tagedit-lang');
   if (!sel || sel.options.length) return;
-  aiConfig = await window.pywebview?.api?.get_lyrics_ai_config?.();
-  if (!aiConfig) return;
+  aiConfig = await apiSafe(window.pywebview?.api?.get_lyrics_ai_config?.());
+  if (!Array.isArray(aiConfig?.languages)) return;
   sel.innerHTML = aiConfig.languages.map(l => `<option value="${escHtml(l.code)}">${escHtml(l.name)}</option>`).join('');
   const prefer = (navigator.language || 'en').slice(0, 2);
   if ([...sel.options].some(o => o.value === prefer)) sel.value = prefer;
@@ -10509,7 +10633,7 @@ async function fetchTagEditorLyrics() {
   btn.disabled = true;
   btn.textContent = 'Searching…';
   const provider = $('tagedit-lyrics-provider')?.value || '';
-  const res = await window.pywebview?.api?.fetch_file_lyrics?.(path, tags, provider);
+  const res = await apiSafe(window.pywebview?.api?.fetch_file_lyrics?.(path, tags, provider));
   btn.disabled = false;
   btn.textContent = 'Fetch again';
   if (!tagEditState || tagEditState.path !== path) return;
@@ -10522,12 +10646,12 @@ async function fetchTagEditorLyrics() {
 async function translateTagEditorLyrics() {
   const lyrics = $('tagedit-lyrics').value;
   if (!lyrics.trim()) { toastMgr.info('There are no lyrics to translate.'); return; }
-  aiConfig = await window.pywebview?.api?.get_lyrics_ai_config?.();
+  aiConfig = await apiSafe(window.pywebview?.api?.get_lyrics_ai_config?.());
   if (!aiConfig?.configured) { toastMgr.info('Set up an AI provider first.'); openAiConfig(); return; }
   const btn = $('tagedit-translate-btn');
   btn.disabled = true;
   btn.textContent = 'Translating…';
-  const res = await window.pywebview.api.translate_lyrics(lyrics, $('tagedit-lang').value);
+  const res = await apiSafe(window.pywebview.api.translate_lyrics(lyrics, $('tagedit-lang').value));
   btn.disabled = false;
   btn.textContent = 'Translate';
   if (!res || res.status !== 'ok') { toastMgr.error(res?.error || 'Translation failed.'); return; }
@@ -10537,14 +10661,14 @@ async function translateTagEditorLyrics() {
 
 async function saveTagEditorTranslation() {
   if (!tagEditState) return;
-  const res = await window.pywebview.api.save_translated_lyrics(
-    tagEditState.path, $('tagedit-lang').value, $('tagedit-translation').value, $('tagedit-lyrics').value);
+  const res = await apiSafe(window.pywebview.api.save_translated_lyrics(
+    tagEditState.path, $('tagedit-lang').value, $('tagedit-translation').value, $('tagedit-lyrics').value));
   if (res?.status === 'ok') toastMgr.success('Saved ' + res.path.split(/[\\/]/).pop());
   else toastMgr.error(res?.error || 'Could not save the translation.');
 }
 
 async function openAiConfig() {
-  aiConfig = await window.pywebview?.api?.get_lyrics_ai_config?.();
+  aiConfig = await apiSafe(window.pywebview?.api?.get_lyrics_ai_config?.());
   if (!aiConfig) return;
   $('aiconf-provider').innerHTML = aiConfig.providers.map(p =>
     `<option value="${escHtml(p.id)}">${escHtml(p.label)}</option>`).join('');
@@ -10570,9 +10694,9 @@ function updateAiConfigFields() {
 
 async function saveAiConfig() {
   const key = $('aiconf-key').value;
-  const res = await window.pywebview.api.save_lyrics_ai_config(
+  const res = await apiSafe(window.pywebview.api.save_lyrics_ai_config(
     $('aiconf-provider').value, $('aiconf-model').value, $('aiconf-url').value,
-    key ? key : null);
+    key ? key : null));
   if (res?.status === 'ok') {
     toastMgr.success(res.configured ? 'AI provider saved.' : 'Saved — still missing a key or model.');
     closeAiConfig();
@@ -11231,7 +11355,7 @@ async function startCasting(device) {
   if (playerEngine.kind === 'remote') { toastMgr.info('Move playback to this computer first, then cast it.'); return; }
   const at = playerEngine.hasSource ? playerEngine.currentTime : 0;
   const wasPlaying = playerEngine.hasSource && !playerEngine.paused;
-  const res = await api.cast_connect(device.id);
+  const res = await apiSafe(api.cast_connect(device.id));
   if (res?.status !== 'ok') { toastMgr.error(res?.error || `Could not connect to ${device.name}`); return; }
   if (!playerCast) castLocalEngine = playerEngine.active;
   playerCast ||= playerCastEngine(api);
@@ -11715,7 +11839,7 @@ function connectAutoplayBlocked() {
 async function connectPlayQueue(args) {
   const api = connectApi();
   if (!api) return;
-  const res = await api.connect_resolve(Array.isArray(args.queue) ? args.queue : []);
+  const res = await apiSafe(api.connect_resolve(Array.isArray(args.queue) ? args.queue : []));
   if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Could not play that queue here.'); return; }
   const slots = res.items || [];
   const wanted = Math.max(0, Number(args.index) || 0);
@@ -11762,9 +11886,9 @@ async function connectTransferTo(device) {
   if (playerCast && playerEngine.active === playerCast) await stopCasting();
   let res;
   if (playerEngine.kind === 'remote') {
-    res = await api.connect_transfer(device.id);
+    res = await apiSafe(api.connect_transfer(device.id));
   } else if (playerIndex >= 0 && playerEngine.hasSource) {
-    res = await api.connect_transfer(device.id, connectHandoff());
+    res = await apiSafe(api.connect_transfer(device.id, connectHandoff()));
   } else {
     toastMgr.info('Nothing is playing yet.');
     return;
@@ -11778,7 +11902,7 @@ async function connectPlayHere() {
   if (playerCast && playerEngine.active === playerCast) { await stopCasting(); return; }
   if (playerEngine.kind !== 'remote') return;
   const api = connectApi();
-  const res = await api?.connect_transfer(connect.id);
+  const res = await apiSafe(api?.connect_transfer(connect.id));
   if (res?.status !== 'ok') toastMgr.error(res?.error || 'Could not move playback here.');
 }
 
@@ -11980,7 +12104,7 @@ function presenceInfo() {
   if (!it?.title) return null;
   const duration = Number.isFinite(playerEngine.duration) ? playerEngine.duration : (listenState.duration || 0);
   return {
-    title: it.title || '', artist: it.artist || '', album: it.album || '',
+    title: it.title || '', artist: it.artist || '', album: it.album || '', url: it.track_url || '',
     duration: duration || 0, position: playerEngine.currentTime || 0, playing: !playerEngine.paused,
   };
 }
@@ -11998,6 +12122,7 @@ function presenceRemoteInfo() {
   const duration = durationMs ? durationMs / 1000 : (track.duration_s || 0);
   return {
     title: track.title || '', artist: track.artist || '', album: track.album || '',
+    url: track.track_url || track.external_url || '',
     duration, position: playerEngine.currentTime || 0, playing: !playerEngine.paused,
   };
 }
@@ -12010,7 +12135,7 @@ function presenceSync() {
     // The start time, rounded, so a playing song is not re-sent every
     // tick; Mornye itself skips what moved by less than a few seconds.
     const key = info
-      ? [info.title, info.artist, info.album, info.playing, Math.round(Date.now() / 1000 - info.position)].join('|')
+      ? [info.title, info.artist, info.album, info.url, info.playing, Math.round(Date.now() / 1000 - info.position)].join('|')
       : '';
     if (key === presenceSent) return;
     presenceSent = key;
@@ -12052,7 +12177,7 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
   playerAbReset();
   if (!advanced && !remote) audio.pause();
   // A receiver is sent the file as stored (native: no local copy is made).
-  const res = await window.pywebview?.api?.prepare_playback?.(item.path, !window.__mornyeWeb, native || cast);
+  const res = await apiSafe(window.pywebview?.api?.prepare_playback?.(item.path, !window.__mornyeWeb, native || cast));
   if (token !== playerToken) return; // another track was chosen meanwhile
   if (!res || res.status !== 'ok') {
     $('pl-quality').textContent = 'Cannot play this file';
@@ -12080,7 +12205,7 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
   playerShowQuality();
   // A listen is counted where the music plays, not on a remote.
   if (!remote) {
-    listenState = listenNew({ ...item, title: res.title || item.title, artist: res.artist || item.artist, album: res.album || item.album }, res.quality);
+    listenState = listenNew({ ...item, title: res.title || item.title, artist: res.artist || item.artist, album: res.album || item.album, track_url: res.track_url || item.external_url || '' }, res.quality);
     listenAdvance(listenState, performance.now(), !audio.paused);
   }
   fillNowPlaying(item, res);
@@ -14087,11 +14212,16 @@ function libWriteList(key, list) {
 function libRecent() { return libReadList(LIB_FOLDERS_KEY); }
 function libFolders() { return libReadList(LIB_LIBRARY_KEY); }
 function libFolderName(f) {
-  const m = /^(?:smb|cifs|afp|nfs):\/\/([^/]+)\/?(.*)$/i.exec(f);
-  if (m) return (m[2].split('/').filter(Boolean).pop() || m[1]);
+  const m = /^(?:smb|cifs|afp|nfs|https?):\/\/([^/]+)\/?(.*)$/i.exec(f);
+  if (m) {
+    const last = m[2].split('/').filter(Boolean).pop();
+    if (!last) return m[1];
+    try { return decodeURIComponent(last); } catch (e) { return last; }
+  }
   return f.split(/[\\/]/).filter(Boolean).pop() || f;
 }
-function libIsNetwork(f) { return /^(?:smb|cifs|afp|nfs):\/\//i.test(f) || /^\\\\|^\/\//.test(f) || /^\/Volumes\//.test(f); }
+// A WebDAV folder (http/https) is a network library too, read directly.
+function libIsNetwork(f) { return /^(?:smb|cifs|afp|nfs|https?):\/\//i.test(f) || /^\\\\|^\/\//.test(f) || /^\/Volumes\//.test(f); }
 
 function libRemember(folder) {
   const list = [folder, ...libRecent().filter(f => f !== folder)].slice(0, 6);
@@ -14137,19 +14267,28 @@ function renderRecentFolders() {
   }));
 }
 
-// Mounted network shares, one click to add to the library.
+// Network shares, one click to add to the library: the ones this computer
+// has mounted, then the saved network destinations (SMB, WebDAV), which the
+// Player mounts or reads directly, without Finder or a mount.
 async function renderPlayerNetworkShares() {
   const box = $('player-network');
   if (!box || !window.pywebview?.api?.get_network_shares) return;
   try {
     const res = await window.pywebview.api.get_network_shares();
     const shares = res?.shares || [];
-    box.classList.toggle('hidden', shares.length === 0);
-    box.innerHTML = shares.length
-      ? '<span class="share-chips-label">Network:</span>' + shares.map(s =>
-          `<button type="button" class="share-chip" title="${escHtml(s.path)}" data-path="${escHtml(s.path)}">`
-          + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><line x1="6" y1="7" x2="6.01" y2="7"/><line x1="6" y1="17" x2="6.01" y2="17"/></svg>'
-          + `${escHtml(s.label)}</button>`).join('')
+    const direct = res?.direct || [];
+    const icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><line x1="6" y1="7" x2="6.01" y2="7"/><line x1="6" y1="17" x2="6.01" y2="17"/></svg>';
+    const chips = [
+      ...shares.map(s =>
+        `<button type="button" class="share-chip" title="${escHtml(s.path)}" data-path="${escHtml(s.path)}">`
+        + icon + `${escHtml(s.label)}</button>`),
+      ...direct.map(d =>
+        `<button type="button" class="share-chip" title="${escHtml(d.url)} — saved destination, opened without Finder" data-path="${escHtml(d.url)}">`
+        + icon + `${escHtml(d.label)}</button>`),
+    ];
+    box.classList.toggle('hidden', chips.length === 0);
+    box.innerHTML = chips.length
+      ? '<span class="share-chips-label">Network:</span>' + chips.join('')
       : '';
     box.querySelectorAll('.share-chip').forEach(btn => btn.addEventListener('click', () => addPlayerFolder(btn.dataset.path)));
   } catch (e) { /* a share can still be typed */ }
@@ -14209,7 +14348,7 @@ async function scanPlayerLibrary() {
   $('plb-name').title = folders.join('\n');
   $('plb-stats').textContent = '';
   setPlayerScanBusy(true);
-  const res = await window.pywebview?.api?.scan_music_library?.(folders);
+  const res = await apiSafe(window.pywebview?.api?.scan_music_library?.(folders));
   if (!res || res.status !== 'started') {
     lib.loading = false;
     setPlayerScanBusy(false);
@@ -14402,7 +14541,7 @@ window.app_library_scan_chunk = function(p) {
 async function cancelPlayerScan() {
   const stop = $('plb-scan-stop');
   if (stop) stop.disabled = true;
-  const res = await window.pywebview?.api?.cancel_music_library_scan?.();
+  const res = await apiSafe(window.pywebview?.api?.cancel_music_library_scan?.());
   if (stop) stop.disabled = false;
   if (!res || res.status !== 'ok') toastMgr.error('Could not stop the scan.');
 }
@@ -14746,7 +14885,7 @@ function clearPlayerSearch() {
 }
 
 async function refreshPlayerPlaylists(selectedId) {
-  const res = await window.pywebview?.api?.get_player_playlists?.();
+  const res = await apiSafe(window.pywebview?.api?.get_player_playlists?.());
   if (!res || res.status !== 'ok') {
     toastMgr.error(res?.error || 'Could not load playlists.');
     return false;
@@ -14961,9 +15100,9 @@ async function preparePlayerPlaylistImport(text, filename, name = '') {
   const playlistName = name.trim() ||
     filename.replace(/\.(m3u8?)$/i, '').trim() || 'Imported playlist';
   const candidates = playerPlaylistImportCandidates(text);
-  const preview = await window.pywebview?.api?.preview_player_playlist_import?.(
+  const preview = await apiSafe(window.pywebview?.api?.preview_player_playlist_import?.(
     text, filename, candidates
-  );
+  ));
   if (!preview || preview.status !== 'ok') {
     toastMgr.error(preview?.error || 'Could not preview the playlist.');
     return false;
@@ -15959,7 +16098,7 @@ async function playlistPickerItems(tracks) {
 
 async function addTracksToPlayerPlaylist(id, tracks) {
   const playlist = lib.playlists.find(p => p.id === id);
-  const res = await window.pywebview?.api?.add_player_playlist_tracks?.(id, tracks);
+  const res = await apiSafe(window.pywebview?.api?.add_player_playlist_tracks?.(id, tracks));
   if (!res || res.status !== 'ok') { toastMgr.error(res?.error || 'Could not add to the playlist.'); return; }
   await refreshPlayerPlaylists(lib.playlist || id);
   const what = tracks.length === 1 ? `"${tracks[0].title}"` : plural(tracks.length, 'song');
@@ -15987,7 +16126,7 @@ function revealLabel() {
 }
 
 async function revealLibraryFile(path) {
-  const res = await window.pywebview?.api?.reveal_in_folder?.(path);
+  const res = await apiSafe(window.pywebview?.api?.reveal_in_folder?.(path));
   if (!res?.ok) toastMgr.error(res?.error || 'Could not show the file.');
 }
 
@@ -16293,6 +16432,52 @@ window.app_local_apply_progress = function(payload) {
     }
 };
 
+// ── Auto-fix (core/local_autofix.py) ─────────────────────────────────────
+function localAutofixFolderText(state) {
+  const last = Number(state?.last_run) || 0;
+  const folder = state?.folder ? `${state.folder}. ` : '';
+  return last
+    ? `${folder}Last checked ${new Date(last * 1000).toLocaleString()}.`
+    : `${folder}Scans it in the background and fixes the sure matches it finds.`;
+}
+
+function paintLocalAutofix(state) {
+  const box = $('local-autofix-enabled');
+  const interval = $('local-autofix-interval');
+  if (!box || !interval || !state || state.status !== 'ok') return;
+  box.checked = !!state.enabled;
+  interval.value = String(state.interval_hours || 0);
+  interval.disabled = !state.enabled;
+  $('local-autofix-schedule-row')?.classList.toggle('is-off', !state.enabled);
+  const folder = $('local-autofix-folder');
+  if (folder) folder.textContent = localAutofixFolderText(state);
+}
+
+async function loadLocalAutofix() {
+  const api = window.pywebview?.api;
+  if (!api?.get_local_autofix) { $('local-autofix')?.classList.add('hidden'); return; }
+  paintLocalAutofix(await apiSafe(api.get_local_autofix()));
+}
+
+async function saveLocalAutofix() {
+  const api = window.pywebview?.api;
+  if (!api?.set_local_autofix) return;
+  const enabled = !!$('local-autofix-enabled')?.checked;
+  const hours = Number($('local-autofix-interval')?.value) || 0;
+  const res = await apiSafe(api.set_local_autofix(enabled, hours));
+  if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Could not save auto-fix.'); loadLocalAutofix(); return; }
+  paintLocalAutofix(res);
+}
+
+// A scan finished with auto-fix on: its sure matches are being retagged, and
+// the usual apply events (below) report the progress.
+window.app_local_autofix_started = function(payload) {
+  const n = Number(payload?.count) || 0;
+  if (!n) return;
+  toastMgr.info(`Auto-fix: retagging ${n} sure match${n === 1 ? '' : 'es'}…`);
+  setTaBtnState($('btn-apply-local'), 'loading');
+};
+
 // Called when all applies are done
 window.app_local_apply_finished = function(payload) {
     setTaBtnState($('btn-apply-local'), 'success');
@@ -16403,6 +16588,7 @@ async function loadSubscriptions() {
     renderSubscriptions(await window.pywebview.api.get_subscriptions());
   } catch (e) {
     list.innerHTML = '<div class="s-label u-fs-11_5 u-c-red">Unable to load subscriptions.</div>';
+    syncSubscriptionSelection();
   }
 }
 
@@ -16412,6 +16598,7 @@ function renderSubscriptions(subs) {
 
   if (subs?.error) {
     list.innerHTML = '<div class="s-label u-fs-11_5 u-c-red">Failed to load: ' + regEscapeHtml(subs.error) + '</div>';
+    syncSubscriptionSelection();
     return;
   }
   if (!subs || !subs.length) {
@@ -16420,12 +16607,94 @@ function renderSubscriptions(subs) {
       'Not following anything yet',
       'Paste an artist or playlist link above to be told — or have it downloaded — when something new appears.',
     );
+    syncSubscriptionSelection();
     return;
   }
 
   list.innerHTML = subs.map(subRowHtml).join('');
   subWireImages(list);
   subFillMissingDetails(subs);
+  syncSubscriptionSelection();
+}
+
+// ── Multi-select and "Download all" (issue #303) ───────────────────────
+// Ids survive a re-render (loadSubscriptions redraws every row after each
+// change), so a selection is not lost when one row is paused.
+const selectedSubscriptions = new Set();
+
+function toggleSubscriptionSelected(id, on) {
+  if (on) selectedSubscriptions.add(id); else selectedSubscriptions.delete(id);
+  syncSubscriptionSelection();
+}
+
+function selectAllSubscriptions(on) {
+  document.querySelectorAll('#subscription-list .sub-select input').forEach(box => {
+    box.checked = !!on;
+    const id = box.closest('.sub-row')?.dataset.subId;
+    if (id) (on ? selectedSubscriptions.add(id) : selectedSubscriptions.delete(id));
+  });
+  syncSubscriptionSelection();
+}
+
+// Pure, for tests: the label of the bulk button for `selected` of `total`.
+function subscriptionDownloadLabel(selected, total) {
+  if (!total) return 'Download all';
+  if (!selected || selected >= total) return 'Download all';
+  return `Download ${selected} selected`;
+}
+
+function syncSubscriptionSelection() {
+  const rows = [...document.querySelectorAll('#subscription-list .sub-row')];
+  const live = new Set(rows.map(r => r.dataset.subId));
+  for (const id of [...selectedSubscriptions]) if (!live.has(id)) selectedSubscriptions.delete(id);
+  rows.forEach(row => {
+    const box = row.querySelector('.sub-select input');
+    if (box) box.checked = selectedSubscriptions.has(row.dataset.subId);
+  });
+  const all = $('subscription-select-all');
+  if (all) {
+    all.checked = rows.length > 0 && selectedSubscriptions.size === rows.length;
+    all.indeterminate = selectedSubscriptions.size > 0 && selectedSubscriptions.size < rows.length;
+    all.disabled = !rows.length;
+  }
+  const btn = $('subscription-redownload-btn');
+  if (btn) {
+    btn.textContent = subscriptionDownloadLabel(selectedSubscriptions.size, rows.length);
+    btn.disabled = !rows.length;
+  }
+}
+
+async function redownloadSubscriptions() {
+  const api = window.pywebview?.api;
+  if (!api?.redownload_subscriptions) {
+    showToast('Downloading followed catalogues is unavailable in this build.', 'error');
+    return;
+  }
+  const ids = [...selectedSubscriptions];
+  const what = ids.length
+    ? `the ${ids.length} selected artist${ids.length === 1 ? '' : 's'} and playlist${ids.length === 1 ? '' : 's'}`
+    : 'every artist and playlist you follow';
+  if (!(await askConfirm(
+    `Download the whole catalogue of ${what}? Tracks already in your library are skipped. This can queue a lot of downloads.`,
+    { title: 'Download all', ok: 'Download all' },
+  ))) return;
+  const results = $('subscription-results');
+  if (results) {
+    results.innerHTML = '<div class="s-label u-fs-11_5">Listing the full catalogues…</div>';
+    $('subscription-results-section').style.display = '';
+  }
+  try {
+    const res = await api.redownload_subscriptions(ids, buildConfig());
+    if (res && res.ok === false) {
+      showToast(res.error || 'Could not start the download.', 'error');
+      if (results) results.innerHTML = '';
+      return;
+    }
+    showToast(`Queueing the full catalogue of ${res?.count || ids.length || 'all'} subscription(s)…`);
+  } catch (e) {
+    showToast('Could not start the download.', 'error');
+    if (results) results.innerHTML = '<div class="s-label u-fs-11_5 u-c-red">Could not start the download.</div>';
+  }
 }
 
 // A picture that no longer loads (an expired CDN link) shows the kind's
@@ -16484,7 +16753,11 @@ function subRowHtml(s) {
     ? `<div class="sub-error" title="${regEscapeHtml(s.last_error)}">Last check failed: ${regEscapeHtml(s.last_error)}</div>`
     : '';
   return `
-    <div class="sub-row${s.enabled ? '' : ' is-paused'}" data-sub-id="${id}">
+    <div class="sub-row ${s.enabled ? '' : 'is-paused'}" data-sub-id="${id}">
+      <label class="sub-select" title="Select ${name}">
+        <input type="checkbox" aria-label="Select ${name}"
+               data-onchange="toggleSubscriptionSelected('${id}', this.checked)">
+      </label>
       <a class="sub-art ${isPlaylist ? 'is-playlist' : 'is-artist'}${s.image_url ? '' : ' is-empty'}"
          href="${regEscapeHtml(s.url)}" target="_blank" rel="noopener" title="Open on Spotify">${art}</a>
       <div class="sub-main">
@@ -16801,7 +17074,7 @@ async function clearStorage(id) {
   if (!api?.storage_clear) return;
   const what = id === 'all' ? 'every cache' : 'this cache';
   if (!(await askConfirm(`Clear ${what}? Mornye fetches or rebuilds it again when needed.`, { title: 'Clear cache', ok: 'Clear', danger: true }))) return;
-  const r = await api.storage_clear(id);
+  const r = await apiSafe(api.storage_clear(id));
   if (r?.status === 'ok') showToast(`Freed ${formatSize(r.freed_bytes + (r.compact?.freed_bytes || 0)) || '0 B'}.`);
   else showToast(r?.error || 'Could not clear the cache.', 'error');
   loadStorageUsage();
@@ -16810,7 +17083,7 @@ async function clearStorage(id) {
 async function compactStorage() {
   const api = window.pywebview?.api;
   if (!api?.storage_compact) return;
-  const r = await api.storage_compact();
+  const r = await apiSafe(api.storage_compact());
   if (r?.status === 'ok') showToast(`Database compacted: ${formatSize(r.freed_bytes) || '0 B'} freed.`);
   else showToast(r?.error || 'Could not compact the database.', 'error');
   loadStorageUsage();

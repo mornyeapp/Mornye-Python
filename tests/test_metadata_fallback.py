@@ -60,6 +60,7 @@ SPOTIFY_WEB = _installed(
 APPLE_MUSIC = _installed(
     "apple-music", ["metadata_provider", "lyrics_provider"], ["music.apple.com"]
 )
+AMAZON = _installed("amazon", ["metadata_provider"], ["music.amazon.com"])
 
 ALBUM_RESPONSE = {
     "success": True,
@@ -258,12 +259,12 @@ def test_when_the_extension_fails_too_the_first_error_wins(native) -> None:
         _run(SPOTIFY_ALBUM, provider=provider)
 
 
-def test_services_without_a_stand_in_are_not_looked_up(native) -> None:
+def test_unhandled_services_keep_the_built_in_error(native) -> None:
     native["outcome"] = MornyeError(ErrorKind.NETWORK_ERROR, "deezer down")
     manager = _Manager(SPOTIFY_WEB)
     with pytest.raises(MornyeError, match="deezer down"):
         _run("https://www.deezer.com/album/1", manager=manager)
-    assert manager.listed == 0
+    assert manager.listed == 1
 
 
 def test_tidal_links_are_read_by_tidal_web_too(native) -> None:
@@ -284,6 +285,42 @@ def test_tidal_links_are_read_by_tidal_web_too(native) -> None:
     )
     assert track.id == "tidal_77646168"
     assert name == "Paris"
+
+
+@pytest.mark.parametrize(
+    ("kind", "url"),
+    [
+        ("artist", "https://music.amazon.com/artists/B07FQ38LM3"),
+        ("playlist", "https://music.amazon.com/playlists/B073PJ6QC4"),
+    ],
+)
+def test_extension_only_amazon_links_go_straight_to_their_handler(kind, url) -> None:
+    response = {
+        "success": True,
+        "type": kind,
+        "name": "Collection",
+    }
+    track = {"id": "B000000001", "name": "Song", "artists": "Artist"}
+    if kind == "artist":
+        response[kind] = {"name": "Collection", "top_tracks": [track]}
+    else:
+        response["tracks"] = [track]
+    provider = _Provider(response)
+
+    name, [track], _cover, _meta = asyncio.run(
+        get_url_with_fallback(
+            url,
+            lambda: pytest.fail("Amazon links must not use the Spotify client"),
+            manager=_Manager(AMAZON),
+            provider_factory=lambda _name: provider,
+        )
+    )
+
+    assert name == "Collection"
+    assert track.id == "B000000001"
+    assert track.extra_info["source_extension"] == "amazon"
+    assert provider.calls == [("handleUrl", (url,))]
+    assert provider.closed
 
 
 # ---------------------------------------------------------------------------
@@ -429,3 +466,55 @@ def test_a_metadata_extension_under_a_service_alias_is_not_used_to_download(
     monkeypatch.setattr(manager_module, "ExtensionManager", _DownloaderManager)
     assert len(downloader_module._build_providers_for_name("tidal", opts)) == 1
     assert built == ["tidal-web"]
+
+
+def test_an_artist_with_albums_only_is_read_album_by_album() -> None:
+    """Amazon's artist page lists albums and no tracks: opening an artist
+    from its home feed failed with "found no tracks behind this artist"."""
+    artist_url = "https://music.amazon.com/artists/B00RWOWEY2"
+    albums = {
+        "https://music.amazon.com/albums/A1": [
+            {"id": "t1", "name": "One", "artists": "X"}
+        ],
+        "https://music.amazon.com/albums/A2": [
+            {"id": "t2", "name": "Two", "artists": "X"},
+            {"id": "t1", "name": "One", "artists": "X"},
+        ],
+    }
+
+    class Provider:
+        def _call(self, method, url):
+            if url == artist_url:
+                return {
+                    "type": "artist",
+                    "artist": {
+                        "name": "X",
+                        "albums": [
+                            {
+                                "id": "A1",
+                                "album_url": "https://music.amazon.com/albums/A1",
+                            },
+                            {
+                                "id": "A2",
+                                "external_urls": "https://music.amazon.com/albums/A2",
+                            },
+                        ],
+                        "top_tracks": [],
+                    },
+                }
+            return {"type": "album", "album": {"name": url}, "tracks": albums[url]}
+
+        def close(self):
+            pass
+
+    name, tracks, _cover, meta = asyncio.run(
+        get_url_with_fallback(
+            artist_url,
+            lambda: pytest.fail("no built-in client for Amazon"),
+            manager=_Manager(AMAZON),
+            provider_factory=lambda _name: Provider(),
+        )
+    )
+    assert name == "X"
+    assert [t.id for t in tracks] == ["t1", "t2"]
+    assert meta == {"link_type": "artist"}

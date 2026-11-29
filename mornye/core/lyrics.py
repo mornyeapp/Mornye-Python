@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from .cross_loop_lock import CrossLoopLock
 from .env import env_value
 from .http import NetworkManager
+from .library_health import lyrics_fit_duration, zero_stamped
 from .lyrics_direct import fetch_genius_async, fetch_kugou_async, fetch_qq_async
 from .response_cache import get as get_cached_response
 from .response_cache import put as put_cached_response
@@ -1443,6 +1444,19 @@ async def fetch_lyrics_async(
                 continue
 
             lyrics_text = collapse_line_only_word_tags(lyrics.strip())
+            # Synced lyrics timed for another recording (a radio edit, a
+            # different song with the same title) or "synced" with every
+            # line at 00:00 are worse than the next provider's answer.
+            if duration_s and (
+                not lyrics_fit_duration(lyrics_text, duration_s, require_coverage=False)
+                or zero_stamped(lyrics_text)
+            ):
+                logger.debug(
+                    "[lyrics/%s] timed for another length than %ss: skipped",
+                    provider,
+                    duration_s,
+                )
+                continue
             if not apple_word_by_word or has_word_timing(lyrics_text):
                 return _finish(lyrics_text, provider)
             if fallback is None:

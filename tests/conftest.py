@@ -319,3 +319,12 @@ def _capable_terminal(monkeypatch):
     monkeypatch.setenv("TERM", "xterm-256color")
     monkeypatch.delenv("NO_COLOR", raising=False)
     monkeypatch.delenv("MORNYE_PLAIN_TUI", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _no_share_auto_mount(monkeypatch):
+    """A share that is not mounted is mounted by Mornye (core/share_mount.py),
+    which runs osascript or gio and reads the saved network destinations:
+    never from a test. tests/test_share_mount.py calls the real function
+    through the reference it took at import time."""
+    monkeypatch.setattr("mornye.core.share_mount.auto_mount", lambda *a, **k: False)

@@ -80,7 +80,7 @@
    apps; without a picture yet the row shows the kind's icon in its place. */
 #subscription-list.sort-list { display: flex; flex-direction: column; gap: 0; }
 .sub-row {
-  display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center;
+  display: grid; grid-template-columns: auto 64px minmax(0, 1fr) auto; align-items: center;
   gap: var(--space-4); padding: var(--space-3) var(--space-2);
   border-bottom: 1px solid var(--rule);
 }
@@ -120,15 +120,33 @@
   color: var(--error); font-size: var(--text-xs);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.sub-actions { display: flex; align-items: center; gap: var(--space-2); }
+.sub-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; }
+.sub-select { display: flex; align-items: center; padding: var(--space-1); cursor: pointer; }
+.sub-select input { width: 16px; height: 16px; margin: 0; cursor: pointer; }
+/* Title row of the list, with Select all and Download all (issue #303). */
+.sub-list-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-2);
+}
+.sub-bulk-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.sub-select-all {
+  display: flex; align-items: center; gap: var(--space-2);
+  font-size: var(--text-sm); color: var(--text-2); cursor: pointer;
+}
 #view-following .sub-actions select { width: 140px; height: 30px; padding: 0 8px; font-size: var(--text-sm); }
 .sub-btn { height: 30px; padding: 0 12px; font-size: var(--text-sm); white-space: nowrap; }
 .sub-unfollow:hover { color: var(--error); border-color: var(--error); }
 
+/* Mid widths: the four controls drop under the name before they squeeze it. */
+@media (max-width: 1100px) {
+  .sub-row { grid-template-columns: auto 64px minmax(0, 1fr); }
+  .sub-actions { grid-column: 2 / -1; justify-content: flex-start; }
+}
 @media (max-width: 860px) {
-  .sub-row { grid-template-columns: 56px minmax(0, 1fr); }
+  .sub-row { grid-template-columns: auto 56px minmax(0, 1fr); }
   .sub-art { width: 56px; height: 56px; }
   .sub-actions { grid-column: 1 / -1; flex-wrap: wrap; }
+  #view-following .sub-actions select { flex: 1 1 140px; }
 }
 
 /* New this week: one release per row, on rules like every other list. */

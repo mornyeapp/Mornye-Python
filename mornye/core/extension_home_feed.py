@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urljoin, urlparse
 
 from .extension_enrichment import _has_javascript, _installed_extensions, _provider
 
@@ -96,6 +96,12 @@ def _open_url(item: dict, manifest: dict, settings: dict) -> str:
     templates = caps.get("shareUrlTemplates") if isinstance(caps, dict) else None
     if item_id and isinstance(templates, dict) and isinstance(templates.get(kind), str):
         return templates[kind].replace("{id}", item_id)
+    if str(manifest.get("name") or "").lower() == "amazon":
+        uri = str(item.get("uri") or "").strip()
+        if uri and not urlparse(uri).scheme:
+            return urljoin("https://music.amazon.com/", uri)
+        if item_id and kind.lower() == "track":
+            return f"https://music.amazon.com/tracks/{quote(item_id, safe='')}"
     handler = manifest.get("urlHandler") or {}
     patterns = handler.get("patterns") if isinstance(handler, dict) else None
     fragment = next(

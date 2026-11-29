@@ -36,6 +36,28 @@ Open the **"Fix Local Files"** tab and follow the wizard:
 
 Files with confidence ≥ 90% are marked as "safe to auto-apply"; files below that threshold are flagged for manual review.
 
+#### What needs fixing
+
+How sure a match is says nothing about whether the file needs fixing at all. Each scanned file also lists what is wrong with it, read from its own tags with no network:
+
+| Flag | Meaning |
+| --- | --- |
+| No title / No artist / No album | The tag is empty, or a placeholder such as "Unknown Artist" or "Various" |
+| No cover | No embedded artwork |
+| No lyrics | No embedded lyrics |
+| Lyrics not synced | Plain text only, no timestamps |
+| Lyrics all at 00:00 | "Synced" lyrics whose every line is stamped 00:00 |
+| Lyrics timed for another length | The last line falls well past the end of the file, or stops before 40% of it — timed for a radio edit or another track |
+| Lyrics in another script | Mostly Chinese, Japanese, Korean, Cyrillic or Thai on a song whose tags are not (a common wrong match) |
+
+The **Needs fixing** filter shows only the files with at least one flag, whatever their match. The lyrics fetch applies the same timing checks: synced lyrics timed for another recording are turned down and the next lyrics provider is asked.
+
+#### Auto-fix
+
+With **Fix sure matches automatically** on, the files that have both a sure match ("Ready") and something to fix are retagged after every scan, without a click. "Check" matches are never touched — a live take or a remix matched to the studio version is exactly the mistake nobody would notice afterwards — and each file keeps a backup until its tags are written.
+
+**Check the download folder** (Never, every 6 hours, every day, every week) scans the download folder in the background on that schedule and does the same. A fixed file is remembered by its size and modification time and left alone until it changes again, so a track no service has lyrics for is not rewritten on every run.
+
 ### Using the Python API
 
 ```python

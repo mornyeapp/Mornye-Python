@@ -446,6 +446,12 @@ class MornyeAPI(
             self._start_subscription_scheduler()
         except Exception as e:
             self.log(f"Could not start the subscription scheduler: {e}", "warn")
+        try:
+            # Fix Local Files' scheduled check of the download folder
+            # (core/local_autofix.py); idle unless it is switched on.
+            self._start_local_autofix_scheduler()
+        except Exception as e:
+            self.log(f"Could not start the auto-fix scheduler: {e}", "warn")
         # Mornye Link (api_mixins/link.py): back on if it was left on.
         self._link_autostart()
         app_version = self.app_version
@@ -1387,13 +1393,19 @@ class MornyeAPI(
         return str(Path.home())
 
     def get_network_shares(self) -> dict:
-        """Network shares this machine has mounted, for the library pickers."""
-        from .core.network_paths import describe_shares
+        """Network shares for the library pickers: `shares`, the ones this
+        machine has mounted; `direct`, the saved SMB/WebDAV destinations
+        not mounted, which the Player mounts or reads directly
+        (core/share_mount.py, core/network_library.py)."""
+        from .core.network_library import saved_libraries
+        from .core.network_paths import current_mounts, describe_shares
 
         try:
-            return {"ok": True, "shares": describe_shares()}
+            mounts = current_mounts()
+            direct = [] if self.owner else saved_libraries(mounts)
+            return {"ok": True, "shares": describe_shares(mounts), "direct": direct}
         except Exception as e:
-            return {"ok": False, "shares": [], "error": str(e)}
+            return {"ok": False, "shares": [], "direct": [], "error": str(e)}
 
     def browse_folder(self, path: str | None = None) -> dict:
         """List subdirectories and files for a folder, matching the web-mode /api/browse-folder payload."""

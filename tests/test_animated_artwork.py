@@ -145,6 +145,35 @@ def test_conversion_writes_webp_atomically_and_does_not_overwrite(
     assert destination.read_bytes() == WEBP
 
 
+def test_conversion_explains_when_ffmpeg_lacks_animated_webp(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    destination = tmp_path / "album" / "cover.webp"
+    monkeypatch.setattr(
+        animated_artwork.shutil, "which", lambda _name: "/usr/bin/ffmpeg"
+    )
+
+    class Process:
+        returncode = 1
+
+        async def communicate(self) -> tuple[bytes, bytes]:
+            return b"", b"Unknown encoder 'libwebp_anim'\nError selecting an encoder"
+
+    async def fake_exec(*_args, **_kwargs):
+        return Process()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+
+    with pytest.raises(animated_artwork.AnimatedArtworkError, match="--enable-libwebp"):
+        asyncio.run(
+            animated_artwork.convert_stream_to_webp_async(STREAM_URL, destination)
+        )
+
+    assert not destination.exists()
+    assert not list(destination.parent.glob(".mornye-artwork-*"))
+
+
 def test_post_processing_saves_album_artwork_once(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

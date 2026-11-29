@@ -181,6 +181,11 @@ class LegacyDownloadAdapter(ProviderExecutor):
         scoped_options.services = [self._service_name(provider)]
         if self._quality is not None:
             scoped_options.quality, scoped_options.allow_fallback = self._quality
+            # Strict only because fallback walks the tiers (issue #300).
+            scoped_options.quality_tier_pass = bool(
+                getattr(self._options, "allow_fallback", True)
+                and not scoped_options.allow_fallback
+            )
         return MornyeDownloader(scoped_options)
 
     async def execute(self, provider: str, source: str) -> None:

@@ -123,7 +123,7 @@ mapping, ownership requirements, and container network configuration are in
 
 For CLI downloads the output folder is the second argument (`mornye URL /app/downloads`), and the variable is not involved.
 
-**Lyrics, Canvas, and animated artwork.** Lyrics are embedded in the audio file; `--save-lrc` additionally writes an `.lrc` next to each track, so it lands in the download volume with no extra setup. Canvas files and animated album artwork are also written alongside downloaded tracks (`cover.webp` for animated artwork), so they use the same download volume. A separate lyrics or Canvas folder (`--lrc-dir`, `--canvas-dir`, or the same settings in the GUI — see [Lyrics Files](configuration.md#lyrics-files-lrc)) takes a container path: mount a volume there.
+**Lyrics, Canvas, and animated artwork.** Lyrics are embedded in the audio file; `--save-lrc` additionally writes an `.lrc` next to each track, so it lands in the download volume with no extra setup. Canvas files and animated album artwork are also written alongside downloaded tracks (`cover.webp` for animated artwork), so they use the same download volume. A separate lyrics or Canvas folder (`--lrc-dir`, `--canvas-dir`, which `--web` also accepts, or `MORNYE_LRC_LIBRARY_DIR` / `MORNYE_CANVAS_LIBRARY_DIR` — see [Lyrics Files](configuration.md#lyrics-files-lrc)) takes a container path: mount a volume there.
 
 **Read-only root filesystem.** `read_only: true` works as long as the data and download directories are volumes and `/tmp` is writable:
 
@@ -188,6 +188,10 @@ Everything is optional except `MORNYE_REGISTRIES`. An empty value is the same as
 | `MORNYE_APPLE_MEDIA_USER_TOKEN` | none | Apple Music user token, for Apple metadata and lyrics |
 | `MORNYE_APPLE_STOREFRONT` | `us` | Apple Music storefront (country code) |
 | `MORNYE_APPLE_LYRICS_TRANSLATION`, `MORNYE_APPLE_LYRICS_PRONUNCIATION` | off | Also fetch translated / romanised Apple lyrics |
+| `MORNYE_SAVE_LRC` | off | `1` also writes each track's lyrics as an `.lrc` next to it (same as `--save-lrc`) |
+| `MORNYE_LRC_LIBRARY_DIR` | none | Also collects every lyric into this container path as `Artist - Title.lrc` (same as `--lrc-dir`) |
+| `MORNYE_SAVE_CANVAS` | off | `1` also saves each track's Spotify Canvas next to it (same as `--save-canvas`) |
+| `MORNYE_CANVAS_LIBRARY_DIR` | none | Also collects every Canvas into this container path (same as `--canvas-dir`) |
 | `MORNYE_LYRICS_JELLYFIN_COMPAT` | off | `1` keeps word-by-word lyrics readable in Jellyfin clients |
 | `MORNYE_ANIMATED_ARTWORKS_ENABLED` | off | `1` enables animated album artwork by default; the Metadata Enrichment setting can override it |
 | `MORNYE_ANIMATED_ARTWORKS_API_URL` | `https://artwork.m8tec.top` | API root for the [Apple Music Animated Artworks](https://github.com/m8tec/apple-music-animated-artworks) service; use your own instance URL to self-host |

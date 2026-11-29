@@ -199,11 +199,21 @@ class ExtensionUrlClient:
                 "cover_url": response.get("cover_url") or node.get("cover_url"),
             }
             items = response.get("tracks") or node.get("tracks") or []
+            if kind == "artist" and not items:
+                items = node.get("top_tracks") or response.get("top_tracks") or []
             tracks = [
                 t
                 for item in items
                 if (t := track_from_extension(item, self.service, collection))
             ]
+            if kind == "artist" and not tracks:
+                # Amazon's artist page lists albums only, no tracks: opening
+                # an artist from its home feed always failed. Each album is
+                # read like a pasted album link, as a Spotify artist link
+                # gives its whole discography.
+                tracks = await self._artist_album_tracks_async(
+                    node.get("albums") or response.get("albums") or []
+                )
             name = _text(collection["name"])
             cover = _first_image(collection)
 
@@ -222,6 +232,44 @@ class ExtensionUrlClient:
                 "source_extension": self.ext_name,
             }
         return name, tracks, cover, {"link_type": kind or "track"}
+
+    #: Albums of one artist read at once, and the most read at all.
+    ARTIST_ALBUM_CONCURRENCY = 4
+    ARTIST_ALBUM_LIMIT = 60
+
+    async def _artist_album_tracks_async(self, albums: list) -> list:
+        urls: list[str] = []
+        for album in albums if isinstance(albums, list) else []:
+            if not isinstance(album, dict):
+                continue
+            url = _external_url(
+                album.get("album_url") or album.get("external_urls") or album.get("url")
+            )
+            if url.startswith(("http://", "https://")) and url not in urls:
+                urls.append(url)
+        semaphore = asyncio.Semaphore(self.ARTIST_ALBUM_CONCURRENCY)
+
+        async def read(url: str) -> list:
+            async with semaphore:
+                try:
+                    _name, tracks, _cover, _meta = await self.get_url_async(url)
+                    return tracks
+                except Exception as exc:
+                    logger.debug("[metadata] %s: album %s: %s", self.ext_name, url, exc)
+                    return []
+
+        groups = await asyncio.gather(
+            *(read(u) for u in urls[: self.ARTIST_ALBUM_LIMIT])
+        )
+        seen: set[str] = set()
+        tracks: list = []
+        for group in groups:
+            for track in group:
+                if track.id in seen:
+                    continue
+                seen.add(track.id)
+                tracks.append(track)
+        return tracks
 
 
 class MergedSpotifySearch:
@@ -338,23 +386,35 @@ async def get_url_with_fallback(
     """The most complete answer for `url` from the built-in client and the
     JS extension that reads the same catalogue.
 
-    Both are asked at once and their answers merged field by field (see
-    core/metadata_merge.py): the built-in answer is the base — its ids,
-    order and values stay — and the extension fills every gap and improves
-    what it knows better. When one of them fails or finds nothing, the
-    other's answer is used alone. With ``MORNYE_METADATA_MERGE=0`` the
-    extension is only asked when the built-in client fails.
+    For Spotify, Apple Music and Tidal, both built-in and extension clients
+    are asked and their answers merged field by field (see
+    core/metadata_merge.py). A URL that only an extension claims is sent
+    directly to that extension.
 
     `client_factory` rather than a client: building the Spotify client is
     itself a network round trip (a session, a token), and that is exactly
     where a change on Spotify's side shows up first.
 
-    A malformed link is never answered by the extension — no other reader
-    will make sense of it. When both fail, the built-in client's own error
-    is what the caller sees.
+    For native services, an INVALID_URL from the built-in client remains
+    authoritative. An extension-only URL is routed only when an installed
+    metadata extension claims it.
     """
     service = native_service_for(url)
-    if service is None or not _merge_enabled():
+    if service is None:
+        ext_name = fallback_extension_for(url, manager)
+        if ext_name:
+            return await ExtensionUrlClient(
+                ext_name, ext_name, provider_factory=provider_factory
+            ).get_url_async(url, **kwargs)
+        return await _fallback_only(
+            url,
+            client_factory,
+            manager=manager,
+            provider_factory=provider_factory,
+            **kwargs,
+        )
+
+    if not _merge_enabled():
         return await _fallback_only(
             url,
             client_factory,

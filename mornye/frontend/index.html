@@ -84,11 +84,11 @@
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5L12 3l9 6.5V21H15v-5h-6v5H3z"/></svg>
       <span class="nav-label">Home</span>
     </button>
-    <button class="nav-btn" id="nav-explore" data-onclick="switchView('explore'); loadExploreData();" title="Explore" data-label="Explore">
+    <button class="nav-btn" id="nav-explore" data-onclick="switchView('explore')" title="Explore" data-label="Explore">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
       <span class="nav-label">Explore</span>
     </button>
-    <button class="nav-btn" id="nav-following" data-onclick="switchView('following'); loadSubscriptions();" title="Following" data-label="Following">
+    <button class="nav-btn" id="nav-following" data-onclick="switchView('following')" title="Following" data-label="Following">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
       <span class="nav-label">Following</span>
     </button>
@@ -140,7 +140,7 @@
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
       <span class="nav-label">Fix Local Files</span>
     </button>
-    <button class="nav-btn" id="nav-stats" data-onclick="switchView('stats'); loadStats();" title="Your library in numbers" data-label="Stats">
+    <button class="nav-btn" id="nav-stats" data-onclick="switchView('stats')" title="Your library in numbers" data-label="Stats">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
       <span class="nav-label">Stats</span>
     </button>
@@ -499,11 +499,11 @@
         <div class="s-section player-source" id="player-source">
           <div class="psrc-head">
             <label class="player-folder-label" for="player-path-input">Music folders</label>
-            <span class="psrc-hint">Every folder is scanned into one library. A network share works too once it is mounted — type <code>smb://nas/Music</code> or pick it below.</span>
+            <span class="psrc-hint">Every folder is scanned into one library. A network share works too — type <code>smb://nas/Music</code> or a WebDAV URL, or pick it below. Saved in Settings ▸ Network destinations, it opens without Finder: Mornye mounts it, or reads it directly.</span>
           </div>
           <ul id="player-folder-list" class="psrc-list" aria-label="Folders in the library"></ul>
           <div class="s-row u-items-center u-gap-8">
-            <input type="text" id="player-path-input" class="full" placeholder="Add a folder: /Users/you/Music or smb://nas/Music"
+            <input type="text" id="player-path-input" class="full" placeholder="Add a folder: /Users/you/Music, smb://nas/Music or https://nas/dav/Music"
                    data-onkeydown="if(event.key==='Enter') addPlayerFolderFromInput()">
             <button class="act-btn secondary" type="button" data-onclick="openPlayerFolderBrowser()">Choose folder</button>
             <button class="act-btn secondary" type="button" data-onclick="addPlayerFolderFromInput()">Add</button>
@@ -656,6 +656,23 @@
               Mornye scans the files, finds the right metadata and lets you compare before anything is written.
             </p>
           </details>
+        </div>
+
+        <!-- Auto-fix (core/local_autofix.py): sure matches only. -->
+        <div class="s-section local-autofix" id="local-autofix">
+          <div class="s-row">
+            <span class="s-label">Fix sure matches automatically<small>After a scan, files with a sure match (Ready) that need fixing are retagged on their own. Check matches are never touched, and each file keeps a backup until its tags are written.</small></span>
+            <label class="toggle"><input type="checkbox" id="local-autofix-enabled" aria-label="Fix sure matches automatically" data-onchange="saveLocalAutofix()"><span class="toggle-sl"></span></label>
+          </div>
+          <div class="s-row" id="local-autofix-schedule-row">
+            <span class="s-label">Check the download folder<small id="local-autofix-folder">Scans it in the background and fixes the sure matches it finds.</small></span>
+            <select id="local-autofix-interval" class="u-maxw-170" aria-label="How often to check the download folder" data-onchange="saveLocalAutofix()">
+              <option value="0">Never</option>
+              <option value="6">Every 6 hours</option>
+              <option value="24">Every day</option>
+              <option value="168">Every week</option>
+            </select>
+          </div>
         </div>
 
         <div class="scan-bar hidden" id="local-scan">
@@ -840,7 +857,20 @@
         </div>
 
         <div class="s-section m-followed">
-          <div class="s-title">Followed artists &amp; playlists</div>
+          <div class="sub-list-head">
+            <div class="s-title u-m-0">Followed artists &amp; playlists</div>
+            <div class="sub-bulk-actions">
+              <label class="sub-select-all">
+                <input type="checkbox" id="subscription-select-all" data-onchange="selectAllSubscriptions(this.checked)">
+                Select all
+              </label>
+              <button class="act-btn primary sub-btn" type="button" id="subscription-redownload-btn"
+                      data-onclick="redownloadSubscriptions()"
+                      title="Download the whole catalogue of the selected artists and playlists, not only what is new. Tracks already in your library are skipped.">
+                Download all
+              </button>
+            </div>
+          </div>
           <div id="subscription-list" class="sort-list u-mt-4">
             <div class="s-label u-fs-11_5">Loading…</div>
           </div>

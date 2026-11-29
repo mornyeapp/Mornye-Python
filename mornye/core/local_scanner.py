@@ -21,7 +21,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .tagger import SUPPORTED_SUFFIXES, EmbeddedTags, read_embedded_tags
@@ -92,6 +92,9 @@ class LocalFileInfo:
     guessed_artist: str = ""
     has_tags: bool = False
     error: str = ""
+    #: What needs fixing in the file as it is (core/library_health.py):
+    #: missing tags or cover, missing or badly synced lyrics.
+    issues: list[str] = field(default_factory=list)
 
     @property
     def search_title(self) -> str:
@@ -217,6 +220,7 @@ def scan_file(path: str | Path) -> LocalFileInfo:
         info.error = f"Unsupported format: {suffix}"
         return info
 
+    embedded = None
     try:
         embedded = read_embedded_tags(p)
         _apply_embedded_tags(embedded, info)
@@ -225,6 +229,17 @@ def scan_file(path: str | Path) -> LocalFileInfo:
         info.error = f"Could not read tags: {exc}"
 
     info.old_duration_ms = _read_duration_ms(p)
+    if not info.error:
+        from .library_health import file_issues
+
+        info.issues = file_issues(
+            title=info.old_title,
+            artist=info.old_artist,
+            album=info.old_album,
+            has_cover=bool(info.old_cover_base64),
+            lyrics=getattr(embedded, "lyrics", None),
+            duration_ms=info.old_duration_ms,
+        )
 
     if not info.has_tags:
         artist, title = _guess_from_filename(p)

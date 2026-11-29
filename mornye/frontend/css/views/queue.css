@@ -446,3 +446,9 @@
 .queue-item:has(.qi-pill.waiting) .qi-bottom,
 .queue-item:has(.qi-pill.error) .qi-bottom,
 .queue-item:has(.qi-pill.skipped) .qi-bottom { display: none !important; }
+
+/* "Show more" under a long queue (app.js QUEUE_RENDER_STEP, issue #302). */
+.queue-show-more {
+  display: block; margin: var(--space-3) auto var(--space-4);
+  max-width: 100%; white-space: normal; text-align: center;
+}

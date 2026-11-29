@@ -171,6 +171,7 @@ def test_mp3_comment_always_uses_track_spotify_url(mp3: Path, is_album: bool) ->
         if frame.desc == "DESCRIPTION"
     ]
     assert descriptions == [
+        "https://open.spotify.com/track/track-id\n"
         "Downloaded from: https://github.com/mornyeapp/Mornye-Python"
     ]
 
