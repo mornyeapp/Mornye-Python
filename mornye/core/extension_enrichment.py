@@ -45,7 +45,7 @@ from typing import Any
 
 from .extension_metadata import _int, _text
 from .isrc_utils import normalize_isrc
-from .metadata_enrichment import (
+from .enrichment_model import (
     EnrichedMetadata,
     _apply_credits,
     _other_recording,
