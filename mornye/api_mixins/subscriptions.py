@@ -220,6 +220,69 @@ class SubscriptionsMixin:
         ).start()
         return {"status": "started"}
 
+    def redownload_subscriptions(
+        self, subscription_ids: list | None = None, config: dict | None = None
+    ) -> dict:
+        """Queues the whole catalogue of the chosen subscriptions (issue #303).
+
+        "Check & download" fetches only what is new since the last check, so
+        an artist followed before Mornye had seen its back catalogue never
+        had most of its tracks downloaded. This forgets what each chosen
+        subscription has seen and downloads everything it lists. Tracks that
+        are already in the library are skipped by the downloader, as on any
+        re-run, so pressing it twice costs lookups, not transfers.
+
+        `subscription_ids` empty or None means every enabled subscription.
+        """
+        from ..core.subscriptions import list_all
+
+        owner = self._subscription_owner()
+        wanted = {str(i) for i in (subscription_ids or []) if str(i).strip()}
+        subs = [
+            sub
+            for sub in list_all(owner=owner, enabled_only=not wanted)
+            if not wanted or sub.id in wanted
+        ]
+        if not subs:
+            return {"ok": False, "error": "Nothing selected to download."}
+        threading.Thread(
+            target=self._redownload_subscriptions_thread,
+            args=(subs, config),
+            daemon=True,
+        ).start()
+        return {"ok": True, "status": "started", "count": len(subs)}
+
+    def _redownload_subscriptions_thread(self, subs, config: dict | None) -> None:
+        from ..core.subscriptions import (
+            check_async,
+            forget_seen,
+            update_download_config,
+        )
+
+        owner = self._subscription_owner()
+        results = []
+        try:
+            if config:
+                update_download_config(owner, config)
+            for sub in subs:
+                forget_seen(sub.id)
+                results.append(run_sync(check_async(sub, backfill=True)))
+        except Exception as e:
+            self.log(f"Download of followed catalogues failed: {e}", "error")
+            self._push("subscriptionsChecked", {"error": str(e)})
+            return
+        total = sum(len(r.new) for r in results)
+        self.log(
+            f"Queueing the full catalogue of {len(results)} subscription(s): "
+            f"{total} item(s).",
+            "info",
+        )
+        self._push(
+            "subscriptionsChecked",
+            {"results": [r.to_dict() for r in results], "new": total},
+        )
+        self._download_subscription_results(results, config)
+
     def _check_subscriptions_thread(
         self, download: bool, config: dict | None = None
     ) -> None:

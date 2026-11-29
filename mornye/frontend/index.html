@@ -840,7 +840,20 @@
         </div>
 
         <div class="s-section m-followed">
-          <div class="s-title">Followed artists &amp; playlists</div>
+          <div class="sub-list-head">
+            <div class="s-title u-m-0">Followed artists &amp; playlists</div>
+            <div class="sub-bulk-actions">
+              <label class="sub-select-all">
+                <input type="checkbox" id="subscription-select-all" data-onchange="selectAllSubscriptions(this.checked)">
+                Select all
+              </label>
+              <button class="act-btn primary sub-btn" type="button" id="subscription-redownload-btn"
+                      data-onclick="redownloadSubscriptions()"
+                      title="Download the whole catalogue of the selected artists and playlists, not only what is new. Tracks already in your library are skipped.">
+                Download all
+              </button>
+            </div>
+          </div>
           <div id="subscription-list" class="sort-list u-mt-4">
             <div class="s-label u-fs-11_5">Loading…</div>
           </div>

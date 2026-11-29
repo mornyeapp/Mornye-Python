@@ -16483,6 +16483,7 @@ async function loadSubscriptions() {
     renderSubscriptions(await window.pywebview.api.get_subscriptions());
   } catch (e) {
     list.innerHTML = '<div class="s-label u-fs-11_5 u-c-red">Unable to load subscriptions.</div>';
+    syncSubscriptionSelection();
   }
 }
 
@@ -16492,6 +16493,7 @@ function renderSubscriptions(subs) {
 
   if (subs?.error) {
     list.innerHTML = '<div class="s-label u-fs-11_5 u-c-red">Failed to load: ' + regEscapeHtml(subs.error) + '</div>';
+    syncSubscriptionSelection();
     return;
   }
   if (!subs || !subs.length) {
@@ -16500,12 +16502,94 @@ function renderSubscriptions(subs) {
       'Not following anything yet',
       'Paste an artist or playlist link above to be told — or have it downloaded — when something new appears.',
     );
+    syncSubscriptionSelection();
     return;
   }
 
   list.innerHTML = subs.map(subRowHtml).join('');
   subWireImages(list);
   subFillMissingDetails(subs);
+  syncSubscriptionSelection();
+}
+
+// ── Multi-select and "Download all" (issue #303) ───────────────────────
+// Ids survive a re-render (loadSubscriptions redraws every row after each
+// change), so a selection is not lost when one row is paused.
+const selectedSubscriptions = new Set();
+
+function toggleSubscriptionSelected(id, on) {
+  if (on) selectedSubscriptions.add(id); else selectedSubscriptions.delete(id);
+  syncSubscriptionSelection();
+}
+
+function selectAllSubscriptions(on) {
+  document.querySelectorAll('#subscription-list .sub-select input').forEach(box => {
+    box.checked = !!on;
+    const id = box.closest('.sub-row')?.dataset.subId;
+    if (id) (on ? selectedSubscriptions.add(id) : selectedSubscriptions.delete(id));
+  });
+  syncSubscriptionSelection();
+}
+
+// Pure, for tests: the label of the bulk button for `selected` of `total`.
+function subscriptionDownloadLabel(selected, total) {
+  if (!total) return 'Download all';
+  if (!selected || selected >= total) return 'Download all';
+  return `Download ${selected} selected`;
+}
+
+function syncSubscriptionSelection() {
+  const rows = [...document.querySelectorAll('#subscription-list .sub-row')];
+  const live = new Set(rows.map(r => r.dataset.subId));
+  for (const id of [...selectedSubscriptions]) if (!live.has(id)) selectedSubscriptions.delete(id);
+  rows.forEach(row => {
+    const box = row.querySelector('.sub-select input');
+    if (box) box.checked = selectedSubscriptions.has(row.dataset.subId);
+  });
+  const all = $('subscription-select-all');
+  if (all) {
+    all.checked = rows.length > 0 && selectedSubscriptions.size === rows.length;
+    all.indeterminate = selectedSubscriptions.size > 0 && selectedSubscriptions.size < rows.length;
+    all.disabled = !rows.length;
+  }
+  const btn = $('subscription-redownload-btn');
+  if (btn) {
+    btn.textContent = subscriptionDownloadLabel(selectedSubscriptions.size, rows.length);
+    btn.disabled = !rows.length;
+  }
+}
+
+async function redownloadSubscriptions() {
+  const api = window.pywebview?.api;
+  if (!api?.redownload_subscriptions) {
+    showToast('Downloading followed catalogues is unavailable in this build.', 'error');
+    return;
+  }
+  const ids = [...selectedSubscriptions];
+  const what = ids.length
+    ? `the ${ids.length} selected artist${ids.length === 1 ? '' : 's'} and playlist${ids.length === 1 ? '' : 's'}`
+    : 'every artist and playlist you follow';
+  if (!(await askConfirm(
+    `Download the whole catalogue of ${what}? Tracks already in your library are skipped. This can queue a lot of downloads.`,
+    { title: 'Download all', ok: 'Download all' },
+  ))) return;
+  const results = $('subscription-results');
+  if (results) {
+    results.innerHTML = '<div class="s-label u-fs-11_5">Listing the full catalogues…</div>';
+    $('subscription-results-section').style.display = '';
+  }
+  try {
+    const res = await api.redownload_subscriptions(ids, buildConfig());
+    if (res && res.ok === false) {
+      showToast(res.error || 'Could not start the download.', 'error');
+      if (results) results.innerHTML = '';
+      return;
+    }
+    showToast(`Queueing the full catalogue of ${res?.count || ids.length || 'all'} subscription(s)…`);
+  } catch (e) {
+    showToast('Could not start the download.', 'error');
+    if (results) results.innerHTML = '<div class="s-label u-fs-11_5 u-c-red">Could not start the download.</div>';
+  }
 }
 
 // A picture that no longer loads (an expired CDN link) shows the kind's
@@ -16564,7 +16648,11 @@ function subRowHtml(s) {
     ? `<div class="sub-error" title="${regEscapeHtml(s.last_error)}">Last check failed: ${regEscapeHtml(s.last_error)}</div>`
     : '';
   return `
-    <div class="sub-row${s.enabled ? '' : ' is-paused'}" data-sub-id="${id}">
+    <div class="sub-row ${s.enabled ? '' : 'is-paused'}" data-sub-id="${id}">
+      <label class="sub-select" title="Select ${name}">
+        <input type="checkbox" aria-label="Select ${name}"
+               data-onchange="toggleSubscriptionSelected('${id}', this.checked)">
+      </label>
       <a class="sub-art ${isPlaylist ? 'is-playlist' : 'is-artist'}${s.image_url ? '' : ' is-empty'}"
          href="${regEscapeHtml(s.url)}" target="_blank" rel="noopener" title="Open on Spotify">${art}</a>
       <div class="sub-main">

@@ -263,6 +263,7 @@ ALLOWED_METHODS: set[str] = {
     "reset_subscription",
     "refresh_subscription_details",
     "check_subscriptions",
+    "redownload_subscriptions",
     # Extension health (read-only, plus a counter reset), and each
     # extension's own manifest `serviceHealth` checks (read-only GETs to the
     # URLs the installed manifests declare).
