@@ -446,6 +446,12 @@ class MornyeAPI(
             self._start_subscription_scheduler()
         except Exception as e:
             self.log(f"Could not start the subscription scheduler: {e}", "warn")
+        try:
+            # Fix Local Files' scheduled check of the download folder
+            # (core/local_autofix.py); idle unless it is switched on.
+            self._start_local_autofix_scheduler()
+        except Exception as e:
+            self.log(f"Could not start the auto-fix scheduler: {e}", "warn")
         # Mornye Link (api_mixins/link.py): back on if it was left on.
         self._link_autostart()
         app_version = self.app_version

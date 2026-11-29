@@ -182,7 +182,7 @@
     'get_subscriptions', 'add_subscription', 'remove_subscription',
     'set_subscription_enabled', 'set_subscription_interval',
     'reset_subscription', 'refresh_subscription_details', 'check_subscriptions',
-    'redownload_subscriptions',
+    'redownload_subscriptions', 'get_local_autofix', 'set_local_autofix',
     'get_extension_health', 'reset_extension_health', 'check_extension_health',
     'get_signed_sessions', 'clear_signed_session', 'prune_signed_sessions',
     'get_stats',

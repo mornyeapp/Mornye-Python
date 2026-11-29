@@ -214,3 +214,7 @@
   #view-local .local-drop-zone { flex-direction: column; align-items: stretch; }
   .local-drop-icon { display: none; }
 }
+
+/* Auto-fix: the schedule reads as off while auto-fix is. */
+.local-autofix .s-row { gap: var(--space-4); }
+.local-autofix #local-autofix-schedule-row.is-off .s-label { opacity: .55; }

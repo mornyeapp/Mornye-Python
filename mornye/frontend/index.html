@@ -658,6 +658,23 @@
           </details>
         </div>
 
+        <!-- Auto-fix (core/local_autofix.py): sure matches only. -->
+        <div class="s-section local-autofix" id="local-autofix">
+          <div class="s-row">
+            <span class="s-label">Fix sure matches automatically<small>After a scan, files with a sure match (Ready) that need fixing are retagged on their own. Check matches are never touched, and each file keeps a backup until its tags are written.</small></span>
+            <label class="toggle"><input type="checkbox" id="local-autofix-enabled" aria-label="Fix sure matches automatically" data-onchange="saveLocalAutofix()"><span class="toggle-sl"></span></label>
+          </div>
+          <div class="s-row" id="local-autofix-schedule-row">
+            <span class="s-label">Check the download folder<small id="local-autofix-folder">Scans it in the background and fixes the sure matches it finds.</small></span>
+            <select id="local-autofix-interval" class="u-maxw-170" aria-label="How often to check the download folder" data-onchange="saveLocalAutofix()">
+              <option value="0">Never</option>
+              <option value="6">Every 6 hours</option>
+              <option value="24">Every day</option>
+              <option value="168">Every week</option>
+            </select>
+          </div>
+        </div>
+
         <div class="scan-bar hidden" id="local-scan">
           <div class="scan-bar-track" id="local-scan-track" role="progressbar" aria-label="Scan of the folder"
                aria-valuemin="0" aria-valuemax="100"><span class="scan-bar-fill"></span></div>

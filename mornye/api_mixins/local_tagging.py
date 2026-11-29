@@ -25,6 +25,7 @@ class LocalTaggingMixin:
     if TYPE_CHECKING:
         download_dir: str
         load_settings: Any
+        _update_settings: Any
         log: Any
         _push: Any
     # ── Local Auto-Tagger (Phase 5: GUI/Web) ────────────────────────────────
@@ -168,9 +169,12 @@ class LocalTaggingMixin:
 
             done = [0]
             progress("reading", 0, len(todo), force=True)
+            #: Every result of this scan, for auto-fix at the end.
+            results = list(shown)
 
             def on_batch(entries) -> None:
                 payload = [self._serialize_scan_entry(e) for e in entries]
+                results.extend(payload)
                 cache.store(
                     (row["file_path"], *stats[row["file_path"]], row)
                     for row in payload
@@ -201,6 +205,7 @@ class LocalTaggingMixin:
                     "removed": gone,
                 },
             )
+            self._autofix_after_scan(results)
         except _ScanCancelled:
             pass  # cancel_local_scan has told the page; what was done is stored
         except Exception as e:
@@ -288,7 +293,9 @@ class LocalTaggingMixin:
         ).start()
         return {"status": "started", "scan": scan_id}
 
-    def _apply_local_tags_thread(self, items) -> None:
+    def _apply_local_tags_thread(self, items, remember: bool = False) -> None:
+        """Retags `items`. `remember` (auto-fix) records each file fixed, so
+        a scheduled run leaves it alone until it changes (core/local_autofix)."""
         try:
             from pathlib import Path
 
@@ -357,6 +364,10 @@ class LocalTaggingMixin:
                             "error": result.error,
                         },
                     )
+                    if remember and result.success:
+                        from ..core.local_autofix import mark_fixed
+
+                        mark_fixed(result.file_path)
                 except Exception as e:
                     results.append(
                         {"file_path": file_path, "success": False, "error": str(e)},
@@ -371,6 +382,144 @@ class LocalTaggingMixin:
         except Exception as e:
             self.log(f"[local-tagger] apply failed: {e}", "error")
             self._push("app_local_apply_error", str(e))
+
+    # ── Auto-fix (core/local_autofix.py) ─────────────────────────────────
+
+    def get_local_autofix(self) -> dict:
+        from ..core import local_autofix as af
+
+        settings = self.load_settings()
+        return {
+            "status": "ok",
+            "enabled": bool(settings.get(af.ENABLED_KEY)),
+            "interval_hours": af.interval_hours(settings),
+            "intervals": list(af.INTERVALS_HOURS),
+            "last_run": float(settings.get(af.LAST_RUN_KEY) or 0),
+            "folder": self.download_dir,
+        }
+
+    def set_local_autofix(self, enabled: bool, interval_hours: int = 0) -> dict:
+        """Turns auto-fix on or off, and the scheduled check of the download
+        folder (0 = never). The schedule only runs with auto-fix on."""
+        from ..core import local_autofix as af
+
+        try:
+            hours = int(interval_hours or 0)
+        except (TypeError, ValueError):
+            hours = 0
+        if hours not in af.INTERVALS_HOURS:
+            return {"status": "error", "error": "Unknown interval."}
+        self._update_settings({af.ENABLED_KEY: bool(enabled), af.INTERVAL_KEY: hours})
+        return self.get_local_autofix()
+
+    def _autofix_after_scan(self, results: list) -> int:
+        """Starts retagging the sure matches that need it, when auto-fix is
+        on. Returns how many were queued."""
+        from ..core import local_autofix as af
+
+        if not self.load_settings().get(af.ENABLED_KEY):
+            return 0
+        items = af.pick(results)
+        if not items:
+            return 0
+        self.log(
+            f"[local-tagger] Auto-fix: retagging {len(items)} sure match(es).",
+            "info",
+        )
+        self._push("app_local_autofix_started", {"count": len(items)})
+        threading.Thread(
+            target=self._apply_local_tags_thread,
+            args=(items,),
+            kwargs={"remember": True},
+            daemon=True,
+        ).start()
+        return len(items)
+
+    def _autofix_scheduled_run(self) -> int:
+        """The scheduled check: scans the download folder without a page
+        (results are stored for the next visit) and fixes the sure matches.
+        Returns how many files were retagged."""
+        from ..core import db
+        from ..core import local_autofix as af
+        from ..core import local_scan_cache as cache
+        from ..core.local_processor import scan_and_match_files_async
+        from ..core.local_scanner import list_audio_files
+
+        path = self.download_dir
+        self._update_settings({af.LAST_RUN_KEY: time.time()})
+        try:
+            now = time.time()
+            stored = cache.stored(path)
+            results = [
+                s.entry for s in stored.values() if now - s.scanned_at < cache.MAX_AGE_S
+            ]
+            files = list_audio_files(path)
+            todo: list[str] = []
+            stats: dict[str, tuple[int, int]] = {}
+            for f in files:
+                try:
+                    st = f.stat()
+                except OSError:
+                    continue
+                known = stored.get(str(f))
+                if known is not None and known.matches(st.st_mtime_ns, st.st_size, now):
+                    continue
+                todo.append(str(f))
+                stats[str(f)] = (st.st_mtime_ns, st.st_size)
+            fresh = {p for p in todo}
+            results = [r for r in results if r.get("file_path") not in fresh]
+
+            def on_batch(entries) -> None:
+                payload = [self._serialize_scan_entry(e) for e in entries]
+                cache.store(
+                    (row["file_path"], *stats[row["file_path"]], row)
+                    for row in payload
+                    if row["file_path"] in stats
+                )
+                results.extend(payload)
+
+            if todo:
+                run_sync(
+                    scan_and_match_files_async(
+                        todo, on_batch=on_batch, acoustid_key=self._acoustid_key()
+                    )
+                )
+            items = af.pick(results)
+            if items:
+                self.log(
+                    f"[local-tagger] Scheduled check: retagging {len(items)} "
+                    "sure match(es) in the download folder.",
+                    "info",
+                )
+                self._apply_local_tags_thread(items, remember=True)
+            return len(items)
+        except Exception as e:
+            self.log(f"[local-tagger] Scheduled check failed: {e}", "warn")
+            return 0
+        finally:
+            db.close_thread_connection()
+
+    def _start_local_autofix_scheduler(self, poll_seconds: float = 600.0):
+        """Runs the scheduled check when it is due; once per instance."""
+        existing = getattr(self, "_local_autofix_stop", None)
+        if existing is not None:
+            return existing
+        from ..core import local_autofix as af
+
+        stop = threading.Event()
+
+        def loop() -> None:
+            while not stop.wait(poll_seconds):
+                try:
+                    settings = self.load_settings()
+                    if settings.get(af.ENABLED_KEY) and af.due(settings):
+                        self._autofix_scheduled_run()
+                except Exception:
+                    pass  # never end the thread: nothing would restart it
+
+        threading.Thread(target=loop, name="local-autofix", daemon=True).start()
+        self._local_autofix_stop = stop
+        return stop
 
     def apply_local_tags(self, items: list) -> dict:
         """Phase 5, Task 5: applies the chosen match for each item in

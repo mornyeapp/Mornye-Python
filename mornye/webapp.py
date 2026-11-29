@@ -264,6 +264,8 @@ ALLOWED_METHODS: set[str] = {
     "refresh_subscription_details",
     "check_subscriptions",
     "redownload_subscriptions",
+    "get_local_autofix",
+    "set_local_autofix",
     # Extension health (read-only, plus a counter reset), and each
     # extension's own manifest `serviceHealth` checks (read-only GETs to the
     # URLs the installed manifests declare).
@@ -1699,11 +1701,17 @@ def create_app(token: str | None = None, multiuser: bool = False) -> FastAPI:
         scheduler = api._start_subscription_scheduler(
             (lambda owner: registry.get(owner or None)) if multiuser else None
         )
+        # Fix Local Files' scheduled check of the download folder. One folder
+        # per instance: multi-user accounts each have their own, so there it
+        # runs only from a scan the account starts itself.
+        autofix_stop = None if multiuser else api._start_local_autofix_scheduler()
         yield
         # Everything else here is process-lifetime state (threads, in-memory
         # sessions/queue) that dies with the process anyway; the scheduler is
         # stopped so an app torn down in-process stops checking.
         await run_in_threadpool(scheduler.stop)
+        if autofix_stop is not None:
+            autofix_stop.set()
 
     app = FastAPI(title="Mornye Web", lifespan=_lifespan)
     app.state.shared_api = app_state_api

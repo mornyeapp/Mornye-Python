@@ -189,7 +189,7 @@ function switchView(name) {
   document.querySelectorAll('.nav-btn[id^="nav-"]').forEach(b => b.classList.remove('active'));
   $('view-' + name)?.classList.add('active');
   $('nav-' + name)?.classList.add('active');
-  if (name === 'local') loadNetworkShares();
+  if (name === 'local') { loadNetworkShares(); loadLocalAutofix(); }
   if (name === 'queue') { loadStaged(); window.dismissDownloadToast?.(); }
   if (name === 'history') loadHistory();
   if (name === 'settings' && $('tc-general')?.classList.contains('active')) loadStorageUsage();
@@ -16415,6 +16415,52 @@ window.app_local_apply_progress = function(payload) {
         const name = last.file_path.split(/[\\/]/).pop();
         toastMgr.error(`Failed to tag ${name}: ${last.error}`);
     }
+};
+
+// ── Auto-fix (core/local_autofix.py) ─────────────────────────────────────
+function localAutofixFolderText(state) {
+  const last = Number(state?.last_run) || 0;
+  const folder = state?.folder ? `${state.folder}. ` : '';
+  return last
+    ? `${folder}Last checked ${new Date(last * 1000).toLocaleString()}.`
+    : `${folder}Scans it in the background and fixes the sure matches it finds.`;
+}
+
+function paintLocalAutofix(state) {
+  const box = $('local-autofix-enabled');
+  const interval = $('local-autofix-interval');
+  if (!box || !interval || !state || state.status !== 'ok') return;
+  box.checked = !!state.enabled;
+  interval.value = String(state.interval_hours || 0);
+  interval.disabled = !state.enabled;
+  $('local-autofix-schedule-row')?.classList.toggle('is-off', !state.enabled);
+  const folder = $('local-autofix-folder');
+  if (folder) folder.textContent = localAutofixFolderText(state);
+}
+
+async function loadLocalAutofix() {
+  const api = window.pywebview?.api;
+  if (!api?.get_local_autofix) { $('local-autofix')?.classList.add('hidden'); return; }
+  paintLocalAutofix(await apiSafe(api.get_local_autofix()));
+}
+
+async function saveLocalAutofix() {
+  const api = window.pywebview?.api;
+  if (!api?.set_local_autofix) return;
+  const enabled = !!$('local-autofix-enabled')?.checked;
+  const hours = Number($('local-autofix-interval')?.value) || 0;
+  const res = await apiSafe(api.set_local_autofix(enabled, hours));
+  if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Could not save auto-fix.'); loadLocalAutofix(); return; }
+  paintLocalAutofix(res);
+}
+
+// A scan finished with auto-fix on: its sure matches are being retagged, and
+// the usual apply events (below) report the progress.
+window.app_local_autofix_started = function(payload) {
+  const n = Number(payload?.count) || 0;
+  if (!n) return;
+  toastMgr.info(`Auto-fix: retagging ${n} sure match${n === 1 ? '' : 'es'}…`);
+  setTaBtnState($('btn-apply-local'), 'loading');
 };
 
 // Called when all applies are done
