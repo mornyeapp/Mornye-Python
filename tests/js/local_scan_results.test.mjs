@@ -50,7 +50,7 @@ test('a result is Ready, Check, No match or Error from its best candidate', () =
 const safe = (path) => ({ file_path: path, candidates: [{ is_safe: true }] });
 const unsure = (path) => ({ file_path: path, candidates: [{ is_safe: false }] });
 const none = (path) => ({ file_path: path, candidates: [] });
-const localNames = ['localHasMatch', 'localIsPicked', 'localPickedIndices', 'localViewIndices', 'localRowState',
+const localNames = ['localHasMatch', 'localIsPicked', 'localPickedIndices', 'localViewIndices', 'localRowState', 'localPassesFilter',
   'localSearchTerms', 'localMatchesSearch'];
 const freshList = () => ({ view: [], shown: 0, rows: new Map(), picked: new Map(), applied: new Set() });
 const localGlobals = (localScanData, more = {}) => ({

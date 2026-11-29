@@ -9716,7 +9716,7 @@ function localViewIndices() {
   const terms = localSearchTerms(localQuery);
   const out = [];
   localScanData.forEach((item, i) => {
-    if (item && (!localFilter || localRowState(item) === localFilter)
+    if (item && localPassesFilter(item, localFilter)
         && (!terms.length || localMatchesSearch(item, terms))) out.push(i);
   });
   return out;
@@ -10051,6 +10051,7 @@ function localRowElement(item, i) {
                     <div class="local-title" title="Current: ${escHtml(oldTitle)}">${escHtml(oldTitle)}</div>
                     <div class="local-artist">${escHtml(oldArtist)}</div>
                     <div class="u-ff-jetbrains-mono-monospace u-fs-9_5 u-c-muted u-o-hidden u-text-overflow-ellipsis u-ws-nowrap u-mt-3" title="${escHtml(item.file_path)}">${escHtml(fileName)}</div>
+                    ${localIssueBadgesHtml(item.issues)}
                     <div class="local-actions">
                       <button type="button" class="local-convert-btn" title="Play this file as it is stored" data-onclick="playLocal(${i})">Play</button>
                       <button type="button" class="local-convert-btn" title="Edit the tags, cover and lyrics of this file" data-onclick="openTagEditor(${i})">Edit</button>
@@ -10066,6 +10067,34 @@ function localRowElement(item, i) {
         row.dataset.state = localRowState(item);
         row.dataset.index = String(i);
         return row;
+}
+
+// What the scan found wrong with a file as it is (core/library_health.py).
+const LOCAL_ISSUE_LABELS = {
+  missing_title: 'No title',
+  missing_artist: 'No artist',
+  missing_album: 'No album',
+  missing_cover: 'No cover',
+  lyrics_missing: 'No lyrics',
+  lyrics_unsynced: 'Lyrics not synced',
+  lyrics_zero_stamps: 'Lyrics all at 00:00',
+  lyrics_timing: 'Lyrics timed for another length',
+  lyrics_wrong_script: 'Lyrics in another script',
+};
+
+function localIssueBadgesHtml(issues) {
+  const list = Array.isArray(issues) ? issues : [];
+  if (!list.length) return '';
+  return `<div class="local-issues">${list.map(code =>
+    `<span class="local-issue" data-issue="${escHtml(code)}">${escHtml(LOCAL_ISSUE_LABELS[code] || code)}</span>`).join('')}</div>`;
+}
+
+// 'issues' is a filter of its own, across the match states: a file can be
+// "Ready" to retag and still have no lyrics.
+function localPassesFilter(item, filter) {
+  if (!filter) return true;
+  if (filter === 'issues') return Array.isArray(item.issues) && item.issues.length > 0;
+  return localRowState(item) === filter;
 }
 
 // A result's state in the list: what its row shows and the chips count.
@@ -10087,15 +10116,17 @@ let localFilter = '';
 function renderLocalSummary() {
     const box = $('local-summary');
     if (!box) return;
-    const counts = { matched: 0, review: 0, none: 0, error: 0 };
+    const counts = { matched: 0, review: 0, none: 0, error: 0, issues: 0 };
     let total = 0;
     for (const item of localScanData) {
         if (!item) continue;
         total += 1;
         counts[localRowState(item)] += 1;
+        if (Array.isArray(item.issues) && item.issues.length) counts.issues += 1;
     }
     const chips = [
         ['', `${total} file${total === 1 ? '' : 's'}`, total],
+        ['issues', 'Needs fixing', counts.issues],
         ['matched', 'Ready', counts.matched],
         ['review', 'Check', counts.review],
         ['none', 'No match', counts.none],

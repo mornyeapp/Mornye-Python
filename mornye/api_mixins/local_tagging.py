@@ -72,6 +72,7 @@ class LocalTaggingMixin:
             "guessed_title": info.guessed_title,
             "guessed_artist": info.guessed_artist,
             "error": info.error,
+            "issues": list(getattr(info, "issues", None) or []),
             "candidates": candidates,
         }
 
