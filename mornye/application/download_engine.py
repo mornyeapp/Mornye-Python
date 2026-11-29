@@ -205,6 +205,12 @@ class DownloadOptions:
     # the extension does not declare is ignored.
     extension_quality: dict[str, str] = field(default_factory=dict)
     allow_fallback: bool = True
+    #: True while a strict pass is one of the quality tiers that fallback
+    #: walks (Hi-Res from every service, then Lossless): fallback is on, the
+    #: pass is strict only so a 16-bit file cannot win over a 24-bit one from
+    #: the next service. A file below that tier is then an expected answer,
+    #: not a provider failure (issue #300).
+    quality_tier_pass: bool = False
     preferred_service: str | None = None
     fallback_services: bool = True
     inter_track_delay_s: float = 1.0
@@ -1315,7 +1321,9 @@ async def _download_by_tier_async(
             metadata,
             output_dir,
             pass_providers,
-            replace(opts, quality=tier, allow_fallback=last),
+            replace(
+                opts, quality=tier, allow_fallback=last, quality_tier_pass=not last
+            ),
             position,
             is_album,
         )
@@ -1412,19 +1420,36 @@ async def _reject_quality_downgrade_async(
         return result
 
     wanted = normalize_quality(opts.quality)
-    logger.warning(
-        "[%s] Quality below requested (%s, wanted %s) and fallback is off",
+    reason = _strict_reason(opts)
+    log = logger.info if opts.quality_tier_pass else logger.warning
+    log(
+        "[%s] Quality below requested (%s, wanted %s): %s",
         provider.name,
         delivered[1],
         wanted,
+        reason,
     )
     with contextlib.suppress(OSError):
         Path(result.file_path).unlink()
     return DownloadResult.fail(
         provider.name,
-        f"Quality below requested: got {delivered[1]}, wanted {wanted} "
-        "(quality fallback is off)",
+        f"Quality below requested: got {delivered[1]}, wanted {wanted} ({reason})",
     )
+
+
+def _strict_reason(opts: Any) -> str:
+    """Why a strict pass discards a lower-quality file, in the user's terms."""
+    if getattr(opts, "quality_tier_pass", False):
+        return "trying the other services at this quality before a lower one"
+    return "quality fallback is off"
+
+
+def _is_tier_miss(opts: Any, error: str | None) -> bool:
+    """A strict tier pass where the provider simply lacks that tier: an
+    expected step of quality fallback, not a provider failure."""
+    return bool(getattr(opts, "quality_tier_pass", False)) and str(
+        error or ""
+    ).startswith("Quality below requested")
 
 
 async def _record_provider_outcome(
@@ -1509,7 +1534,7 @@ async def _download_one_pass_async(
             return DownloadResult.fail(
                 "none",
                 f"No enabled provider offers {_TIER_LABELS[requested_tier]} "
-                "(quality fallback is off)",
+                f"({_strict_reason(opts)})",
             )
     errors: dict[str, str] = {}
     #: Providers that answered "not there" (see _definitive_failure).
@@ -1952,12 +1977,13 @@ async def _download_one_pass_async(
             errors[provider.name] = result.error or "unknown error"
             if _definitive_failure(result.error):
                 settled.add(provider.name)
-            await _record_provider_outcome(
-                provider.name,
-                False,
-                time.monotonic() - provider_started_at,
-                errors[provider.name],
-            )
+            if not _is_tier_miss(opts, result.error):
+                await _record_provider_outcome(
+                    provider.name,
+                    False,
+                    time.monotonic() - provider_started_at,
+                    errors[provider.name],
+                )
             safe_tqdm_write(
                 f"  ✗  [#{position}] {provider.name}  ·  {result.error}",
                 file=sys.stderr,
