@@ -70,9 +70,7 @@ def test_only_links_without_a_built_in_client_go_to_their_extension(
     )
     assert DE._own_source_extension_for(JELLYFIN_URL) == "jellyfin"
     assert (
-        DE._own_source_extension_for(
-            "https://music.amazon.com/tracks/B012345678"
-        )
+        DE._own_source_extension_for("https://music.amazon.com/tracks/B012345678")
         == "amazon"
     )
     assert DE._own_source_extension_for("https://open.spotify.com/album/x") is None

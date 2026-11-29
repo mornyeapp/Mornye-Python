@@ -174,7 +174,11 @@ def test_amazon_feed_deeplinks_become_web_links() -> None:
         {},
     )
     track = HF._open_url(
-        {"id": "B009295MJ4", "type": "track", "uri": "/albums/B009295M44?trackAsin=B009295MJ4"},
+        {
+            "id": "B009295MJ4",
+            "type": "track",
+            "uri": "/albums/B009295M44?trackAsin=B009295MJ4",
+        },
         AMAZON,
         {},
     )

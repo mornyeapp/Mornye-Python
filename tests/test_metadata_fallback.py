@@ -473,7 +473,9 @@ def test_an_artist_with_albums_only_is_read_album_by_album() -> None:
     from its home feed failed with "found no tracks behind this artist"."""
     artist_url = "https://music.amazon.com/artists/B00RWOWEY2"
     albums = {
-        "https://music.amazon.com/albums/A1": [{"id": "t1", "name": "One", "artists": "X"}],
+        "https://music.amazon.com/albums/A1": [
+            {"id": "t1", "name": "One", "artists": "X"}
+        ],
         "https://music.amazon.com/albums/A2": [
             {"id": "t2", "name": "Two", "artists": "X"},
             {"id": "t1", "name": "One", "artists": "X"},
@@ -488,8 +490,14 @@ def test_an_artist_with_albums_only_is_read_album_by_album() -> None:
                     "artist": {
                         "name": "X",
                         "albums": [
-                            {"id": "A1", "album_url": "https://music.amazon.com/albums/A1"},
-                            {"id": "A2", "external_urls": "https://music.amazon.com/albums/A2"},
+                            {
+                                "id": "A1",
+                                "album_url": "https://music.amazon.com/albums/A1",
+                            },
+                            {
+                                "id": "A2",
+                                "external_urls": "https://music.amazon.com/albums/A2",
+                            },
                         ],
                         "top_tracks": [],
                     },

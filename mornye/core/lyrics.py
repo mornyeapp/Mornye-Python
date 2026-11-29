@@ -1448,9 +1448,7 @@ async def fetch_lyrics_async(
             # different song with the same title) or "synced" with every
             # line at 00:00 are worse than the next provider's answer.
             if duration_s and (
-                not lyrics_fit_duration(
-                    lyrics_text, duration_s, require_coverage=False
-                )
+                not lyrics_fit_duration(lyrics_text, duration_s, require_coverage=False)
                 or zero_stamped(lyrics_text)
             ):
                 logger.debug(

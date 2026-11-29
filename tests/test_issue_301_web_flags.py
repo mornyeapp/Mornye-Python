@@ -11,10 +11,14 @@ def test_web_mode_hands_the_lyrics_and_canvas_flags_on() -> None:
     env: dict[str, str] = {}
     applied = _apply_web_download_flags(
         [
-            "--web", "--port", "8000",
-            "--lrc-dir", "/metadata/lyrics",
+            "--web",
+            "--port",
+            "8000",
+            "--lrc-dir",
+            "/metadata/lyrics",
             "--save-canvas",
-            "--canvas-dir", "/metadata/canvas",
+            "--canvas-dir",
+            "/metadata/canvas",
         ],
         env,
     )

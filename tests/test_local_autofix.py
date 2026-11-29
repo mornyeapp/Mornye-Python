@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import threading
 
-import pytest
 
 from mornye.api_mixins.local_tagging import LocalTaggingMixin
 from mornye.core import local_autofix as af
@@ -25,7 +24,11 @@ def test_only_sure_matches_that_need_fixing_are_picked(tmp_path) -> None:
         _entry(tmp_path / "ready.flac"),
         _entry(tmp_path / "check.flac", safe=False),
         _entry(tmp_path / "healthy.flac", issues=()),
-        {"file_path": str(tmp_path / "nomatch.flac"), "issues": ["missing_cover"], "candidates": []},
+        {
+            "file_path": str(tmp_path / "nomatch.flac"),
+            "issues": ["missing_cover"],
+            "candidates": [],
+        },
         _entry(tmp_path / "ready.flac"),  # listed twice
     ]
     items = af.pick(entries, skip=lambda _p: False)
@@ -37,7 +40,9 @@ def test_only_sure_matches_that_need_fixing_are_picked(tmp_path) -> None:
 def test_a_fixed_file_is_left_alone_until_it_changes(tmp_path, monkeypatch) -> None:
     store: dict = {}
     monkeypatch.setattr(af.response_cache, "get", lambda ns, k, ttl: store.get((ns, k)))
-    monkeypatch.setattr(af.response_cache, "put", lambda ns, k, v: store.__setitem__((ns, k), v))
+    monkeypatch.setattr(
+        af.response_cache, "put", lambda ns, k, v: store.__setitem__((ns, k), v)
+    )
     song = tmp_path / "song.flac"
     song.write_bytes(b"audio")
 
@@ -106,7 +111,9 @@ def test_the_settings_round_trip() -> None:
     assert api.set_local_autofix(True, 5)["status"] == "error"
 
 
-def test_the_scheduled_run_scans_the_download_folder_and_fixes(tmp_path, monkeypatch) -> None:
+def test_the_scheduled_run_scans_the_download_folder_and_fixes(
+    tmp_path, monkeypatch
+) -> None:
     import mornye.core.local_processor as lp
     import mornye.core.local_scan_cache as cache
     import mornye.core.local_scanner as ls

@@ -41,9 +41,7 @@ _STAMP = re.compile(r"\[(\d{1,3}):(\d{2}(?:[.:]\d{1,3})?)\]")
 #: Han, kana, hangul, Cyrillic and Thai. Devanagari, Gurmukhi and Arabic are
 #: left out on purpose: Hindi, Punjabi and Urdu lyrics on a song whose tags
 #: are romanised are right, not a wrong match.
-_FOREIGN = re.compile(
-    "[Ѐ-ӿ฀-๿぀-ヿ㐀-䶿一-鿿가-힯]"
-)
+_FOREIGN = re.compile("[Ѐ-ӿ฀-๿぀-ヿ㐀-䶿一-鿿가-힯]")
 FOREIGN_RATIO_LIMIT = 0.10
 #: Slack past the file's end for the last stamp (outros, fade-outs).
 END_SLACK_S = 5.0
@@ -133,9 +131,7 @@ def lyrics_issue(
     body = (text or "").strip()
     if not body:
         return "lyrics_missing"
-    if foreign_ratio(body) > FOREIGN_RATIO_LIMIT and not has_foreign_script(
-        tag_values
-    ):
+    if foreign_ratio(body) > FOREIGN_RATIO_LIMIT and not has_foreign_script(tag_values):
         return "lyrics_wrong_script"
     if not stamp_seconds(body):
         return "lyrics_unsynced"

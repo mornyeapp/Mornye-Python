@@ -4,22 +4,46 @@ from __future__ import annotations
 
 from mornye.core import library_health as H
 
-SYNCED = "\n".join(f"[{m:02d}:{s:02d}.00]line {i}" for i, (m, s) in enumerate(
-    [(0, 10), (0, 30), (0, 50), (1, 10), (1, 30), (1, 50), (2, 10), (2, 30), (2, 50)]
-))
+SYNCED = "\n".join(
+    f"[{m:02d}:{s:02d}.00]line {i}"
+    for i, (m, s) in enumerate(
+        [
+            (0, 10),
+            (0, 30),
+            (0, 50),
+            (1, 10),
+            (1, 30),
+            (1, 50),
+            (2, 10),
+            (2, 30),
+            (2, 50),
+        ]
+    )
+)
 
 
 def test_a_complete_file_has_no_issues() -> None:
-    assert H.file_issues(
-        title="Song", artist="Artist", album="Album", has_cover=True,
-        lyrics=SYNCED, duration_ms=180_000,
-    ) == []
+    assert (
+        H.file_issues(
+            title="Song",
+            artist="Artist",
+            album="Album",
+            has_cover=True,
+            lyrics=SYNCED,
+            duration_ms=180_000,
+        )
+        == []
+    )
 
 
 def test_placeholders_and_a_missing_cover_are_issues() -> None:
     assert H.file_issues(
-        title="Unknown", artist="Various Artists", album="", has_cover=False,
-        lyrics=SYNCED, duration_ms=180_000,
+        title="Unknown",
+        artist="Various Artists",
+        album="",
+        has_cover=False,
+        lyrics=SYNCED,
+        duration_ms=180_000,
     ) == ["missing_title", "missing_artist", "missing_album", "missing_cover"]
 
 

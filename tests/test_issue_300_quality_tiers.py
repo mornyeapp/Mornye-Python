@@ -40,8 +40,14 @@ def test_the_tier_walk_marks_every_strict_pass(monkeypatch) -> None:
     meta = SimpleNamespace(title="T", artists="A")
     asyncio.run(
         DE._download_by_tier_async(
-            meta, "/tmp", [object()], DE.DownloadOptions(output_dir="/tmp", quality="HI_RES_LOSSLESS"),
-            1, False, meta, ["HI_RES_LOSSLESS", "LOSSLESS"],
+            meta,
+            "/tmp",
+            [object()],
+            DE.DownloadOptions(output_dir="/tmp", quality="HI_RES_LOSSLESS"),
+            1,
+            False,
+            meta,
+            ["HI_RES_LOSSLESS", "LOSSLESS"],
         )
     )
     assert seen == [("HI_RES_LOSSLESS", False, True), ("LOSSLESS", True, False)]
@@ -52,7 +58,9 @@ def test_the_download_service_tier_walk_is_marked_too(monkeypatch) -> None:
     from mornye.application.legacy_download_adapter import LegacyDownloadAdapter
 
     built = []
-    monkeypatch.setattr(downloader_mod, "MornyeDownloader", lambda opts: built.append(opts))
+    monkeypatch.setattr(
+        downloader_mod, "MornyeDownloader", lambda opts: built.append(opts)
+    )
     adapter = LegacyDownloadAdapter(
         object(), options=DE.DownloadOptions(output_dir="/tmp", allow_fallback=True)
     )

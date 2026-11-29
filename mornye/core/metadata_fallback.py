@@ -233,7 +233,6 @@ class ExtensionUrlClient:
             }
         return name, tracks, cover, {"link_type": kind or "track"}
 
-
     #: Albums of one artist read at once, and the most read at all.
     ARTIST_ALBUM_CONCURRENCY = 4
     ARTIST_ALBUM_LIMIT = 60
