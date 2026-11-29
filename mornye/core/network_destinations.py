@@ -406,6 +406,7 @@ class DestinationStore:
             self._write(profiles)
             if password is not None:
                 self._store_password(profile.id, str(password), owner=owner)
+        _destinations_changed()
         return profile
 
     def remove(self, profile_id: str) -> bool:
@@ -426,13 +427,15 @@ class DestinationStore:
                 for key, value in self._credential_storage.items()
                 if key[1] != profile_id
             }
-            return True
+        _destinations_changed()
+        return True
 
     def set_password(self, profile_id: str, password: str, *, owner: str = "") -> None:
         if self.get(profile_id) is None:
             raise DestinationError("That network destination no longer exists.")
         self._passwords[(owner, profile_id)] = str(password)
         self._credential_storage[(owner, profile_id)] = "session-only"
+        _destinations_changed()
 
     def credential_storage(self, profile_id: str, *, owner: str = "") -> str:
         key = (owner, profile_id)
@@ -547,6 +550,19 @@ class DestinationStore:
             self.path,
             {"destinations": [profile.public_dict() for profile in profiles]},
         )
+
+
+def _destinations_changed() -> None:
+    """A destination or its password changed: the direct network libraries
+    reconnect with it, and a share that would not mount is tried again."""
+    try:
+        from .network_library import forget_sources
+        from .share_mount import forget_failures
+
+        forget_sources()
+        forget_failures()
+    except Exception:
+        logger.debug("Could not reset the network library connections.")
 
 
 class SMBBackend:
@@ -689,17 +705,13 @@ class SMBBackend:
 
     def open_audio_file(self, path: str) -> Any:
         """Open a listed SMB file for read-only metadata inspection."""
-        root = ntpath.normcase(ntpath.normpath(self.root))
+        # normpath has already folded any "..", so a prefix test is enough;
+        # commonpath cannot be used: a bare \\host\share counts as relative
+        # to it, which refused every file of a destination with no subfolder.
+        root = ntpath.normcase(ntpath.normpath(self.root)).rstrip("\\") + "\\"
         target = ntpath.normcase(ntpath.normpath(str(path)))
-        try:
-            if ntpath.commonpath((root, target)) != root or target == root:
-                raise DestinationError(
-                    "The audio path is outside this SMB destination."
-                )
-        except ValueError as exc:
-            raise DestinationError(
-                "The audio path is outside this SMB destination."
-            ) from exc
+        if not target.startswith(root) or len(target) == len(root):
+            raise DestinationError("The audio path is outside this SMB destination.")
         client = self.connect()
         return self._remote_call(
             lambda: client.open_file(path, mode="rb"),

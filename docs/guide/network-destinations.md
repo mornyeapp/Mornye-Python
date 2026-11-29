@@ -111,6 +111,35 @@ disable TLS certificate verification or follow redirects. Saved WebDAV
 profiles can also be scanned read-only from the library statistics view.
 In Docker, the container needs outbound network access to the WebDAV server.
 
+## Music libraries on a share, without Finder
+
+A saved SMB or WebDAV destination is also how the Player (and Fix Local Files,
+the duplicate scan, the tag editor) reaches music on a NAS without you
+connecting to it first. Type `smb://nas/Music` or a WebDAV URL as a library
+folder, or pick the destination under **Network** in the Player's folder list.
+Mornye then tries, in order:
+
+1. **The mounted share**, when the computer has already mounted it.
+2. **Mounting it for you**, for SMB on macOS (`mount volume`, the same mount
+   Finder makes under `/Volumes`) and on Linux (`gio mount`). The account comes
+   from the saved SMB destination for that server and share; without one,
+   macOS uses the password Finder kept in the Keychain. The password goes to
+   the mount command on its standard input, never on a command line. A share
+   that will not mount is left alone for a minute before it is tried again.
+3. **A direct connection**, with no mount at all: Docker, Linux without GVFS,
+   a share that will not mount, or any WebDAV server. Mornye lists the files
+   and reads tags and covers over the network (SMB reads only the tag block).
+   A track you play or edit is copied once into the playback cache, which is
+   capped at 2 GB, least recently used first. Edited tags are written back
+   under a temporary name and renamed over the original only once the whole
+   file has arrived.
+
+Only folders under a saved destination can be opened directly: saving one is
+granting access, as mounting a share is. Moving and renaming files (the
+library reorganiser) needs the mounted share. Multi-user web mode does not
+offer direct libraries, because the saved destinations are not the
+account's own.
+
 ## Docker network destinations
 
 ### WebDAV from the container

@@ -12,7 +12,8 @@ down and back up):
   ``/Volumes/Music/Albums`` on macOS, ``/mnt/music/Albums`` or the GVFS
   folder on Linux, ``\\\\nas\\Music\\Albums`` on Windows (UNC needs no mount);
 * ``\\\\nas\\Music`` and ``//nas/Music`` are accepted the same way;
-* a share that is not mounted gets an error that says how to mount it.
+* a share that is not mounted is mounted for the user when it can be
+  (core/share_mount.py), and otherwise gets an error that says how.
 
 :func:`network_roots` lists the mounted shares so the scans' approved-roots
 check can allow them: mounting a share is the user granting access to it.
@@ -24,7 +25,7 @@ import os
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -65,6 +66,8 @@ class ShareRef:
     host: str
     share: str
     rest: tuple[str, ...]  # path inside the share
+    # "smb", "cifs", "afp", "nfs"; a UNC or //host path is SMB.
+    scheme: str = field(default="smb", compare=False)
 
 
 # ---------------------------------------------------------------------------
@@ -81,7 +84,9 @@ def parse_share_ref(raw: str) -> ShareRef | None:
     if not text:
         return None
     lowered = text.lower()
-    if any(lowered.startswith(f"{scheme}://") for scheme in SHARE_SCHEMES):
+    scheme = "smb"
+    if any(lowered.startswith(f"{s}://") for s in SHARE_SCHEMES):
+        scheme = lowered.split(":", 1)[0]
         parts = urlsplit(text)
         host = (parts.hostname or "").lower()
         segments = [unquote(p) for p in parts.path.split("/") if p]
@@ -98,7 +103,9 @@ def parse_share_ref(raw: str) -> ShareRef | None:
         return None
     if not host or not segments:
         return None
-    return ShareRef(host=host, share=segments[0], rest=tuple(segments[1:]))
+    return ShareRef(
+        host=host, share=segments[0], rest=tuple(segments[1:]), scheme=scheme
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -215,7 +222,9 @@ def _not_mounted(ref: ShareRef, raw: str) -> str:
     }.get(sys.platform, "mount it from your file manager or with mount -t cifs")
     return (
         f"The network share '{ref.share}' on {ref.host} is not mounted on this "
-        f"computer, so its files cannot be opened yet. To use {raw}, {how}, then try again."
+        f"computer, so its files cannot be opened yet. To use {raw}, {how}, then try "
+        "again — or save it in Settings ▸ Network destinations and Mornye will "
+        "connect to it on its own."
     )
 
 
@@ -224,10 +233,13 @@ def resolve_library_path(
     *,
     mounts: list[Mount] | None = None,
     platform: str | None = None,
+    auto_mount: bool = True,
 ) -> tuple[str, str]:
     """(local path, error). Plain paths pass through, shares are mapped.
 
-    Quotes are stripped and ``~`` is expanded, as the scans already did.
+    Quotes are stripped and ``~`` is expanded, as the scans already did. An
+    SMB share that is not mounted is mounted first when `auto_mount` and the
+    system allows it (core/share_mount.py).
     """
     text = (raw or "").strip().strip("'\"")
     if not text:
@@ -241,20 +253,39 @@ def resolve_library_path(
         return os.path.expanduser(text), ""
 
     platform = platform or sys.platform
-    table = current_mounts() if mounts is None else mounts
+    live = mounts is None
+    table = current_mounts() if live else mounts
+    mapped = _mapped(ref, table)
+    if mapped:
+        return mapped, ""
+    if platform == "win32":
+        return "\\\\" + "\\".join((ref.host, ref.share, *ref.rest)), ""
+    # Not mounted: mount it ourselves (core/share_mount.py), as Finder's
+    # Connect to Server would, then look again. Only against the live mount
+    # table — a table passed in is a test's, with nothing to mount into.
+    if live and auto_mount and ref.scheme in {"smb", "cifs"}:
+        from .share_mount import auto_mount as mount_share
+
+        if mount_share(ref.host, ref.share, platform=platform):
+            mapped = _mapped(ref, current_mounts())
+            if mapped:
+                return mapped, ""
+    return "", _not_mounted(ref, text)
+
+
+def _mapped(ref: ShareRef, table: list[Mount]) -> str:
+    """Where `ref` is in the mounted shares of `table`, "" if not there."""
     host_short = ref.host.split(".")[0]
     for mount in table:
         same_host = mount.host == ref.host or mount.host.split(".")[0] == host_short
         if same_host and mount.share.lower() == ref.share.lower():
-            return str(Path(mount.mount_point, *ref.rest)), ""
+            return str(Path(mount.mount_point, *ref.rest))
     # Same share name mounted from an address we cannot match (an IP for a
     # .local name, say): one unambiguous candidate is good enough.
     by_share = [m for m in table if m.share.lower() == ref.share.lower()]
     if len(by_share) == 1:
-        return str(Path(by_share[0].mount_point, *ref.rest)), ""
-    if platform == "win32":
-        return "\\\\" + "\\".join((ref.host, ref.share, *ref.rest)), ""
-    return "", _not_mounted(ref, text)
+        return str(Path(by_share[0].mount_point, *ref.rest))
+    return ""
 
 
 def describe_shares(mounts: list[Mount] | None = None) -> list[dict]:

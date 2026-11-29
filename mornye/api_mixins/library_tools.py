@@ -50,15 +50,32 @@ def _network_roots_cached() -> list[Path]:
 _THUMB_DIR_NAME = "thumbs"
 
 
-def _thumb_cache_file(path: str, px: int) -> Path | None:
+def _file_version(path: str) -> tuple[int, int] | None:
+    """(mtime_ns, size) of a local file or of one on a direct network
+    library (core/network_library.py); None when it cannot be read."""
+    from ..core import network_library
+
+    if network_library.is_remote(path):
+        try:
+            entry = network_library.stat(path)
+        except Exception:
+            return None
+        return entry.mtime_ns, entry.size
     try:
         st = os.stat(path)
     except OSError:
         return None
+    return st.st_mtime_ns, st.st_size
+
+
+def _thumb_cache_file(path: str, px: int) -> Path | None:
+    version = _file_version(path)
+    if version is None:
+        return None
     from ..core.paths import data_path
 
     digest = hashlib.sha1(
-        f"{path}\0{st.st_mtime_ns}\0{st.st_size}\0{px}".encode("utf-8", "surrogatepass")
+        f"{path}\0{version[0]}\0{version[1]}\0{px}".encode("utf-8", "surrogatepass")
     ).hexdigest()
     return data_path(_THUMB_DIR_NAME, digest[:2], digest + ".jpg")
 
@@ -69,6 +86,7 @@ def _cached_thumbnail(path: str, px: int) -> bytes | None:
     An empty file records "no cover", so a file without one is not read
     again either. Editing the file changes its mtime/size and so the key.
     """
+    from ..core import network_library
     from ..core.library_scan import thumbnail_jpeg
 
     target = _thumb_cache_file(path, px)
@@ -78,7 +96,11 @@ def _cached_thumbnail(path: str, px: int) -> bytes | None:
         except OSError:
             pass
     try:
-        raw = thumbnail_jpeg(path, px)
+        if network_library.is_remote(path):
+            # Read over the network: only the tag block, not the whole track.
+            raw = network_library.thumbnail_jpeg(path, px)
+        else:
+            raw = thumbnail_jpeg(path, px)
     except Exception:
         raw = None
     if target is not None:
@@ -92,6 +114,18 @@ def _cached_thumbnail(path: str, px: int) -> bytes | None:
     return raw
 
 
+_NEEDS_MOUNT = (
+    "This works on files the computer can open: mount the share (Mornye does "
+    "it for a saved SMB destination) instead of reading it directly."
+)
+
+
+def _is_direct(path: str) -> bool:
+    from ..core import network_library
+
+    return network_library.is_remote(path)
+
+
 class LibraryToolsMixin:
     if TYPE_CHECKING:
         download_dir: str
@@ -101,7 +135,18 @@ class LibraryToolsMixin:
     def _is_approved_path(self, candidate: str) -> bool:
         """Inside the download folder, the home folder, or a mounted network
         share: mounting a share is the user granting access to it, the same
-        rule Fix Local Files and the duplicate scan apply."""
+        rule Fix Local Files and the duplicate scan apply.
+
+        A direct network library (``smb://…`` or a WebDAV URL, read without
+        any mount: core/network_library.py) is allowed under a saved network
+        destination — saving one is the same grant. Not in multi-user mode,
+        where the destinations and their accounts are not the caller's."""
+        from ..core import network_library
+
+        if network_library.is_remote(candidate):
+            return not getattr(self, "owner", "") and network_library.is_known(
+                str(candidate)
+            )
         try:
             resolved = Path(candidate).resolve()
         except Exception:
@@ -116,7 +161,26 @@ class LibraryToolsMixin:
 
         if is_unc_path(str(candidate)):
             return True
+        if any(resolved.is_relative_to(root) for root in _network_roots_cached()):
+            return True
+        # Not under a share the cache knows: it may have been mounted since
+        # (Mornye itself mounts one a library folder names, core/share_mount),
+        # so the mount table is read again once before refusing.
+        with _network_roots_lock:
+            _network_roots_state["at"] = 0.0
         return any(resolved.is_relative_to(root) for root in _network_roots_cached())
+
+    def _local_copy(self, path: str) -> tuple[str, str]:
+        """(a path the OS can open, error). A file of a direct network
+        library is copied into the playback cache first."""
+        from ..core import network_library
+
+        if not network_library.is_remote(path):
+            return path, ""
+        try:
+            return str(network_library.materialize(path)), ""
+        except Exception as e:
+            return "", str(e)
 
     # ── Tag editor ──────────────────────────────────────────────────────────
 
@@ -126,6 +190,9 @@ class LibraryToolsMixin:
 
         if not self._is_approved_path(path):
             return {"status": "error", "error": "Path is outside approved directories"}
+        path, copy_error = self._local_copy(path)
+        if copy_error:
+            return {"status": "error", "error": copy_error}
         try:
             data = read_file_tags(path)
         except Exception as e:
@@ -160,6 +227,9 @@ class LibraryToolsMixin:
 
         if not self._is_approved_path(path):
             return {"status": "error", "error": "Path is outside approved directories"}
+        path, copy_error = self._local_copy(path)
+        if copy_error:
+            return {"status": "error", "error": copy_error}
         try:
             stored = read_file_tags(path).tags
         except Exception as e:
@@ -236,16 +306,24 @@ class LibraryToolsMixin:
                 )
             except (binascii.Error, ValueError):
                 return {"status": "error", "error": "The cover image is not valid"}
+        from ..core import network_library
+
+        remote = path if network_library.is_remote(path) else ""
         try:
+            target = str(network_library.materialize(remote)) if remote else path
             run_sync(
                 save_file_tags_async(
-                    path,
+                    target,
                     edits or {},
                     lyrics=lyrics,
                     cover=cover,
                     remove_cover=bool(remove_cover),
                 ),
             )
+            if remote:
+                # Edited in a local copy; the server gets it back whole.
+                network_library.write_back(remote, Path(target))
+                self._library_thumb_cache.clear()
         except Exception as e:
             self.log(f"[tag-editor] {e}", "error")
             return {"status": "error", "error": str(e)}
@@ -259,6 +337,9 @@ class LibraryToolsMixin:
 
         if not self._is_approved_path(path):
             return {"status": "error", "error": "Path is outside approved directories"}
+        path, copy_error = self._local_copy(path)
+        if copy_error:
+            return {"status": "error", "error": copy_error}
         try:
             info = probe_audio(path)
             png = run_sync(spectrogram_png_async(path), timeout=180)
@@ -279,6 +360,9 @@ class LibraryToolsMixin:
 
         if not self._is_approved_path(path):
             return {"status": "error", "error": "Path is outside approved directories"}
+        path, copy_error = self._local_copy(path)
+        if copy_error:
+            return {"status": "error", "error": copy_error}
         try:
             return {"status": "ok", "info": probe_audio(path)}
         except Exception as e:
@@ -295,6 +379,8 @@ class LibraryToolsMixin:
         """Dry run: the moves that would bring `root` in line with `template`."""
         from ..core.library_reorganize import plan_reorganize
 
+        if _is_direct(root):
+            return {"status": "error", "error": _NEEDS_MOUNT}
         if not self._is_approved_path(root):
             return {"status": "error", "error": "Path is outside approved directories"}
         try:
@@ -307,6 +393,8 @@ class LibraryToolsMixin:
         """Performs the moves of a plan (only the entries marked "move")."""
         from ..core.library_reorganize import apply_reorganize
 
+        if _is_direct(root):
+            return {"status": "error", "error": _NEEDS_MOUNT}
         if not self._is_approved_path(root):
             return {"status": "error", "error": "Path is outside approved directories"}
         todo = [m for m in (moves or []) if m.get("status") == "move"]
@@ -351,6 +439,11 @@ class LibraryToolsMixin:
 
         if not self._is_approved_path(path):
             return {"status": "error", "error": "Path is outside approved directories"}
+        # A direct network library plays from a local copy (made once,
+        # kept in the playback cache): the engines need a real file.
+        path, copy_error = self._local_copy(path)
+        if copy_error:
+            return {"status": "error", "error": copy_error}
         try:
             if native:
                 served, mode = Path(path), "original"
@@ -483,7 +576,7 @@ class LibraryToolsMixin:
         then "app_library_scan_synced"). A library never seen before is read
         and sent file by file, as it always was, and stored on the way.
         """
-        from ..core import db, player_library
+        from ..core import db, network_library, player_library
         from ..core.library_scan import iter_audio_files, read_track_row
 
         def current() -> bool:
@@ -555,7 +648,11 @@ class LibraryToolsMixin:
                 if not current():
                     return
                 offset = len(listed)
-                listed.extend(iter_audio_files(root, on_found=found))
+                if network_library.is_remote(root):
+                    # Read over SMB/WebDAV, no mount (core/network_library.py).
+                    listed.extend(network_library.list_audio(root, on_found=found))
+                else:
+                    listed.extend(iter_audio_files(root, on_found=found))
             files = list(dict.fromkeys(listed))
             total = len(files)
             progress("reading", 0, total, force=True)
@@ -567,21 +664,32 @@ class LibraryToolsMixin:
                 progress("reading", done, total)
                 if not current():
                     raise Cancelled
-                try:
-                    st = path.stat()
-                except OSError:
-                    continue
-                known = stored.get(str(path))
+                if isinstance(path, network_library.RemoteFile):
+                    key, mtime_ns, size = path.key, path.mtime_ns, path.size
+                    added = mtime_ns // 1_000_000_000
+                else:
+                    try:
+                        st = path.stat()
+                    except OSError:
+                        continue
+                    key, mtime_ns, size = str(path), st.st_mtime_ns, st.st_size
+                    added = player_library.added_at(st)
+                known = stored.get(key)
                 # A row stored before it carried a genre is read once more.
                 if (
                     known is not None
-                    and known.matches(st.st_mtime_ns, st.st_size)
+                    and known.matches(mtime_ns, size)
                     and "genre" in known.row
                 ):
                     continue
-                row = {**read_track_row(path), "added": player_library.added_at(st)}
+                track_row = (
+                    network_library.read_row(path)
+                    if isinstance(path, network_library.RemoteFile)
+                    else read_track_row(path)
+                )
+                row = {**track_row, "added": added}
                 batch.append(row)
-                to_store.append((str(path), st.st_mtime_ns, st.st_size, row))
+                to_store.append((key, mtime_ns, size, row))
                 if len(to_store) >= 200:
                     player_library.store(to_store)
                     to_store = []
@@ -601,7 +709,17 @@ class LibraryToolsMixin:
             progress("reading", done, total, force=True)
             # A walk that found nothing at all is a share that stopped
             # answering, not a library emptied: the stored rows stay.
-            gone = sorted(set(stored) - {str(p) for p in files}) if files else []
+            gone = (
+                sorted(
+                    set(stored)
+                    - {
+                        p.key if isinstance(p, network_library.RemoteFile) else str(p)
+                        for p in files
+                    }
+                )
+                if files
+                else []
+            )
             player_library.forget(gone)
             if stored:
                 self._push(
@@ -642,15 +760,21 @@ class LibraryToolsMixin:
         `path` is one folder or a list of them (the library's folders). A
         network share may be named by its address — ``smb://nas/Music``,
         ``\\\\nas\\Music`` — once the OS has mounted it; it is mapped to the
-        mounted folder (core/network_paths.py)."""
-        from ..core.network_paths import resolve_library_path
-
+        mounted folder (core/network_paths.py), and mounted first when it is
+        not (core/share_mount.py). A share that cannot be mounted, and a
+        WebDAV folder, are read directly over the network with the account
+        of the saved network destination they belong to
+        (core/network_library.py)."""
         raw = [path] if isinstance(path, str) else list(path or [])
         roots: list[str] = []
         for item in raw:
-            local, error = resolve_library_path(str(item))
+            local, error = self._library_root(str(item))
             if error:
                 return {"status": "error", "error": error}
+            if _is_direct(local):
+                if local not in roots:
+                    roots.append(local)
+                continue
             if not self._is_approved_path(local):
                 return {
                     "status": "error",
@@ -670,6 +794,36 @@ class LibraryToolsMixin:
             daemon=True,
         ).start()
         return {"status": "started", "scan": scan_id, "folders": roots}
+
+    def _library_root(self, item: str) -> tuple[str, str]:
+        """(folder to scan, error) for one library folder as typed.
+
+        A local path or a mounted share as the OS opens it; else, for an
+        SMB share that is not mounted (and would not mount) or a WebDAV URL,
+        the direct network key, when a saved destination covers it."""
+        from ..core import network_library
+        from ..core.network_paths import resolve_library_path
+
+        text = item.strip().strip("'\"")
+        is_url = text.lower().startswith(("http://", "https://"))
+        if not is_url:
+            local, error = resolve_library_path(text)
+            if not error:
+                return local, ""
+            if not text.lower().startswith(("smb://", "cifs://")):
+                return "", error
+        else:
+            error = ""
+        if getattr(self, "owner", ""):
+            return "", error or "Network libraries are not available here."
+        try:
+            key = network_library.canonical_root(text)
+        except ValueError as e:
+            return "", str(e)
+        if not network_library.is_known(key):
+            message = network_library.no_destination_message(key)
+            return "", f"{error} {message}".strip() if error else message
+        return key, ""
 
     def cancel_music_library_scan(self) -> dict:
         """Stops the Player's scan in progress, even mid-listing of a slow

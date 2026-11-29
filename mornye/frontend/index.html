@@ -499,11 +499,11 @@
         <div class="s-section player-source" id="player-source">
           <div class="psrc-head">
             <label class="player-folder-label" for="player-path-input">Music folders</label>
-            <span class="psrc-hint">Every folder is scanned into one library. A network share works too once it is mounted — type <code>smb://nas/Music</code> or pick it below.</span>
+            <span class="psrc-hint">Every folder is scanned into one library. A network share works too — type <code>smb://nas/Music</code> or a WebDAV URL, or pick it below. Saved in Settings ▸ Network destinations, it opens without Finder: Mornye mounts it, or reads it directly.</span>
           </div>
           <ul id="player-folder-list" class="psrc-list" aria-label="Folders in the library"></ul>
           <div class="s-row u-items-center u-gap-8">
-            <input type="text" id="player-path-input" class="full" placeholder="Add a folder: /Users/you/Music or smb://nas/Music"
+            <input type="text" id="player-path-input" class="full" placeholder="Add a folder: /Users/you/Music, smb://nas/Music or https://nas/dav/Music"
                    data-onkeydown="if(event.key==='Enter') addPlayerFolderFromInput()">
             <button class="act-btn secondary" type="button" data-onclick="openPlayerFolderBrowser()">Choose folder</button>
             <button class="act-btn secondary" type="button" data-onclick="addPlayerFolderFromInput()">Add</button>

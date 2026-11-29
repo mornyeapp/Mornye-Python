@@ -14211,11 +14211,16 @@ function libWriteList(key, list) {
 function libRecent() { return libReadList(LIB_FOLDERS_KEY); }
 function libFolders() { return libReadList(LIB_LIBRARY_KEY); }
 function libFolderName(f) {
-  const m = /^(?:smb|cifs|afp|nfs):\/\/([^/]+)\/?(.*)$/i.exec(f);
-  if (m) return (m[2].split('/').filter(Boolean).pop() || m[1]);
+  const m = /^(?:smb|cifs|afp|nfs|https?):\/\/([^/]+)\/?(.*)$/i.exec(f);
+  if (m) {
+    const last = m[2].split('/').filter(Boolean).pop();
+    if (!last) return m[1];
+    try { return decodeURIComponent(last); } catch (e) { return last; }
+  }
   return f.split(/[\\/]/).filter(Boolean).pop() || f;
 }
-function libIsNetwork(f) { return /^(?:smb|cifs|afp|nfs):\/\//i.test(f) || /^\\\\|^\/\//.test(f) || /^\/Volumes\//.test(f); }
+// A WebDAV folder (http/https) is a network library too, read directly.
+function libIsNetwork(f) { return /^(?:smb|cifs|afp|nfs|https?):\/\//i.test(f) || /^\\\\|^\/\//.test(f) || /^\/Volumes\//.test(f); }
 
 function libRemember(folder) {
   const list = [folder, ...libRecent().filter(f => f !== folder)].slice(0, 6);
@@ -14261,19 +14266,28 @@ function renderRecentFolders() {
   }));
 }
 
-// Mounted network shares, one click to add to the library.
+// Network shares, one click to add to the library: the ones this computer
+// has mounted, then the saved network destinations (SMB, WebDAV), which the
+// Player mounts or reads directly, without Finder or a mount.
 async function renderPlayerNetworkShares() {
   const box = $('player-network');
   if (!box || !window.pywebview?.api?.get_network_shares) return;
   try {
     const res = await window.pywebview.api.get_network_shares();
     const shares = res?.shares || [];
-    box.classList.toggle('hidden', shares.length === 0);
-    box.innerHTML = shares.length
-      ? '<span class="share-chips-label">Network:</span>' + shares.map(s =>
-          `<button type="button" class="share-chip" title="${escHtml(s.path)}" data-path="${escHtml(s.path)}">`
-          + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><line x1="6" y1="7" x2="6.01" y2="7"/><line x1="6" y1="17" x2="6.01" y2="17"/></svg>'
-          + `${escHtml(s.label)}</button>`).join('')
+    const direct = res?.direct || [];
+    const icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><line x1="6" y1="7" x2="6.01" y2="7"/><line x1="6" y1="17" x2="6.01" y2="17"/></svg>';
+    const chips = [
+      ...shares.map(s =>
+        `<button type="button" class="share-chip" title="${escHtml(s.path)}" data-path="${escHtml(s.path)}">`
+        + icon + `${escHtml(s.label)}</button>`),
+      ...direct.map(d =>
+        `<button type="button" class="share-chip" title="${escHtml(d.url)} — saved destination, opened without Finder" data-path="${escHtml(d.url)}">`
+        + icon + `${escHtml(d.label)}</button>`),
+    ];
+    box.classList.toggle('hidden', chips.length === 0);
+    box.innerHTML = chips.length
+      ? '<span class="share-chips-label">Network:</span>' + chips.join('')
       : '';
     box.querySelectorAll('.share-chip').forEach(btn => btn.addEventListener('click', () => addPlayerFolder(btn.dataset.path)));
   } catch (e) { /* a share can still be typed */ }
