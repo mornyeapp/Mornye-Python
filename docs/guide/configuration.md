@@ -195,7 +195,7 @@ Mornye(
 )
 ```
 
-The animation is converted to `cover.webp` in the downloaded track's folder, the format used by the linked downloader and supported by Navidrome. Existing `cover.webp` files are preserved. This is an album-level image, so downloads are best organized into album folders. The feature is off by default and requires `ffmpeg`; no matching artwork or an artwork conversion failure does not fail the audio download.
+The animation is converted to `cover.webp` in the downloaded track's folder, the format used by the linked downloader and supported by Navidrome. Existing `cover.webp` files are preserved. This is an album-level image, so downloads are best organized into album folders. The feature is off by default and requires `ffmpeg` with the `libwebp_anim` encoder (typically enabled with `--enable-libwebp`); no matching artwork or an artwork conversion failure does not fail the audio download.
 
 Set `MORNYE_ANIMATED_ARTWORKS_ENABLED=1` to enable the option by default for new configurations. Set `MORNYE_ANIMATED_ARTWORKS_API_URL` to your own API root to self-host; the default is `https://artwork.m8tec.top`. In Docker, configure these variables in Compose. See [Docker environment variables](docker.md#environment-variables).
 
