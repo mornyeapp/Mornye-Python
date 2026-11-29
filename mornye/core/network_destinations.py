@@ -860,8 +860,27 @@ class SMBBackend:
     def _safe_connection_error(
         self, exc: BaseException, *, writing: bool = False
     ) -> DestinationError:
-        status = getattr(exc, "status", None)
-        if isinstance(status, int) and status in _ACCESS_DENIED:
+        # The real error, for the log: the message below is all the user
+        # sees, and "could not be written" alone left nothing to go on.
+        # The type and NTSTATUS only: the text can carry server details this
+        # module keeps out of what it reports.
+        status = _ntstatus(exc)
+        logger.warning(
+            "[smb] %s failed: %s%s",
+            "write" if writing else "access",
+            type(exc).__name__,
+            f" (NTSTATUS 0x{status:08X})" if isinstance(status, int) else "",
+        )
+        if (isinstance(status, int) and status in _ACCESS_DENIED) or isinstance(
+            exc, PermissionError
+        ):
+            if writing:
+                return DestinationError(
+                    "The SMB server refused to let this account write there "
+                    "(access denied). The share or folder is read-only for it: "
+                    "give the account write permission on the server, or pick "
+                    "a folder it can write to."
+                )
             return DestinationError(
                 "SMB access was denied. Check the account, share permissions, "
                 "and destination folder permissions."
@@ -898,20 +917,30 @@ def _unc_host(host: str) -> str:
     return f"[{host}]" if ":" in host else host
 
 
+def _ntstatus(exc: BaseException) -> int | None:
+    """The NTSTATUS code of an SMB error. smbclient raises SMBOSError, which
+    carries it as ``ntstatus`` (``status`` is the lower-level
+    SMBResponseException's name): reading only ``status`` missed every real
+    "access denied" and "not found" and reported them as a generic failure."""
+    for attr in ("status", "ntstatus"):
+        value = getattr(exc, attr, None)
+        if isinstance(value, int):
+            return value
+    return None
+
+
 def _is_not_found(exc: BaseException) -> bool:
-    status = getattr(exc, "status", None)
-    return status in (0xC0000034, 0xC000003A) or isinstance(
+    return _ntstatus(exc) in (0xC0000034, 0xC000003A) or isinstance(
         exc, (FileNotFoundError, NotADirectoryError)
     )
 
 
 def _is_collision(exc: BaseException) -> bool:
-    status = getattr(exc, "status", None)
-    return status == 0xC0000035 or isinstance(exc, FileExistsError)
+    return _ntstatus(exc) == 0xC0000035 or isinstance(exc, FileExistsError)
 
 
 def _is_transient(exc: BaseException) -> bool:
-    status = getattr(exc, "status", None)
+    status = _ntstatus(exc)
     return (
         isinstance(exc, (TimeoutError, ConnectionError, BrokenPipeError))
         or status in (0xC00000B5, 0xC000020C, 0xC000023C)
