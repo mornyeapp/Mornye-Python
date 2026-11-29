@@ -10,7 +10,8 @@ track) and ``skipMetadataEnrichment`` (no tags from other services).
 from __future__ import annotations
 
 import asyncio
-from types import SimpleNamespace
+import sys
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -62,10 +63,58 @@ def test_extension_tracks_remember_their_source_and_keep_their_ids() -> None:
 def test_only_links_without_a_built_in_client_go_to_their_extension(
     monkeypatch,
 ) -> None:
-    monkeypatch.setattr(MF, "fallback_extension_for", lambda url, m=None: "jellyfin")
+    monkeypatch.setattr(
+        MF,
+        "fallback_extension_for",
+        lambda url, m=None: "amazon" if "music.amazon.com" in url else "jellyfin",
+    )
     assert DE._own_source_extension_for(JELLYFIN_URL) == "jellyfin"
+    assert (
+        DE._own_source_extension_for(
+            "https://music.amazon.com/tracks/B012345678"
+        )
+        == "amazon"
+    )
     assert DE._own_source_extension_for("https://open.spotify.com/album/x") is None
     assert DE._own_source_extension_for("https://soundcloud.com/a/b") is None
+
+
+def test_amazon_link_metadata_uses_the_declaring_extension(monkeypatch) -> None:
+    seen = []
+
+    tidal = ModuleType("mornye.core.tidal_metadata")
+    tidal.is_tidal_url = lambda _url: False
+    tidal.parse_tidal_url = lambda _url: None
+    apple = ModuleType("mornye.core.apple_music_metadata")
+    apple.is_apple_music_url = lambda _url: False
+    apple.parse_apple_music_url = lambda _url: None
+    monkeypatch.setitem(sys.modules, tidal.__name__, tidal)
+    monkeypatch.setitem(sys.modules, apple.__name__, apple)
+
+    class AmazonUrlClient:
+        def __init__(self, extension, service):
+            assert (extension, service) == ("amazon", "amazon")
+
+        async def get_url_async(self, url):
+            seen.append(url)
+            return (
+                "Song",
+                [_track(source_extension="amazon")],
+                "",
+                {"link_type": "track"},
+            )
+
+    monkeypatch.setattr(DE, "_own_source_extension_for", lambda _url: "amazon")
+    monkeypatch.setattr(MF, "ExtensionUrlClient", AmazonUrlClient)
+    url = "https://music.amazon.com/tracks/B012345678"
+    downloader = DE.MornyeDownloader(SimpleNamespace())
+
+    name, tracks, info = asyncio.run(downloader._resolve_metadata_impl_async(url))
+
+    assert name == "Song"
+    assert tracks[0].extra_info["source_extension"] == "amazon"
+    assert info == {"type": "track", "id": url}
+    assert seen == [url]
 
 
 class _P:

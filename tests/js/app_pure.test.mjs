@@ -18,6 +18,27 @@ test('httpUrlOrNull keeps http(s) and refuses script, data and file URLs', () =>
   assert.equal(f.httpUrlOrNull(''), null);
 });
 
+test('Amazon feed links are submitted to metadata fetching', async () => {
+  const url = 'https://music.amazon.com/tracks/B012345678';
+  const fetched = [];
+  const mode = { value: 'link' };
+  const input = { value: url };
+  const app = pick(['onFetch'], {
+    isFetchingData: false,
+    $: (id) => id === 'searchMode' ? mode : id === 'urlInput' ? input : null,
+    window: { pywebview: { api: { fetch_metadata: async (value) => fetched.push(value) } } },
+    setFetchingState() {},
+    highlightRecentCard() {},
+    setStatus() {},
+    logMessage() {},
+    showSkeletonTracks() {},
+  });
+
+  await app.onFetch();
+
+  assert.deepEqual(fetched, [url]);
+});
+
 test('formatEta: seconds, then minutes and padded seconds; nothing for 0', () => {
   assert.equal(f.formatEta(0), '');
   assert.equal(f.formatEta(42), '~42s');

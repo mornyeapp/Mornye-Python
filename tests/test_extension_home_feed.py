@@ -28,6 +28,15 @@ APPLE = {
         "shareUrlTemplates": {"album": "https://music.apple.com/us/album/{id}"},
     }
 }
+AMAZON = {
+    "name": "amazon",
+    "capabilities": {
+        "shareUrlTemplates": {
+            "album": "https://music.amazon.com/albums/{id}",
+            "artist": "https://music.amazon.com/artists/{id}",
+        }
+    },
+}
 
 
 def _ext(name, manifest):
@@ -93,6 +102,15 @@ def test_the_jellyfin_link_is_one_its_url_handler_claims() -> None:
     assert url_pattern_matches("#/details?id=", url)
 
 
+def test_an_amazon_track_feed_item_gets_a_fetchable_web_url() -> None:
+    url = HF._open_url(
+        {"id": "B012345678", "type": "track", "uri": "amazon:track:B012345678"},
+        AMAZON,
+        {},
+    )
+    assert url == "https://music.amazon.com/tracks/B012345678"
+
+
 def test_failures_and_empty_feeds_are_reported_not_raised() -> None:
     assert HF.normalise_feed(None, {}, {})["success"] is False
     failed = HF.normalise_feed({"success": False, "error": "login"}, {}, {})
@@ -145,3 +163,20 @@ def test_the_web_frontend_can_reach_both_calls() -> None:
         "get_home_feed_sources",
         "get_extension_home_feed",
     } <= webapp.ALLOWED_METHODS
+
+
+def test_amazon_feed_deeplinks_become_web_links() -> None:
+    # Amazon's feed carries relative deeplinks: a playlist, and a track as
+    # its album with a trackAsin.
+    playlist = HF._open_url(
+        {"id": "B073PJ6QC4", "type": "playlist", "uri": "/playlists/B073PJ6QC4"},
+        AMAZON,
+        {},
+    )
+    track = HF._open_url(
+        {"id": "B009295MJ4", "type": "track", "uri": "/albums/B009295M44?trackAsin=B009295MJ4"},
+        AMAZON,
+        {},
+    )
+    assert playlist == "https://music.amazon.com/playlists/B073PJ6QC4"
+    assert track == "https://music.amazon.com/albums/B009295M44?trackAsin=B009295MJ4"

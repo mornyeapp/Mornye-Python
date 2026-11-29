@@ -100,7 +100,7 @@ from ..core.transcode import (
     result_format_for,
     transcoded_file_exists,
 )
-from ..core.url_utils import url_host_has_label, url_host_matches
+from ..core.url_utils import url_host_matches
 from .post_processing import PostProcessingService, apply_post_processing
 from .download_worker import ApplicationDownloadWorker
 from .batch_finalizer import BatchFinalizer
@@ -3282,12 +3282,6 @@ class MornyeDownloader:
         is_soundcloud = url_host_matches(url, "soundcloud.com")
         is_youtube = url_host_matches(url, "youtube.com", "youtu.be")
         is_pandora = url_host_matches(url, "pandora.com", "pandora.app.link")
-
-        if url_host_has_label(url, "amazon"):
-            raise MornyeError(
-                ErrorKind.INVALID_URL,
-                "Amazon links cannot be inserted.",
-            )
 
         from ..core.extension_metadata import (
             ExtensionMetadataClient,

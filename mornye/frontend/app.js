@@ -2900,7 +2900,9 @@ function artistNameHtml(name, url) {
 function isSongUrl(url) {
   const u = String(url || '').toLowerCase();
   return u.includes('/track/') || u.includes('spotify:track:') || u.includes('watch?v=') || u.includes('youtu.be/')
-    || /music\.apple\.com\/.*\/song\//.test(u) || /music\.apple\.com\/.*\/album\/.*[?&]i=\d+/.test(u);
+    || /music\.apple\.com\/.*\/song\//.test(u) || /music\.apple\.com\/.*\/album\/.*[?&]i=\d+/.test(u)
+    // Amazon Music: /tracks/<asin>, or an album link pointing at one track.
+    || /music\.amazon\.[a-z.]+\/(tracks\/|albums\/[^?#]*[?&]trackasin=)/.test(u);
 }
 
 function artistsCreditHtml(artistsData, joinedNames, fallbackUrl) {
@@ -3050,7 +3052,7 @@ function setAlbumCard(title, artist, coverUrl, quality, description, followers, 
   // An artist link is an artist page even when its provider sends none of
   // Spotify's extras (rank, listeners, verified, biography): Apple Music's
   // artists came without them and lost the photo banner and the name.
-  const isArtistUrl = /\/artist\/|\/browse\/artist|spotify:artist:/i.test(currentUrl || '');
+  const isArtistUrl = /\/artists?\/|\/browse\/artist|spotify:artist:/i.test(currentUrl || '');
   const isArtistCard = !!(artistRank || artistListeners || artistVerified || artistBiography || isArtistUrl);
   setArtistHero(isArtistCard, coverUrl);
   if (isArtistCard) {
@@ -3332,9 +3334,10 @@ function updateAlbumMeta(trackCount) {
     badgeType = 'SEARCH';
   } else if (isSongUrl(url)) {
     badgeType = 'TRACK';
-  } else if (url.includes('/playlist/')) {
+  } else if (url.includes('/playlist/') || url.includes('/playlists/')) {
+    // Plural paths are Amazon Music's (/playlists/…, /artists/…).
     badgeType = 'PLAYLIST';
-  } else if (url.includes('/artist/') || url.includes('/browse/artist')) {
+  } else if (url.includes('/artist/') || url.includes('/artists/') || url.includes('/browse/artist')) {
     badgeType = 'ARTIST';
   }
 
@@ -4411,7 +4414,7 @@ function renderTracks(tracks, page = 1) {
   // Detect if current view is a playlist so we can show album instead of playcount
   const searchMode = $('searchMode')?.value === 'search';
   const url = (currentUrl || '').toLowerCase();
-  const isPlaylist = url && (url.includes('/playlist/') || (url.includes('list=') && !url.includes('olak5uy_')));
+  const isPlaylist = url && (url.includes('/playlist/') || url.includes('/playlists/') || (url.includes('list=') && !url.includes('olak5uy_')));
   setPlaycountHeaderLabel(isPlaylist ? 'Album' : 'Playcount');
 
   const renderBatch = () => {
@@ -4519,7 +4522,7 @@ function renderTracks(tracks, page = 1) {
       updateAlbumMeta(tracks.length);
       // If this is an artist page, inject the album section above the tracks
       const urlLower = (currentUrl || '').toLowerCase();
-      const isArtist = urlLower.includes('/artist/') || urlLower.includes('spotify:artist:') || urlLower.includes('/browse/artist');
+      const isArtist = urlLower.includes('/artist/') || urlLower.includes('/artists/') || urlLower.includes('spotify:artist:') || urlLower.includes('/browse/artist');
       document.getElementById('artist-tabs-section')?.remove();
       if (isArtist) injectArtistTabs(tracks);
       const isTrackUrl = isSongUrl(urlLower);
@@ -6024,9 +6027,9 @@ function detectUrlType(url) {
   if (!url) return '';
   const u = url.toLowerCase();
   if (isSongUrl(u)) return 'track';
-  if (u.includes('spotify:album:') || u.includes('/album/') || (u.includes('playlist') && u.includes('olak5uy_'))) return 'album';
-  if (u.includes('spotify:playlist:') || u.includes('/playlist/') || (u.includes('list=') && !u.includes('olak5uy_'))) return 'playlist';
-  if (u.includes('spotify:artist:') || u.includes('/artist/') || u.includes('/browse/artist')) return 'artist';
+  if (u.includes('spotify:album:') || u.includes('/album/') || u.includes('/albums/') || (u.includes('playlist') && u.includes('olak5uy_'))) return 'album';
+  if (u.includes('spotify:playlist:') || u.includes('/playlist/') || u.includes('/playlists/') || (u.includes('list=') && !u.includes('olak5uy_'))) return 'playlist';
+  if (u.includes('spotify:artist:') || u.includes('/artist/') || u.includes('/artists/') || u.includes('/browse/artist')) return 'artist';
   return '';
 }
 
@@ -7539,10 +7542,6 @@ async function onFetch() {
       return; // Blocca l'esecuzione
     }
 
-    if (url.toLowerCase().includes('amazon.')) {
-      showToast("Amazon links cannot be inserted.");
-      return; 
-    }
   }
 
   if (mode === 'search') {
