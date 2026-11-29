@@ -292,6 +292,7 @@ def test_a_share_mounted_after_the_cache_was_filled_is_approved(
     (mounted / "Musica").mkdir(parents=True)
     api = MornyeAPI()
     api.download_dir = str(tmp_path / "downloads")
+    monkeypatch.setattr(lt.Path, "home", classmethod(lambda cls: tmp_path / "home"))
     monkeypatch.setitem(lt._network_roots_state, "at", time.monotonic())
     monkeypatch.setitem(lt._network_roots_state, "roots", [])  # before the mount
     monkeypatch.setattr(np_, "network_roots", lambda: [mounted])
