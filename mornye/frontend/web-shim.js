@@ -359,6 +359,7 @@
     'app_local_apply_error',
     'app_local_apply_finished',
     'app_local_apply_progress',
+    'app_local_autofix_started',
     'app_local_convert_error',
     'app_local_convert_finished',
     'app_local_convert_progress',
