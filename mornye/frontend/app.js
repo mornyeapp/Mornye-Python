@@ -3256,7 +3256,10 @@ function setArtistHero(on, coverUrl) {
   card.classList.toggle('artist-mode', !!on);
   let bg = card.querySelector('.artist-hero-bg');
   const safe = httpUrlOrNull(coverUrl);
-  if (!on || !safe) { bg?.remove(); return; }
+  if (!on) { bg?.remove(); return; }
+  // Kept without a picture too: the banner's dark gradient is what the
+  // white name is drawn on, and removing it left the name white on a white
+  // page for an artist with no photo (an Amazon Music artist, say).
   if (!bg) {
     bg = document.createElement('div');
     bg.className = 'artist-hero-bg';
@@ -3266,7 +3269,13 @@ function setArtistHero(on, coverUrl) {
   }
   const img = bg.querySelector('img');
   img.alt = '';
-  img.src = safe;
+  if (safe) {
+    img.hidden = false;
+    img.src = safe;
+  } else {
+    img.hidden = true;
+    img.removeAttribute('src');
+  }
 }
 
 // Apple Music's artist header, as music.apple.com draws it: the motion

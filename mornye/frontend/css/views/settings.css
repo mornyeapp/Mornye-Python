@@ -175,6 +175,11 @@
   .tc.active .s-section {
     break-inside: avoid;
     -webkit-column-break-inside: avoid;
+    /* WebKit (the desktop app's engine) ignores break-inside on these
+       cards and split one across the two columns: its foot cut off on the
+       left, the rest at the top of the right column. An inline-block is
+       never fragmented, in any engine. */
+    display: inline-block; width: 100%; vertical-align: top;
     /* A column box has no margin collapsing to rely on, and the last
        card in a column still needs its gap to the next one below. */
     margin-bottom: var(--space-3);
@@ -183,7 +188,7 @@
   /* Sections that are a wide table or a grid of their own read badly at
        half width — they keep the full row. */
   .tc.active .s-section.s-wide,
-  .tc.active .s-section.source-priority-section { column-span: all; }
+  .tc.active .s-section.source-priority-section { column-span: all; display: block; }
 }
 .s-row:last-child { margin-bottom: 0; }
 .s-section > .s-row + .s-row { border-top: 1px solid var(--rule); }
