@@ -7,7 +7,10 @@ Mornye supports host-mounted shares and saved SMB or WebDAV destinations:
 2. Configure an SMB or WebDAV destination and let Mornye connect to the server
    directly.
 
-Mornye does not mount shares, discover shares, or scan the local network.
+Mornye does not discover shares or scan the local network. It does not mount
+a share to download into it; for reading a music library it mounts a saved SMB
+destination when it can (see
+[Music libraries on a share](#music-libraries-on-a-share-without-finder)).
 Configure only SMB shares and WebDAV collections that you are authorized to use.
 
 ## Mounted shares

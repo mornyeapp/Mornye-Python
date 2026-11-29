@@ -110,6 +110,14 @@ checks while it is open; `--web` checks for as long as the server runs, and in
 multi-user mode each account's subscriptions download into that account's
 folder.
 
+To fetch the back catalogue from the GUI, tick the artists and playlists you
+want (or **Select all**) and press **Download all**. It forgets what each
+selected subscription has seen and downloads everything it lists — the same as
+`--subscribe-reset` followed by `--check-subscriptions --subscribe-backfill
+--download`, without the typing. With nothing ticked it takes every enabled
+subscription. Tracks already in the library are skipped, as on any re-run, so
+pressing it twice costs lookups, not transfers.
+
 ---
 
 ## Splitting CUE sheets
