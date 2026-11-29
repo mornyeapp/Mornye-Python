@@ -253,8 +253,8 @@ def resolve_library_path(
         return os.path.expanduser(text), ""
 
     platform = platform or sys.platform
+    table = current_mounts() if mounts is None else mounts
     live = mounts is None
-    table = current_mounts() if live else mounts
     mapped = _mapped(ref, table)
     if mapped:
         return mapped, ""
