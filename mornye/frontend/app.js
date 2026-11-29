@@ -611,6 +611,38 @@ function syncModeSeg() {
 // a view (the reason it lives at body level, see index.html).
 let queueDockHome = null;
 
+// ── Backend call errors ──────────────────────────────────────────────────
+// A Python exception (or a dropped connection in --web) rejects the call's
+// promise. Most handlers read the answer as `{status, error}` and had no
+// catch: a rejection left their button disabled on "Saving…"/"Moving…"
+// with nothing said. apiSafe turns the rejection into that same shape.
+function apiErrorText(e) {
+  const text = String(e?.message || e || '').trim();
+  return text && text !== '[object Object]' ? text : 'The app did not answer.';
+}
+
+function apiSafe(call) {
+  return Promise.resolve(call).catch((e) => {
+    console.error('[api]', e);
+    return { status: 'error', ok: false, error: apiErrorText(e) };
+  });
+}
+
+// Whatever still rejects unhandled is said once, not swallowed. Media
+// promises (play() interrupted by the next track) are expected and stay quiet.
+let lastUnhandledToast = { text: '', at: 0 };
+window.addEventListener('unhandledrejection', (event) => {
+  const reason = event.reason;
+  const name = reason?.name || '';
+  if (name === 'AbortError' || name === 'NotAllowedError' || name === 'NotSupportedError') return;
+  const text = apiErrorText(reason);
+  console.error('[unhandled]', reason);
+  const now = Date.now();
+  if (text === lastUnhandledToast.text && now - lastUnhandledToast.at < 5000) return;
+  lastUnhandledToast = { text, at: now };
+  if (typeof toastMgr !== 'undefined' && toastMgr?.error) toastMgr.error(text);
+});
+
 function placeQueueDock(onMusicHome) {
   const dock = $('queue-dock');
   const bar = $('search-bar');
@@ -1004,25 +1036,25 @@ async function openHomePin(key) {
     return;
   }
   // Genres and folders have no page in the Library: they play.
-  const res = await window.pywebview?.api?.get_home_pin_songs?.(key);
+  const res = await apiSafe(window.pywebview?.api?.get_home_pin_songs?.(key));
   if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Could not open this pin.'); return; }
   playHomeSongs(res.songs, 0, true);
 }
 
 async function pinToHome(pin) {
-  const res = await window.pywebview?.api?.pin_to_home?.(pin);
+  const res = await apiSafe(window.pywebview?.api?.pin_to_home?.(pin));
   if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Could not pin to Home.'); return; }
   if (personalHome) { personalHome.pins = res.pins; drawHomeSection('pins'); }
   toastMgr.success(`Pinned ${pin.title} to Home`);
 }
 
 async function unpinFromHome(key) {
-  const res = await window.pywebview?.api?.unpin_from_home?.(key);
+  const res = await apiSafe(window.pywebview?.api?.unpin_from_home?.(key));
   if (res?.status === 'ok' && personalHome) { personalHome.pins = res.pins; drawHomeSection('pins'); }
 }
 
 async function moveHomePinToFront(key) {
-  const res = await window.pywebview?.api?.move_home_pin?.(key, 0);
+  const res = await apiSafe(window.pywebview?.api?.move_home_pin?.(key, 0));
   if (res?.status === 'ok' && personalHome) { personalHome.pins = res.pins; drawHomeSection('pins'); }
 }
 
@@ -1079,14 +1111,14 @@ function renderEditHome() {
 async function saveEditHome() {
   const api = window.pywebview?.api;
   const visible = Object.fromEntries(homeEditDraft.map(s => [s.id, !!s.shown]));
-  const res = await api?.save_home_layout?.(homeEditDraft.map(s => s.id), visible);
+  const res = await apiSafe(api?.save_home_layout?.(homeEditDraft.map(s => s.id), visible));
   if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Could not save Home.'); return; }
   closeEditHome();
   renderPersonalHome({ force: true });
 }
 
 async function resetEditHome() {
-  const res = await window.pywebview?.api?.reset_home_layout?.();
+  const res = await apiSafe(window.pywebview?.api?.reset_home_layout?.());
   if (res?.status === 'ok') { homeEditDraft = res.layout; renderEditHome(); }
 }
 
@@ -4647,7 +4679,7 @@ function paintTrackQuality(key) {
 // Resolves to true when at least one service answered, false when all failed;
 // rejects when there was nothing to ask.
 async function requestTrackQuality(t) {
-  const answer = await window.pywebview.api.check_track_quality(t);
+  const answer = await apiSafe(window.pywebview.api.check_track_quality(t));
   if (answer?.status !== 'ok') throw new Error(answer?.error || 'Quality check failed.');
   const key = trackQualityKey(t);
   trackQualities.set(key, answer.results);
@@ -5707,7 +5739,7 @@ async function importPlaylistCollection({ name, description, cover, tracks, sour
     toastMgr.error('The playlist has no tracks to import.');
     return;
   }
-  const res = await window.pywebview?.api?.import_player_playlist_collection?.(
+  const res = await apiSafe(window.pywebview?.api?.import_player_playlist_collection?.(
     name || 'Imported playlist',
     description || '',
     cover || '',
@@ -5715,7 +5747,7 @@ async function importPlaylistCollection({ name, description, cover, tracks, sour
     playlistLibraryCandidates(tracks),
     '',
     /^https?:\/\//i.test(sourceUrl || '') ? sourceUrl : ''
-  );
+  ));
   if (!res || res.status !== 'ok') {
     toastMgr.error(res?.error || 'Could not import the playlist.');
     return;
@@ -6728,7 +6760,7 @@ async function copyCliCommand() {
     toastMgr.error('This build cannot build the command.', { title: 'Copy as CLI command' });
     return;
   }
-  const res = await api.get_cli_command(url, buildConfig());
+  const res = await apiSafe(api.get_cli_command(url, buildConfig()));
   if (!res || res.status !== 'ok') {
     toastMgr.error(res?.error || 'Could not build the command.', { title: 'Copy as CLI command' });
     return;
@@ -6776,7 +6808,7 @@ async function startStaged(onlyShown) {
   if (onlyShown && !ids.length) { showToast('Nothing waiting among the items shown.', 'info'); return; }
   const config = await chooseProviderForBatch(buildConfig());
   if (!config) return;
-  const res = await window.pywebview.api.start_staged_items(ids, config);
+  const res = await apiSafe(window.pywebview.api.start_staged_items(ids, config));
   if (res?.ok) showToast(`Starting ${res.started} item${res.started === 1 ? '' : 's'}.`);
   else showToast(res?.error || 'Nothing to start.', 'info');
   loadStaged();
@@ -6825,7 +6857,7 @@ async function finishCurrentDownloads() {
 async function startStagedOne(id) {
   const config = await chooseProviderForBatch(buildConfig());
   if (!config) return;
-  const res = await window.pywebview?.api?.start_staged_items?.([id], config);
+  const res = await apiSafe(window.pywebview?.api?.start_staged_items?.([id], config));
   if (res && !res.ok) showToast(res.error || 'Could not start it.', 'error');
   loadStaged();
 }
@@ -8009,7 +8041,7 @@ async function deleteProfile() {
 async function loadProfile() {
   const name = $('profile-select').value;
   if (!name || !window.pywebview?.api) return;
-  const data = await window.pywebview.api.load_profile_data(name);
+  const data = await apiSafe(window.pywebview.api.load_profile_data(name));
   if (!data) return;
   if (data.quality)                $('config-quality').value            = data.quality;
   if (data.filename_format)         $('config-filename').value           = data.filename_format;
@@ -10097,7 +10129,7 @@ async function startConvert() {
   };
   btn.disabled = true;
   btn.textContent = `Converting 0/${convertPaths.length}…`;
-  const res = await window.pywebview?.api?.convert_local_files?.(convertPaths, options);
+  const res = await apiSafe(window.pywebview?.api?.convert_local_files?.(convertPaths, options));
   if (!res || res.status !== 'started') {
     btn.disabled = false;
     btn.textContent = 'Convert';
@@ -10148,7 +10180,7 @@ let tagEditState = null;
 async function openTagEditor(index) {
   const item = localScanData[index];
   if (!item) return;
-  const res = await window.pywebview?.api?.read_file_tags?.(item.file_path);
+  const res = await apiSafe(window.pywebview?.api?.read_file_tags?.(item.file_path));
   if (!res || res.status !== 'ok') {
     toastMgr.error(res?.error || 'Could not read the tags.');
     return;
@@ -10211,8 +10243,8 @@ async function saveTagEditor() {
   const btn = $('tagedit-save-btn');
   btn.disabled = true;
   btn.textContent = 'Saving…';
-  const res = await window.pywebview?.api?.save_file_tags?.(
-    tagEditState.path, edits, lyrics, tagEditState.cover || '', tagEditState.removeCover);
+  const res = await apiSafe(window.pywebview?.api?.save_file_tags?.(
+    tagEditState.path, edits, lyrics, tagEditState.cover || '', tagEditState.removeCover));
   btn.disabled = false;
   btn.textContent = 'Save';
   if (!res || res.status !== 'ok') {
@@ -10243,7 +10275,7 @@ async function openAnalyze(index) {
   $('analyze-status').textContent = 'Drawing the spectrogram…';
   $('analyze-status').classList.remove('hidden');
   $('analyze-modal').classList.remove('hidden');
-  const res = await window.pywebview?.api?.analyze_audio_file?.(item.file_path);
+  const res = await apiSafe(window.pywebview?.api?.analyze_audio_file?.(item.file_path));
   if ($('analyze-modal').classList.contains('hidden')) return;
   if (!res || res.status !== 'ok') {
     $('analyze-status').textContent = res?.error || 'Analysis failed.';
@@ -10273,7 +10305,7 @@ let reorgRoot = '';
 async function openReorganizeDialog() {
   reorgRoot = ($('local-path-input')?.value || '').trim();
   if (!reorgRoot) { toastMgr.info('Scan a folder first.'); return; }
-  const defaults = await window.pywebview?.api?.get_reorganize_defaults?.();
+  const defaults = await apiSafe(window.pywebview?.api?.get_reorganize_defaults?.());
   if (!defaults) { toastMgr.error('Could not load the organizer.'); return; }
   if (!$('reorg-template').value) $('reorg-template').value = defaults.template;
   $('reorg-hint').textContent = 'Placeholders: ' + defaults.placeholders.map(p => '{' + p + '}').join(' ');
@@ -10294,7 +10326,7 @@ function invalidateReorganizePlan() {
 async function previewReorganize() {
   const btn = $('reorg-preview-btn');
   btn.disabled = true;
-  const res = await window.pywebview?.api?.plan_library_reorganize?.(reorgRoot, $('reorg-template').value);
+  const res = await apiSafe(window.pywebview?.api?.plan_library_reorganize?.(reorgRoot, $('reorg-template').value));
   btn.disabled = false;
   if (!res || res.status !== 'ok') {
     $('reorg-summary').textContent = res?.error || 'Could not build the plan.';
@@ -10315,7 +10347,7 @@ async function applyReorganize() {
   const btn = $('reorg-apply-btn');
   btn.disabled = true;
   btn.textContent = 'Moving…';
-  const res = await window.pywebview?.api?.apply_library_reorganize?.(reorgRoot, reorgPlan);
+  const res = await apiSafe(window.pywebview?.api?.apply_library_reorganize?.(reorgRoot, reorgPlan));
   btn.textContent = 'Move files';
   if (!res || res.status !== 'ok') {
     toastMgr.error(res?.error || 'Could not move the files.');
@@ -10476,8 +10508,8 @@ let aiConfig = null;
 async function ensureTranslationLanguages() {
   const sel = $('tagedit-lang');
   if (!sel || sel.options.length) return;
-  aiConfig = await window.pywebview?.api?.get_lyrics_ai_config?.();
-  if (!aiConfig) return;
+  aiConfig = await apiSafe(window.pywebview?.api?.get_lyrics_ai_config?.());
+  if (!Array.isArray(aiConfig?.languages)) return;
   sel.innerHTML = aiConfig.languages.map(l => `<option value="${escHtml(l.code)}">${escHtml(l.name)}</option>`).join('');
   const prefer = (navigator.language || 'en').slice(0, 2);
   if ([...sel.options].some(o => o.value === prefer)) sel.value = prefer;
@@ -10509,7 +10541,7 @@ async function fetchTagEditorLyrics() {
   btn.disabled = true;
   btn.textContent = 'Searching…';
   const provider = $('tagedit-lyrics-provider')?.value || '';
-  const res = await window.pywebview?.api?.fetch_file_lyrics?.(path, tags, provider);
+  const res = await apiSafe(window.pywebview?.api?.fetch_file_lyrics?.(path, tags, provider));
   btn.disabled = false;
   btn.textContent = 'Fetch again';
   if (!tagEditState || tagEditState.path !== path) return;
@@ -10522,12 +10554,12 @@ async function fetchTagEditorLyrics() {
 async function translateTagEditorLyrics() {
   const lyrics = $('tagedit-lyrics').value;
   if (!lyrics.trim()) { toastMgr.info('There are no lyrics to translate.'); return; }
-  aiConfig = await window.pywebview?.api?.get_lyrics_ai_config?.();
+  aiConfig = await apiSafe(window.pywebview?.api?.get_lyrics_ai_config?.());
   if (!aiConfig?.configured) { toastMgr.info('Set up an AI provider first.'); openAiConfig(); return; }
   const btn = $('tagedit-translate-btn');
   btn.disabled = true;
   btn.textContent = 'Translating…';
-  const res = await window.pywebview.api.translate_lyrics(lyrics, $('tagedit-lang').value);
+  const res = await apiSafe(window.pywebview.api.translate_lyrics(lyrics, $('tagedit-lang').value));
   btn.disabled = false;
   btn.textContent = 'Translate';
   if (!res || res.status !== 'ok') { toastMgr.error(res?.error || 'Translation failed.'); return; }
@@ -10537,14 +10569,14 @@ async function translateTagEditorLyrics() {
 
 async function saveTagEditorTranslation() {
   if (!tagEditState) return;
-  const res = await window.pywebview.api.save_translated_lyrics(
-    tagEditState.path, $('tagedit-lang').value, $('tagedit-translation').value, $('tagedit-lyrics').value);
+  const res = await apiSafe(window.pywebview.api.save_translated_lyrics(
+    tagEditState.path, $('tagedit-lang').value, $('tagedit-translation').value, $('tagedit-lyrics').value));
   if (res?.status === 'ok') toastMgr.success('Saved ' + res.path.split(/[\\/]/).pop());
   else toastMgr.error(res?.error || 'Could not save the translation.');
 }
 
 async function openAiConfig() {
-  aiConfig = await window.pywebview?.api?.get_lyrics_ai_config?.();
+  aiConfig = await apiSafe(window.pywebview?.api?.get_lyrics_ai_config?.());
   if (!aiConfig) return;
   $('aiconf-provider').innerHTML = aiConfig.providers.map(p =>
     `<option value="${escHtml(p.id)}">${escHtml(p.label)}</option>`).join('');
@@ -10570,9 +10602,9 @@ function updateAiConfigFields() {
 
 async function saveAiConfig() {
   const key = $('aiconf-key').value;
-  const res = await window.pywebview.api.save_lyrics_ai_config(
+  const res = await apiSafe(window.pywebview.api.save_lyrics_ai_config(
     $('aiconf-provider').value, $('aiconf-model').value, $('aiconf-url').value,
-    key ? key : null);
+    key ? key : null));
   if (res?.status === 'ok') {
     toastMgr.success(res.configured ? 'AI provider saved.' : 'Saved — still missing a key or model.');
     closeAiConfig();
@@ -11231,7 +11263,7 @@ async function startCasting(device) {
   if (playerEngine.kind === 'remote') { toastMgr.info('Move playback to this computer first, then cast it.'); return; }
   const at = playerEngine.hasSource ? playerEngine.currentTime : 0;
   const wasPlaying = playerEngine.hasSource && !playerEngine.paused;
-  const res = await api.cast_connect(device.id);
+  const res = await apiSafe(api.cast_connect(device.id));
   if (res?.status !== 'ok') { toastMgr.error(res?.error || `Could not connect to ${device.name}`); return; }
   if (!playerCast) castLocalEngine = playerEngine.active;
   playerCast ||= playerCastEngine(api);
@@ -11715,7 +11747,7 @@ function connectAutoplayBlocked() {
 async function connectPlayQueue(args) {
   const api = connectApi();
   if (!api) return;
-  const res = await api.connect_resolve(Array.isArray(args.queue) ? args.queue : []);
+  const res = await apiSafe(api.connect_resolve(Array.isArray(args.queue) ? args.queue : []));
   if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Could not play that queue here.'); return; }
   const slots = res.items || [];
   const wanted = Math.max(0, Number(args.index) || 0);
@@ -11762,9 +11794,9 @@ async function connectTransferTo(device) {
   if (playerCast && playerEngine.active === playerCast) await stopCasting();
   let res;
   if (playerEngine.kind === 'remote') {
-    res = await api.connect_transfer(device.id);
+    res = await apiSafe(api.connect_transfer(device.id));
   } else if (playerIndex >= 0 && playerEngine.hasSource) {
-    res = await api.connect_transfer(device.id, connectHandoff());
+    res = await apiSafe(api.connect_transfer(device.id, connectHandoff()));
   } else {
     toastMgr.info('Nothing is playing yet.');
     return;
@@ -11778,7 +11810,7 @@ async function connectPlayHere() {
   if (playerCast && playerEngine.active === playerCast) { await stopCasting(); return; }
   if (playerEngine.kind !== 'remote') return;
   const api = connectApi();
-  const res = await api?.connect_transfer(connect.id);
+  const res = await apiSafe(api?.connect_transfer(connect.id));
   if (res?.status !== 'ok') toastMgr.error(res?.error || 'Could not move playback here.');
 }
 
@@ -12052,7 +12084,7 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
   playerAbReset();
   if (!advanced && !remote) audio.pause();
   // A receiver is sent the file as stored (native: no local copy is made).
-  const res = await window.pywebview?.api?.prepare_playback?.(item.path, !window.__mornyeWeb, native || cast);
+  const res = await apiSafe(window.pywebview?.api?.prepare_playback?.(item.path, !window.__mornyeWeb, native || cast));
   if (token !== playerToken) return; // another track was chosen meanwhile
   if (!res || res.status !== 'ok') {
     $('pl-quality').textContent = 'Cannot play this file';
@@ -14209,7 +14241,7 @@ async function scanPlayerLibrary() {
   $('plb-name').title = folders.join('\n');
   $('plb-stats').textContent = '';
   setPlayerScanBusy(true);
-  const res = await window.pywebview?.api?.scan_music_library?.(folders);
+  const res = await apiSafe(window.pywebview?.api?.scan_music_library?.(folders));
   if (!res || res.status !== 'started') {
     lib.loading = false;
     setPlayerScanBusy(false);
@@ -14402,7 +14434,7 @@ window.app_library_scan_chunk = function(p) {
 async function cancelPlayerScan() {
   const stop = $('plb-scan-stop');
   if (stop) stop.disabled = true;
-  const res = await window.pywebview?.api?.cancel_music_library_scan?.();
+  const res = await apiSafe(window.pywebview?.api?.cancel_music_library_scan?.());
   if (stop) stop.disabled = false;
   if (!res || res.status !== 'ok') toastMgr.error('Could not stop the scan.');
 }
@@ -14746,7 +14778,7 @@ function clearPlayerSearch() {
 }
 
 async function refreshPlayerPlaylists(selectedId) {
-  const res = await window.pywebview?.api?.get_player_playlists?.();
+  const res = await apiSafe(window.pywebview?.api?.get_player_playlists?.());
   if (!res || res.status !== 'ok') {
     toastMgr.error(res?.error || 'Could not load playlists.');
     return false;
@@ -14961,9 +14993,9 @@ async function preparePlayerPlaylistImport(text, filename, name = '') {
   const playlistName = name.trim() ||
     filename.replace(/\.(m3u8?)$/i, '').trim() || 'Imported playlist';
   const candidates = playerPlaylistImportCandidates(text);
-  const preview = await window.pywebview?.api?.preview_player_playlist_import?.(
+  const preview = await apiSafe(window.pywebview?.api?.preview_player_playlist_import?.(
     text, filename, candidates
-  );
+  ));
   if (!preview || preview.status !== 'ok') {
     toastMgr.error(preview?.error || 'Could not preview the playlist.');
     return false;
@@ -15959,7 +15991,7 @@ async function playlistPickerItems(tracks) {
 
 async function addTracksToPlayerPlaylist(id, tracks) {
   const playlist = lib.playlists.find(p => p.id === id);
-  const res = await window.pywebview?.api?.add_player_playlist_tracks?.(id, tracks);
+  const res = await apiSafe(window.pywebview?.api?.add_player_playlist_tracks?.(id, tracks));
   if (!res || res.status !== 'ok') { toastMgr.error(res?.error || 'Could not add to the playlist.'); return; }
   await refreshPlayerPlaylists(lib.playlist || id);
   const what = tracks.length === 1 ? `"${tracks[0].title}"` : plural(tracks.length, 'song');
@@ -15987,7 +16019,7 @@ function revealLabel() {
 }
 
 async function revealLibraryFile(path) {
-  const res = await window.pywebview?.api?.reveal_in_folder?.(path);
+  const res = await apiSafe(window.pywebview?.api?.reveal_in_folder?.(path));
   if (!res?.ok) toastMgr.error(res?.error || 'Could not show the file.');
 }
 
@@ -16801,7 +16833,7 @@ async function clearStorage(id) {
   if (!api?.storage_clear) return;
   const what = id === 'all' ? 'every cache' : 'this cache';
   if (!(await askConfirm(`Clear ${what}? Mornye fetches or rebuilds it again when needed.`, { title: 'Clear cache', ok: 'Clear', danger: true }))) return;
-  const r = await api.storage_clear(id);
+  const r = await apiSafe(api.storage_clear(id));
   if (r?.status === 'ok') showToast(`Freed ${formatSize(r.freed_bytes + (r.compact?.freed_bytes || 0)) || '0 B'}.`);
   else showToast(r?.error || 'Could not clear the cache.', 'error');
   loadStorageUsage();
@@ -16810,7 +16842,7 @@ async function clearStorage(id) {
 async function compactStorage() {
   const api = window.pywebview?.api;
   if (!api?.storage_compact) return;
-  const r = await api.storage_compact();
+  const r = await apiSafe(api.storage_compact());
   if (r?.status === 'ok') showToast(`Database compacted: ${formatSize(r.freed_bytes) || '0 B'} freed.`);
   else showToast(r?.error || 'Could not compact the database.', 'error');
   loadStorageUsage();

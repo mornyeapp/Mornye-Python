@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { pick, source } from './load.mjs';
 
 const NAMES = [
-  'escHtml', 'trackQualityKey', 'trackQualityChipsHtml', 'requestTrackQuality',
+  'escHtml', 'trackQualityKey', 'trackQualityChipsHtml', 'requestTrackQuality', 'apiSafe', 'apiErrorText',
   'stopQualityRun', 'checkSelectedQuality',
 ];
 
