@@ -33,3 +33,5 @@ htmlcov/
 
 # Fresh captures from tests/visual/capture_tui.py; the baseline is committed.
 tests/visual/out/
+/graphify-out
+/mornye/graphify-out
