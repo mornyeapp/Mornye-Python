@@ -193,7 +193,11 @@ function switchView(name) {
   if (name === 'queue') { loadStaged(); window.dismissDownloadToast?.(); }
   if (name === 'history') loadHistory();
   if (name === 'settings' && $('tc-general')?.classList.contains('active')) loadStorageUsage();
-  if (name === 'following') loadWeeklyReleases(false);
+  // Here, not only on the sidebar buttons: every other way in (the command
+  // palette, the mobile nav) left these pages on "Loading…".
+  if (name === 'following') { loadWeeklyReleases(false); loadSubscriptions(); }
+  if (name === 'stats') loadStats();
+  if (name === 'explore') loadExploreData();
   if (name === 'player') initPlayerView();
   if (name === 'home') { ensureHomeFeed(); renderMusicRecentSongs(); }
   if (name === 'home') renderPersonalHome();

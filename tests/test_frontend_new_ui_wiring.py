@@ -212,7 +212,10 @@ def test_the_dashboard_and_csv_import_are_in_the_page(client) -> None:
     html = client.get("/").text
     assert 'id="view-stats"' in html
     assert 'id="stats-body"' in html
-    assert "onclick=\"switchView('stats'); loadStats();\"" in html
+    assert "onclick=\"switchView('stats')\"" in html
+    # switchView loads the page itself, whichever way it is opened.
+    app_src = (Path(__file__).resolve().parents[1] / "mornye" / "frontend" / "app.js").read_text(encoding="utf-8")
+    assert "if (name === 'stats') loadStats();" in app_src
     # The CSV button sits next to the link/search toggle: a third way in.
     assert 'id="csvFileInput"' in html
     assert 'onclick="openCsvPicker()"' in html
