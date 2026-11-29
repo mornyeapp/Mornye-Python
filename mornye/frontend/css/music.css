@@ -1383,7 +1383,7 @@ html[data-style="music"] .fl-label { font-size: 13px; font-weight: 500; }
    As music.apple.com does with --artist-joe-color: while an Apple Music
    artist is open on Home, the sidebar and the top of the page take the
    colour its header video was graded in (--artist-tint, set from the
-   preview frame's bgColor by setArtistExpression in app.js). Light theme
+   preview frame's bgColor by setArtistExpression in js/albums.js). Light theme
    keeps a faint wash so dark text still reads. */
 html[data-style="music"] #sidebar,
 html[data-style="music"] #content { transition: background-color var(--motion) ease, background var(--motion) ease; }

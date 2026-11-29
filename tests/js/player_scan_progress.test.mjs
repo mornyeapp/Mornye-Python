@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pick, source } from './load.mjs';
+import { pick, source, appSource } from './load.mjs';
 
 const { libScanProgress } = pick(['libScanProgress', 'libScanEtaText']);
 
@@ -30,7 +30,7 @@ test('the bar sits in the library card under the summary, and every scan end hid
   const stats = html.indexOf('id="plb-stats"');
   const bar = html.indexOf('id="plb-scan"');
   assert.ok(stats > 0 && bar > stats && bar < html.indexOf('class="plb-actions"'));
-  const app = source('app.js');
+  const app = appSource();
   assert.match(app, /window\.app_library_scan_progress = function/);
   // finished / synced / error all go through setPlayerScanBusy(false|stored),
   // which hides the bar when the scan is over.
@@ -40,7 +40,7 @@ test('the bar sits in the library card under the summary, and every scan end hid
 test('the scan can be stopped from the card, and the Player handles the stop', () => {
   const html = source('index.html');
   assert.match(html, /id="plb-scan-stop"[^>]*data-onclick="cancelPlayerScan\(\)"/);
-  const app = source('app.js');
+  const app = appSource();
   assert.match(app, /^async function cancelPlayerScan\(\)/m);
   assert.match(app, /cancel_music_library_scan/);
   assert.match(app, /window\.app_library_scan_cancelled = function/);
@@ -70,7 +70,7 @@ test('time left reads as minutes or hours, and joins the counter', () => {
 });
 
 test('stopping a scan still links playlist songs to what was read', () => {
-  const app = source('app.js');
+  const app = appSource();
   const body = app.slice(app.indexOf('window.app_library_scan_cancelled'), app.indexOf('window.app_library_scan_progress'));
   assert.match(body, /linkPlaylistTracksToLibrary\(\)/);
 });
@@ -80,7 +80,7 @@ test('playlist songs are linked while the scan reads, at most every 20 s', () =>
   assert.equal(libLinkDue(0, 1_000_000), true);
   assert.equal(libLinkDue(1_000_000, 1_019_999), false);
   assert.equal(libLinkDue(1_000_000, 1_020_000), true);
-  const app = source('app.js');
+  const app = appSource();
   for (const handler of ['app_library_scan_chunk', 'app_library_scan_delta']) {
     const start = app.indexOf(`window.${handler} = function`);
     const body = app.slice(start, app.indexOf('\n};\n', start));

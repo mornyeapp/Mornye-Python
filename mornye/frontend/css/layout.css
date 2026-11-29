@@ -1146,7 +1146,7 @@ body.sidebar-collapsed .sb-playlists-inner { visibility: hidden; }
    class so no component rule of equal weight brings one back. */
 .m-only.m-only { display: none; }
 
-/* The player with nothing playing (playerShowIdle in app.js): it stays on
+/* The player with nothing playing (playerShowIdle in js/now-playing.js): it stays on
    screen, says so, and its controls rest until something plays. */
 body.player-idle #player-bar .pl-controls { opacity: .4; pointer-events: none; }
 body.player-idle #player-bar .pl-seek { visibility: hidden; }

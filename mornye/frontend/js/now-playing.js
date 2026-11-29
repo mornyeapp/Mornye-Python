@@ -1,0 +1,2175 @@
+// js/now-playing.js — listening record, Discord/Last.fm now playing, media keys, speed
+// and A-B repeat, player settings, equalizer, Link/services, playback stats,
+// player keyboard, the Now Playing view, Canvas and lyrics.
+// One file because its load-time wiring (initPlayer, initMediaSession) calls
+// functions declared further down, which only hoist within a single script.
+// Part of the app script: see the note at the top of app.js.
+
+// ── Listening record ────────────────────────────────────────────────────────
+// As Mornye mobile records it (core/listening.py): elapsed playing time,
+// never a jump of the seek bar; a play counts once per song after 30
+// seconds of it; when a song stops being the current one it was played
+// through (to the end or past half) or skipped. Sent in pieces: every 30
+// seconds heard, and when the song changes or the player closes.
+var listenState = null;
+
+function listenNew(item, quality) {
+  return { item, quality: quality || '', duration: 0, ms: 0, sent: 0, counted: false, last: null, playing: false, ended: false, started: Date.now() / 1000 };
+}
+
+// Adds the time since the last tick while playing; a gap longer than
+// `maxGap` (a sleeping machine, a stalled stream) counts only `maxGap`.
+function listenAdvance(state, now, playing, maxGap = 3000) {
+  if (!state) return state;
+  if (state.playing && state.last != null) {
+    const gap = now - state.last;
+    if (gap > 0) state.ms += Math.min(gap, maxGap);
+  }
+  state.last = now;
+  state.playing = !!playing;
+  return state;
+}
+
+// What is still to be sent of `state`, or null; marks it sent. `final`
+// when the song stops being the current one.
+function listenPiece(state, final = false, playMs = 30000) {
+  if (!state) return null;
+  const ms = Math.max(0, Math.round(state.ms - state.sent));
+  const play = !state.counted && state.ms >= playMs;
+  let outcome = '';
+  if (final && state.ms >= 1000) {
+    const half = state.duration > 0 ? state.ms >= state.duration * 500 : state.ms >= playMs;
+    outcome = state.ended || half ? 'listened' : 'skipped';
+  }
+  if (!ms && !play && !outcome) return null;
+  state.sent += ms;
+  if (play) state.counted = true;
+  const it = state.item || {};
+  const piece = { path: it.path || '', title: it.title || '', artist: it.artist || '', album: it.album || '', quality: state.quality, ms, play, outcome };
+  // The final piece also carries what a Last.fm scrobble needs: the whole
+  // time heard, the song's length and when it started (core/scrobbler.py).
+  if (outcome) Object.assign(piece, { heard: state.ms / 1000, duration: state.duration || 0, started: state.started || 0 });
+  return piece;
+}
+
+function listenSend(final = false) {
+  const piece = listenPiece(listenState, final);
+  if (!piece) return;
+  try { window.pywebview?.api?.record_listening?.(piece); } catch (e) { /* the record is best effort */ }
+}
+
+function listenTick() {
+  if (!listenState) return;
+  listenAdvance(listenState, performance.now(), !playerEngine.paused);
+  if (listenState.ms - listenState.sent >= 30000 || (!listenState.counted && listenState.ms >= 30000)) listenSend(false);
+}
+
+function listenFinish({ ended = false } = {}) {
+  if (!listenState) return;
+  listenAdvance(listenState, performance.now(), false);
+  if (ended) listenState.ended = true;
+  listenSend(true);
+  listenState = null;
+  presenceSync();
+}
+
+// ── Now playing, for Discord and Last.fm (api_mixins/integrations.py) ───────
+// Told on every change of song, play/pause and seek, gathered over a moment
+// and only when something changed. Desktop only: over --web the services
+// would be the server's.
+var presenceTimer = null, presenceSent = '';
+
+function presenceInfo() {
+  if (playerEngine.kind === 'remote') return presenceRemoteInfo();
+  const it = listenState?.item;
+  if (!it?.title) return null;
+  const duration = Number.isFinite(playerEngine.duration) ? playerEngine.duration : (listenState.duration || 0);
+  return {
+    title: it.title || '', artist: it.artist || '', album: it.album || '', url: it.track_url || '',
+    duration: duration || 0, position: playerEngine.currentTime || 0, playing: !playerEngine.paused,
+  };
+}
+
+// Another device plays and this page remotes it: Discord still shows the
+// song, as Spotify does for a Connect device (what plays there is still
+// this person listening). The device's own report is the truth; the queue
+// here fills what it leaves out.
+function presenceRemoteInfo() {
+  const state = connect.devices.find(d => d.id === connect.remoteId)?.state;
+  const item = playerQueue[playerIndex];
+  const track = state?.track?.title ? state.track : item;
+  if (!track?.title) return null;
+  const durationMs = state?.durationMs || track.durationMs || 0;
+  const duration = durationMs ? durationMs / 1000 : (track.duration_s || 0);
+  return {
+    title: track.title || '', artist: track.artist || '', album: track.album || '',
+    url: track.track_url || track.external_url || '',
+    duration, position: playerEngine.currentTime || 0, playing: !playerEngine.paused,
+  };
+}
+
+function presenceSync() {
+  if (window.__MORNYE_WEB_MODE__) return;
+  clearTimeout(presenceTimer);
+  presenceTimer = setTimeout(() => {
+    const info = presenceInfo();
+    // The start time, rounded, so a playing song is not re-sent every
+    // tick; Mornye itself skips what moved by less than a few seconds.
+    const key = info
+      ? [info.title, info.artist, info.album, info.url, info.playing, Math.round(Date.now() / 1000 - info.position)].join('|')
+      : '';
+    if (key === presenceSent) return;
+    presenceSent = key;
+    try { window.pywebview?.api?.set_now_playing?.(info); } catch (e) { /* best effort */ }
+  }, 400);
+}
+
+async function loadPlayerTrack(index, { advanced = false } = {}) {
+  const item = playerQueue[index];
+  if (!item) return;
+  listenFinish();
+  playerIndex = index;
+  if (playerOrder.length !== playerQueue.length) playerBuildOrder(index);
+  else playerPos = playerOrder.indexOf(index);
+  const token = ++playerToken;
+  const audio = playerEngine;
+  const native = audio.kind === 'native';
+  const remote = audio.kind === 'remote';
+  const cast = audio.kind === 'cast' || remote;
+  // Another device plays: a song picked here (Next, Previous, a row) is a
+  // jump there, sent first; the file here, if any, only shows its cover,
+  // quality and lyrics. A load that only follows what that device moved on
+  // to (connect.applying) sends nothing.
+  if (remote && !advanced && !connect.applying) audio.load('', undefined, { index });
+  if (remote && !item.path) {
+    connectShowRemoteTrack(item);
+    markPlayingRow();
+    return;
+  }
+  $('player-bar').classList.remove('hidden');
+  document.body.classList.add('has-player');
+  document.body.classList.remove('player-idle');
+  setPlayerArtwork('');
+  const artist = displayArtists(item.artist);
+  $('pl-title').textContent = artist ? `${item.title} — ${artist}` : item.title;
+  marqueeFit($('pl-title'));
+  if (!advanced) $('pl-quality').textContent = 'Preparing…';
+  markPlayingRow();
+  playerAbReset();
+  if (!advanced && !remote) audio.pause();
+  // A receiver is sent the file as stored (native: no local copy is made).
+  const res = await apiSafe(window.pywebview?.api?.prepare_playback?.(item.path, !window.__mornyeWeb, native || cast));
+  if (token !== playerToken) return; // another track was chosen meanwhile
+  if (!res || res.status !== 'ok') {
+    $('pl-quality').textContent = 'Cannot play this file';
+    toastMgr.error(res?.error || 'Could not play the file.');
+    return;
+  }
+  if (!advanced && remote) {
+    // The jump went out above: this only shows the file.
+    playerRemote.silent = true;
+    audio.load(res.path, undefined, { index });
+    playerRemote.silent = false;
+  } else if (!advanced && cast) {
+    const start = castStartAt; castStartAt = 0;
+    audio.load(res.path, undefined, {
+      title: res.title || item.title, artist: res.artist || item.artist || '', album: res.album || item.album || '',
+      duration: item.duration_s || res.info?.duration || 0, start,
+    });
+  } else if (!advanced) {
+    audio.load(native ? res.path : (res.url || ('/api/media?path=' + encodeURIComponent(res.path))),
+      native ? playerUpcomingPath() : undefined);
+  } else {
+    playerRefreshNext();
+  }
+  playerSourceQuality = res.quality;
+  playerShowQuality();
+  // A listen is counted where the music plays, not on a remote.
+  if (!remote) {
+    listenState = listenNew({ ...item, title: res.title || item.title, artist: res.artist || item.artist, album: res.album || item.album, track_url: res.track_url || item.external_url || '' }, res.quality);
+    listenAdvance(listenState, performance.now(), !audio.paused);
+  }
+  fillNowPlaying(item, res);
+  if (!advanced && !remote) {
+    try { await audio.play(); } catch (e) { /* autoplay blocked: the play button works */ }
+  }
+  playerMediaMetadata(item, res, artist);
+}
+
+// ── Media keys and the system's "Now Playing" ───────────────────────────────
+// The Media Session is what the keyboard's play/pause/next keys, the macOS
+// Now Playing panel, the Windows media overlay and a Bluetooth headset talk
+// to, in the desktop window (WebView2, WebKit) as in a browser tab. With the
+// native engine the window plays nothing, so the system talks to mpv instead
+// (its media-controls) and the page's handlers are taken off: both at once
+// would answer every key twice. mpv hands each key back to the page (a
+// 'media' event), since the page owns the queue. Where a key also arrives as
+// a keydown (WebView2 or GTK with the window focused, some browsers), the
+// same press can come twice: from the keydown and from the system, so an
+// echo from another source within PLAYER_MEDIA_ECHO_MS is dropped.
+// The volume keys are left to the system: on macOS they never reach the
+// window, and where they do the system volume moves anyway, so moving
+// Mornye's slider too would apply every press twice.
+let playerMediaSessionOn = true;
+const PLAYER_MEDIA_ECHO_MS = 400;
+let playerMediaLast = { family: '', source: '', at: -Infinity };
+
+function playerMediaMetadata(item, res, artist) {
+  if (!('mediaSession' in navigator) || !playerMediaSessionOn) return;
+  try {
+    const cover = res?.cover || '';
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: res?.title || item.title,
+      artist,
+      album: res?.album || item.album || '',
+      artwork: cover ? [{ src: cover, sizes: '512x512' }] : [],
+    });
+  } catch (e) { /* an engine without MediaMetadata artwork support */ }
+}
+
+function playerMediaPosition() {
+  const audio = playerEngine;
+  if (!playerMediaSessionOn) return;
+  if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
+  if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+  try {
+    navigator.mediaSession.setPositionState({
+      duration: audio.duration,
+      position: Math.min(audio.currentTime, audio.duration),
+      playbackRate: audio.playbackRate || 1,
+    });
+  } catch (e) { /* position past the end while a track changes */ }
+}
+
+// The keydown keys that are media keys, as Media Session actions.
+function playerMediaKeyAction(key) {
+  switch (key) {
+    case 'MediaPlayPause': return 'toggle';
+    case 'MediaPlay': return 'play';
+    case 'MediaPause': return 'pause';
+    case 'MediaStop': return 'stop';
+    case 'MediaTrackNext': return 'nexttrack';
+    case 'MediaTrackPrevious': return 'previoustrack';
+    default: return null;
+  }
+}
+
+// Play, pause and toggle are one key: the system turns a toggle into play
+// or pause.
+function playerMediaFamily(action) {
+  return ['toggle', 'play', 'pause'].includes(action) ? 'playpause' : action;
+}
+
+// True when `action` from `source` is the same press already handled from
+// another source (a keydown and the system's command for one key).
+function playerMediaIsEcho(last, action, source, now) {
+  return last.family === playerMediaFamily(action) && last.source !== source
+    && now - last.at < PLAYER_MEDIA_ECHO_MS;
+}
+
+// Every media key, whichever way it came: 'session' (Media Session),
+// 'native' (mpv) or 'key' (a keydown).
+function playerMediaAction(action, source, detail) {
+  const handler = playerMediaHandlers()[action];
+  if (!handler) return false;
+  const now = performance.now();
+  if (playerMediaIsEcho(playerMediaLast, action, source, now)) return true;
+  playerMediaLast = { family: playerMediaFamily(action), source, at: now };
+  handler(detail);
+  return true;
+}
+
+function playerMediaHandlers() {
+  const audio = playerEngine;
+  const seekBy = (offset) => {
+    if (!audio.hasSource || !Number.isFinite(audio.duration)) return;
+    audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + offset));
+    playerMediaPosition();
+  };
+  return {
+    toggle: () => playerToggle(),
+    play: () => { if (audio.hasSource) audio.play(); },
+    pause: () => audio.pause(),
+    stop: () => { audio.pause(); if (audio.hasSource) audio.currentTime = 0; },
+    previoustrack: () => playerPrev(),
+    nexttrack: () => playerNext(),
+    seekbackward: (d) => seekBy(-(d?.seekOffset || 10)),
+    seekforward: (d) => seekBy(d?.seekOffset || 10),
+    seekto: (d) => {
+      if (!audio.hasSource || d?.seekTime == null) return;
+      audio.currentTime = d.seekTime;
+      playerMediaPosition();
+    },
+  };
+}
+
+function playerMediaSessionActive(on) {
+  playerMediaSessionOn = on;
+  if (!('mediaSession' in navigator)) return;
+  const session = navigator.mediaSession;
+  for (const action of Object.keys(playerMediaHandlers())) {
+    if (action === 'toggle') continue; // not a Media Session action
+    const handler = (d) => playerMediaAction(action, 'session', d);
+    try { session.setActionHandler(action, on ? handler : null); } catch (e) { /* not supported here */ }
+  }
+  if (!on) {
+    try { session.metadata = null; session.playbackState = 'none'; } catch (e) { /* read-only here */ }
+  }
+}
+
+playerEngine.addEventListener('media', (d) => playerMediaAction(d?.action, 'native', d));
+
+// Media keys that arrive as keys (with the window focused). Never typed
+// text, so a focused field does not keep them from the player.
+document.addEventListener('keydown', (e) => {
+  const action = playerMediaKeyAction(e.key);
+  if (!action || e.defaultPrevented) return;
+  if (playerMediaAction(action, 'key')) e.preventDefault();
+});
+
+(function initMediaSession() {
+  const audio = playerEngine;
+  if (!('mediaSession' in navigator)) return;
+  const session = navigator.mediaSession;
+  playerMediaSessionActive(true);
+  audio.addEventListener('play', () => { if (playerMediaSessionOn) session.playbackState = 'playing'; playerMediaPosition(); });
+  audio.addEventListener('pause', () => { if (playerMediaSessionOn) session.playbackState = 'paused'; playerMediaPosition(); });
+  audio.addEventListener('loadedmetadata', playerMediaPosition);
+  audio.addEventListener('seeked', playerMediaPosition);
+})();
+
+function playerToggle() {
+  const audio = playerEngine;
+  if (!audio.hasSource) return;
+  audio.paused ? audio.play() : audio.pause();
+}
+
+// `auto` is true only when a track ended by itself: then the end of the queue
+// stops the music, while the Next button at the end simply does nothing.
+function playerNext(auto) {
+  if (!playerOrder.length) return;
+  if (playerPos + 1 < playerOrder.length) return loadPlayerTrack(playerOrder[playerPos + 1]);
+  if (playerRepeat === 'all') {
+    if (playerShuffle) playerBuildOrder(null);
+    return loadPlayerTrack(playerOrder[0]);
+  }
+}
+function playerEnded() {
+  const heard = listenState;
+  listenFinish({ ended: true });
+  const audio = playerEngine;
+  if (playerRepeat === 'one') {
+    // The same song again is a new listen.
+    if (heard) listenState = listenNew(heard.item, heard.quality);
+    audio.currentTime = 0; audio.play(); return;
+  }
+  playerNext(true);
+}
+function playerPrev() {
+  const audio = playerEngine;
+  if (audio.currentTime > 3 || !playerOrder.length) { audio.currentTime = 0; return; }
+  if (playerPos > 0) return loadPlayerTrack(playerOrder[playerPos - 1]);
+  if (playerRepeat === 'all') return loadPlayerTrack(playerOrder[playerOrder.length - 1]);
+  audio.currentTime = 0;
+}
+function closePlayer() {
+  listenFinish();
+  playerToken++;
+  const audio = playerEngine;
+  audio.clear();
+  playerAbReset();
+  playerIndex = -1;
+  playerShowIdle();
+  markPlayingRow();
+  connectSchedule(true);
+  if ('mediaSession' in navigator && playerMediaSessionOn) {
+    navigator.mediaSession.metadata = null;
+    navigator.mediaSession.playbackState = 'none';
+  }
+}
+
+// The player bar stays on screen with nothing playing, as Spotify's does:
+// idle it says so, and ✕ (which stops the music) brings it back here.
+function playerShowIdle() {
+  $('player-bar').classList.remove('hidden');
+  document.body.classList.add('has-player', 'player-idle');
+  $('pl-title').textContent = 'Not playing';
+  marqueeFit($('pl-title'));
+  $('pl-quality').textContent = '';
+  setPlayerArtwork('');
+  $('pl-play-icon').innerHTML = '<path d="M8 5v14l11-7z"/>';
+  $('pl-cur').textContent = '0:00';
+  $('pl-dur').textContent = '0:00';
+  const seek = $('pl-seek');
+  seek.value = 0;
+  amPaint(seek);
+}
+
+(function playerStartIdle() {
+  const start = () => { if (playerIndex < 0 && playerEngine.kind !== 'remote') playerShowIdle(); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+  else start();
+})();
+
+// ── Speed and A-B repeat (both engines) ─────────────────────────────────────
+// Speed keeps the pitch (the browser's default; mpv's audio-pitch-correction
+// unless turned off in Settings → Player). A-B: the first press marks A, the
+// second B and starts the loop, the third clears it. mpv loops by itself; the
+// window's engine is sent back to A from timeupdate.
+const PLAYER_SPEED_MIN = 0.5, PLAYER_SPEED_MAX = 2;
+let playerAb = { a: null, b: null };
+
+function playerSpeedStep(current, delta) {
+  if (delta === 0) return 1;
+  const next = Math.round((current + delta) * 100) / 100;
+  return Math.min(PLAYER_SPEED_MAX, Math.max(PLAYER_SPEED_MIN, next));
+}
+
+function playerSetSpeed(delta) {
+  if (!playerEngine.hasSource) return;
+  const speed = playerSpeedStep(playerEngine.playbackRate || 1, delta);
+  playerEngine.playbackRate = speed;
+  toastMgr.info(`Speed ${speed.toFixed(2)}×`);
+}
+
+function playerAbNext(ab, time) {
+  if (ab.a == null) return { a: time, b: null };
+  if (ab.b == null) return time > ab.a + 0.2 ? { a: ab.a, b: time } : { a: null, b: null };
+  return { a: null, b: null };
+}
+
+function playerAbCycle() {
+  if (!playerEngine.hasSource) return;
+  playerAb = playerAbNext(playerAb, playerEngine.currentTime);
+  const { a, b } = playerAb;
+  playerEngine.setAbLoop(a, b);
+  // B is set where playback is now, so it would never be crossed: start the
+  // loop from A at once, as mpv's own ab-loop command does.
+  if (a != null && b != null) playerEngine.currentTime = a;
+  toastMgr.info(a == null ? 'A-B repeat off'
+    : b == null ? `A-B repeat: A at ${fmtTime(a)}, press again for B`
+      : `A-B repeat ${fmtTime(a)} – ${fmtTime(b)}`);
+}
+
+function playerAbReset() {
+  if (playerAb.a == null && playerAb.b == null) return;
+  playerAb = { a: null, b: null };
+  playerEngine.setAbLoop(null, null);
+}
+
+playerEngine.addEventListener('timeupdate', () => {
+  const { a, b } = playerAb;
+  if (playerEngine.kind !== 'browser' || a == null || b == null) return;
+  if (playerEngine.currentTime >= b) playerEngine.currentTime = a;
+});
+playerEngine.addEventListener('advanced', (d) => playerOnAdvanced(d?.path));
+playerEngine.addEventListener('output', playerShowQuality);
+// The Canvas moves only while the music does, as in Spotify.
+playerEngine.addEventListener('play', () => npCanvasSync());
+playerEngine.addEventListener('pause', () => npCanvasSync());
+{ const box = $('np-canvas-enabled'); if (box) box.checked = canvasEnabled(); }
+playerEngine.addEventListener('warning', (d) => { if (d?.message) toastMgr.warning(d.message); });
+
+(function initPlayer() {
+  const audio = playerEngine;
+  const seek = $('pl-seek');
+  audio.addEventListener('timeupdate', () => {
+    $('pl-cur').textContent = fmtTime(audio.currentTime);
+    if (!playerSeeking && audio.duration) {
+      seek.value = Math.round(audio.currentTime / audio.duration * 1000);
+      amPaint(seek);
+    }
+  });
+  audio.addEventListener('loadedmetadata', () => {
+    $('pl-dur').textContent = fmtTime(audio.duration);
+    if (listenState) listenState.duration = audio.duration || 0;
+  });
+  audio.addEventListener('ended', playerEnded);
+  // The listening record follows the clock while the song plays.
+  audio.addEventListener('timeupdate', listenTick);
+  audio.addEventListener('play', listenTick);
+  audio.addEventListener('pause', listenTick);
+  window.addEventListener('pagehide', () => { listenTick(); listenSend(false); });
+  for (const type of ['play', 'pause', 'seeked', 'loadedmetadata', 'ended']) audio.addEventListener(type, presenceSync);
+  for (const type of ['play', 'pause', 'ended']) audio.addEventListener(type, () => renderConnectPanel());
+  const icon = $('pl-play-icon');
+  const PLAY = '<path d="M8 5v14l11-7z"/>', PAUSE = '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>';
+  audio.addEventListener('play', () => { icon.innerHTML = PAUSE; });
+  audio.addEventListener('pause', () => { icon.innerHTML = PLAY; });
+  audio.addEventListener('error', (d) => {
+    if (!audio.hasSource && !d?.message) return;
+    $('pl-quality').textContent = d?.message ? 'Cannot play this file' : 'This window cannot decode the file';
+    if (d?.message) toastMgr.error(d.message);
+  });
+  seek.addEventListener('input', () => {
+    playerSeeking = true;
+    seek.classList.add('dragging');
+    amPaint(seek);
+    if (audio.duration) $('pl-cur').textContent = fmtTime(seek.value / 1000 * audio.duration);
+  });
+  seek.addEventListener('change', () => {
+    if (audio.duration) audio.currentTime = seek.value / 1000 * audio.duration;
+    playerSeeking = false;
+    seek.classList.remove('dragging');
+  });
+  const setVolume = value => {
+    audio.volume = value / 100;
+    $('pl-vol').value = value; $('np-vol').value = value;
+    amPaint($('pl-vol')); amPaint($('np-vol'));
+  };
+  $('pl-vol').addEventListener('input', e => setVolume(e.target.value));
+  updatePlayerModes();
+  $('np-vol').addEventListener('input', e => setVolume(e.target.value));
+  setVolume($('pl-vol').value);
+  amPaint(seek);
+
+  // Full-screen view: same audio element, its own controls.
+  const npSeek = $('np-seek');
+  const npIcon = $('np-play-icon');
+  audio.addEventListener('timeupdate', () => {
+    $('np-cur').textContent = fmtTime(audio.currentTime);
+    $('np-rem').textContent = '-' + fmtTime((audio.duration || 0) - audio.currentTime);
+    if (!playerSeeking && audio.duration) {
+      npSeek.value = Math.round(audio.currentTime / audio.duration * 1000);
+      npPaintSeek();
+    }
+    npSyncLyrics(audio.currentTime);
+  });
+  audio.addEventListener('play', () => { npIcon.innerHTML = PAUSE; npStartTick(); });
+  audio.addEventListener('pause', () => { npIcon.innerHTML = PLAY; });
+  npSeek.addEventListener('input', () => {
+    playerSeeking = true;
+    npSeek.classList.add('dragging');
+    npPaintSeek();
+    // While dragging, the times follow the bar, as in Apple Music.
+    if (audio.duration) {
+      const at = npSeek.value / 1000 * audio.duration;
+      $('np-cur').textContent = fmtTime(at);
+      $('np-rem').textContent = '-' + fmtTime(audio.duration - at);
+    }
+  });
+  npSeek.addEventListener('change', () => {
+    if (audio.duration) audio.currentTime = npSeek.value / 1000 * audio.duration;
+    playerSeeking = false;
+    npSeek.classList.remove('dragging');
+  });
+  npSeek.addEventListener('blur', () => npSeek.classList.remove('dragging'));
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !$('np-view').classList.contains('hidden')) closeNowPlaying();
+  });
+})();
+
+// ── Settings → Player (the native engine's options) ─────────────────────────
+// Stored by the backend in player-audio.json and applied to mpv the moment
+// they change, so they stay out of the page's Save Changes.
+const NP_OPT_UNITS = { replaygain_preamp: ' dB', audio_delay_ms: ' ms' };
+let npOptSaveTimer = 0;
+let npOptPending = {};
+
+function npOptValue(el) {
+  if (el.type === 'checkbox') return el.checked;
+  if (el.type === 'range') return Number(el.value);
+  return el.value;
+}
+
+function npOptShowValue(name, value) {
+  const out = document.querySelector(`[data-np-value="${name}"]`);
+  if (out) out.textContent = `${value > 0 && name === 'replaygain_preamp' ? '+' : ''}${value}${NP_OPT_UNITS[name] || ''}`;
+}
+
+function npOptFill(options) {
+  if (!options) return;
+  document.querySelectorAll('#tc-player [data-np-opt]').forEach(el => {
+    const name = el.dataset.npOpt;
+    if (!(name in options)) return;
+    if (el.type === 'checkbox') el.checked = !!options[name];
+    else el.value = String(options[name]);
+    if (el.type === 'range') { amPaint(el); npOptShowValue(name, options[name]); }
+  });
+  document.querySelectorAll('#tc-player [data-np-spdif]').forEach(el => {
+    el.checked = (options.spdif || []).includes(el.dataset.npSpdif);
+  });
+  document.querySelectorAll('#np-eq .np-eq-slider').forEach(el => {
+    el.value = String(options.eq_gains?.[Number(el.dataset.band)] ?? 0);
+    amPaint(el);
+  });
+  npPeqShowMode(options.eq_mode);
+  npPeqRender(options.eq_filters || []);
+  npOptState(options);
+}
+
+// ── Parametric equalizer ────────────────────────────────────────────────────
+// Up to 20 peak/shelf filters with exact values, and the AutoEQ / Equalizer
+// APO text list in and out (core/native_player.py parse_filter_list).
+const NP_PEQ_MAX = 20;
+const NP_PEQ_TYPES = [['peak', 'Peak'], ['lowshelf', 'Low shelf'], ['highshelf', 'High shelf']];
+
+function npPeqShowMode(mode) {
+  const parametric = mode === 'parametric';
+  document.querySelectorAll('#tc-player .np-eq-graphic').forEach(el => el.classList.toggle('hidden', parametric));
+  document.querySelectorAll('#tc-player .np-eq-parametric').forEach(el => el.classList.toggle('hidden', !parametric));
+  const hint = $('np-eq-mode-hint');
+  if (hint) hint.textContent = parametric
+    ? 'Parametric: up to 20 filters, 20 Hz to 20 kHz, ±24 dB, Q 0.1 to 20.'
+    : 'Graphic: ten bands, lowered by the largest boost so they cannot clip.';
+}
+
+function npPeqRow(f, i) {
+  const types = NP_PEQ_TYPES.map(([v, label]) => `<option value="${v}"${f.type === v ? ' selected' : ''}>${label}</option>`).join('');
+  return `<div class="np-peq-row" data-index="${i}">
+    <input type="checkbox" class="np-peq-on" ${f.enabled === false ? '' : 'checked'} aria-label="Filter ${i + 1} on">
+    <select class="np-peq-type" aria-label="Filter ${i + 1} type">${types}</select>
+    <input type="number" class="np-peq-freq" min="20" max="20000" step="1" value="${Number(f.freq) || 1000}" aria-label="Filter ${i + 1} frequency, Hz">
+    <input type="number" class="np-peq-gain" min="-24" max="24" step="0.1" value="${Number(f.gain) || 0}" aria-label="Filter ${i + 1} gain, dB">
+    <input type="number" class="np-peq-q" min="0.1" max="20" step="0.01" value="${Number(f.q) || 0.707}" aria-label="Filter ${i + 1} Q">
+    <button type="button" class="np-peq-remove" data-onclick="npPeqRemove(this)" aria-label="Remove filter ${i + 1}" title="Remove">×</button>
+  </div>`;
+}
+
+function npPeqRender(filters) {
+  const list = $('np-peq-list');
+  if (!list) return;
+  list.innerHTML = filters.length
+    ? filters.map(npPeqRow).join('')
+    : '<div class="np-peq-empty">No filters yet. Add one, or load an AutoEQ list.</div>';
+  const add = $('np-peq-add');
+  if (add) add.disabled = filters.length >= NP_PEQ_MAX;
+  if (playerNativeStatus && !playerNativeStatus.available) npOptState(playerNativeStatus.options);
+}
+
+function npPeqCollect() {
+  return [...document.querySelectorAll('#np-peq-list .np-peq-row')].map(row => ({
+    type: row.querySelector('.np-peq-type').value,
+    freq: Number(row.querySelector('.np-peq-freq').value),
+    gain: Number(row.querySelector('.np-peq-gain').value),
+    q: Number(row.querySelector('.np-peq-q').value),
+    enabled: row.querySelector('.np-peq-on').checked,
+  }));
+}
+
+function npPeqAdd() {
+  const filters = npPeqCollect();
+  if (filters.length >= NP_PEQ_MAX) return;
+  filters.push({ type: 'peak', freq: 1000, gain: 0, q: 0.707, enabled: true });
+  npPeqRender(filters);
+  npOptQueue({ eq_filters: filters }, 0);
+}
+
+function npPeqRemove(btn) {
+  const filters = npPeqCollect();
+  filters.splice(Number(btn.closest('.np-peq-row')?.dataset.index), 1);
+  npPeqRender(filters);
+  npOptQueue({ eq_filters: filters }, 0);
+}
+
+async function npPeqImport(text) {
+  const api = window.pywebview?.api;
+  if (!api?.native_player_eq_import) return;
+  let res;
+  try { res = await api.native_player_eq_import(String(text || '')); } catch (e) { res = { status: 'error', error: String(e) }; }
+  if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Could not read the filter list.'); return; }
+  if (playerNativeStatus) playerNativeStatus.options = res.options;
+  npOptFill(res.options);
+  showToast(`${res.imported} filter${res.imported === 1 ? '' : 's'} loaded.`, 'success');
+}
+
+function npPeqApplyText() { npPeqImport($('np-peq-text').value); }
+
+function npPeqPickFile() { $('np-peq-file').click(); }
+
+function npPeqLoadFile(input) {
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  if (file.size > 64000) { toastMgr.error('That file is too large to be a filter list.'); return; }
+  const reader = new FileReader();
+  reader.onload = () => npPeqImport(reader.result);
+  reader.onerror = () => toastMgr.error('Could not read the file.');
+  reader.readAsText(file);
+}
+
+async function npPeqExport() {
+  const wrap = $('np-peq-text-wrap');
+  if (!wrap.classList.contains('hidden')) { wrap.classList.add('hidden'); return; }
+  // Unsaved edits first, so the list shows what the rows show.
+  clearTimeout(npOptSaveTimer);
+  await npOptFlush();
+  const api = window.pywebview?.api;
+  let res = null;
+  try { res = await api?.native_player_eq_export?.(); } catch (e) { res = null; }
+  $('np-peq-text').value = res?.text || '';
+  wrap.classList.remove('hidden');
+}
+
+async function npPeqCopy() {
+  const text = $('np-peq-text').value;
+  if (await copyText(text)) showToast('Filter list copied.', 'success');
+  else { $('np-peq-text').select(); toastMgr.error('Could not copy: select the text and copy it by hand.'); }
+}
+
+// What can be set right now: without libmpv (or with the window's engine
+// chosen) the native-only sections are greyed out and say why.
+function npOptState(options) {
+  const st = playerNativeStatus;
+  const note = $('np-engine-note');
+  let message = '';
+  if (window.__mornyeWeb) message = 'In the web interface the browser plays the music on your device; these settings apply to the desktop app.';
+  else if (!st?.available) message = `Native engine unavailable: ${st?.reason || 'libmpv not found'}. Install libmpv to use the settings below (see the guide, "Player").`;
+  else if ((options?.engine || st.options?.engine) === 'browser') message = 'The window\'s own engine is selected: the settings below apply when the native engine plays.';
+  if (note) { note.textContent = message; note.classList.toggle('hidden', !message); }
+  const off = !!window.__mornyeWeb || !st?.available;
+  document.querySelectorAll('#tc-player .np-native-only').forEach(sec => {
+    sec.classList.toggle('np-disabled', off);
+    sec.querySelectorAll('input, select, button, textarea').forEach(el => { el.disabled = off; });
+  });
+  $('np-opt-engine').disabled = !!window.__mornyeWeb;
+}
+
+// A device's name in the menu. macOS lists each device under two drivers
+// (coreaudio/…, avfoundation/…) with the same description, Windows under
+// wasapi/… only: when a description repeats, the driver tells them apart.
+function npDeviceLabel(device, devices) {
+  if (device.name === 'auto') return 'System default';
+  const same = devices.filter(d => d.description === device.description).length;
+  return same > 1 ? `${device.description} (${device.name.split('/')[0]})` : device.description;
+}
+
+async function loadPlayerSettings() {
+  const api = window.pywebview?.api;
+  if (window.__mornyeWeb || !api?.native_player_status) { npOptState(null); return; }
+  try { playerNativeStatus = await api.native_player_status(); } catch (e) { playerNativeStatus = null; }
+  npOptFill(playerNativeStatus?.options);
+  if (!playerNativeStatus?.available) return;
+  try {
+    const res = await api.native_player_devices();
+    const select = $('np-opt-audio_device');
+    const current = playerNativeStatus.options.audio_device || 'auto';
+    const devices = res?.devices || [];
+    if (!devices.some(d => d.name === current)) devices.push({ name: current, description: `${current} (not connected)` });
+    select.innerHTML = devices.map(d => `<option value="${escHtml(d.name)}">${escHtml(npDeviceLabel(d, devices))}</option>`).join('');
+    select.value = current;
+  } catch (e) { /* the list stays at "System default" */ }
+}
+
+// ── Mornye Link (api_mixins/link.py) ─────────────────────────────────────
+// Every call answers with the same status, so one renderer draws the
+// section. While the Player tab is open it is re-read every 2 s: a phone
+// pairing, connecting or the PIN running out shows up without a click.
+let g_linkPoll = null;
+let g_linkPinShown = '';
+
+function stopLinkPolling() { clearInterval(g_linkPoll); g_linkPoll = null; stopIntegrationPolling(); }
+
+// ── Services: Discord and Last.fm (api_mixins/integrations.py) ────────────
+// Desktop only. A connection is made in the background, so the status is
+// asked again every few seconds while Settings › Player is open.
+var g_integrationPoll = null;
+
+function stopIntegrationPolling() { clearInterval(g_integrationPoll); g_integrationPoll = null; }
+
+function openServiceUrl(url) {
+  if (window.pywebview?.api?.open_url) window.pywebview.api.open_url(url);
+  else window.open(url, '_blank', 'noopener');
+}
+
+function renderServiceStatus(id, connected, enabled, text) {
+  const el = $(id);
+  if (!el) return;
+  el.classList.toggle('on', !!connected);
+  el.classList.toggle('waiting', !connected && !!enabled);
+  const label = el.querySelector('.svc-text');
+  if (label) label.textContent = text || 'Off';
+}
+
+function renderDiscordPresence(s) {
+  if (!s || s.status !== 'ok') return;
+  const box = $('discord-enabled'), id = $('discord-app-id'), art = $('discord-artwork');
+  if (box) box.checked = !!s.enabled;
+  if (id && document.activeElement !== id) id.value = s.application_id || '';
+  if (art) art.checked = !!s.show_artwork;
+  if (id) id.disabled = !s.enabled;
+  if (art) art.disabled = !s.enabled;
+  renderServiceStatus('discord-status', s.connected, s.enabled, s.status_text);
+}
+
+async function loadIntegrationSettings() {
+  const api = window.pywebview?.api;
+  const available = !window.__MORNYE_WEB_MODE__ && !!api?.get_discord_presence;
+  $('discord-section')?.classList.toggle('hidden', !available);
+  $('lastfm-section')?.classList.toggle('hidden', !available || !api?.get_lastfm);
+  if (!available) return;
+  renderDiscordPresence(await linkCall('get_discord_presence'));
+  renderLastFm(await linkCall('get_lastfm'));
+  if (!g_integrationPoll) g_integrationPoll = setInterval(loadIntegrationSettings, 4000);
+}
+
+// ── Services: Last.fm (core/scrobbler.py) ──────────────────────────────────
+function renderLastFm(s) {
+  if (!s || s.status !== 'ok') return;
+  const box = $('lastfm-enabled'), key = $('lastfm-key'), secret = $('lastfm-secret');
+  if (box) box.checked = !!s.enabled;
+  if (key && document.activeElement !== key) key.value = s.api_key || '';
+  if (secret && document.activeElement !== secret) {
+    secret.value = '';
+    secret.placeholder = s.has_secret ? 'Saved — type to replace' : 'Not set';
+  }
+  for (const el of [key, secret]) if (el) el.disabled = !s.enabled;
+  const connect = $('lastfm-connect');
+  if (connect) {
+    connect.classList.toggle('hidden', !!s.connected);
+    connect.disabled = !s.enabled || !s.api_key || !s.has_secret || !!s.authorising;
+    connect.textContent = s.authorising ? 'Waiting…' : 'Connect…';
+  }
+  $('lastfm-disconnect')?.classList.toggle('hidden', !s.connected);
+  $('lastfm-retry')?.classList.toggle('hidden', !s.connected || !s.pending);
+  const pending = $('lastfm-pending');
+  if (pending) {
+    pending.classList.toggle('hidden', !s.pending);
+    pending.textContent = s.pending ? `${s.pending} scrobble${s.pending === 1 ? '' : 's'} waiting to be sent` : '';
+  }
+  renderServiceStatus('lastfm-status', s.connected, s.enabled, s.status_text);
+}
+
+async function lastFmCall(name, ...args) {
+  let res = null;
+  try { res = await window.pywebview?.api?.[name]?.(...args); } catch (e) { res = { error: String(e) }; }
+  if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Last.fm did not answer.'); return null; }
+  renderLastFm(res);
+  return res;
+}
+
+function saveLastFm(setting, value) {
+  const changes = { enabled: null, api_key: null, secret: null, [setting]: value };
+  // An emptied secret field means "keep it": the stored one is never shown.
+  if (setting === 'secret' && !String(value || '').trim()) return;
+  return lastFmCall('save_lastfm', changes.enabled, changes.api_key, changes.secret);
+}
+
+async function connectLastFm() {
+  const res = await lastFmCall('connect_lastfm');
+  if (res) toastMgr.info?.('Approve Mornye on the Last.fm page that just opened.');
+}
+
+function disconnectLastFm() { return lastFmCall('disconnect_lastfm'); }
+function retryLastFm() { return lastFmCall('retry_lastfm'); }
+
+async function saveDiscordPresence(setting, value) {
+  const changes = { enabled: null, application_id: null, show_artwork: null, [setting]: value };
+  let res = null;
+  try { res = await window.pywebview?.api?.save_discord_presence?.(changes.enabled, changes.application_id, changes.show_artwork); } catch (e) { res = { error: String(e) }; }
+  if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Could not save the Discord settings.'); return; }
+  renderDiscordPresence(res);
+}
+
+async function linkCall(name, ...args) {
+  const api = window.pywebview?.api;
+  if (!api?.[name]) return null;
+  try {
+    const res = await api[name](...args);
+    // --web multi-user answers non-admins "Not found": no section for them.
+    return res && !res.error ? res : null;
+  } catch (e) { return null; }
+}
+
+// Settings → Mornye Connect: this device's name, and (--web) the server
+// speaker switch, which only admins get an answer for.
+async function loadConnectSettings() {
+  const section = $('connect-section');
+  if (!section) return;
+  section.classList.toggle('hidden', !connect.ready);
+  if (!connect.ready) return;
+  const input = $('connect-name');
+  if (document.activeElement !== input) input.value = connect.name || '';
+  const status = await linkCall('connect_speaker_status');
+  const row = $('connect-speaker-row');
+  row.classList.toggle('hidden', !status?.supported);
+  if (!status?.supported) return;
+  const box = $('connect-speaker');
+  box.checked = !!status.enabled;
+  box.disabled = !!status.forced || (!status.available && !status.enabled);
+  $('connect-speaker-hint').textContent = status.forced
+    ? 'On through MORNYE_CONNECT_SERVER_SPEAKER.'
+    : status.available
+      ? 'The server plays out loud through its own audio output when picked in "Play on". Admins only.'
+      : `Unavailable: ${status.reason || 'libmpv was not found on the server'}.`;
+}
+
+async function connectSaveName(value) {
+  const name = String(value || '').trim();
+  if (!name || !connect.ready) return;
+  try { localStorage.setItem(CONNECT_NAME_KEY, name); } catch (e) {}
+  const res = await connectApi()?.connect_rename(connect.id, name);
+  if (res?.status === 'ok') { connect.name = name; connectDevices(res); toastMgr.success('Name saved.'); }
+}
+
+async function connectToggleSpeaker(on) {
+  const res = await linkCall('connect_speaker_set', !!on);
+  if (!res || res.status !== 'ok') toastMgr.error(res?.error || 'Only an admin can change this.');
+  loadConnectSettings();
+}
+
+async function loadLinkSettings() {
+  const status = await linkCall('link_status');
+  $('link-section')?.classList.toggle('hidden', !status);
+  if (!status) return;
+  renderLink(status);
+  loadLinkComputers();
+  if (!g_linkPoll) {
+    g_linkPoll = setInterval(async () => {
+      if (!$('tc-player')?.classList.contains('active') || !$('view-settings')?.classList.contains('active')) {
+        stopLinkPolling();
+        return;
+      }
+      const next = await linkCall('link_status');
+      if (next) renderLink(next);
+      loadLinkComputers();
+    }, 2000);
+  }
+}
+
+function linkAgo(ms) {
+  if (!ms) return 'never';
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return new Date(ms).toLocaleDateString();
+}
+
+const LINK_ENDED = {
+  paired: 'Paired.',
+  expired: 'The PIN expired.',
+  attempts: 'Too many wrong PINs: show a new one.',
+};
+
+function renderLink(s) {
+  const on = !!s.enabled;
+  $('link-enabled').checked = on;
+  const running = on && s.running;
+  $('link-address-row').classList.toggle('hidden', !running);
+  $('link-pair-row').classList.toggle('hidden', !running);
+  $('link-devices').classList.toggle('hidden', !(s.devices || []).length);
+
+  const err = $('link-error');
+  const message = on && !s.running ? (s.error || 'Starting…') : '';
+  err.textContent = message;
+  err.classList.toggle('hidden', !message);
+
+  if (running) {
+    $('link-address').innerHTML = (s.addresses || []).map(a => `<code>${escHtml(a)}</code>`).join('')
+      || `<code>port ${escHtml(String(s.port))}</code>`;
+    $('link-address-hint').textContent = s.discovery
+      ? 'The phone finds it on the same Wi-Fi; or add it by address'
+      : s.discoveryError
+        ? 'The phone cannot find it by itself here: add it by address'
+        : 'Announcing it on the Wi-Fi…';
+  }
+
+  // The PIN, its countdown and the certificate code the phone shows too.
+  const pin = $('link-pin');
+  const btn = $('link-pair-btn');
+  if (s.pairing) {
+    const left = Math.max(0, Math.round((s.pairing.expiresMs - Date.now()) / 1000));
+    const mmss = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    pin.innerHTML = `<span class="link-pin-code">${escHtml(s.pairing.pin.replace(/(\d{3})(\d{3})/, '$1 $2'))}</span>`
+      + `<span class="link-pin-meta">Code ${escHtml(s.shortFingerprint)} · ${mmss}</span>`;
+    pin.classList.remove('hidden');
+    btn.textContent = 'Cancel';
+    g_linkPinShown = s.pairing.pin;
+  } else {
+    pin.classList.add('hidden');
+    btn.textContent = 'Show PIN';
+    if (g_linkPinShown) {
+      g_linkPinShown = '';
+      const said = LINK_ENDED[s.pairingEnded];
+      if (said) showToast(said, s.pairingEnded === 'paired' ? 'success' : 'info');
+    }
+  }
+
+  // Devices asking to connect without a PIN (also asked in a dialog).
+  const requests = running ? (s.requests || []) : [];
+  $('link-requests').classList.toggle('hidden', !requests.length);
+  $('link-requests').innerHTML = requests.map(r => `
+    <div class="link-device">
+      <span class="link-device-dot on" aria-hidden="true"></span>
+      <span class="link-device-name">${escHtml(r.name)} wants to connect<small>${escHtml(r.platform)} · ${escHtml(r.address)}</small></span>
+      <span class="link-device-actions">
+        <button class="act-btn secondary" type="button" data-request="${escHtml(r.id)}" data-onclick="answerLinkRequest(this, false)">Deny</button>
+        <button class="act-btn" type="button" data-request="${escHtml(r.id)}" data-onclick="answerLinkRequest(this, true)">Allow</button>
+      </span>
+    </div>`).join('');
+  $('link-trust-row').classList.toggle('hidden', !on);
+  $('link-trust').checked = !!s.trustNetwork;
+
+  $('link-devices').innerHTML = (s.devices || []).map(d => `
+    <div class="link-device">
+      <span class="link-device-dot${d.connected ? ' on' : ''}" aria-hidden="true"></span>
+      <span class="link-device-name">${escHtml(d.name)}<small>${escHtml(d.platform)} · ${d.connected ? 'connected' : `seen ${escHtml(linkAgo(d.lastSeenMs))}`}</small></span>
+      <button class="act-btn secondary" type="button" data-device="${escHtml(d.deviceId)}" data-name="${escHtml(d.name)}" data-onclick="revokeLinkDevice(this)">Unpair</button>
+    </div>`).join('');
+}
+
+async function toggleLink(on) {
+  $('link-error').textContent = on ? 'Starting…' : '';
+  const status = await linkCall('link_set_enabled', !!on);
+  if (status) renderLink(status);
+}
+
+async function toggleLinkPairing() {
+  const status = await linkCall(g_linkPinShown ? 'link_end_pairing' : 'link_begin_pairing');
+  if (status) {
+    // A cancel is the person's own doing: no toast for it.
+    if (g_linkPinShown && !status.pairing) g_linkPinShown = '';
+    renderLink(status);
+  }
+}
+
+async function revokeLinkDevice(btn) {
+  const name = btn?.dataset.name || 'this device';
+  const ok = await askConfirm(`${name} will no longer reach this library until it pairs again.`,
+    { title: `Unpair ${name}?`, ok: 'Unpair', danger: true });
+  if (!ok) return;
+  const status = await linkCall('link_revoke_device', btn.dataset.device);
+  if (status) renderLink(status);
+}
+
+// A phone or computer asks to connect without a PIN (link_server.py): every
+// page of the account asks; the first answer counts. One dialog at a time.
+const linkAsked = new Set();
+let linkAsking = Promise.resolve();
+window.app_link_pair_request = (req) => {
+  if (!req?.id || linkAsked.has(req.id)) return;
+  linkAsked.add(req.id);
+  linkAsking = linkAsking.then(async () => {
+    const ok = await askConfirm(
+      `${req.name} (${req.platform}, ${req.address}) asks to connect to this computer. It will browse and play this library, and control what plays here. Allow it only if it is yours.`,
+      { title: `Allow ${req.name}?`, ok: 'Allow', cancel: 'Deny' });
+    // Another question took the dialog: still waiting, in Settings → Mornye Link.
+    if (ok === null) return;
+    const status = await linkCall('link_answer_pair_request', req.id, !!ok);
+    if (status && $('link-section') && !$('link-section').classList.contains('hidden')) renderLink(status);
+    if (ok) toastMgr.success(`${req.name} is connected.`);
+  });
+};
+
+async function answerLinkRequest(btn, allow) {
+  const status = await linkCall('link_answer_pair_request', btn.dataset.request, !!allow);
+  if (status) renderLink(status);
+}
+
+async function toggleLinkTrust(on) {
+  if (on) {
+    const ok = await askConfirm('Every phone and computer on this network will connect without a PIN and without asking you. Anyone on it could then browse, download and play this library.',
+      { title: 'Trust this network?', ok: 'Trust it', danger: true });
+    if (!ok) { $('link-trust').checked = false; return; }
+  }
+  const status = await linkCall('link_set_trust_network', !!on);
+  if (status) renderLink(status);
+}
+
+// Settings → Mornye Link → Other computers (core/connect/link_peers.py).
+const LINK_COMPUTER_STATE = {
+  connected: 'connected',
+  connecting: 'connecting…',
+  offline: 'not reachable now',
+  unauthorized: 'unpaired there: pair again',
+  waiting: 'waiting for someone to allow it there…',
+  refused: 'refused there',
+  failed: 'could not connect',
+};
+let g_linkPairFingerprint = '';
+
+async function loadLinkComputers() {
+  const res = await linkCall('link_computers');
+  if (res) renderLinkComputers(res.computers || []);
+}
+
+function renderLinkComputers(list) {
+  const box = $('link-computers');
+  if (!box) return;
+  box.classList.toggle('hidden', !list.length);
+  box.innerHTML = list.map(c => `
+    <div class="link-device">
+      <span class="link-device-dot${c.state === 'connected' ? ' on' : ''}" aria-hidden="true"></span>
+      <span class="link-device-name">${escHtml(c.name)}<small>${escHtml(c.address)} · ${escHtml(c.state === 'failed' && c.message ? c.message : (LINK_COMPUTER_STATE[c.state] || c.state))}</small></span>
+      <button class="act-btn secondary" type="button" data-server="${escHtml(c.serverId)}" data-name="${escHtml(c.name)}" data-asking="${c.serverId.startsWith('request:') ? '1' : ''}" data-onclick="removeLinkComputer(this)">${c.state === 'waiting' ? 'Cancel' : c.serverId.startsWith('request:') ? 'Dismiss' : 'Remove'}</button>
+    </div>`).join('');
+}
+
+async function findLinkComputers() {
+  const btn = $('link-find-btn');
+  const box = $('link-found');
+  btn.disabled = true;
+  btn.textContent = 'Searching…';
+  try {
+    const res = await linkCall('link_find_computers');
+    const found = res?.found || [];
+    box.classList.remove('hidden');
+    box.innerHTML = found.length
+      ? found.map(c => `
+        <div class="link-device">
+          <span class="link-device-name">${escHtml(c.name)}<small>${escHtml(c.host)}:${escHtml(String(c.port))}${c.paired ? ' · paired' : ''}</small></span>
+          <span class="link-device-actions">
+            <button class="act-btn secondary" type="button" data-host="${escHtml(c.host)}" data-port="${escHtml(String(c.port))}" data-fp="${escHtml(c.fingerprint || '')}" data-name="${escHtml(c.name)}" data-onclick="startLinkComputerPair(this)">Use a PIN</button>
+            <button class="act-btn" type="button" data-host="${escHtml(c.host)}" data-port="${escHtml(String(c.port))}" data-fp="${escHtml(c.fingerprint || '')}" data-name="${escHtml(c.name)}" data-onclick="connectLinkComputer(this)">${c.paired ? 'Connect again' : 'Connect'}</button>
+          </span>
+        </div>`).join('')
+      : '<div class="link-error">No other computer found. Turn Mornye Link on there, or add it by address.</div>';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Find computers';
+  }
+}
+
+function startLinkComputerPair(btn) {
+  const host = btn?.dataset?.host || '';
+  const port = btn?.dataset?.port || '';
+  g_linkPairFingerprint = btn?.dataset?.fp || '';
+  $('link-computer-pair-name').textContent = btn?.dataset?.name || 'a computer';
+  const address = $('link-computer-address');
+  address.value = host ? `${host.includes(':') ? `[${host}]` : host}:${port}` : '';
+  $('link-computer-pin').value = '';
+  $('link-computer-pair-row').classList.remove('hidden');
+  (host ? $('link-computer-pin') : address).focus();
+}
+
+function parseLinkAddress(text) {
+  const value = String(text || '').trim();
+  const v6 = /^\[([^\]]+)\]:(\d+)$/.exec(value);
+  if (v6) return { host: v6[1], port: Number(v6[2]) };
+  const v4 = /^([^:\s]+):(\d+)$/.exec(value);
+  return v4 ? { host: v4[1], port: Number(v4[2]) } : null;
+}
+
+// Without a PIN: the other computer asks someone there to allow this one
+// (or, trusting this network, lets it in at once). The list shows the wait.
+async function connectLinkComputer(btn) {
+  const res = await linkCall('link_connect_computer', btn.dataset.host, Number(btn.dataset.port),
+    btn.dataset.fp || '', btn.dataset.name || '');
+  if (!res?.ok) { toastMgr.error(res?.message || 'Could not connect.'); return; }
+  $('link-found').classList.add('hidden');
+  toastMgr.info(`Asked ${btn.dataset.name || 'the computer'}: allow this computer there.`);
+  renderLinkComputers(res.computers || []);
+}
+
+async function pairLinkComputer() {
+  const address = parseLinkAddress($('link-computer-address').value);
+  if (!address) { toastMgr.error('Type the address as host:port, as Mornye Link shows it there.'); return; }
+  const pin = $('link-computer-pin').value.replace(/\D/g, '');
+  if (!pin) {
+    const name = $('link-computer-pair-name').textContent;
+    await connectLinkComputer({ dataset: { host: address.host, port: String(address.port), fp: g_linkPairFingerprint, name: name === 'a computer' ? '' : name } });
+    $('link-computer-pair-row').classList.add('hidden');
+    return;
+  }
+  if (pin.length !== 6) { toastMgr.error('The PIN has 6 digits, or leave it empty to ask there.'); return; }
+  const btn = $('link-computer-pair-btn');
+  btn.disabled = true;
+  btn.textContent = 'Pairing…';
+  try {
+    const res = await linkCall('link_pair_computer', address.host, address.port, pin, g_linkPairFingerprint);
+    if (!res?.ok) { toastMgr.error(res?.message || 'Pairing failed.'); return; }
+    toastMgr.success(`Paired with ${res.computer?.name || 'the computer'}. It shows in "Play on".`);
+    $('link-computer-pair-row').classList.add('hidden');
+    $('link-found').classList.add('hidden');
+    g_linkPairFingerprint = '';
+    renderLinkComputers(res.computers || []);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Pair';
+  }
+}
+
+async function removeLinkComputer(btn) {
+  if (btn?.dataset.asking) {
+    const res = await linkCall('link_remove_computer', btn.dataset.server);
+    if (res) renderLinkComputers(res.computers || []);
+    return;
+  }
+  const name = btn?.dataset.name || 'this computer';
+  const ok = await askConfirm(`${name} leaves "Play on" here. To stop it reaching this computer too, unpair it in Mornye Link there.`,
+    { title: `Remove ${name}?`, ok: 'Remove', danger: true });
+  if (!ok) return;
+  const res = await linkCall('link_remove_computer', btn.dataset.server);
+  if (res) renderLinkComputers(res.computers || []);
+}
+
+function npOptQueue(patch, delay) {
+  Object.assign(npOptPending, patch);
+  clearTimeout(npOptSaveTimer);
+  npOptSaveTimer = setTimeout(npOptFlush, delay);
+}
+
+async function npOptFlush() {
+  const patch = npOptPending;
+  npOptPending = {};
+  const api = window.pywebview?.api;
+  if (!api?.native_player_set_options || !Object.keys(patch).length) return;
+  let res;
+  try { res = await api.native_player_set_options(patch); } catch (e) { res = { status: 'error', error: String(e) }; }
+  if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Could not save the player settings.'); return; }
+  if (playerNativeStatus) playerNativeStatus.options = res.options;
+  // A preset fills the sliders; a slider makes the preset "Custom".
+  if ('eq_preset' in patch || 'eq_gains' in patch) npOptFill(res.options);
+  if ('eq_mode' in patch) npPeqShowMode(res.options.eq_mode);
+  // Values out of range come back clamped; redraw unless a row is being typed in.
+  if ('eq_filters' in patch && !$('np-peq-list')?.contains(document.activeElement)) npPeqRender(res.options.eq_filters || []);
+  if ('engine' in patch) { npOptState(res.options); playerSetupEngine(); }
+}
+
+(function initPlayerSettings() {
+  const pane = $('tc-player');
+  if (!pane) return;
+  const onChange = (e, live) => {
+    const el = e.target;
+    if (el.dataset.npOpt) {
+      const name = el.dataset.npOpt;
+      const value = npOptValue(el);
+      if (el.type === 'range') { amPaint(el); npOptShowValue(name, value); }
+      if (live && el.type !== 'range') return; // selects and toggles report on change
+      npOptQueue({ [name]: value }, el.type === 'range' ? 200 : 0);
+    } else if (el.dataset.npSpdif != null) {
+      if (live) return;
+      const spdif = [...pane.querySelectorAll('[data-np-spdif]')].filter(c => c.checked).map(c => c.dataset.npSpdif);
+      npOptQueue({ spdif }, 0);
+    } else if (el.closest('.np-peq-row')) {
+      // Typing waits for a pause; a type, a switch or leaving a field saves now.
+      npOptQueue({ eq_filters: npPeqCollect() }, live ? 400 : 0);
+    } else if (el.classList.contains('np-eq-slider')) {
+      amPaint(el);
+      const eq_gains = [...pane.querySelectorAll('.np-eq-slider')].map(s => Number(s.value));
+      $('np-opt-eq_preset').value = 'custom';
+      npOptQueue({ eq_gains, eq_preset: 'custom' }, 200);
+    }
+  };
+  pane.addEventListener('input', e => onChange(e, true));
+  pane.addEventListener('change', e => onChange(e, false));
+})();
+
+// ── Playback statistics (I) ─────────────────────────────────────────────────
+function playerStatsRows(stats, engine) {
+  const rows = [['Engine', engine === 'native' ? 'Native (libmpv)' : 'Window (built-in)']];
+  if (!stats) return rows;
+  const p = stats.params || {}, o = stats.out_params || {};
+  const fmt = (v, unit = '') => (v == null || v === '' ? '—' : `${v}${unit}`);
+  rows.push(
+    ['File', stats.path ? stats.path.split(/[\\/]/).pop() : '—'],
+    ['Codec', stats.codec_desc ? `${stats.codec} (${stats.codec_desc})` : fmt(stats.codec)],
+    ['Source', [p.format, p.samplerate && `${p.samplerate / 1000} kHz`, p['hr-channels'] || p.channels].filter(Boolean).join(' · ') || '—'],
+    ['Bitrate', stats.bitrate ? `${Math.round(stats.bitrate / 1000)} kbps` : '—'],
+    ['Output', stats.output || '—'],
+    ['Output format', [o.format, o.samplerate && `${o.samplerate / 1000} kHz`, o['hr-channels'] || o.channels].filter(Boolean).join(' · ') || '—'],
+    ['Bitstream', stats.bitstream ? 'Yes' : 'No'],
+    ['Audio output', `${fmt(stats.ao)} · ${fmt(stats.device)}`],
+    ['Buffer', stats.cache_s != null ? `${Number(stats.cache_s).toFixed(1)} s${stats.cache_bytes ? ` · ${Math.round(stats.cache_bytes / 1024)} KB` : ''}` : '—'],
+    ['Speed', stats.speed != null ? `${Number(stats.speed).toFixed(2)}×` : '—'],
+    ['Audio delay', `${stats.delay_ms || 0} ms`],
+    ['A-B repeat', (stats.ab_loop || []).every(v => typeof v === 'number') ? stats.ab_loop.map(fmtTime).join(' – ') : 'Off'],
+    ['ReplayGain', stats.replaygain === 'no' ? 'Off' : stats.replaygain],
+    ['Filters', stats.filters?.length ? `${stats.filters.length} active` : 'None'],
+  );
+  return rows;
+}
+
+let playerStatsTimer = 0;
+
+async function renderPlayerStats() {
+  const list = $('player-stats-list');
+  if (!list) return;
+  let stats = null;
+  const engine = playerEngine.kind;
+  if (engine === 'native') {
+    try { stats = (await window.pywebview.api.native_player_stats())?.stats || null; } catch (e) { stats = null; }
+  } else if (playerEngine.hasSource) {
+    stats = {
+      path: playerQueue[playerIndex]?.path || '',
+      codec: playerSourceQuality,
+      output: 'PCM to the system mixer',
+      speed: playerEngine.playbackRate,
+      ab_loop: [playerAb.a, playerAb.b],
+      replaygain: 'no',
+    };
+  }
+  list.innerHTML = playerStatsRows(stats, engine)
+    .map(([k, v]) => `<dt>${escHtml(k)}</dt><dd>${escHtml(String(v))}</dd>`).join('');
+}
+
+function openPlayerStats() {
+  $('player-stats-modal').classList.remove('hidden');
+  renderPlayerStats();
+  clearInterval(playerStatsTimer);
+  playerStatsTimer = setInterval(renderPlayerStats, 1000);
+}
+
+function closePlayerStats() {
+  $('player-stats-modal').classList.add('hidden');
+  clearInterval(playerStatsTimer);
+}
+
+// ── Keyboard, as in MPC-HC ──────────────────────────────────────────────────
+// Only while something is loaded, and never while typing in a field or
+// with a dialog other than the full-screen player open.
+function playerShortcutAction(e) {
+  if (e.metaKey || e.ctrlKey || e.altKey) return null;
+  const k = e.key;
+  if (k === ' ') return 'toggle';
+  if (k === 'ArrowRight') return e.shiftKey ? 'fwd30' : 'fwd5';
+  if (k === 'ArrowLeft') return e.shiftKey ? 'back30' : 'back5';
+  if (k === '+' || k === '=') return 'volup';
+  if (k === '-' || k === '_') return 'voldown';
+  if (k === 'm' || k === 'M') return 'mute';
+  if (k === ']') return 'faster';
+  if (k === '[') return 'slower';
+  if (k === 'Backspace') return 'speed1';
+  if (k === 'l' || k === 'L') return 'ab';
+  if (k === 'i' || k === 'I') return 'stats';
+  return null;
+}
+
+function playerSetVolumePercent(value) {
+  const v = Math.max(0, Math.min(100, Math.round(value)));
+  playerEngine.volume = v / 100;
+  ['pl-vol', 'np-vol'].forEach(id => { const el = $(id); if (el) { el.value = v; amPaint(el); } });
+  connectSchedule();
+}
+
+document.addEventListener('keydown', (e) => {
+  if (!playerEngine.hasSource || e.defaultPrevented) return;
+  const t = e.target;
+  if (t instanceof Element && (t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')
+    || (t.closest('button, [data-activate]') && (e.key === ' ' || e.key === 'Enter')))) return;
+  if (document.querySelector('.modal:not(.hidden):not(#player-stats-modal)')) return;
+  const action = playerShortcutAction(e);
+  if (!action) return;
+  e.preventDefault();
+  const audio = playerEngine;
+  const seekBy = s => {
+    if (!Number.isFinite(audio.duration)) return;
+    audio.currentTime = Math.max(0, Math.min(audio.duration - 0.5, audio.currentTime + s));
+  };
+  switch (action) {
+    case 'toggle': playerToggle(); break;
+    case 'fwd5': seekBy(5); break;
+    case 'back5': seekBy(-5); break;
+    case 'fwd30': seekBy(30); break;
+    case 'back30': seekBy(-30); break;
+    case 'volup': playerSetVolumePercent(audio.volume * 100 + 5); break;
+    case 'voldown': playerSetVolumePercent(audio.volume * 100 - 5); break;
+    case 'mute': audio.muted = !audio.muted; toastMgr.info(audio.muted ? 'Muted' : 'Sound on'); break;
+    case 'faster': playerSetSpeed(0.1); break;
+    case 'slower': playerSetSpeed(-0.1); break;
+    case 'speed1': playerSetSpeed(0); break;
+    case 'ab': playerAbCycle(); break;
+    case 'stats': $('player-stats-modal').classList.contains('hidden') ? openPlayerStats() : closePlayerStats(); break;
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('player-stats-modal')?.classList.contains('hidden')) closePlayerStats();
+});
+
+// The filled share of an Apple Music slider (.am-range), drawn from --p.
+function amPaint(el) {
+  if (!el) return;
+  const min = Number(el.min) || 0, max = Number(el.max) || 100;
+  const p = max > min ? (Number(el.value) - min) / (max - min) * 100 : 0;
+  el.style.setProperty('--p', p.toFixed(2) + '%');
+}
+
+// The played share of the seek bar, which its CSS draws from --p.
+function npPaintSeek() {
+  const seek = $('np-seek');
+  if (seek) seek.style.setProperty('--p', (seek.value / 10).toFixed(1) + '%');
+}
+
+// ── Now playing: cover, synced lyrics, queue ────────────────────────────────
+let npLines = [];       // [{t: seconds|null, text}]
+let npSynced = false;
+let npWordSynced = false;
+let npActive = -1;
+const NP_SYNC = { offset: 0, speed: 1 };
+
+function npLyricsTime(audioTime) {
+  return Math.max(0, audioTime * NP_SYNC.speed + NP_SYNC.offset);
+}
+
+function npAudioTimeForLyrics(lyricsTime) {
+  return Math.max(0, (lyricsTime - NP_SYNC.offset) / NP_SYNC.speed);
+}
+
+function npSetSync(kind, rawValue) {
+  const value = Number(rawValue);
+  if (!Number.isFinite(value)) return;
+  if (kind === 'offset') {
+    NP_SYNC.offset = Math.max(-5, Math.min(5, value));
+    $('np-sync-offset-value').textContent = `${NP_SYNC.offset > 0 ? '+' : ''}${NP_SYNC.offset.toFixed(1)} s`;
+  } else if (kind === 'speed') {
+    NP_SYNC.speed = Math.max(0.9, Math.min(1.1, value));
+    $('np-sync-speed-value').textContent = `${NP_SYNC.speed.toFixed(2)}×`;
+  } else {
+    return;
+  }
+  NP.focus = -2;
+  npUpdate(npLyricsTime(playerEngine.currentTime), true);
+}
+
+function npResetSync() {
+  NP_SYNC.offset = 0;
+  NP_SYNC.speed = 1;
+  $('np-sync-offset').value = '0';
+  $('np-sync-offset-value').textContent = '0.0 s';
+  $('np-sync-speed').value = '1';
+  $('np-sync-speed-value').textContent = '1.00×';
+}
+
+function openNowPlaying() {
+  if (document.body.classList.contains('player-idle')) return;
+  $('np-view').classList.remove('hidden');
+  npStartTick();
+  npCanvasSync();
+  if (npLines.length) { npLayoutLyrics(); NP.focus = -2; NP.first = true; npUpdate(npLyricsTime(playerEngine.currentTime), true); }
+}
+function closeNowPlaying() { closeActionMenu(); $('np-view').classList.add('hidden'); npCanvasSync(); }
+
+// Now Playing's "…": the song playing.
+function npOpenMenu(button) {
+  const cur = playerQueue[playerIndex];
+  if (cur) openActionMenu(button, trackMenuItems(cur, { nowPlaying: true }));
+}
+
+function npShow(which) {
+  $('np-lyrics').classList.toggle('hidden', which !== 'lyrics');
+  $('np-queue').classList.toggle('hidden', which !== 'queue');
+  $('np-tab-lyrics').classList.toggle('active', which === 'lyrics');
+  $('np-tab-queue').classList.toggle('active', which === 'queue');
+  if (which === 'queue') npRenderQueue();
+}
+
+// Lyrics in any LRC flavour:
+//   [mm:ss.xx]text                      line-synced
+//   [mm:ss.xx]v1:<t>Word <t_end><t>Next  enhanced (word-by-word), "v1:/v2:" is
+//                                         the singer, as written by Apple/lrc.red
+//   [bg:(backing vocals)]               attached to the line before it
+//   [x-translated:K:...] [x-romanized:K:...]  translation / pronunciation of
+//                                         the line at K ms (index K without
+//                                         timing), as the Mornye app writes
+//                                         them in .mlrc; the older
+//                                         [x-translation:K:base64] still read
+// A tag between two words is both the end of the first and the start of the
+// second; when there are two (end, then start) the pair can differ by a gap.
+function parseLyrics(text) {
+  const WORD_SPLIT = /(<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>)/;
+  const WORD_TS = /<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>/;
+  const LEAD_TS = /^((?:\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]\s*)+)/;
+  const ONE_TS = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+  const VOICE = /^((?:\s*<[^>]*>)*)\s*(v[1-9]\d*):[ \t]*/i;
+  const ID_TAG = /^\[(ti|ar|al|by|offset|length|re|ve|tool|au|la|encoder|instrumental|x-[a-z0-9_-]+):.*\]$/i;
+  const SUPP = /^\[x-(romanized-words|romanized|translated-words|translated|romaji-words|romaji|translation-words|translation):(\d+):(.*)\]$/i;
+  const BG = /^\[bg:(.*)\]$/i;
+  const sec = m => Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number('0.' + m[3]) : 0);
+  const stripWordTags = t => t.replace(/<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/g, '').replace(/\s+/g, ' ').trim();
+
+  // The words of a piece of text with their own times (<mm:ss.xx> tags), or
+  // null: a line's body, or the backing vocals of a [bg:…] tag.
+  const timedWords = (body, fallback) => {
+    if (!WORD_TS.test(body)) return null;
+    const words = [];
+    let run = [];
+    let prev = null;
+    for (const part of body.split(WORD_SPLIT)) {
+      const tag = WORD_TS.exec(part);
+      if (tag && part.startsWith('<')) { run.push(sec(tag)); continue; }
+      if (!part) continue;
+      if (!part.trim()) { if (prev) prev.text += part; continue; }
+      const start = run.length ? run[run.length - 1] : (prev ? (prev.e ?? prev.s) : fallback);
+      if (prev && prev.e == null) prev.e = run.length ? run[0] : start;
+      prev = { s: start, e: null, text: words.length ? part : part.replace(/^\s+/, '') };
+      words.push(prev);
+      run = [];
+    }
+    if (prev && prev.e == null) {
+      if (run.length) prev.e = run[0];
+      // No closing stamp: a guess, which fillNowPlaying() refines once
+      // it knows when the next line starts.
+      else { prev.e = prev.s + 0.6; prev.open = true; }
+    }
+    return words.length ? words : null;
+  };
+
+  const synced = [], plain = [];
+  let last = null;
+  const supplements = [];
+  // U+2800 is the blank written between words for Jellyfin (core/lyrics.py
+  // JELLYFIN_WORD_GAP, and other taggers such as SpotiFLAC): trim() keeps it
+  // inside the word, where it draws as a space wider than a space.
+  for (const raw of String(text || '').replace(/\r/g, '').replace(/⠀/g, ' ').split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    let m = SUPP.exec(line);
+    if (m) { const sup = lyricSupplement(m); if (sup) supplements.push(sup); continue; }
+    if (ID_TAG.test(line)) continue;
+    m = BG.exec(line);
+    // Backing vocals keep their word times when they have them, so they
+    // light up word by word under their line like the line itself.
+    if (m) { if (last) { last.bg = stripWordTags(m[1]); last.bgWords = timedWords(m[1], last.t); } continue; }
+
+    const lead = LEAD_TS.exec(line);
+    if (!lead) { plain.push({ t: null, text: stripWordTags(line), words: null, voice: 1 }); continue; }
+    const stamps = [...lead[1].matchAll(ONE_TS)].map(sec);
+    let body = line.slice(lead[0].length);
+    let voice = 1;
+    const v = VOICE.exec(body);
+    if (v) {
+      voice = Number(v[2].slice(1)) || 1;
+      body = v[1].replace(/\s+/g, '') + body.slice(v[0].length);
+    }
+
+    // Words with their own times, if the line carries any.
+    const words = timedWords(body, stamps[0]);
+    const lineText = words ? words.map(w => w.text).join('').trim() : stripWordTags(body);
+    for (const t of stamps) {
+      const entry = { t, text: lineText, words, voice, bg: '', tr: '', rom: '' };
+      synced.push(entry);
+      last = entry;
+    }
+  }
+  // `[t]<t>Whole line<t_end>` on every line is line-synced lyrics written in
+  // the enhanced form: with no line split into two timed pieces there is no
+  // word timing to show, so it is shown line by line.
+  if (synced.length && !synced.some(l => l.words && l.words.length > 1)) {
+    synced.forEach(l => { l.words = null; });
+  }
+  const attach = (target, sup) => {
+    if (!target) return;
+    if (sup.kind === 'translation') target.tr = sup.text;
+    else if (sup.kind === 'romaji') target.rom = sup.text;
+  };
+  if (synced.length) {
+    // The key is the line's time in ms; a key no line starts at is an index.
+    const byMs = new Map(synced.map(l => [Math.round(l.t * 1000), l]));
+    supplements.forEach(sup => attach(byMs.get(sup.key) ?? synced[sup.key], sup));
+    return { lines: synced.sort((a, b) => a.t - b.t), synced: true, wordSynced: synced.some(l => l.words) };
+  }
+  supplements.forEach(sup => attach(plain[sup.key], sup));
+  while (plain.length && !plain[0].text) plain.shift();
+  return { lines: plain, synced: false, wordSynced: false };
+}
+
+// One [x-…:key:value] row as { kind, key, text }, or null for word timing
+// and damaged values (lib: core/lyric_tags.py). The readable form escapes
+// "\n" and "\\"; the older x-translation / x-romaji rows are base64.
+function lyricSupplement(m) {
+  const written = m[1].toLowerCase();
+  const KINDS = { romanized: 'romaji', translated: 'translation' };
+  const legacy = written === 'romaji' || written === 'translation';
+  const kind = KINDS[written] || (legacy ? written : null);
+  if (!kind) return null; // -words: word timing is not drawn for these
+  let text;
+  if (legacy) {
+    try { text = new TextDecoder().decode(Uint8Array.from(atob(m[3]), c => c.charCodeAt(0))); }
+    catch (e) { return null; }
+  } else {
+    text = m[3].replace(/\\(.)/g, (_, c) => (c === 'n' ? '\n' : c === '\\' || c === '<' ? c : '\\' + c));
+  }
+  text = text.trim();
+  return text ? { key: Number(m[2]), kind, text } : null;
+}
+
+// A timed piece can hold several words: a provider that times phrases, or a
+// line with a single stamp (`[00:51.00]<00:51.00>I don't know how … stay`).
+// The lit copy of a piece is laid over it on one row and cannot wrap with
+// it, so a phrase longer than the row ran off the right edge ("…you to trea")
+// while the dim copy underneath wrapped and stayed grey. Each word becomes a
+// piece of its own, the phrase's time shared out by length, so the lit copy
+// wraps word by word with the text it covers.
+function npSplitTimedPhrases(words) {
+  const out = [];
+  for (const w of words) {
+    const tokens = w.text.match(/\S+\s*/g);
+    if (!tokens || tokens.length < 2) { out.push(w); continue; }
+    const lead = w.text.match(/^\s*/)[0];
+    const total = tokens.reduce((n, t) => n + t.trim().length, 0) || 1;
+    const span = Math.max(0, (w.e ?? w.s) - w.s);
+    let at = w.s;
+    tokens.forEach((t, k) => {
+      const share = span * t.trim().length / total;
+      const last = k === tokens.length - 1;
+      out.push({ s: at, e: last ? w.e : at + share, text: (k === 0 ? lead : '') + t });
+      at += share;
+    });
+  }
+  return out;
+}
+
+function npTechLabel(res) {
+  const i = res.info || {};
+  const parts = [(i.format || '').toUpperCase()];
+  if (i.bit_depth) parts.push(`${i.bit_depth}-bit`);
+  if (i.sample_rate) parts.push(`${i.sample_rate / 1000} kHz`);
+  if (!i.bit_depth && i.bitrate) parts.push(`${Math.round(i.bitrate / 1000)} kbps`);
+  let label = parts.filter(Boolean).join(' · ');
+  if (res.mode === 'flac-copy') label += ' · lossless copy';
+  return label;
+}
+
+function npApplyColors(src) {
+  const bg = $('np-bg');
+  // The music look paints the cover itself, blurred, behind the view.
+  if (src) bg.style.setProperty('--np-art', `url("${String(src).replace(/["\\\n]/g, c => encodeURIComponent(c))}")`);
+  else bg.style.removeProperty('--np-art');
+  if (!src) { bg.style.setProperty('--np-bg', 'linear-gradient(135deg, #5a3a3a, #2c1f1f)'); return; }
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const c = document.createElement('canvas');
+      c.width = c.height = 8;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0, 8, 8);
+      const d = ctx.getImageData(0, 0, 8, 8).data;
+      let r = 0, g = 0, b = 0;
+      for (let k = 0; k < d.length; k += 4) { r += d[k]; g += d[k + 1]; b += d[k + 2]; }
+      const n = d.length / 4;
+      const tone = (f) => `rgb(${Math.round(r / n * f)}, ${Math.round(g / n * f)}, ${Math.round(b / n * f)})`;
+      bg.style.setProperty('--np-bg', `linear-gradient(135deg, ${tone(0.62)}, ${tone(0.32)})`);
+    } catch (e) { /* the default tint stays */ }
+  };
+  img.src = src;
+}
+
+// A line in the player too long for its box scrolls slowly to its end and
+// back instead of being cut off with "…". The text is moved into an inner
+// span (the delegated data-onclick links keep working), and a ResizeObserver
+// measures again whenever the box changes size — including when the Now
+// Playing view, filled while hidden, is opened.
+const marqueeObserver = typeof ResizeObserver === 'function'
+  ? new ResizeObserver(entries => entries.forEach(e => marqueeMeasure(e.target)))
+  : null;
+
+function marqueeFit(el) {
+  if (!el) return;
+  let inner = el.firstElementChild;
+  if (!(inner && inner.classList.contains('marquee-inner') && el.childNodes.length === 1)) {
+    inner = document.createElement('span');
+    inner.className = 'marquee-inner';
+    while (el.firstChild) inner.appendChild(el.firstChild);
+    el.appendChild(inner);
+  }
+  if (marqueeObserver && !el.dataset.marquee) {
+    el.dataset.marquee = '1';
+    marqueeObserver.observe(el);
+  }
+  marqueeMeasure(el);
+}
+
+function marqueeMeasure(el) {
+  const inner = el.firstElementChild;
+  if (!inner || !inner.classList.contains('marquee-inner')) return;
+  el.classList.remove('marquee');
+  const overflow = el.scrollWidth - el.clientWidth;
+  if (el.clientWidth > 0 && overflow > 2) {
+    el.style.setProperty('--marquee-shift', `${-overflow}px`);
+    // About 30px a second, never so short the text flickers past.
+    el.style.setProperty('--marquee-dur', `${Math.max(6, overflow / 30 + 4).toFixed(1)}s`);
+    el.classList.add('marquee');
+  }
+}
+
+// The artist and album under the title, as links into the library: an
+// artist with a page of their own opens it, anyone else (a featured artist
+// is rarely an album artist) opens the songs that name them; the album
+// opens its page.
+function npArtistLinks(names, fallback) {
+  const list = names && names.length ? names : artistNames(fallback);
+  return list.map(name => `<button type="button" class="np-link" data-artist-name="${escHtml(name)}"
+    data-onclick="event.stopPropagation(); npGoArtist(this.dataset.artistName)">${escHtml(name)}</button>`).join(', ');
+}
+
+function npFillCredits(item, res) {
+  const libItem = lib.items.find(t => t.path === item.path);
+  const names = artistNames(res.artist).length ? artistNames(res.artist) : (libItem?.artist_names || []);
+  const album = (res.album || item.album || '').trim();
+  NP.albumKey = libItem ? libAlbumKey(libItem) : '';
+  NP.albumName = album;
+  const parts = [];
+  const artists = npArtistLinks(names, item.artist);
+  if (artists) parts.push(artists);
+  if (album) parts.push(`<button type="button" class="np-link" data-onclick="npGoAlbum()">${escHtml(album)}</button>`);
+  // The separator is drawn by CSS: " · " in the console look, " — " in music.
+  $('np-artist').innerHTML = parts.join('<span class="np-sep" aria-hidden="true"></span>');
+  marqueeFit($('np-artist'));
+}
+
+function npShowInLibrary() {
+  closeNowPlaying();
+  switchView('player');
+}
+
+function npGoArtist(name) {
+  const key = String(name || '').trim().toLowerCase();
+  if (!key) return;
+  npShowInLibrary();
+  if (libAll().artists.some(a => a.key === key)) {
+    $('player-search').value = '';
+    openPlayerArtist(key);
+  } else {
+    $('player-search').value = name;
+    setPlayerTab('songs');
+  }
+}
+
+function npGoAlbum() {
+  npShowInLibrary();
+  if (NP.albumKey && libAll().albums.some(a => a.key === NP.albumKey)) {
+    $('player-search').value = '';
+    openPlayerAlbum(NP.albumKey);
+  } else if (NP.albumName) {
+    $('player-search').value = NP.albumName;
+    setPlayerTab('albums');
+  }
+}
+
+// Where the animated artwork is served from: the desktop window gets a
+// media-server URL, the web UI streams the file through /api/media like the
+// audio. None with Reduce Motion on, where the still cover stays.
+function npMotionUrl(res) {
+  if (!res?.motion_path && !res?.motion_url) return '';
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return '';
+  return res.motion_url || ('/api/media?path=' + encodeURIComponent(res.motion_path));
+}
+
+// ── Canvas ──────────────────────────────────────────────────────────────────
+// The short looping video Spotify shows with a track, saved beside the file
+// by "Save Spotify Canvas", plays in the cover's square of the full-screen
+// player, as in Spotify's Now Playing panel. On by
+// default and switched off in Settings → Player → Canvas; the choice is per
+// device, like the sidebar's.
+const NP_CANVAS_KEY = 'mornye-np-canvas';
+let npCanvasRes = null;
+function canvasEnabled() {
+  try { return localStorage.getItem(NP_CANVAS_KEY) !== 'off'; } catch (e) { return true; }
+}
+function setCanvasEnabled(on) {
+  try { localStorage.setItem(NP_CANVAS_KEY, on ? 'on' : 'off'); } catch (e) {}
+  npShowCanvas(npCanvasRes);
+}
+function npCanvasUrl(res) {
+  if (!res?.canvas_path && !res?.canvas_url) return '';
+  return res.canvas_url || ('/api/media?path=' + encodeURIComponent(res.canvas_path));
+}
+function npShowCanvas(res) {
+  npCanvasRes = res;
+  const video = $('np-canvas'), view = $('np-view');
+  if (!video || !view) return;
+  const url = canvasEnabled() ? npCanvasUrl(res) : '';
+  if (!url) {
+    view.classList.remove('has-canvas');
+    video.pause();
+    if (video.dataset.src) { delete video.dataset.src; video.removeAttribute('src'); video.load(); }
+    return;
+  }
+  if (video.dataset.src !== url) {
+    // The last track's frame fades out; this one fades in once it can show.
+    view.classList.remove('has-canvas');
+    video.onloadeddata = () => view.classList.add('has-canvas');
+    video.onerror = () => view.classList.remove('has-canvas');
+    video.dataset.src = url;
+    video.src = url;
+  } else if (video.readyState >= 2) {
+    view.classList.add('has-canvas');
+  }
+  npCanvasSync();
+}
+// Plays only while the view is open and the music is playing.
+function npCanvasSync() {
+  const video = $('np-canvas');
+  if (!video?.dataset.src) return;
+  const open = !$('np-view').classList.contains('hidden');
+  if (open && !playerEngine.paused) video.play().catch(() => {});
+  else video.pause();
+}
+
+function fillNowPlaying(item, res) {
+  setPlayerArtwork(res.cover || '');
+  npResetSync();
+  $('np-title').textContent = res.title || item.title;
+  marqueeFit($('np-title'));
+  npFillCredits(item, res);
+  $('np-explicit').classList.toggle('hidden', !res.explicit);
+  const cover = $('np-cover');
+  // The album's animated artwork (cover.webp beside the track) plays in
+  // place of the still cover; the colours still come from the still one.
+  const motion = npMotionUrl(res);
+  cover.parentElement.classList.toggle('empty', !res.cover && !motion);
+  cover.parentElement.classList.toggle('animated', !!motion);
+  cover.onerror = motion ? () => {
+    cover.onerror = null;
+    cover.parentElement.classList.remove('animated');
+    cover.parentElement.classList.toggle('empty', !res.cover);
+    cover.src = res.cover || '';
+  } : null;
+  cover.src = motion || res.cover || '';
+  npApplyColors(res.cover);
+  npShowCanvas(res);
+  $('np-tech').textContent = npTechLabel(res);
+  $('np-seek').value = 0;
+  npPaintSeek();
+  $('np-cur').textContent = '0:00';
+  $('np-rem').textContent = '-0:00';
+  const parsed = parseLyrics(res.lyrics);
+  // Before the first line there is an intro: three dots stand in for it and
+  // fill up until the words start, like in the mobile app.
+  if (parsed.synced && parsed.lines.length && parsed.lines[0].t > 3) {
+    parsed.lines.unshift({ t: 0, text: '', words: null, voice: 1, bg: '', tr: '', rom: '' });
+  }
+  npLines = parsed.lines;
+  npSynced = parsed.synced;
+  npWordSynced = parsed.wordSynced;
+  npActive = -1;
+  NP.set = new Set(); NP.focus = -2; NP.first = true; NP.lastTime = 0;
+  npClearMotion();
+  const box = $('np-lyrics');
+  box.classList.toggle('plain', !npSynced);
+  box.scrollTop = 0;
+  if (!npLines.length) {
+    box.style.paddingBottom = '';
+    box.innerHTML = '<div class="np-empty">No lyrics for this track.<br><small>Save a .lrc next to the file, or add them with Edit.</small></div>';
+  } else {
+    // A line ends when its last word does, else when the next one starts.
+    npLines.forEach((l, i) => {
+      const next = npLines[i + 1];
+      if (l.words) {
+        // A last piece with no end of its own — one stamp for a whole line,
+        // say — lasts about a third of a second a word, never past the
+        // next line, before it is shared out word by word.
+        const last = l.words[l.words.length - 1];
+        if (last.open) {
+          const count = (last.text.match(/\S+/g) || []).length;
+          const until = next && next.t != null && next.t > last.s ? next.t : Infinity;
+          last.e = Math.min(until, last.s + Math.max(0.6, 0.32 * count));
+        }
+        l.words = npSplitTimedPhrases(l.words);
+      }
+      l.end = l.words ? l.words[l.words.length - 1].e : (next && next.t != null ? next.t : (l.t ?? 0) + 4);
+      if (l.words && next && next.t != null && l.end > next.t + 8) l.end = next.t;
+      if (l.bgWords) {
+        const last = l.bgWords[l.bgWords.length - 1];
+        if (last.open) last.e = Math.max(last.s + 0.6, Math.min(l.end, last.s + 2));
+        l.bgWords = npSplitTimedPhrases(l.bgWords);
+        // The line stays lit while its backing vocals are still sung.
+        l.end = Math.max(l.end, l.bgWords[l.bgWords.length - 1].e);
+      }
+    });
+    if (npSynced) npLines = npAddRests(npLines);
+    box.innerHTML = npLines.map((l, i) => {
+      if (npSynced && !l.text) {
+        return `<div class="np-line gap" data-i="${i}"><span class="gd"></span><span class="gd"></span><span class="gd"></span></div>`;
+      }
+      // Spaces stay outside a word: inside, they would be part of what the
+      // lit copy draws and of the box the line wraps around.
+      const wordSpans = words => words.map(w => {
+        const lead = w.text.match(/^\s*/)[0];
+        const core = w.text.trim();
+        const tail = w.text.slice(lead.length + core.length);
+        return `${escHtml(lead)}<span class="w" data-s="${w.s}" data-e="${w.e}" data-t="${escHtml(core)}">${escHtml(core)}</span>${escHtml(tail)}`;
+      }).join('');
+      const body = l.words ? wordSpans(l.words) : escHtml(l.text);
+      const extra = (l.rom ? `<div class="np-sub">${escHtml(l.rom)}</div>` : '')
+        + (l.tr ? `<div class="np-sub">${escHtml(l.tr)}</div>` : '')
+        + (l.bgWords ? `<div class="np-sub bg">${wordSpans(l.bgWords)}</div>` : l.bg ? `<div class="np-sub bg">${escHtml(l.bg)}</div>` : '');
+      return `<div class="np-line${l.words || l.bgWords ? ' wsync' : ''}${l.voice === 2 ? ' v2' : ''}" data-i="${i}">${body}${extra}</div>`;
+    }).join('');
+    box.querySelectorAll('.np-line').forEach(el => el.addEventListener('click', () => {
+      const l = npLines[parseInt(el.dataset.i)];
+      if (npSynced && l && l.t != null) { playerEngine.currentTime = npAudioTimeForLyrics(l.t); playerEngine.play(); }
+    }));
+    npLayoutLyrics();
+  }
+  if (!$('np-queue').classList.contains('hidden')) npRenderQueue();
+  if (npSynced) npUpdate(npLyricsTime(playerEngine.currentTime), true);
+}
+
+// How long a pause between two lines has to be before the intro's three
+// dots stand in for it, as Apple Music does for an instrumental break.
+const NP_REST_MIN_S = 5;
+
+// Synced lyrics with a blank row for every long pause between two sung lines.
+// A word-synced line knows when its last word ends; a line-synced one only
+// knows when it starts, so how long it is sung for is estimated from its
+// word count (about 0.45 s a word plus a second, between 2.5 s and 8 s),
+// and the line then ends there instead of lasting up to the next one.
+// Blank rows already in the file are left as they are.
+function npAddRests(lines) {
+  const out = [];
+  lines.forEach((l, i) => {
+    out.push(l);
+    const next = lines[i + 1];
+    if (!l.text || !next || !next.text || l.t == null || next.t == null) return;
+    let sungUntil = l.end;
+    if (!l.words) {
+      const count = (l.text.match(/\S+/g) || []).length;
+      sungUntil = l.t + Math.min(8, Math.max(2.5, 0.45 * count + 1));
+    }
+    if (next.t - sungUntil < NP_REST_MIN_S) return;
+    l.end = Math.min(l.end, sungUntil);
+    out.push({ t: sungUntil, end: next.t, text: '', words: null, voice: 1, bg: '', tr: '', rom: '' });
+  });
+  return out;
+}
+
+function setPlayerArtwork(src) {
+  const wrap = $('pl-artwork');
+  const image = $('pl-cover');
+  if (!wrap || !image) return;
+  wrap.classList.remove('has-artwork');
+  image.onload = () => wrap.classList.add('has-artwork');
+  image.onerror = () => wrap.classList.remove('has-artwork');
+  image.removeAttribute('src');
+  if (src) image.src = src;
+}
+
+// ── Lyrics engine ───────────────────────────────────────────────────────────
+// The view logic of the mobile app's lyrics screen, ported:
+//  * the sung line sits near the TOP of the pane (6% of the height, 16–48 px),
+//    not in the middle, so what comes next is what you see;
+//  * moving to a new line is a critically damped spring (550 ms, no overshoot);
+//    the rows after it follow a softer spring one after another (35 ms apart),
+//    so the list ripples instead of sliding as a block;
+//  * lines other than the sung one are defocused by distance (2.4 / 3.6 / 4.8);
+//  * a line stays in focus while the previous one is still being sung (duets);
+//  * words fill with a soft edge, rise a little, and a held word glows;
+//  * a blank stretch shows three dots that fill with the gap;
+//  * scrolling by hand pauses the follow for 4 s.
+const NP = { set: new Set(), focus: -2, first: true, lastTime: 0, userScrolling: false, userTimer: 0,
+  motion: new Map(), motionRaf: 0 };
+
+// The mobile app's defocus (2.4 / 3.6 / 4.8) scaled down: the same values
+// look much heavier at desktop size, so this keeps the depth without the smear.
+const NP_BLUR = 0.5;
+const NP_SCROLL_S = 0.55, NP_TOTAL_S = 0.8;
+const npCrit = s => 1 - (1 + 14 * s) * Math.exp(-14 * s);              // stiffness 196, ratio 1
+const npScrollCurve = u => npCrit(u * NP_SCROLL_S) / npCrit(NP_SCROLL_S);
+const npSoft = s => {                                                  // stiffness 121, ratio .85
+  if (s <= 0) return 0;
+  const w = 11, z = 0.85, wd = w * Math.sqrt(1 - z * z);
+  return 1 - Math.exp(-z * w * s) * (Math.cos(wd * s) + (z * w / wd) * Math.sin(wd * s));
+};
+const npEase = v => { const t = Math.min(1, Math.max(0, v)); return t * t * (3 - 2 * t); };
+
+// Where the sung line sits, from the top of the pane. Never less than 34px:
+// the pane's mask fades the first 22px out (player.css), and a smaller inset
+// put the first and the sung line half inside that fade on short windows.
+function npInset() { return Math.min(56, Math.max(34, window.innerHeight * 0.06)); }
+
+function npLayoutLyrics() {
+  const box = $('np-lyrics');
+  const inset = npInset();
+  box.style.paddingTop = inset + 'px';
+  const last = box.lastElementChild;
+  // Enough room under the last line for it to reach the same focus position.
+  box.style.paddingBottom = Math.max(inset, box.clientHeight - (last ? last.offsetHeight : 0) - inset) + 'px';
+}
+window.addEventListener('resize', () => { if (!$('np-view').classList.contains('hidden')) npLayoutLyrics(); });
+
+function npClearMotion() {
+  cancelAnimationFrame(NP.motionRaf); NP.motionRaf = 0;
+  NP.motion.forEach((m, el) => { el.style.transform = ''; });
+  NP.motion.clear();
+}
+
+function npOffsetNow(m, now) {
+  const elapsed = (now - m.t0) / 1000;
+  if (m.kind === 'seek') {
+    const u = Math.min(1, elapsed / 0.22);
+    return (m.init + m.D) * Math.pow(1 - u, 3);                        // ease-out cubic
+  }
+  if (elapsed >= NP_TOTAL_S) return 0;
+  const s = npScrollCurve(Math.min(1, elapsed / NP_SCROLL_S));
+  const inherited = m.init * (1 - s);
+  let off = inherited + m.D * (1 - s);
+  if (m.k > 0) {
+    const d = Math.max(-96, Math.min(96, m.D));
+    const delay = Math.min(6, m.k) * 0.035;
+    const f = elapsed <= delay ? 0 : npSoft(elapsed - delay);
+    off = inherited + m.D * (1 - s) + d * (s - f);
+  }
+  return off;
+}
+
+function npMotionTick(now) {
+  NP.motionRaf = 0;
+  let live = false;
+  NP.motion.forEach((m, el) => {
+    const done = (now - m.t0) / 1000 >= (m.kind === 'seek' ? 0.22 : NP_TOTAL_S);
+    if (done) { el.style.transform = ''; NP.motion.delete(el); return; }
+    el.style.transform = `translateY(${npOffsetNow(m, now).toFixed(2)}px)`;
+    live = true;
+  });
+  if (live) NP.motionRaf = requestAnimationFrame(npMotionTick);
+}
+
+function npScrollToFocus(focus, mode) {
+  const box = $('np-lyrics');
+  const el = box.children[focus];
+  if (!el || !box.clientHeight) return;
+  const target = Math.max(0, Math.min(el.offsetTop - npInset(), box.scrollHeight - box.clientHeight));
+  const D = target - box.scrollTop;
+  if (mode === 'instant' || Math.abs(D) < 0.5) { box.scrollTop = target; npClearMotion(); return; }
+  const now = performance.now();
+  const rows = [...box.children].slice(Math.max(0, focus - 6), focus + 24);
+  rows.forEach((row, n) => {
+    const idx = Math.max(0, focus - 6) + n;
+    const prev = NP.motion.get(row);
+    row.style.transform = '';
+    NP.motion.set(row, { t0: now, D, k: idx - focus, init: prev ? npOffsetNow(prev, now) : 0, kind: mode });
+  });
+  box.scrollTop = target;
+  rows.forEach(row => {
+    const m = NP.motion.get(row);
+    row.style.transform = `translateY(${npOffsetNow(m, now).toFixed(2)}px)`;
+  });
+  if (!NP.motionRaf) NP.motionRaf = requestAnimationFrame(npMotionTick);
+}
+
+// The line the view follows. A line still being sung keeps the focus only
+// when another voice has started over it (a duet); for one singer, a held
+// last word running into the next line used to keep the view a line behind.
+// The line the view centres on: the earliest one still being sung. In
+// word-synced lyrics the next line often starts before the last word of the
+// current one ends; moving on at its start scrolled away from a line still
+// being sung. That used to be held only for a duet's other voice. The newer
+// line is lit meanwhile all the same (it is in `set`).
+function npFocusFor(active, set, time) {
+  let focus = active;
+  for (let i = active - 1; i >= 0; i--) {
+    if (!set.has(i)) continue;
+    const line = npLines[i];
+    if (!line.text) break;
+    if (line.end > time && line.t < npLines[active].t) focus = i;
+  }
+  return focus;
+}
+
+// Lift and glow envelopes of a timed word, as in the mobile app.
+function npLift(elapsed, duration) {
+  const normal = npEase((elapsed + 180) / 720);
+  const held = Math.min(1, Math.max(0, (duration - 1000) / 1500));
+  if (held === 0) return normal;
+  const rise = npEase((elapsed - 400) / Math.min(1200, (duration - 400) * 0.6));
+  const settle = npEase((duration - elapsed) / 600);
+  return normal + 1.3 * held * rise * settle;
+}
+function npGlow(elapsed, duration) {
+  const strength = Math.min(1, Math.max(0, (duration - 900) / 1100));
+  if (strength === 0) return 0;
+  return strength * npEase((elapsed - 250) / Math.min(900, duration * 0.5)) * npEase((duration + 500 - elapsed) / 500);
+}
+
+function npUpdate(time, force) {
+  if (!npSynced || !npLines.length) return;
+  const box = $('np-lyrics');
+  const els = box.children;
+  if (els.length !== npLines.length) return;
+
+  let idx = -1;
+  for (let i = 0; i < npLines.length; i++) { if (npLines[i].t <= time) idx = i; else break; }
+  const set = new Set();
+  if (idx >= 0) {
+    set.add(idx);
+    for (let i = idx - 1; i >= 0 && i > idx - 4; i--) if (npLines[i].text && npLines[i].end > time) set.add(i);
+  }
+  const focus = idx < 0 ? -1 : npFocusFor(idx, set, time);
+  const sig = [...set].join(',');
+  if (force || focus !== NP.focus || sig !== NP.sig) {
+    const leaving = [...(NP.set || [])].filter(i => !set.has(i));
+    NP.set = set; NP.sig = sig;
+    for (let i = 0; i < els.length; i++) {
+      const active = set.has(i);
+      els[i].classList.toggle('active', active);
+      const dist = focus < 0 ? 9 : Math.abs(i - focus);
+      const blur = active || i === focus ? 0 : NP_BLUR * (focus < 0 ? 4.8 : dist === 1 ? 2.4 : dist === 2 ? 3.6 : 4.8);
+      els[i].style.setProperty('--b', blur.toFixed(2) + 'px');
+    }
+    leaving.forEach(i => els[i] && els[i].querySelectorAll('.w').forEach(w => {
+      w.style.removeProperty('--p'); w.style.removeProperty('--l'); w.style.removeProperty('--g');
+    }));
+    leaving.forEach(i => els[i] && els[i].querySelectorAll('.gd').forEach(d => { d.style.opacity = ''; d.style.transform = ''; }));
+    if (focus !== NP.focus && focus >= 0 && !NP.userScrolling) {
+      const jumped = Math.abs(time - NP.lastTime) > 0.75;
+      npScrollToFocus(focus, NP.first ? 'instant' : (jumped ? 'seek' : 'spring'));
+      NP.first = false;
+    } else if (focus < 0 && NP.focus >= 0 && !NP.userScrolling) {
+      // Back before the first line (a seek to the start, or a new track
+      // whose first line comes within its first seconds): the view goes
+      // back to the top instead of staying where the last line left it.
+      npClearMotion();
+      box.scrollTop = 0;
+    }
+    NP.focus = focus;
+  }
+  NP.lastTime = time;
+
+  // Per-word fill, lift and glow, and the dots of a blank stretch.
+  set.forEach(i => {
+    const l = npLines[i], el = els[i];
+    if (!l.text) {
+      const span = Math.max(l.end - l.t, 0.001);
+      const p = Math.min(1, Math.max(0, (time - l.t) / span));
+      const breath = Math.sin(Math.PI * ((performance.now() % 3600) / 3600));
+      [...el.children].forEach((dot, n) => {
+        dot.style.opacity = (0.25 + 0.75 * Math.min(1, Math.max(0, p * 3 - n))).toFixed(3);
+        dot.style.transform = `scale(${(1 + 0.24 * breath * breath).toFixed(3)})`;
+      });
+      return;
+    }
+    if (!l.words && !l.bgWords) return;
+    el.querySelectorAll('.w').forEach(w => {
+      const s = Number(w.dataset.s), e = Number(w.dataset.e);
+      const dur = Math.max((e - s) * 1000, 1), elapsed = (time - s) * 1000;
+      const p = time <= s ? 0 : (time >= e ? 1 : (time - s) / Math.max(e - s, 0.05));
+      const lift = npLift(elapsed, dur), glow = npGlow(elapsed, dur);
+      w.style.setProperty('--p', p.toFixed(3));
+      w.style.setProperty('--l', (lift * 1.7).toFixed(2));
+      w.style.setProperty('--g', glow.toFixed(2));
+    });
+  });
+}
+
+(function initLyricScrollGuard() {
+  const box = $('np-lyrics');
+  if (!box) return;
+  const hold = () => {
+    NP.userScrolling = true;
+    npClearMotion();
+    clearTimeout(NP.userTimer);
+    NP.userTimer = setTimeout(() => {
+      NP.userScrolling = false;
+      NP.focus = -2;                       // follow again, with the spring
+      npUpdate(npLyricsTime(playerEngine.currentTime), true);
+    }, 4000);
+  };
+  box.addEventListener('wheel', hold, { passive: true });
+  box.addEventListener('touchmove', hold, { passive: true });
+})();
+
+// Once per frame while playing.
+let npRaf = 0;
+function npTick() {
+  npRaf = 0;
+  const audio = playerEngine;
+  if (audio.paused || $('np-view').classList.contains('hidden')) return;
+  npUpdate(npLyricsTime(audio.currentTime));
+  npRaf = requestAnimationFrame(npTick);
+}
+function npStartTick() { if (!npRaf) npRaf = requestAnimationFrame(npTick); }
+function npSyncLyrics(time) { npUpdate(npLyricsTime(time)); }
+
+function npRenderQueue() {
+  const rows = playerQueue.length ? [`<div class="np-queue-head"><span>Up Next</span>
+    <button type="button" class="np-queue-save" id="np-queue-save" data-onclick="npSaveQueueAsPlaylist(this)" aria-haspopup="menu" title="Save the whole queue, in its order, to a playlist">Save as Playlist</button></div>`] : [];
+  for (let n = Math.max(0, playerPos); n < Math.min(playerOrder.length, Math.max(0, playerPos) + 200); n++) {
+    const i = playerOrder[n], q = playerQueue[i];
+    if (!q) continue;
+    rows.push(`<div class="np-queue-row${n === playerPos ? ' active' : ''}" role="button" tabindex="0" data-activate data-onclick="loadPlayerTrack(${i})">
+       <span class="t">${escHtml(q.title)}</span><span class="a">${npArtistLinks(lib.items.find(t => t.path === q.path)?.artist_names, q.artist)}</span></div>`);
+  }
+  $('np-queue').innerHTML = rows.join('');
+}

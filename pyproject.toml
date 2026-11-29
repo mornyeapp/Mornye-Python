@@ -120,6 +120,7 @@ include-package-data = true
     "extensions/*.js",
     "extensions/**/*.js",
     "frontend/*",
+    "frontend/js/*",
     "frontend/assets/icons/*",
     "frontend/assets/fonts/*",
     "frontend/css/*",

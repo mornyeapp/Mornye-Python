@@ -208,7 +208,7 @@ def format_command(cfg: dict) -> str:
     return " \\\n    ".join(lines)
 
 
-#: GUI setting (buildConfig() in frontend/app.js) → launcher `cfg` key, where
+#: GUI setting (buildConfig() in frontend/js/config.js) → launcher `cfg` key, where
 #: the two names differ. A GUI key with no launcher counterpart (extension
 #: quality, network destination, sound…) is GUI-only and stays out.
 _GUI_RENAMES = {"lyrics": "embed_lyrics"}

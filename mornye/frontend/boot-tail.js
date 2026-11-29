@@ -2,15 +2,40 @@
 // script at the end of index.html).
 (function () {
   var t = Date.now();
+  // The app script, in load order: classic scripts sharing one global scope,
+  // each free to use at load time only what the ones before it declare (see
+  // the note at the top of app.js). sw.js and the tests read this list.
+  var APP_SCRIPTS = [
+    'app.js',
+    'js/home.js',
+    'js/settings.js',
+    'js/bridge.js',
+    'js/albums.js',
+    'js/search.js',
+    'js/queue.js',
+    'js/config.js',
+    'js/extensions.js',
+    'js/boot.js',
+    'js/local-tools.js',
+    'js/player.js',
+    'js/connect.js',
+    'js/now-playing.js',
+    'js/library.js',
+    'js/menus.js',
+    'js/following.js',
+    'js/services.js',
+  ];
   // inline-handlers.js first: it binds the data-on<event>="…" handlers of
   // the markup above, which a Content-Security-Policy without
   // 'unsafe-inline' would not run as onclick="…" attributes.
   document.write('<script src="inline-handlers.js?_=' + t + '"><\/script>');
   document.write('<script src="toast-system.js?_=' + t + '"><\/script>');
-  document.write('<script src="app.js?_=' + t + '"><\/script>');
-  // The command palette and shortcuts (N1): after app.js, whose functions it calls.
+  APP_SCRIPTS.forEach(function (src) {
+    document.write('<script src="' + src + '?_=' + t + '"><\/script>');
+  });
+  // The command palette and shortcuts (N1): after the app script, whose functions it calls.
   document.write('<script src="palette.js?_=' + t + '"><\/script>');
-  // Arrow-key navigation of the sidebar and the Player: after app.js too.
+  // Arrow-key navigation of the sidebar and the Player: after the app script too.
   document.write('<script src="keynav.js?_=' + t + '"><\/script>');
 })();
 

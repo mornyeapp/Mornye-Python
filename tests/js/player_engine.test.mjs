@@ -5,7 +5,7 @@
 // stand-in <audio>, and the engine swap a native engine will use.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pick, source } from './load.mjs';
+import { pick, appSource } from './load.mjs';
 
 const EVENTS = ['play', 'pause', 'timeupdate', 'ended', 'loadedmetadata', 'seeked', 'error'];
 const quiet = { error() {} };
@@ -135,7 +135,7 @@ test('swapping engines keeps listeners, carries volume, and silences the old one
 });
 
 test('the player reaches the <audio> element only through the adapter', () => {
-  const app = source('app.js');
+  const app = appSource();
   const uses = app.match(/\$\('player-audio'\)/g) || [];
   assert.equal(uses.length, 1, 'only the line that builds the browser engine');
   assert.match(app, /const playerBrowser = playerBrowserEngine\(\$\('player-audio'\)\);/);

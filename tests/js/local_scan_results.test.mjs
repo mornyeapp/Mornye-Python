@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pick, source } from './load.mjs';
+import { pick, source, appSource } from './load.mjs';
 
 const { mergeLocalResults } = pick(['mergeLocalResults']);
 const row = (path, title = '') => ({ file_path: path, old_title: title });
@@ -16,7 +16,7 @@ test('a result for a file already listed replaces it in place; a new file goes l
 });
 
 test('new results are painted row by row, not by rebuilding the whole list', () => {
-  const app = source('app.js');
+  const app = appSource();
   const start = app.indexOf('window.app_local_scan_chunk = function');
   const body = app.slice(start, app.indexOf('\n};\n', start));
   assert.match(body, /scheduleLocalRows\(\)/);
@@ -26,7 +26,7 @@ test('new results are painted row by row, not by rebuilding the whole list', () 
 });
 
 test('Fix Local Files follows the scan in parts, with the shared scan bar', () => {
-  const app = source('app.js');
+  const app = appSource();
   for (const event of ['app_local_scan_chunk', 'app_local_scan_progress', 'app_local_scan_done']) {
     assert.match(app, new RegExp(`window\\.${event} = function`), event);
   }
@@ -78,7 +78,7 @@ test('the ticks and the filter work on the results, not on the rows on screen', 
   assert.deepEqual([...f.localViewIndices()], [1, 3]);
   const all = pick(localNames, localGlobals(localScanData));
   assert.deepEqual([...all.localViewIndices()], [0, 1, 2, 3]);
-  const app = source('app.js');
+  const app = appSource();
   for (const name of ['updateLocalSelection', 'toggleAllLocal', 'applyLocalTags']) {
     const start = app.indexOf(`function ${name}(`);
     const body = app.slice(start, app.indexOf('\n}\n', start));
@@ -112,7 +112,7 @@ test('the search finds a song by every word, in its tags, file name or match', (
 test('the list has rows for a page of files, and more as its end scrolls into view', () => {
   // A row for each of thousands of files made every batch of a scan lay
   // the whole list out again (~40 ms a batch at 3,000 files).
-  const app = source('app.js');
+  const app = appSource();
   assert.match(app, /^const LOCAL_PAGE = \d+;/m);
   const start = app.indexOf('function renderLocalTracks(');
   const body = app.slice(start, app.indexOf('\n}\n', start));
@@ -126,7 +126,7 @@ test('the list has rows for a page of files, and more as its end scrolls into vi
 });
 
 test('while a scan paints, the summary is counted from the data a few times a second', () => {
-  const app = source('app.js');
+  const app = appSource();
   const start = app.indexOf('function paintLocalRows()');
   const body = app.slice(start, app.indexOf('\n}\n', start));
   assert.match(body, /scheduleLocalSummary\(\)/);
@@ -141,7 +141,7 @@ test('while a scan paints, the summary is counted from the data a few times a se
 test('a Fix Local Files scan can be stopped from its bar', () => {
   const html = source('index.html');
   assert.match(html, /id="local-scan-stop"[^>]*data-onclick="cancelLocalScan\(\)"/);
-  const app = source('app.js');
+  const app = appSource();
   assert.match(app, /^async function cancelLocalScan\(\)/m);
   assert.match(app, /cancel_local_scan/);
   const start = app.indexOf('window.app_local_scan_cancelled = function');

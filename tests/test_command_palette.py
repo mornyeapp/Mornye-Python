@@ -5,14 +5,16 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from tests.frontend_sources import app_source
+
 FRONT = Path(__file__).resolve().parents[1] / "mornye" / "frontend"
 PALETTE = (FRONT / "palette.js").read_text(encoding="utf-8")
-APP = (FRONT / "app.js").read_text(encoding="utf-8")
+APP = app_source()
 
 
 def test_loaded_after_app_js_and_cached_by_the_service_worker():
     boot = (FRONT / "boot-tail.js").read_text(encoding="utf-8")
-    assert boot.index("app.js?_=") < boot.index("palette.js?_=")
+    assert boot.index("APP_SCRIPTS.forEach") < boot.index("palette.js?_=")
     assert '"palette.js"' in (FRONT / "sw.js").read_text(encoding="utf-8")
 
 

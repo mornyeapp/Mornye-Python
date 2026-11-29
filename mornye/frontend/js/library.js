@@ -1,0 +1,1749 @@
+// js/library.js — the Player's folder browser, library grouping, the library and
+// player playlists in the sidebar.
+// Part of the app script: see the note at the top of app.js.
+
+// ── Player: browse and play a folder ────────────────────────────────────────
+const lib = { items: [], view: [], scan: null, lastScan: 0, shown: 0, loading: false, scanning: false, scanSamples: [], lastLink: 0, started: false, raf: 0, thumbBusy: 0,
+  tab: 'songs', album: null, artist: null, playlist: null, playlists: [], folder: '', cards: 0,
+  cardHtml: [], cardsShown: 0 };
+const LIB_PAGE = 150;
+const LIB_FOLDERS_KEY = 'mornye-player-folders';
+//: The folders the library is made of, scanned together into one library.
+const LIB_LIBRARY_KEY = 'mornye-player-library';
+
+function libReadList(key) {
+  try { return JSON.parse(localStorage.getItem(key) || '[]').filter(x => typeof x === 'string' && x.trim()); }
+  catch (e) { return []; }
+}
+function libWriteList(key, list) {
+  try { localStorage.setItem(key, JSON.stringify(list)); } catch (e) {}
+}
+function libRecent() { return libReadList(LIB_FOLDERS_KEY); }
+function libFolders() { return libReadList(LIB_LIBRARY_KEY); }
+function libFolderName(f) {
+  const m = /^(?:smb|cifs|afp|nfs|https?):\/\/([^/]+)\/?(.*)$/i.exec(f);
+  if (m) {
+    const last = m[2].split('/').filter(Boolean).pop();
+    if (!last) return m[1];
+    try { return decodeURIComponent(last); } catch (e) { return last; }
+  }
+  return f.split(/[\\/]/).filter(Boolean).pop() || f;
+}
+// A WebDAV folder (http/https) is a network library too, read directly.
+function libIsNetwork(f) { return /^(?:smb|cifs|afp|nfs|https?):\/\//i.test(f) || /^\\\\|^\/\//.test(f) || /^\/Volumes\//.test(f); }
+
+function libRemember(folder) {
+  const list = [folder, ...libRecent().filter(f => f !== folder)].slice(0, 6);
+  libWriteList(LIB_FOLDERS_KEY, list);
+  renderRecentFolders();
+}
+function setPlayerFolders(list) {
+  libWriteList(LIB_LIBRARY_KEY, [...new Set(list)]);
+  renderPlayerFolders();
+}
+
+// The folders in the library, each removable. An empty list says what to do.
+function renderPlayerFolders() {
+  const box = $('player-folder-list');
+  if (!box) return;
+  const list = libFolders();
+  box.innerHTML = list.length ? list.map(f => {
+    const net = libIsNetwork(f);
+    const icon = net
+      ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><line x1="6" y1="7" x2="6.01" y2="7"/><line x1="6" y1="17" x2="6.01" y2="17"/></svg>'
+      : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z"/></svg>';
+    return `<li class="psrc-item ${net ? 'is-network' : ''}" data-path="${escHtml(f)}">
+      <span class="psrc-icon">${icon}</span>
+      <span class="psrc-text"><strong>${escHtml(libFolderName(f))}</strong><span>${escHtml(f)}</span></span>
+      <button type="button" class="psrc-remove" title="Remove from the library" aria-label="Remove ${escHtml(libFolderName(f))} from the library">✕</button>
+    </li>`;
+  }).join('') : '<li class="psrc-empty">No folders yet — add one below.</li>';
+  box.querySelectorAll('.psrc-remove').forEach(btn => btn.addEventListener('click', () => {
+    const path = btn.closest('.psrc-item').dataset.path;
+    setPlayerFolders(libFolders().filter(f => f !== path));
+  }));
+}
+
+function renderRecentFolders() {
+  const box = $('player-recent');
+  const inLibrary = new Set(libFolders());
+  const list = libRecent().filter(f => !inLibrary.has(f));
+  box.classList.toggle('hidden', list.length === 0);
+  box.innerHTML = list.length ? '<span class="share-chips-label">Recent:</span>' + list.map(f =>
+    `<button type="button" class="share-chip" data-path="${escHtml(f)}" title="Add ${escHtml(f)}">${escHtml(libFolderName(f))}</button>`).join('') : '';
+  box.querySelectorAll('.share-chip').forEach(b => b.addEventListener('click', () => {
+    addPlayerFolder(b.dataset.path);
+  }));
+}
+
+// Network shares, one click to add to the library: the ones this computer
+// has mounted, then the saved network destinations (SMB, WebDAV), which the
+// Player mounts or reads directly, without Finder or a mount.
+async function renderPlayerNetworkShares() {
+  const box = $('player-network');
+  if (!box || !window.pywebview?.api?.get_network_shares) return;
+  try {
+    const res = await window.pywebview.api.get_network_shares();
+    const shares = res?.shares || [];
+    const direct = res?.direct || [];
+    const icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><line x1="6" y1="7" x2="6.01" y2="7"/><line x1="6" y1="17" x2="6.01" y2="17"/></svg>';
+    const chips = [
+      ...shares.map(s =>
+        `<button type="button" class="share-chip" title="${escHtml(s.path)}" data-path="${escHtml(s.path)}">`
+        + icon + `${escHtml(s.label)}</button>`),
+      ...direct.map(d =>
+        `<button type="button" class="share-chip" title="${escHtml(d.url)} — saved destination, opened without Finder" data-path="${escHtml(d.url)}">`
+        + icon + `${escHtml(d.label)}</button>`),
+    ];
+    box.classList.toggle('hidden', chips.length === 0);
+    box.innerHTML = chips.length
+      ? '<span class="share-chips-label">Network:</span>' + chips.join('')
+      : '';
+    box.querySelectorAll('.share-chip').forEach(btn => btn.addEventListener('click', () => addPlayerFolder(btn.dataset.path)));
+  } catch (e) { /* a share can still be typed */ }
+}
+
+function addPlayerFolder(path) {
+  path = String(path || '').trim();
+  if (!path) return false;
+  if (!libFolders().includes(path)) setPlayerFolders([...libFolders(), path]);
+  renderRecentFolders();
+  return true;
+}
+function addPlayerFolderFromInput() {
+  const input = $('player-path-input');
+  if (!addPlayerFolder(input.value)) { toastMgr.error('Type a folder path or pick one first.'); return; }
+  input.value = '';
+  scanPlayerLibrary();
+}
+
+async function initPlayerView() {
+  if (lib.started) { markPlayingRow(); return; }
+  lib.started = true;
+  await refreshPlayerPlaylists();
+  startPlaylistSync();
+  // A library saved before several folders were possible is its last folder.
+  if (!libFolders().length) {
+    let folder = libRecent()[0];
+    if (!folder) {
+      try { folder = (await window.pywebview?.api?.get_library_default_folder?.())?.path; } catch (e) {}
+    }
+    if (folder) libWriteList(LIB_LIBRARY_KEY, [folder]);
+  }
+  renderPlayerFolders();
+  renderRecentFolders();
+  renderPlayerNetworkShares();
+  if (libFolders().length) scanPlayerLibrary();
+}
+
+function openPlayerFolderBrowser() { openFolderBrowser('player'); }
+
+// Scans every folder of the library into one list. A path left in the field
+// (typed, or chosen with the picker) joins the library first.
+async function scanPlayerLibrary() {
+  const typed = $('player-path-input').value.trim();
+  if (typed) { addPlayerFolder(typed); $('player-path-input').value = ''; }
+  const folders = libFolders();
+  if (!folders.length) { toastMgr.error('Add a music folder first.'); showPlayerSource(true); return; }
+  lib.items = []; lib.view = []; lib.shown = 0; lib.scan = null; lib.loading = true;
+  lib.album = null; lib.artist = null;
+  $('player-list').innerHTML = '';
+  $('player-grid').innerHTML = '';
+  $('player-toolbar').classList.add('hidden');
+  setPlayerStatus('Scanning…');
+  renderPlayerEmptyState();
+  // The library bar carries the scan's progress, from the first scan on.
+  $('plb-name').textContent = libFoldersLabel(folders);
+  $('plb-name').title = folders.join('\n');
+  $('plb-stats').textContent = '';
+  setPlayerScanBusy(true);
+  const res = await apiSafe(window.pywebview?.api?.scan_music_library?.(folders));
+  if (!res || res.status !== 'started') {
+    lib.loading = false;
+    setPlayerScanBusy(false);
+    setPlayerStatus(res?.error || 'Could not open that folder.');
+    showPlayerSource(true);
+    renderPlayerEmptyState();
+    return;
+  }
+  lib.lastScan = Math.max(lib.lastScan, res.scan);
+  if (lib.scan === null) lib.scan = res.scan;
+}
+
+function setPlayerScanBusy(busy) {
+  $('player-scan-btn').disabled = busy;
+  const rescan = $('plb-rescan');
+  if (rescan) { rescan.disabled = busy; rescan.textContent = busy ? 'Scanning…' : 'Rescan'; }
+  if (busy && !lib.scanning) lib.lastLink = Date.now();  // the first link waits for some rows
+  lib.scanning = !!busy;
+  setPlayerScanProgress(busy ? { phase: 'listing', done: 0, total: 0 } : null);
+}
+
+// What the scan bar shows for an app_library_scan_progress payload: a
+// percentage once the total is known, null (a sliding bar) while the
+// folders are still being listed — on a network share that can take long.
+// `eta` (seconds left, from libScanRemaining) is added when known.
+function libScanProgress(p, eta) {
+  const done = Math.max(0, Number(p?.done) || 0);
+  const total = Math.max(0, Number(p?.total) || 0);
+  if (p?.phase !== 'reading' || !total) {
+    return { pct: null, text: done ? `Looking for music… ${done.toLocaleString()} files found` : 'Looking for music…' };
+  }
+  const shown = Math.min(done, total);
+  const left = shown < total ? libScanEtaText(eta) : '';
+  return {
+    pct: Math.round((shown / total) * 100),
+    text: `${shown.toLocaleString()} / ${total.toLocaleString()} files scanned${left ? ` · ${left}` : ''}`,
+  };
+}
+
+// Seconds left in the reading phase, from the pace of the last ~30 s
+// (samples are {t: ms, done}); null until the pace is known. Files already
+// stored are skipped in a blink while new ones are read over the network,
+// so a recent window follows the real pace better than the average since
+// the start.
+function libScanRemaining(samples, done, total) {
+  if (!samples?.length || !(total > done)) return null;
+  const last = samples[samples.length - 1];
+  const from = samples.find(s => last.t - s.t <= 30000) || samples[0];
+  const secs = (last.t - from.t) / 1000;
+  const files = last.done - from.done;
+  if (secs < 3 || files <= 0) return null;
+  return (total - done) / (files / secs);
+}
+
+function libScanEtaText(seconds) {
+  const s = Math.round(Number(seconds) || 0);
+  if (!(s > 0)) return '';
+  if (s < 60) return 'less than a minute left';
+  const m = Math.round(s / 60);
+  if (m < 60) return `~${m} min left`;
+  return `~${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min left`;
+}
+
+// The bar under the library summary; null hides it.
+function setPlayerScanProgress(p) {
+  if (!$('plb-scan')) return;
+  paintScanBar('plb-scan', p, lib);
+  syncPlayerLibbar();
+}
+
+// Paints a scan bar (#<id>, #<id>-track, #<id>-text, styled in
+// feedback.css) for a scan progress payload; null hides it. `state` keeps
+// the pace samples the time left is worked out from.
+function paintScanBar(id, p, state) {
+  const box = $(id);
+  if (!box) return;
+  box.classList.toggle('hidden', !p);
+  if (!p) { state.scanSamples = []; return; }
+  let eta = null;
+  if (p.phase === 'reading' && p.total) {
+    const samples = (state.scanSamples ||= []);
+    samples.push({ t: Date.now(), done: Number(p.done) || 0 });
+    while (samples.length > 2 && samples[samples.length - 1].t - samples[1].t > 30000) samples.shift();
+    eta = libScanRemaining(samples, Number(p.done) || 0, Number(p.total));
+  } else {
+    state.scanSamples = [];
+  }
+  const { pct, text } = libScanProgress(p, eta);
+  const track = $(`${id}-track`);
+  box.classList.toggle('indeterminate', pct === null);
+  box.style.setProperty('--scan-pct', `${pct || 0}%`);
+  if (pct === null) track.removeAttribute('aria-valuenow');
+  else track.setAttribute('aria-valuenow', String(pct));
+  $(`${id}-text`).textContent = text;
+}
+
+// One folder by its name; several as "Music, NAS +1".
+function libFoldersLabel(folders) {
+  const names = folders.map(libFolderName);
+  return !names.length ? 'Library'
+    : names.length <= 2 ? names.join(', ')
+    : `${names.slice(0, 2).join(', ')} +${names.length - 2}`;
+}
+
+// The library bar shows once there is a library, and during any scan (its
+// progress bar lives there), even the first one.
+function syncPlayerLibbar() {
+  $('player-libbar')?.classList.toggle('hidden', !lib.scanning && (lib.items.length === 0 || lib.loading));
+}
+
+function setPlayerStatus(text) {
+  const el = $('player-status');
+  if (el) el.textContent = text || '';
+}
+
+// The folder panel is what you need before a library is loaded; after that
+// it is one line (folder, counts, Change / Rescan) and opens on demand.
+function showPlayerSource(show) {
+  $('player-source')?.classList.toggle('hidden', !show);
+}
+function togglePlayerSource() {
+  const src = $('player-source');
+  if (!src) return;
+  const opening = src.classList.contains('hidden');
+  showPlayerSource(opening);
+  if (opening) {
+    renderPlayerFolders();
+    renderRecentFolders();
+    renderPlayerNetworkShares();  // a share mounted since the page opened
+    $('player-path-input')?.focus();
+  }
+}
+
+// An artist tag as the player shows it. Files tagged with an artist
+// separator read "Doja Cat;SZA" (";" for Navidrome, "/" from ID3v2.3, NUL
+// between multi-value frames); the player shows "Doja Cat, SZA". The tag on
+// disk is left alone. A slash splits only a credit that has spaces in it,
+// so "AC/DC" stays one name.
+function artistNames(value) {
+  return String(value || '')
+    .split(/\s*[;\u0000]\s*/)
+    .flatMap(part => (/\s/.test(part) ? part.split(/\s*\/\s*/) : [part]))
+    .map(part => part.trim())
+    .filter(Boolean);
+}
+function displayArtists(value) { return artistNames(value).join(', '); }
+
+function libAccept(p) {
+  if (lib.scan === null) { if (p.scan <= lib.lastScan) return false; lib.scan = p.scan; }
+  return p.scan === lib.scan;
+}
+
+// A row from the server as the library keeps it.
+function libItem(t) {
+  return {
+    ...t,
+    // The names one by one, for the now-playing links: once joined with
+    // commas they cannot be told apart from "Tyler, The Creator".
+    artist_names: artistNames(t.artist),
+    album_artist_names: artistNames(t.album_artist),
+    artist: displayArtists(t.artist),
+    album_artist: displayArtists(t.album_artist),
+  };
+}
+
+// While a long scan reads files (a network share can take an hour), the
+// songs of the playlists are linked to what has been read so far, every
+// LIB_LINK_EVERY ms, not only once the scan is over.
+const LIB_LINK_EVERY = 20000;
+function libLinkDue(last, now) {
+  return !(now - (last || 0) < LIB_LINK_EVERY);
+}
+function linkPlaylistsDuringScan() {
+  const now = Date.now();
+  if (!lib.scanning || !libLinkDue(lib.lastLink, now)) return;
+  lib.lastLink = now;
+  linkPlaylistTracksToLibrary();
+}
+
+window.app_library_scan_chunk = function(p) {
+  if (!libAccept(p)) return;
+  lib.items.push(...p.items.map(libItem));
+  setPlayerStatus(`Scanning… ${p.done} / ${p.total}`);
+  if (!lib.raf) lib.raf = requestAnimationFrame(() => { lib.raf = 0; filterPlayerLibrary(true); });
+  linkPlaylistsDuringScan();
+};
+
+// Stops the scan in progress (a slow network share can take very long):
+// what was read so far stays in the library, and Rescan picks up from there.
+async function cancelPlayerScan() {
+  const stop = $('plb-scan-stop');
+  if (stop) stop.disabled = true;
+  const res = await apiSafe(window.pywebview?.api?.cancel_music_library_scan?.());
+  if (stop) stop.disabled = false;
+  if (!res || res.status !== 'ok') toastMgr.error('Could not stop the scan.');
+}
+
+window.app_library_scan_cancelled = function(p) {
+  if (lib.scan === null || p?.scan !== lib.scan) return;
+  lib.loading = false;
+  lib.partial = true;  // files not read yet are not missing ones
+  setPlayerScanBusy(false);
+  setPlayerStatus(lib.items.length ? '' : 'Scan stopped.');
+  if (lib.items.length) {
+    lib.folder = libFolders()[0] || '';
+    lib.folders = libFolders();
+    showPlayerSource(false);
+  } else {
+    showPlayerSource(true);
+  }
+  filterPlayerLibrary(true);
+  renderPlayerEmptyState();
+  linkPlaylistTracksToLibrary();  // what was read before the stop counts too
+};
+
+window.app_library_scan_progress = function(p) {
+  if (!libAccept(p) || !lib.scanning) return;
+  setPlayerScanProgress(p);
+};
+
+window.app_library_scan_finished = function(p) {
+  if (!libAccept(p)) return;
+  lib.loading = false;
+  lib.partial = false;
+  // A stored library is usable at once; the check for changes on disk
+  // goes on behind it until app_library_scan_synced.
+  setPlayerScanBusy(!!p.stored);
+  setPlayerStatus('');
+  if (lib.items.length) {
+    libFolders().forEach(libRemember);
+    lib.folder = p.folder || libFolders()[0] || '';
+    lib.folders = libFolders();
+    showPlayerSource(false);
+  } else {
+    showPlayerSource(true);
+  }
+  filterPlayerLibrary(true);
+  linkPlaylistTracksToLibrary();
+};
+
+// After a library stored from an earlier visit is shown, the server walks
+// the folders and sends only what changed: rows of new or edited files
+// (replacing their old row) and the paths of files that are gone.
+window.app_library_scan_delta = function(p) {
+  if (!libAccept(p)) return;
+  const removed = new Set(p.removed || []);
+  const fresh = new Map((p.items || []).map(t => [t.path, libItem(t)]));
+  if (!removed.size && !fresh.size) return;
+  lib.items = lib.items.filter(t => !removed.has(t.path) && !fresh.has(t.path));
+  lib.items.push(...fresh.values());
+  if (!lib.raf) lib.raf = requestAnimationFrame(() => { lib.raf = 0; filterPlayerLibrary(true); });
+  linkPlaylistsDuringScan();
+};
+
+window.app_library_scan_synced = function(p) {
+  if (!libAccept(p)) return;
+  setPlayerScanBusy(false);
+  setPlayerStatus('');
+  filterPlayerLibrary(true);  // counts that wait for the scan to end
+  linkPlaylistTracksToLibrary();
+};
+
+window.app_library_scan_error = function(p) {
+  if (p && p.scan != null && !libAccept(p)) return;
+  lib.loading = false;
+  setPlayerScanBusy(false);
+  setPlayerStatus('Scan failed: ' + (p?.error || 'unknown error'));
+  showPlayerSource(true);
+  renderPlayerEmptyState();
+};
+
+function libSortKey(key) {
+  const text = v => (v || '').toString().toLowerCase();
+  switch (key) {
+    case 'title': return (a, b) => text(a.title).localeCompare(text(b.title));
+    case 'artist': return (a, b) => text(a.artist).localeCompare(text(b.artist)) || text(a.album).localeCompare(text(b.album)) || a.disc - b.disc || a.track - b.track;
+    case 'album': return (a, b) => text(a.album).localeCompare(text(b.album)) || a.disc - b.disc || a.track - b.track;
+    case 'duration': return (a, b) => b.duration_s - a.duration_s;
+    default: return null;
+  }
+}
+
+// ── Library grouping: albums and artists ────────────────────────────────────
+// An album is (album artist, album title): two "Greatest Hits" by different
+// artists stay apart, and a compilation tagged with one ALBUMARTIST stays one
+// album however many track artists it credits.
+const libTrackOrder = (a, b) => (a.disc || 0) - (b.disc || 0) || (a.track || 0) - (b.track || 0)
+  || String(a.title || '').localeCompare(String(b.title || ''));
+function libArtistOf(t) { return (t.album_artist || t.artist || '').trim() || 'Unknown artist'; }
+// The key travels through a data- attribute, so its separator must survive
+// HTML parsing (a NUL comes back as U+FFFD and the album is never found).
+function libAlbumKey(t) { return `${libArtistOf(t).toLowerCase()} /// ${(t.album || '').trim().toLowerCase()}`; }
+
+function libAlbums(items) {
+  const map = new Map();
+  for (const t of items) {
+    const key = libAlbumKey(t);
+    let a = map.get(key);
+    if (!a) {
+      a = { key, title: (t.album || '').trim() || 'Unknown album', artist: libArtistOf(t), year: '', tracks: [], duration: 0, formats: new Set() };
+      map.set(key, a);
+    }
+    a.tracks.push(t);
+    a.duration += t.duration_s || 0;
+    if ((t.added || 0) > (a.added || 0)) a.added = t.added;
+    if (!a.year && t.year) a.year = t.year;
+    if (t.format) a.formats.add(t.format);
+  }
+  const albums = [...map.values()];
+  albums.forEach(a => a.tracks.sort(libTrackOrder));
+  return albums.sort((x, y) => x.artist.localeCompare(y.artist, undefined, { sensitivity: 'base' })
+    || (x.year || '').localeCompare(y.year || '') || x.title.localeCompare(y.title, undefined, { sensitivity: 'base' }));
+}
+
+// Every artist a track credits, one by one, as Jellyfin lists them: the
+// album artists first, then the track's own artists ("Doja Cat", "SZA").
+// A shared credit ("50 Cent;Olivia") gives each of them a page, and the
+// album shows on both; the album itself stays one album.
+function libCredited(t) {
+  const seen = new Set();
+  const out = [];
+  for (const name of [...(t.album_artist_names || []), ...(t.artist_names || [])]) {
+    const key = name.toLowerCase();
+    if (!seen.has(key)) { seen.add(key); out.push(name); }
+  }
+  if (!out.length) out.push(libArtistOf(t));
+  return out;
+}
+function libCredits(t, key) { return libCredited(t).some(n => n.toLowerCase() === key); }
+// The album's own artists, lower-cased (not the guests on it).
+function libAlbumOwners(album) {
+  const t = album.tracks[0] || {};
+  const names = t.album_artist_names && t.album_artist_names.length ? t.album_artist_names : [libArtistOf(t)];
+  return names.map(n => n.toLowerCase());
+}
+// Whether `key` is one of the album's own artists, rather than a guest on it.
+function libAlbumIsBy(album, key) {
+  return libAlbumOwners(album).includes(key);
+}
+
+// The whole library grouped into albums and artists, kept until the list of
+// tracks changes. Every tab switch used to group 40,000 tracks again (twice)
+// before showing anything. lib.items only grows by push or is replaced,
+// never edited in place, so the same array at the same length is the same
+// library.
+const libCache = { items: null, length: -1, albums: [], artists: [], covers: null };
+function libAll() {
+  if (libCache.items !== lib.items || libCache.length !== lib.items.length) {
+    libCache.items = lib.items;
+    libCache.length = lib.items.length;
+    libCache.albums = libAlbums(lib.items);
+    libCache.artists = libArtists(lib.items);
+    libCache.covers = null;
+  }
+  return libCache;
+}
+// The albums of `items`: the cached ones for the whole library.
+function libAlbumsFor(items) { return items === lib.items ? libAll().albums : libAlbums(items); }
+function libArtistsFor(items) { return items === lib.items ? libAll().artists : libArtists(items); }
+// Each artist's first own album, in album order: the cover of their card.
+// One pass, where each card used to search every album.
+function libArtistCover(key) {
+  const c = libAll();
+  if (!c.covers) {
+    c.covers = new Map();
+    for (const al of c.albums) {
+      for (const k of libAlbumOwners(al)) if (!c.covers.has(k)) c.covers.set(k, al);
+    }
+  }
+  return c.covers.get(key);
+}
+function libAlbumsOf(allAlbums, key) {
+  const own = [], guest = [];
+  for (const a of allAlbums) {
+    if (libAlbumIsBy(a, key)) own.push(a);
+    else if (a.tracks.some(t => libCredits(t, key))) guest.push(a);
+  }
+  return { own, guest };
+}
+
+function libArtists(items) {
+  const map = new Map();
+  for (const t of items) {
+    for (const name of libCredited(t)) {
+      const key = name.toLowerCase();
+      let a = map.get(key);
+      if (!a) { a = { key, name, albums: new Set(), tracks: [], duration: 0 }; map.set(key, a); }
+      a.tracks.push(t);
+      a.albums.add(libAlbumKey(t));
+      a.duration += t.duration_s || 0;
+    }
+  }
+  return [...map.values()].sort((x, y) => x.name.localeCompare(y.name, undefined, { sensitivity: 'base' }));
+}
+
+function libDuration(seconds) {
+  const s = Math.round(seconds || 0);
+  const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
+  if (!s) return '';
+  if (h) return `${h} h ${m} min`;
+  return m ? `${m} min` : `${s} s`;
+}
+const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+
+function setPlayerTab(tab) {
+  if (lib.playlist) $('player-search').value = '';
+  lib.tab = tab;
+  lib.album = null;
+  lib.artist = null;
+  lib.playlist = null;
+  document.querySelectorAll('.player-tabs .seg-tab').forEach(b => {
+    const on = b.dataset.tab === tab;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  filterPlayerLibrary();
+  playerScrollTop();
+}
+
+// ── Library in the sidebar ───────────────────────────────────────────────────
+// Each page of the library (Recently Added, Artists, Albums, Songs) and each
+// playlist is a row of its own in the sidebar, the way a music app lays it
+// out, instead of tabs at the top of one Player page. The phone bar keeps a
+// single Player button and those tabs.
+const LIB_TITLES = { recent: 'Recently Added', artists: 'Artists', albums: 'Albums', songs: 'Songs', playlists: 'Playlists' };
+const LIB_RECENT_MAX = 100;  // albums on Recently Added
+
+// Switches to the Player first; a page with unsaved changes may keep it.
+function enterLibrary() {
+  switchView('player');
+  return !!$('view-player')?.classList.contains('active');
+}
+function openLibrary(tab) {
+  if (enterLibrary()) setPlayerTab(tab);
+}
+function openLibraryPlaylist(id) {
+  if (enterLibrary()) openPlayerPlaylist(id);
+}
+function newLibraryPlaylist() {
+  if (!enterLibrary()) return;
+  setPlayerTab('playlists');
+  openPlayerPlaylistEditor();
+}
+
+// Highlights the row of the page the Player shows, and names the page.
+function syncLibraryNav() {
+  const on = !!$('view-player')?.classList.contains('active');
+  const tab = lib.tab || 'songs';
+  const inPlaylist = tab === 'playlists' && !!lib.playlist;
+  document.querySelectorAll('#sidebar .nav-lib').forEach(b => {
+    b.classList.toggle('active', on && !inPlaylist && b.id === 'nav-lib-' + tab);
+  });
+  document.querySelectorAll('#sb-playlist-list .nav-btn').forEach(b => {
+    const current = on && inPlaylist && b.dataset.id === lib.playlist;
+    b.classList.toggle('active', current);
+    if (current) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
+  const title = $('player-title');
+  if (title) title.textContent = LIB_TITLES[tab] || 'Player';
+}
+
+function renderSidebarPlaylists() {
+  const box = $('sb-playlist-list');
+  if (!box) return;
+  const icon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15V6"/><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/></svg>';
+  box.innerHTML = lib.playlists.map(p =>
+    `<button type="button" class="nav-btn sb-pl-item" role="listitem" data-id="${escHtml(p.id)}" title="${escHtml(p.name)}"`
+    + ` data-onclick="openLibraryPlaylist(this.dataset.id)">${icon}<span class="nav-label">${escHtml(p.name)}</span></button>`).join('');
+  syncLibraryNav();
+}
+
+// The sidebar lists the playlists from the start, before the Player has
+// been opened (which loads them again, with the library).
+async function loadSidebarPlaylists() {
+  try {
+    const res = await window.pywebview?.api?.get_player_playlists?.();
+    if (res?.status !== 'ok' || lib.started) return;
+    lib.playlists = res.playlists || [];
+    renderSidebarPlaylists();
+  } catch (e) { /* the rows come with the Player */ }
+}
+
+// The music scrolls in its own box (the whole page on a phone): a new page
+// of the library starts at its top in both.
+function playerScrollTop() {
+  $('player-scroll')?.scrollTo?.({ top: 0 });
+  $('player-body')?.scrollTo?.({ top: 0 });
+}
+
+function openPlayerAlbum(key) {
+  // Back from an album opened on Recently Added goes back there.
+  lib.tab = lib.tab === 'recent' ? 'recent' : 'albums';
+  lib.album = key;
+  lib.playlist = null;
+  document.querySelectorAll('.player-tabs .seg-tab').forEach(b => {
+    b.classList.toggle('active', b.dataset.tab === 'albums');
+    b.setAttribute('aria-selected', b.dataset.tab === 'albums' ? 'true' : 'false');
+  });
+  filterPlayerLibrary();
+  playerScrollTop();
+}
+
+function openPlayerArtist(key) {
+  lib.tab = 'artists';
+  lib.album = null;
+  lib.artist = key;
+  lib.playlist = null;
+  document.querySelectorAll('.player-tabs .seg-tab').forEach(b => {
+    b.classList.toggle('active', b.dataset.tab === 'artists');
+    b.setAttribute('aria-selected', b.dataset.tab === 'artists' ? 'true' : 'false');
+  });
+  filterPlayerLibrary();
+  playerScrollTop();
+}
+
+// Back from an album page goes to the artist it was opened from, if any.
+function playerBack() {
+  if (lib.playlist) { lib.playlist = null; $('player-search').value = ''; }
+  else if (lib.album && lib.artist) { lib.album = null; lib.tab = 'artists'; }
+  else if (lib.album) lib.album = null;
+  else lib.artist = null;
+  document.querySelectorAll('.player-tabs .seg-tab').forEach(b => {
+    b.classList.toggle('active', b.dataset.tab === lib.tab);
+    b.setAttribute('aria-selected', b.dataset.tab === lib.tab ? 'true' : 'false');
+  });
+  filterPlayerLibrary();
+  playerScrollTop();
+}
+
+function clearPlayerSearch() {
+  $('player-search').value = '';
+  filterPlayerLibrary();
+  $('player-search').focus();
+}
+
+async function refreshPlayerPlaylists(selectedId) {
+  const res = await apiSafe(window.pywebview?.api?.get_player_playlists?.());
+  if (!res || res.status !== 'ok') {
+    toastMgr.error(res?.error || 'Could not load playlists.');
+    return false;
+  }
+  lib.playlists = res.playlists || [];
+  const select = $('player-add-playlist');
+  if (select) {
+    const current = selectedId || select.value;
+    select.innerHTML = '<option value="">Choose playlist</option>' + lib.playlists.map(p =>
+      `<option value="${escHtml(p.id)}">${escHtml(p.name)}</option>`).join('');
+    if (lib.playlists.some(p => p.id === current)) select.value = current;
+  }
+  $('ptab-count-playlists').textContent = lib.playlists.length.toLocaleString();
+  renderSidebarPlaylists();
+  filterPlayerLibrary(true);
+  return true;
+}
+
+// `tracks`: songs a new playlist starts with (Add to Playlist → New, or the
+// queue saved from Up Next).
+function openPlayerPlaylistEditor(id, tracks) {
+  const current = id ? lib.playlists.find(p => p.id === id) : null;
+  playerPlaylistEdit = {
+    id: current?.id || '',
+    cover: current?.cover || '',
+    mode: 'edit',
+    tracks: !current && Array.isArray(tracks) ? tracks : [],
+  };
+  $('player-playlist-import-options').classList.add('hidden');
+  $('player-playlist-new-fields').classList.remove('hidden');
+  $('player-playlist-modal-title').textContent = current ? 'Edit playlist' : 'New playlist';
+  $('player-playlist-save').textContent = current ? 'Save changes' : 'Create playlist';
+  $('player-playlist-name').value = current?.name || '';
+  $('player-playlist-description').value = current?.description || '';
+  // An existing playlist can follow a provider playlist: the ones imported
+  // before imports remembered their link get it here.
+  $('player-playlist-source-field').classList.toggle('hidden', !current);
+  $('player-playlist-source').value = current?.source_url || '';
+  renderPlayerPlaylistCover();
+  $('player-playlist-modal').classList.remove('hidden');
+  $('player-playlist-name').focus();
+}
+
+function closePlayerPlaylistEditor() {
+  $('player-playlist-modal').classList.add('hidden');
+  playerPlaylistEdit = null;
+}
+
+function updatePlayerPlaylistImportTarget() {
+  const target = $('player-playlist-import-target').value;
+  $('player-playlist-new-fields').classList.toggle('hidden', !!target);
+  $('player-playlist-save').textContent = target ? 'Add tracks to playlist' : 'Create playlist';
+}
+
+function renderPlayerPlaylistCover() {
+  const img = $('player-playlist-cover-preview');
+  const empty = $('player-playlist-cover-placeholder');
+  img.src = playerPlaylistEdit?.cover || '';
+  img.classList.toggle('hidden', !playerPlaylistEdit?.cover);
+  empty.classList.toggle('hidden', !!playerPlaylistEdit?.cover);
+}
+
+function openPlayerPlaylistCoverPicker() { $('player-playlist-cover-file').click(); }
+function removePlayerPlaylistCover() {
+  if (!playerPlaylistEdit) return;
+  playerPlaylistEdit.cover = '';
+  renderPlayerPlaylistCover();
+}
+
+function readFileAsDataURL(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error || new Error('Could not read the image.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function onPlayerPlaylistCoverChosen(input) {
+  const file = input?.files?.[0];
+  input.value = '';
+  if (!file || !playerPlaylistEdit) return;
+  if (file.size > 5_000_000) {
+    toastMgr.error('Cover image must be smaller than 5 MB.');
+    return;
+  }
+  try {
+    playerPlaylistEdit.cover = await readFileAsDataURL(file);
+    renderPlayerPlaylistCover();
+  } catch (e) {
+    toastMgr.error(e?.message || 'Could not read the cover image.');
+  }
+}
+
+async function savePlayerPlaylist() {
+  if (!playerPlaylistEdit) return;
+  const name = $('player-playlist-name').value.trim();
+  const description = $('player-playlist-description').value.trim();
+  if (!name) {
+    toastMgr.error('Enter a playlist name.');
+    $('player-playlist-name').focus();
+    return;
+  }
+  const button = $('player-playlist-save');
+  const mode = playerPlaylistEdit.mode;
+  const editing = !!playerPlaylistEdit.id;
+  let sourceAdded = 0;
+  if (mode === 'import' && !playerPlaylistEdit.preview.matched) {
+    toastMgr.error('No tracks from this file matched your local library.');
+    return;
+  }
+  button.disabled = true;
+  try {
+    const api = window.pywebview?.api;
+    let res;
+    if (mode === 'import') {
+      res = await api?.import_player_playlist?.(
+        playerPlaylistEdit.text,
+        playerPlaylistEdit.filename,
+        name,
+        description,
+        playerPlaylistEdit.cover,
+        playerPlaylistEdit.candidates,
+        $('player-playlist-import-target').value
+      );
+    } else if (playerPlaylistEdit.id) {
+      res = await api?.update_player_playlist?.(
+        playerPlaylistEdit.id, name, description, playerPlaylistEdit.cover
+      );
+      const source = $('player-playlist-source').value.trim();
+      const before = lib.playlists.find(p => p.id === playerPlaylistEdit.id)?.source_url || '';
+      if (res?.status === 'ok' && source !== before) {
+        const linked = await api?.set_player_playlist_source?.(playerPlaylistEdit.id, source);
+        if (!linked || linked.status !== 'ok') {
+          toastMgr.error(linked?.error || 'Could not follow that playlist link.');
+          $('player-playlist-source').focus();
+          return;
+        }
+        sourceAdded = linked.added || 0;
+      }
+    } else {
+      res = await api?.create_player_playlist?.(
+        name, description, playerPlaylistEdit.cover, playerPlaylistEdit.tracks || []
+      );
+    }
+    if (!res || res.status !== 'ok') {
+      toastMgr.error(res?.error || 'Could not save the playlist.');
+      return;
+    }
+    const id = res.playlist.id;
+    closePlayerPlaylistEditor();
+    await refreshPlayerPlaylists(id);
+    openPlayerPlaylist(id);
+    if (mode === 'import') {
+      toastMgr.success(res.imported
+        ? `Imported ${res.imported} tracks.`
+        : 'No new tracks were added; they were already in the playlist.');
+    } else {
+      const songs = res.playlist.tracks?.length || 0;
+      toastMgr.success(editing ? 'Playlist updated.' : songs ? `Playlist created with ${plural(songs, 'song')}.` : 'Playlist created.');
+      if (sourceAdded) {
+        linkPlaylistTracksToLibrary();
+        toastMgr.success(`${plural(sourceAdded, 'new song')} added from the original playlist.`);
+      }
+    }
+  } catch (e) {
+    toastMgr.error(e?.message || 'Could not save the playlist.');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function openPlayerPlaylistImport() {
+  if (!lib.items.length) {
+    toastMgr.error('Scan your music library before importing a playlist.');
+    return;
+  }
+  $('player-playlist-file').click();
+}
+
+function playerPlaylistImportCandidates(text) {
+  const basenames = new Set();
+  const metadata = new Set();
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (/^#EXTINF:/i.test(line)) {
+      const display = line.slice(line.indexOf(',') + 1).trim();
+      const split = display.indexOf(' - ');
+      if (split > 0) metadata.add(`${display.slice(0, split).trim().toLowerCase()}\u0000${display.slice(split + 3).trim().toLowerCase()}`);
+      else if (display) metadata.add(`\u0000${display.toLowerCase()}`);
+      continue;
+    }
+    if (line.startsWith('#') || /^(https?:|spotify:)/i.test(line)) continue;
+    let path = line.replace(/^file:\/\//i, '').split(/[?#]/, 1)[0];
+    try { path = decodeURIComponent(path); } catch {}
+    basenames.add(path.split(/[\\/]/).pop().toLowerCase());
+  }
+  return lib.items.filter(track => {
+    const basename = String(track.path || '').split(/[\\/]/).pop().toLowerCase();
+    const artist = String(track.artist || '').toLowerCase();
+    const title = String(track.title || '').toLowerCase();
+    return basenames.has(basename) || metadata.has(`${artist}\u0000${title}`) || metadata.has(`\u0000${title}`);
+  });
+}
+
+async function preparePlayerPlaylistImport(text, filename, name = '') {
+  if (!lib.items.length) {
+    toastMgr.error('Scan your music library before importing a playlist.');
+    return false;
+  }
+  const playlistName = name.trim() ||
+    filename.replace(/\.(m3u8?)$/i, '').trim() || 'Imported playlist';
+  const candidates = playerPlaylistImportCandidates(text);
+  const preview = await apiSafe(window.pywebview?.api?.preview_player_playlist_import?.(
+    text, filename, candidates
+  ));
+  if (!preview || preview.status !== 'ok') {
+    toastMgr.error(preview?.error || 'Could not preview the playlist.');
+    return false;
+  }
+  await refreshPlayerPlaylists();
+  playerPlaylistEdit = {
+    id: '',
+    mode: 'import',
+    text,
+    filename,
+    name: playlistName,
+    description: '',
+    cover: '',
+    candidates,
+    preview,
+  };
+  $('player-playlist-modal-title').textContent = 'Import playlist';
+  $('player-playlist-save').textContent = 'Create playlist';
+  $('player-playlist-name').value = playlistName;
+  $('player-playlist-description').value = '';
+  $('player-playlist-import-target').innerHTML = '<option value="">Create a new playlist</option>' +
+    lib.playlists.map(p => `<option value="${escHtml(p.id)}">${escHtml(p.name)}</option>`).join('');
+  $('player-playlist-import-preview').textContent =
+    `${preview.matched} tracks found; ${preview.skipped} not found; ${preview.ambiguous} ambiguous.` +
+    (preview.missing_tracks?.length ? ` Missing: ${preview.missing_tracks.join(', ')}.` : '') +
+    (preview.ambiguous_tracks?.length ? ` Ambiguous: ${preview.ambiguous_tracks.join(', ')}.` : '');
+  $('player-playlist-import-options').classList.remove('hidden');
+  $('player-playlist-new-fields').classList.remove('hidden');
+  $('player-playlist-import-target').value = '';
+  renderPlayerPlaylistCover();
+  $('player-playlist-modal').classList.remove('hidden');
+  $('player-playlist-name').focus();
+  return true;
+}
+
+async function onPlayerPlaylistFileChosen(input) {
+  const file = input?.files?.[0];
+  input.value = '';
+  if (!file) return;
+  try {
+    const text = await readFileAsText(file);
+    await preparePlayerPlaylistImport(text, file.name);
+  } catch (e) {
+    toastMgr.error(e?.message || 'Could not read the playlist file.');
+  }
+}
+
+async function importPlayerPlaylistFromUrl() {
+  const input = $('player-playlist-url');
+  const url = input.value.trim();
+  if (!url) {
+    toastMgr.error('Paste a direct M3U/M3U8 link first.');
+    input.focus();
+    return;
+  }
+  if (!lib.items.length) {
+    toastMgr.error('Scan your music library before importing a playlist.');
+    return;
+  }
+  const button = $('player-playlist-url-import');
+  button.disabled = true;
+  try {
+    const result = await window.pywebview?.api?.fetch_player_playlist_import?.(url);
+    if (!result || result.status !== 'ok') {
+      toastMgr.error(result?.error || 'Could not download the playlist link.');
+      return;
+    }
+    await preparePlayerPlaylistImport(result.text, result.filename);
+  } catch (e) {
+    toastMgr.error(e?.message || 'Could not download the playlist link.');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function openPlayerPlaylist(id) {
+  const playlist = lib.playlists.find(p => p.id === id);
+  if (!playlist) return;
+  lib.tab = 'playlists';
+  lib.album = null;
+  lib.artist = null;
+  if (lib.playlist !== playlist.id) $('player-search').value = '';
+  lib.playlist = playlist.id;
+  document.querySelectorAll('.player-tabs .seg-tab').forEach(b => {
+    const on = b.dataset.tab === 'playlists';
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  filterPlayerLibrary();
+  playerScrollTop();
+}
+
+async function removePlayerPlaylistTrack(index) {
+  const playlist = lib.playlists.find(p => p.id === lib.playlist);
+  const track = lib.view[Number(index)];
+  if (!playlist || !track) return;
+  try {
+    const res = await window.pywebview?.api?.remove_player_playlist_track?.(playlist.id, track.path);
+    if (!res || res.status !== 'ok') {
+      toastMgr.error(res?.error || 'Could not remove the track.');
+      return;
+    }
+    await refreshPlayerPlaylists(playlist.id);
+    openPlayerPlaylist(playlist.id);
+  } catch (e) {
+    toastMgr.error(e?.message || 'Could not remove the track.');
+  }
+}
+
+async function deletePlayerPlaylist(id) {
+  const playlist = lib.playlists.find(p => p.id === id);
+  if (!playlist || !window.confirm(`Delete “${playlist.name}”?`)) return;
+  try {
+    const res = await window.pywebview?.api?.delete_player_playlist?.(id);
+    if (!res || res.status !== 'ok') {
+      toastMgr.error(res?.error || 'Could not delete the playlist.');
+      return;
+    }
+    lib.playlist = null;
+    await refreshPlayerPlaylists();
+    toastMgr.success('Playlist deleted.');
+  } catch (e) {
+    toastMgr.error(e?.message || 'Could not delete the playlist.');
+  }
+}
+
+async function reorderPlayerPlaylistTrack(index, delta) {
+  const playlist = lib.playlists.find(p => p.id === lib.playlist);
+  if (!playlist || lib.playlistFiltered) return;
+  const ordered = playlist.tracks.map(track => track.path);
+  const from = Number(index);
+  const to = from + Number(delta);
+  if (!Number.isInteger(from) || to < 0 || to >= ordered.length) return;
+  [ordered[from], ordered[to]] = [ordered[to], ordered[from]];
+  try {
+    const res = await window.pywebview?.api?.reorder_player_playlist_tracks?.(playlist.id, ordered);
+    if (!res || res.status !== 'ok') {
+      toastMgr.error(res?.error || 'Could not reorder playlist tracks.');
+      return;
+    }
+    await refreshPlayerPlaylists(playlist.id);
+    openPlayerPlaylist(playlist.id);
+  } catch (e) {
+    toastMgr.error(e?.message || 'Could not reorder playlist tracks.');
+  }
+}
+
+async function exportPlayerPlaylist(id) {
+  try {
+    const res = await window.pywebview?.api?.export_player_playlist?.(id);
+    if (!res || res.status !== 'ok') {
+      toastMgr.error(res?.error || 'Could not export the playlist.');
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([res.text], { type: 'audio/x-mpegurl;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${res.name}.m3u8`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toastMgr.success('Playlist exported as M3U8.');
+  } catch (e) {
+    toastMgr.error(e?.message || 'Could not export the playlist.');
+  }
+}
+
+function filterPlayerLibrary(keepScroll) {
+  const q = ($('player-search').value || '').trim().toLowerCase();
+  $('player-search-clear').classList.toggle('hidden', !q);
+  const matches = q
+    ? lib.items.filter(t => `${t.title} ${t.artist} ${t.album} ${t.album_artist || ''}`.toLowerCase().includes(q))
+    : lib.items;
+  const { albums: allAlbums, artists: allArtists } = libAll();
+  const tab = lib.tab || 'songs';
+
+  // Library bar and tab counts describe the whole library, not the search.
+  const total = lib.items.reduce((s, t) => s + (t.duration_s || 0), 0);
+  const folders = (lib.folders && lib.folders.length) ? lib.folders : [lib.folder].filter(Boolean);
+  $('plb-name').textContent = libFoldersLabel(folders);
+  $('plb-name').title = folders.join('\n');
+  $('plb-stats').textContent = [plural(lib.items.length, 'track'), plural(allAlbums.length, 'album'),
+    plural(allArtists.length, 'artist'), libDuration(total)].filter(Boolean).join(' · ');
+  syncPlayerLibbar();
+  $('ptab-count-songs').textContent = lib.items.length.toLocaleString();
+  $('ptab-count-albums').textContent = allAlbums.length.toLocaleString();
+  $('ptab-count-artists').textContent = allArtists.length.toLocaleString();
+  $('ptab-count-playlists').textContent = lib.playlists.length.toLocaleString();
+  $('player-toolbar').classList.toggle('hidden', lib.items.length === 0 && tab !== 'playlists');
+  const addSelect = $('player-add-select-wrap');
+  // A song's "+" opens the list of playlists itself (openActionMenu).
+  addSelect.classList.add('hidden');
+  $('player-play-controls').classList.toggle('hidden', tab === 'playlists' && !lib.playlist);
+  // Inside a playlist the search looks through its songs only.
+  const inPlaylistDetail = tab === 'playlists' && !!lib.playlist;
+  $('player-search-wrap').classList.toggle('hidden', tab === 'playlists' && !inPlaylistDetail);
+  $('player-search').placeholder = inPlaylistDetail ? 'Search in this playlist' : 'Search title, artist or album';
+  lib.playlistFiltered = false;
+  // New playlist / Import belong to the list of playlists, not every page.
+  $('player-playlist-tools')?.classList.toggle('hidden', !(tab === 'playlists' && !lib.playlist));
+
+  const list = $('player-list'), grid = $('player-grid'), detail = $('player-detail');
+  let rows = null, cards = null, header = '', count = '', recent = null, shownAlbums = null, shownArtists = null;
+
+  if (tab === 'playlists' && lib.playlist) {
+    const playlist = lib.playlists.find(p => p.id === lib.playlist);
+    if (!playlist) { lib.playlist = null; return filterPlayerLibrary(keepScroll); }
+    header = libPlaylistHeaderHtml(playlist);
+    if (q) {
+      // The songs keep their number in the playlist; moving one is off
+      // while the list is filtered, since its neighbours are hidden.
+      lib.playlistPos = new Map(playlist.tracks.map((t, n) => [t.path, n]));
+      lib.playlistFiltered = true;
+      rows = playlist.tracks.filter(t => `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(q));
+      count = `${rows.length.toLocaleString()} of ${plural(playlist.tracks.length, 'track')}`;
+    } else {
+      rows = playlist.tracks;
+      count = plural(rows.length, 'track');
+    }
+  } else if (tab === 'playlists') {
+    cards = lib.playlists.length
+      ? lib.playlists.map(libPlaylistCardHtml)
+      : ['<div class="pl-playlist-empty">No playlists yet. Create one or import an M3U/M3U8 file.</div>'];
+    count = plural(lib.playlists.length, 'playlist');
+  } else if ((tab === 'albums' || tab === 'recent') && lib.album) {
+    const album = allAlbums.find(a => a.key === lib.album);
+    if (!album) { lib.album = null; return filterPlayerLibrary(keepScroll); }
+    rows = album.tracks;
+    header = libAlbumHeaderHtml(album);
+    count = '';
+  } else if (tab === 'artists' && lib.artist) {
+    const artist = allArtists.find(a => a.key === lib.artist);
+    if (!artist) { lib.artist = null; return filterPlayerLibrary(keepScroll); }
+    const { own, guest } = libAlbumsOf(allAlbums, artist.key);
+    // As a music app's artist page: shelves under the hero, newest first —
+    // Albums, Singles & EPs, Appears On, Similar Artists.
+    const newest = list => list.slice().sort((x, y) => String(y.year || '').localeCompare(String(x.year || '')));
+    const singles = own.filter(libIsSingle);
+    const full = own.filter(al => !libIsSingle(al));
+    cards = [];
+    header = libArtistHeaderHtml(artist, [...own, ...guest])
+      + libShelfHtml('Albums', newest(full).map(libAlbumCardHtml))
+      + libShelfHtml('Singles & EPs', newest(singles).map(libAlbumCardHtml))
+      + libShelfHtml('Appears On', newest(guest).map(libAlbumCardHtml))
+      + libShelfHtml('Similar Artists', libSimilarArtists(artist.key, allArtists).map(libArtistCardHtml), 'artists');
+  } else if (tab === 'recent') {
+    // The albums whose newest file arrived last, newest first.
+    recent = libAlbumsFor(matches)
+      .filter(a => a.added)
+      .sort((x, y) => y.added - x.added)
+      .slice(0, LIB_RECENT_MAX);
+    cards = recent.map(libAlbumCardHtml);
+    count = plural(recent.length, 'album');
+  } else if (tab === 'albums') {
+    const albums = libAlbumsFor(matches);
+    shownAlbums = albums;
+    cards = albums.map(libAlbumCardHtml);
+    count = plural(albums.length, 'album');
+  } else if (tab === 'artists') {
+    const artists = libArtistsFor(matches);
+    shownArtists = artists;
+    cards = artists.map(libArtistCardHtml);
+    count = plural(artists.length, 'artist');
+  } else {
+    rows = matches.slice();
+    const cmp = libSortKey($('player-sort').value);
+    if (cmp) rows.sort(cmp);
+    const dur = rows.reduce((s, t) => s + (t.duration_s || 0), 0);
+    count = [plural(rows.length, 'track'), libDuration(dur)].filter(Boolean).join(' · ');
+  }
+
+  const inDetail = !!header;
+  $('player-sort-wrap').classList.toggle('hidden', tab !== 'songs');
+  $('player-colhead').classList.toggle('hidden', tab !== 'songs');
+  // The music look lays the Songs page out as a table with its own head
+  // (docs/mocks/music-style/): the count and length under the title.
+  $('view-player').classList.toggle('is-songs', tab === 'songs' && !inDetail);
+  $('player-msub').textContent = [plural(lib.items.length, 'song'), libDuration(total)].filter(Boolean).join(', ');
+  $('player-count').textContent = count;
+  detail.innerHTML = header;
+  detail.classList.toggle('hidden', !inDetail);
+  // The music look lets an artist's photo run to the top of the page.
+  $('view-player').classList.toggle('is-artist-page', tab === 'artists' && !!lib.artist);
+  if (header) libObserve(detail);
+
+  if (cards) {
+    lib.view = [];
+    lib.shown = 0;
+    list.innerHTML = '';
+    // A page of cards at a time, like the rows: thousands of cards built
+    // (and torn down again on the next tab) at once froze the window.
+    lib.cardHtml = cards;
+    lib.cardsShown = Math.min(cards.length, Math.max(LIB_CARD_PAGE, keepScroll === true ? lib.cardsShown : 0));
+    grid.innerHTML = cards.slice(0, lib.cardsShown).join('') + libCardSentinel();
+    grid.classList.remove('hidden');
+    libObserve(grid);
+  } else {
+    lib.cardHtml = [];
+    lib.cardsShown = 0;
+    grid.innerHTML = '';
+    grid.classList.add('hidden');
+    lib.view = rows || [];
+    list.classList.toggle('album-tracks', !!lib.album);
+    // Under the column header the rows start at once; elsewhere the page gap stays.
+    list.classList.toggle('flush', tab === 'songs');
+    lib.shown = Math.min(lib.view.length, Math.max(LIB_PAGE, keepScroll === true ? lib.shown : 0));
+    renderPlayerRows();
+  }
+  lib.cards = cards ? cards.length : 0;
+  // What "Play all" / "Shuffle" in the toolbar play on the current page: the
+  // rows when there are rows, otherwise every album shown, in grid order.
+  // Worked out when one of them is pressed (libPlayAll), not on every render.
+  if (cards) {
+    if (tab === 'artists' && lib.artist) {
+      const key = lib.artist;
+      lib.playAll = () => libArtistTracks(key);
+    } else if (tab === 'artists') {
+      const shown = new Set((shownArtists || []).map(a => a.key));
+      lib.playAll = () => allAlbums.flatMap(a => a.tracks).filter(t => libCredited(t).some(n => shown.has(n.toLowerCase())));
+    } else if (tab === 'playlists') {
+      lib.playAll = null;
+    } else if (recent) {
+      lib.playAll = recent.flatMap(a => a.tracks);
+    } else {
+      const shown = new Set((shownAlbums || []).map(a => a.key));
+      lib.playAll = () => allAlbums.filter(a => shown.has(a.key)).flatMap(a => a.tracks);
+    }
+  } else {
+    lib.playAll = null;
+  }
+  renderPlayerEmptyState();
+  syncLibraryNav();
+}
+
+const LIB_PLAY_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
+const LIB_SHUFFLE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>';
+const LIB_BACK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>';
+const LIB_MORE_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+const LIB_NOTE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
+let playerPlaylistEdit = null;
+
+// `photo` is an artist's name: their own photo replaces the album cover
+// once it arrives (see libLoadPhoto), and the cover stays if none is found.
+function libCoverHtml(path, size, extraClass = '', photo = '') {
+  const photoAttr = photo ? ` data-photo="${escHtml(photo)}"` : '';
+  return `<div class="pl-cover ${extraClass}" data-p="${escHtml(path || '')}" data-size="${size}"${photoAttr}>
+    <img alt="" draggable="false"><span class="pl-cover-ph">${LIB_NOTE_SVG}</span></div>`;
+}
+
+function libAlbumCardHtml(a) {
+  const meta = [a.artist, a.year].filter(Boolean).join(' · ');
+  return `<div class="pl-card" role="listitem" tabindex="0" data-activate data-album="${escHtml(a.key)}" title="${escHtml(a.title)} — ${escHtml(a.artist)}">
+    <div class="pl-card-art">${libCoverHtml(a.tracks[0]?.path, 320)}
+      <button type="button" class="pl-card-play" data-play-album="${escHtml(a.key)}" aria-label="Play ${escHtml(a.title)}">${LIB_PLAY_SVG}</button></div>
+    <div class="pl-card-t">${escHtml(a.title)}</div>
+    <div class="pl-card-a">${escHtml(meta)}</div>
+  </div>`;
+}
+
+function libArtistCardHtml(a) {
+  const first = libArtistCover(a.key);
+  const meta = `${plural(a.albums.size, 'album')} · ${plural(a.tracks.length, 'track')}`;
+  return `<div class="pl-card artist" role="listitem" tabindex="0" data-activate data-artist="${escHtml(a.key)}" title="${escHtml(a.name)}">
+    <div class="pl-card-art">${libCoverHtml((first?.tracks[0] || a.tracks[0])?.path, 320, '', a.name)}
+      <button type="button" class="pl-card-play" data-play-artist="${escHtml(a.key)}" aria-label="Play ${escHtml(a.name)}">${LIB_PLAY_SVG}</button></div>
+    <div class="pl-card-t">${escHtml(a.name)}</div>
+    <div class="pl-card-a">${escHtml(meta)}</div>
+  </div>`;
+}
+
+function libPlaylistCardHtml(playlist) {
+  const cover = playlist.cover
+    ? `<img src="${escHtml(playlist.cover)}" alt="" draggable="false">`
+    : `<span class="pl-cover-ph">${LIB_NOTE_SVG}</span>`;
+  const summary = playlist.description || plural(playlist.tracks.length, 'track');
+  return `<div class="pl-card pl-playlist-card" role="listitem" tabindex="0" data-activate data-player-playlist="${escHtml(playlist.id)}" title="${escHtml(playlist.name)}">
+    <div class="pl-card-art"><div class="pl-cover ${playlist.cover ? 'has-cover' : ''}">${cover}</div></div>
+    <div class="pl-card-t">${escHtml(playlist.name)}</div>
+    <div class="pl-card-a">${escHtml(summary)}</div>
+    <div class="pl-playlist-card-actions">
+      <button type="button" class="act-btn secondary" data-edit-player-playlist="${escHtml(playlist.id)}">Edit</button>
+      <button type="button" class="act-btn secondary" data-delete-player-playlist="${escHtml(playlist.id)}">Delete</button>
+    </div>
+  </div>`;
+}
+
+// A playlist song is "not downloaded" when it was never linked to a file
+// (its key is remote:…) or, once a scan is over, when its file sits in a
+// library folder but the scan did not find it there (deleted or moved).
+// So Rescan moves the count both ways: new files are linked by
+// linkPlaylistTracksToLibrary, missing ones are counted here.
+let libPathCache = { items: null, len: -1, set: new Set() };
+function libPathSet() {
+  if (libPathCache.items !== lib.items || libPathCache.len !== lib.items.length) {
+    libPathCache = { items: lib.items, len: lib.items.length, set: new Set(lib.items.map(t => t.path)) };
+  }
+  return libPathCache.set;
+}
+function libPathUnder(path, folder) {
+  const root = String(folder || '').replace(/[\\/]+$/, '');
+  return !!root && (path.startsWith(root + '/') || path.startsWith(root + '\\'));
+}
+function libTrackMissing(t) {
+  if (t.downloaded === false) return true;
+  if (lib.scanning || lib.loading || lib.partial || !lib.items.length) return false;
+  const path = String(t.path || '');
+  if (!libFolders().some(f => libPathUnder(path, f))) return false;
+  return !libPathSet().has(path);
+}
+
+function libPlaylistHeaderHtml(playlist) {
+  const cover = playlist.cover
+    ? `<img src="${escHtml(playlist.cover)}" alt="" draggable="false">`
+    : `<span class="pl-cover-ph">${LIB_NOTE_SVG}</span>`;
+  const duration = playlist.tracks.reduce((sum, track) => sum + (track.duration_s || 0), 0);
+  const missing = playlist.tracks.filter(libTrackMissing).length;
+  const meta = [plural(playlist.tracks.length, 'track'), missing ? `${missing} not downloaded` : '', libDuration(duration)].filter(Boolean);
+  return `<button type="button" class="pl-back" data-onclick="playerBack()">${LIB_BACK_SVG}Playlists</button>
+    <div class="pl-detail-head">
+      <div class="pl-cover ${playlist.cover ? 'has-cover' : ''} pl-detail-cover">${cover}</div>
+      <div class="pl-detail-info">
+        <span class="pl-detail-kind">Playlist</span>
+        <h2 class="pl-detail-title">${escHtml(playlist.name)}</h2>
+        ${playlist.description ? `<div class="pl-playlist-description">${escHtml(playlist.description)}</div>` : ''}
+        <div class="pl-detail-meta">${meta.map(escHtml).join('<span aria-hidden="true"> · </span>')}</div>
+        <div class="pl-detail-actions">
+          <button class="pt-btn primary" type="button" data-play-player-playlist="${escHtml(playlist.id)}">${LIB_PLAY_SVG}Play</button>
+          <button class="pt-btn" type="button" data-shuffle-player-playlist="${escHtml(playlist.id)}">${LIB_SHUFFLE_SVG}Shuffle</button>
+          <button class="pt-btn" type="button" data-edit-player-playlist="${escHtml(playlist.id)}">Edit</button>
+          <button class="pt-btn" type="button" data-export-player-playlist="${escHtml(playlist.id)}">Export M3U8</button>
+          ${playlist.source_url ? `<button class="pt-btn" type="button" data-sync-player-playlist="${escHtml(playlist.id)}" title="Add the songs added to the original playlist">Check for new songs</button>` : ''}
+          <button class="pt-btn pl-more-btn" type="button" data-group-menu="playlist" data-group-key="${escHtml(playlist.id)}" aria-haspopup="menu" aria-label="More" title="More">${LIB_MORE_SVG}</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function libDetailActions(kind, key) {
+  return `<div class="pl-detail-actions">
+    <button class="pt-btn primary" type="button" data-play-${kind}="${escHtml(key)}">${LIB_PLAY_SVG}Play</button>
+    <button class="pt-btn" type="button" data-shuffle-${kind}="${escHtml(key)}">${LIB_SHUFFLE_SVG}Shuffle</button>
+    <button class="pt-btn pl-more-btn" type="button" data-group-menu="${kind}" data-group-key="${escHtml(key)}" aria-haspopup="menu" aria-label="More" title="More">${LIB_MORE_SVG}</button>
+  </div>`;
+}
+
+function libAlbumArtistNames(a) {
+  const t = a.tracks[0] || {};
+  return t.album_artist_names && t.album_artist_names.length ? t.album_artist_names : [a.artist];
+}
+
+function libAlbumHeaderHtml(a) {
+  const back = lib.artist ? 'Artist' : 'Albums';
+  const meta = [a.year, plural(a.tracks.length, 'track'), libDuration(a.duration), [...a.formats].join(' / ')].filter(Boolean);
+  return `<button type="button" class="pl-back" data-onclick="playerBack()">${LIB_BACK_SVG}${back}</button>
+    <div class="pl-detail-head">
+      ${libCoverHtml(a.tracks[0]?.path, 400, 'pl-detail-cover')}
+      <div class="pl-detail-info">
+        <span class="pl-detail-kind">Album</span>
+        <h2 class="pl-detail-title">${escHtml(a.title)}</h2>
+        <div class="pl-detail-artists">${libAlbumArtistNames(a).map(n =>
+          `<button type="button" class="pl-detail-artist" data-artist-link="${escHtml(n.toLowerCase())}">${escHtml(n)}</button>`).join(', ')}</div>
+        <div class="pl-detail-meta">${meta.map(escHtml).join('<span aria-hidden="true"> · </span>')}</div>
+        ${libDetailActions('album', a.key)}
+      </div>
+    </div>`;
+}
+
+const LIB_PLAYS = t => parseInt(t.plays ?? t.playcount ?? t.playCount ?? t.plays_count ?? '0', 10) || 0;
+
+// The artist's newest release: their own albums first, a guest spot only
+// when they have none.
+function libLatestAlbum(albums) {
+  const newest = list => list.slice().sort((x, y) => String(y.year || '').localeCompare(String(x.year || '')))[0];
+  return newest(albums.filter(al => libAlbumIsBy(al, lib.artist))) || newest(albums);
+}
+
+// A single or an EP: three songs or fewer, or named so.
+function libIsSingle(album) {
+  return album.tracks.length <= 3 || /(?:^|[\s(\[-])(single|ep)(?:$|[\s)\]])/i.test(album.title || '');
+}
+
+// The artists most often credited next to this one in the library.
+function libSimilarArtists(key, allArtists) {
+  const score = new Map();
+  for (const t of libArtistTracks(key)) {
+    for (const name of libCredited(t)) {
+      const k = name.toLowerCase();
+      if (k !== key) score.set(k, (score.get(k) || 0) + 1);
+    }
+  }
+  return allArtists.filter(a => score.has(a.key)).sort((x, y) => score.get(y.key) - score.get(x.key)).slice(0, 12);
+}
+
+// A titled row of cards that scrolls sideways.
+function libShelfHtml(title, cards, extra = '') {
+  if (!cards.length) return '';
+  return `<section class="pl-shelf ${extra}">
+      <h3 class="pl-sec-title">${escHtml(title)}</h3>
+      <div class="pl-shelf-row" role="list">${cards.join('')}</div>
+    </section>`;
+}
+
+// Top songs by play count when the files carry one; otherwise the newest
+// release's tracks lead, in album order.
+function libArtistTopSongs(key, albums) {
+  const tracks = libArtistTracks(key).filter(t => t.downloaded !== false);
+  if (tracks.some(t => LIB_PLAYS(t) > 0)) {
+    return { ranked: true, tracks: tracks.slice().sort((x, y) => LIB_PLAYS(y) - LIB_PLAYS(x)).slice(0, 9) };
+  }
+  const order = albums.slice().sort((x, y) => String(y.year || '').localeCompare(String(x.year || '')));
+  const rank = new Map(order.map((al, i) => [al.key, i]));
+  const sorted = tracks.slice().sort((x, y) => (rank.get(libAlbumKey(x)) ?? 99) - (rank.get(libAlbumKey(y)) ?? 99));
+  return { ranked: false, tracks: sorted.slice(0, 9) };
+}
+
+function libArtistHeaderHtml(a, albums) {
+  const meta = [plural(albums.length, 'album'), plural(a.tracks.length, 'track'), libDuration(a.duration)].filter(Boolean);
+  const heroPath = (albums[0]?.tracks[0] || a.tracks[0])?.path;
+  const latest = libLatestAlbum(albums);
+  const top = libArtistTopSongs(a.key, albums);
+  lib.artistTop = top.tracks;
+  const latestHtml = latest ? `<section class="pl-artist-sec">
+      <h3 class="pl-sec-title">Latest Release</h3>
+      <div class="pl-latest" role="button" tabindex="0" data-activate data-album="${escHtml(latest.key)}" title="${escHtml(latest.title)}">
+        ${libCoverHtml(latest.tracks[0]?.path, 400, 'pl-latest-cover')}
+        <div class="pl-latest-info">
+          ${latest.year ? `<span class="pl-latest-date">${escHtml(String(latest.year))}</span>` : ''}
+          <span class="pl-latest-title">${escHtml(latest.title)}</span>
+          <span class="pl-latest-meta">${escHtml(plural(latest.tracks.length, 'track'))}</span>
+        </div>
+      </div>
+    </section>` : '';
+  const topHtml = top.tracks.length ? `<section class="pl-artist-sec">
+      <h3 class="pl-sec-title"><button type="button" class="pl-sec-link" data-artist-songs="${escHtml(a.name)}" title="All songs">${top.ranked ? 'Top Songs' : 'Songs'}<span aria-hidden="true"> ›</span></button></h3>
+      <div class="pl-top-list" role="list">${top.tracks.map((t, i) => `
+        <div class="pl-top-row" role="listitem" tabindex="0" data-activate data-artist-top="${i}" title="Play ${escHtml(t.title)}">
+          ${libCoverHtml(t.path, 120, 'pl-top-cover')}
+          <div class="pl-top-info"><span class="pl-top-t">${escHtml(t.title)}</span><span class="pl-top-a">${escHtml([t.album, t.year].filter(Boolean).join(' · '))}</span></div>
+          <span class="pl-top-dur">${t.duration_s ? fmtTime(t.duration_s) : ''}</span>
+          <button type="button" class="pl-top-more" data-top-menu="${i}" aria-haspopup="menu" aria-label="More for ${escHtml(t.title)}" title="More">${LIB_MORE_SVG}</button>
+        </div>`).join('')}
+      </div>
+    </section>` : '';
+  return `<div class="pl-artist-hero">
+      ${libCoverHtml(heroPath, 400, 'pl-artist-hero-bg', a.name)}
+      <button type="button" class="pl-hero-back" data-onclick="playerBack()" aria-label="Back to artists" title="Artists">${LIB_BACK_SVG}</button>
+      <div class="pl-artist-hero-body">
+        <h2 class="pl-artist-name">${escHtml(a.name)}</h2>
+        <div class="pl-artist-meta">${meta.map(escHtml).join('<span aria-hidden="true"> · </span>')}</div>
+        <div class="pl-artist-actions">
+          <button type="button" class="pl-round" data-shuffle-artist="${escHtml(a.key)}" aria-label="Shuffle ${escHtml(a.name)}" title="Shuffle">${LIB_SHUFFLE_SVG}</button>
+          <button type="button" class="pl-round primary" data-play-artist="${escHtml(a.key)}" aria-label="Play ${escHtml(a.name)}" title="Play">${LIB_PLAY_SVG}</button>
+          <button type="button" class="pl-round" data-group-menu="artist" data-group-key="${escHtml(a.key)}" aria-haspopup="menu" aria-label="More for ${escHtml(a.name)}" title="More">${LIB_MORE_SVG}</button>
+        </div>
+      </div>
+    </div>
+    ${latestHtml || topHtml ? `<div class="pl-artist-cols">${latestHtml}${topHtml}</div>` : ''}`;
+}
+
+function libRowHtml(t, i) {
+  const inAlbum = !!lib.album;
+  const art = inAlbum ? (t.artist && t.artist !== libArtistOf(t) ? t.artist : '') : [t.artist, t.album].filter(Boolean).join(' — ');
+  const num = inAlbum && t.track ? t.track
+    : lib.playlistFiltered ? (lib.playlistPos?.get(t.path) ?? i) + 1 : i + 1;
+  const rowAction = lib.tab === 'playlists' && lib.playlist
+    ? `<span class="pl-row-actions${lib.playlistFiltered ? ' is-filtered' : ''}">
+        <button type="button" class="pl-row-action" data-move-player-track="${i},-1" ${i === 0 || lib.playlistFiltered ? 'disabled' : ''} aria-label="Move ${escHtml(t.title)} up" title="Move up">↑</button>
+        <button type="button" class="pl-row-action" data-move-player-track="${i},1" ${i === lib.view.length - 1 || lib.playlistFiltered ? 'disabled' : ''} aria-label="Move ${escHtml(t.title)} down" title="Move down">↓</button>
+        <button type="button" class="pl-row-action" data-remove-player-track="${i}" aria-label="Remove ${escHtml(t.title)} from playlist" title="Remove from playlist">−</button>
+      </span>`
+    : `<button type="button" class="pl-row-action" data-add-player-track="${i}" aria-haspopup="menu" aria-label="Add ${escHtml(t.title)} to a playlist" title="Add to a playlist">+</button>`;
+  const more = `<button type="button" class="pl-row-action pl-row-more" data-track-menu="${i}" aria-haspopup="menu" aria-label="More for ${escHtml(t.title)}" title="More">${LIB_MORE_SVG}</button>`;
+  const remote = libTrackMissing(t);
+  const badge = remote ? '<span class="pl-not-downloaded" title="Not in your library yet: download it and it plays from here">Not downloaded</span>' : '';
+  return `<div class="pl-row ${remote ? 'is-remote' : ''}" role="listitem" tabindex="0" data-activate data-i="${i}" data-p="${remote ? '' : escHtml(t.path)}" data-size="0">
+    <div class="pl-num"><span class="n">${num}</span><span class="pi" aria-hidden="true">${LIB_PLAY_SVG}</span><span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></div>
+    <div class="pl-thumb"><img alt="" draggable="false"></div>
+    <div class="pl-main"><div class="pl-main-info"><div class="pl-t">${escHtml(t.title)}${badge}</div>${art ? `<div class="pl-a">${escHtml(art)}</div>` : ''}</div>${rowAction}${more}</div>
+    <div class="pl-dur">${t.duration_s ? fmtTime(t.duration_s) : ''}</div>
+    <div class="pl-fmt">${escHtml(t.format)}</div>
+    <div class="pl-c-artist m-only">${escHtml(t.artist || '')}</div>
+    <div class="pl-c-album m-only">${escHtml(t.album || '')}</div>
+  </div>`;
+}
+
+function renderPlayerRows() {
+  const list = $('player-list');
+  list.innerHTML = lib.view.slice(0, lib.shown).map(libRowHtml).join('')
+    + (lib.shown < lib.view.length ? '<div id="player-sentinel" class="pl-more">Loading more…</div>' : '');
+  libObserve(list);
+  markPlayingRow();
+}
+
+function renderPlayerEmptyState() {
+  const empty = $('player-empty');
+  if (!empty) return;
+  const show = !lib.loading && lib.view.length === 0 && !lib.cards && !lib.album && !lib.artist;
+  empty.classList.toggle('hidden', !show);
+  if (!show) return;
+
+  const title = empty.querySelector('.player-empty-title');
+  const copy = empty.querySelector('.player-empty-copy');
+  if (lib.tab === 'playlists' && lib.playlist) {
+    title.textContent = 'This playlist is empty';
+    copy.textContent = 'Add tracks from Songs, Albums or Artists.';
+    return;
+  }
+  if (lib.tab === 'playlists') {
+    title.textContent = 'No playlists yet';
+    copy.textContent = 'Create a playlist or import an M3U/M3U8 file above.';
+    return;
+  }
+  const query = ($('player-search')?.value || '').trim();
+  if (query && lib.items.length) {
+    title.textContent = 'Nothing matches';
+    copy.textContent = 'Try a different title, artist, or album search.';
+  } else if (lib.scan !== null && !lib.items.length) {
+    title.textContent = 'No audio files found';
+    copy.textContent = 'Choose a folder that contains music, then scan it again.';
+  } else {
+    title.textContent = 'Choose a music folder';
+    copy.textContent = 'Your tracks will appear here after the library is scanned.';
+  }
+}
+
+const LIB_CARD_PAGE = 120;
+function libCardSentinel() {
+  return lib.cardsShown < lib.cardHtml.length ? '<div id="player-grid-sentinel" class="pl-more">Loading more…</div>' : '';
+}
+function libAppendCards() {
+  const grid = $('player-grid');
+  grid.querySelector('#player-grid-sentinel')?.remove();
+  const from = lib.cardsShown;
+  lib.cardsShown = Math.min(lib.cardHtml.length, from + LIB_CARD_PAGE);
+  grid.insertAdjacentHTML('beforeend', lib.cardHtml.slice(from, lib.cardsShown).join('') + libCardSentinel());
+  libObserve(grid);
+}
+
+// "Play all" on a page of cards is worked out when pressed.
+function libPlayAll() {
+  if (typeof lib.playAll === 'function') lib.playAll = lib.playAll();
+  return lib.playAll || [];
+}
+
+function libAppendRows() {
+  const list = $('player-list');
+  const from = list.querySelectorAll('.pl-row').length;
+  const to = Math.min(lib.view.length, from + LIB_PAGE);
+  list.querySelector('#player-sentinel')?.remove();
+  list.insertAdjacentHTML('beforeend', lib.view.slice(from, to).map((t, k) => libRowHtml(t, from + k)).join('')
+    + (to < lib.view.length ? '<div id="player-sentinel" class="pl-more">Loading more…</div>' : ''));
+  lib.shown = to;
+  libObserve(list);
+  markPlayingRow();
+}
+
+// Thumbnails and "load more" are driven by what scrolls into view.
+const libIO = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+  entries.forEach(en => {
+    if (!en.isIntersecting) return;
+    const el = en.target;
+    if (el.id === 'player-sentinel') { libIO.unobserve(el); libAppendRows(); return; }
+    if (el.id === 'player-grid-sentinel') { libIO.unobserve(el); libAppendCards(); return; }
+    libIO.unobserve(el);
+    libLoadThumb(el);
+  });
+}, { rootMargin: '300px' }) : null;
+
+function libObserve(root) {
+  const targets = root.querySelectorAll('.pl-row:not([data-th]), .pl-cover:not([data-th])');
+  if (!libIO) { targets.forEach(libLoadThumb); return; }
+  targets.forEach(r => libIO.observe(r));
+  const s = root.querySelector('#player-sentinel, #player-grid-sentinel');
+  if (s) libIO.observe(s);
+}
+
+// Re-rendering a grid (search, tab switch) must not ask the backend again
+// for covers it has already sent.
+const libThumbCache = new Map();
+const libThumbQueue = [];
+let libThumbPumpQueued = false;
+function libLoadThumb(el) {
+  el.dataset.th = '1';
+  if (el.dataset.photo) libLoadPhoto(el);
+  if (!el.dataset.p) return;
+  const key = `${el.dataset.p}\u0000${el.dataset.size || 0}`;
+  if (libThumbCache.has(key)) { libShowThumb(el, libThumbCache.get(key)); return; }
+  libThumbQueue.push(el);
+  if (!libThumbPumpQueued) {
+    libThumbPumpQueued = true;
+    setTimeout(() => { libThumbPumpQueued = false; libPumpThumbs(); }, 0);
+  }
+}
+function libShowThumb(el, url) {
+  const img = el.querySelector('img');
+  if (!url || !img) return;
+  el._libCover = url; // the fallback if an artist photo fails to load
+  if (el.classList.contains('has-photo')) return; // the artist's photo is already up
+  img.src = url;
+  el.classList.add('has-cover');
+}
+
+// Artists' own photos — the ones the text search shows — asked for only
+// for the cards in view, a dozen names a call and one call at a time: the
+// backend searches the ones it has not stored, and a library can have
+// thousands of artists.
+const libPhotoCache = new Map(); // name → URL, '' = none found
+const libPhotoQueue = [];
+let libPhotoBusy = false;
+function libLoadPhoto(el) {
+  const name = el.dataset.photo;
+  if (libPhotoCache.has(name)) { libShowPhoto(el, libPhotoCache.get(name)); return; }
+  libPhotoQueue.push(el);
+  libPumpPhotos();
+}
+function libShowPhoto(el, url) {
+  const img = el.querySelector('img');
+  if (!url || !img) return;
+  el.classList.add('has-cover', 'has-photo');
+  img.onerror = () => { // an image that no longer loads: back to the album cover
+    img.onerror = null;
+    el.classList.remove('has-photo');
+    if (el._libCover) img.src = el._libCover;
+    else { img.removeAttribute('src'); el.classList.remove('has-cover'); }
+  };
+  img.src = url;
+}
+async function libPumpPhotos() {
+  const api = window.pywebview?.api;
+  if (libPhotoBusy || !api?.get_artist_photos) return;
+  const batch = [];
+  const names = new Set();
+  while (names.size < 12 && libPhotoQueue.length) {
+    const el = libPhotoQueue.pop();
+    if (!el.isConnected) continue;
+    const name = el.dataset.photo;
+    if (libPhotoCache.has(name)) { libShowPhoto(el, libPhotoCache.get(name)); continue; }
+    if (!libThumbNear(el)) { delete el.dataset.th; libIO?.observe(el); continue; } // ask again when it comes back
+    batch.push(el);
+    names.add(name);
+  }
+  if (!batch.length) return;
+  libPhotoBusy = true;
+  try {
+    const urls = (await api.get_artist_photos([...names])) || {};
+    names.forEach(n => libPhotoCache.set(n, urls[n] || ''));
+    batch.forEach(el => { if (el.isConnected) libShowPhoto(el, libPhotoCache.get(el.dataset.photo)); });
+  } catch (e) { /* the album cover stays */ }
+  libPhotoBusy = false;
+  libPumpPhotos();
+}
+// Covers are asked for in batches the backend reads side by side, the rows
+// seen last first: scrolling fast through a long list should not leave the
+// screen waiting on covers for rows already scrolled past.
+function libThumbNear(el) {
+  if (!el.isConnected) return false;
+  const r = el.getBoundingClientRect();
+  return r.bottom > -600 && r.top < innerHeight + 600;
+}
+async function libPumpThumbs() {
+  const api = window.pywebview?.api;
+  while (lib.thumbBusy < 2 && libThumbQueue.length) {
+    const batch = [];
+    while (batch.length < 24 && libThumbQueue.length) {
+      const el = libThumbQueue.pop();
+      if (libThumbNear(el)) batch.push(el);
+      else if (el.isConnected) { delete el.dataset.th; libIO?.observe(el); } // ask again when it comes back
+    }
+    if (!batch.length) break;
+    lib.thumbBusy++;
+    (async () => {
+      const size = Number(batch[0].dataset.size) || 0;
+      const sameSize = batch.every(el => (Number(el.dataset.size) || 0) === size);
+      try {
+        let urls = {};
+        if (sameSize && api?.get_track_thumbs) {
+          urls = (await api.get_track_thumbs([...new Set(batch.map(el => el.dataset.p))], size)) || {};
+        } else {
+          await Promise.all(batch.map(async el => {
+            urls[el.dataset.p] = await api?.get_track_thumb?.(el.dataset.p, Number(el.dataset.size) || 0);
+          }));
+        }
+        batch.forEach(el => {
+          const url = urls[el.dataset.p] || '';
+          libThumbCache.set(`${el.dataset.p}\u0000${el.dataset.size || 0}`, url);
+          if (el.isConnected) libShowThumb(el, url);
+        });
+      } catch (e) { /* a missing cover is fine */ }
+      lib.thumbBusy--;
+      libPumpThumbs();
+    })();
+  }
+}
+
+function libQueueItems(tracks) {
+  return tracks.map(t => ({ path: t.path, title: t.title, artist: t.artist, album: t.album }));
+}
+
+function playFromLibrary(index, shuffle) {
+  const tracks = lib.view.length ? lib.view : libPlayAll();
+  const chosen = tracks[index];
+  if (chosen && libTrackMissing(chosen)) {
+    toastMgr.info('This song is not downloaded yet.');
+    return;
+  }
+  // A playlist can list songs that are not downloaded: the queue skips
+  // them, so the clicked song's place is counted among the playable ones.
+  const playable = tracks.filter(t => !libTrackMissing(t));
+  const at = Math.max(0, playable.indexOf(chosen));
+  if (playable.length) startPlayback(libQueueItems(playable), at, shuffle, false);
+}
+
+// The toolbar's "Play all" / "Shuffle": every playable song on the page,
+// skipping the ones not downloaded wherever they sit in the list.
+function playAllFromLibrary(shuffle) {
+  const tracks = lib.view.length ? lib.view : libPlayAll();
+  const playable = tracks.filter(t => !libTrackMissing(t));
+  if (playable.length) startPlayback(libQueueItems(playable), 0, !!shuffle, false);
+  else if (tracks.length) toastMgr.info('None of these songs is downloaded yet.');
+}
+
+// An artist plays album by album, each in track order: their own albums
+// whole, then the tracks they appear on elsewhere.
+function libArtistTracks(key) {
+  const { own, guest } = libAlbumsOf(libAll().albums, key);
+  return [...own.flatMap(a => a.tracks), ...guest.flatMap(a => a.tracks.filter(t => libCredits(t, key)))];
+}
+
+function playLibraryGroup(kind, key, shuffle) {
+  let tracks = [];
+  if (kind === 'album') tracks = libAll().albums.find(a => a.key === key)?.tracks || [];
+  else {
+    tracks = libArtistTracks(key);
+  }
+  if (tracks.length) startPlayback(libQueueItems(tracks), 0, !!shuffle, false);
+}

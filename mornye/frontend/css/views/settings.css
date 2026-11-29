@@ -990,7 +990,7 @@ input[type="password"].full { width: 100%; }
   font-size: var(--text-xs);
 }
 
-/* ── Mornye Link (renderLink in app.js) ─────────────────────────────────
+/* ── Mornye Link (renderLink in js/now-playing.js) ─────────────────────────────────
    The addresses to type on the phone, the pairing PIN in large digits
    with the certificate code the phone shows beside it, and the paired
    devices with a dot that is green while one is connected. */

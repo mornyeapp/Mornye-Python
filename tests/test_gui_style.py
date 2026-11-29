@@ -11,9 +11,10 @@ import pytest
 import mornye.app as app_module
 from mornye.app import MornyeAPI
 from mornye.webapp import ALLOWED_METHODS
+from tests.frontend_sources import app_source
 
 FRONT = Path(__file__).resolve().parents[1] / "mornye" / "frontend"
-APP_JS = (FRONT / "app.js").read_text(encoding="utf-8")
+APP_JS = app_source()
 
 
 @pytest.fixture

@@ -1,7 +1,7 @@
 // The on-demand Qobuz / TIDAL quality check in the track list.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pick, source } from './load.mjs';
+import { pick, source, appSource } from './load.mjs';
 
 const NAMES = [
   'escHtml', 'trackQualityKey', 'trackQualityChipsHtml', 'requestTrackQuality', 'apiSafe', 'apiErrorText',
@@ -111,10 +111,10 @@ test('a run stops when another list takes its place', async () => {
 });
 
 test('every row, the card and the toolbar reach the check', () => {
-  const app = source('app.js');
+  const app = appSource();
   assert.ok(app.includes('data-onclick="checkTrackQuality(${globalIndex})"'));
   assert.ok(app.includes('data-onclick="checkTrackQuality(0)"'));
-  for (const file of ['app.js', 'index.html']) {
-    assert.ok(source(file).includes('data-onclick="checkSelectedQuality()"'), file);
+  for (const [file, text] of [['app script', appSource()], ['index.html', source('index.html')]]) {
+    assert.ok(text.includes('data-onclick="checkSelectedQuality()"'), file);
   }
 });

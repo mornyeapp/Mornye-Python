@@ -257,7 +257,7 @@
           <!-- The gesture this app is built around is "copy a link in Spotify,
                come back here, paste, fetch". This does the paste and the fetch
                in one press. Hidden automatically when the browser gives no
-               clipboard read permission (see initPasteButton in app.js) rather
+               clipboard read permission (see initPasteButton in js/albums.js) rather
                than sitting there doing nothing. -->
           <button id="pasteBtn" type="button" class="mode-btn hidden" data-onclick="pasteAndFetch()"
                   title="Paste link from clipboard and fetch" aria-label="Paste and fetch">
@@ -1795,7 +1795,7 @@
           </div>
           <!-- Mornye Link (api_mixins/link.py, link_server.py): the phone app
                pairs with a PIN, then browses and plays this library over
-               OpenSubsonic. Drawn by renderLink() in app.js. -->
+               OpenSubsonic. Drawn by renderLink() in js/now-playing.js. -->
           <div class="s-section" id="link-section">
             <div class="s-title">Mornye Link</div>
             <div class="s-row">
@@ -1828,7 +1828,7 @@
             <div id="link-error" class="link-error hidden" role="status"></div>
             <!-- Other computers running Mornye (core/connect/link_peers.py):
                  this one pairs with their PIN, then each shows in the other's
-                 "Play on". Drawn by renderLinkComputers() in app.js. -->
+                 "Play on". Drawn by renderLinkComputers() in js/now-playing.js. -->
             <div class="s-row" id="link-computers-row">
               <span class="s-label">Other computers<small>Play on another computer running Mornye, and let it play here. Connect asks there to allow this computer; a PIN works too.</small></span>
               <div class="link-pair">
@@ -2417,7 +2417,7 @@
   <!-- --web-multiuser login gate. No backdrop click / close button on
        purpose: this exists to block the app, not to be dismissed. Shown
        only when GET /api/auth/status reports {multiuser: true, logged_in:
-       false} — see checkAuthStatus() in app.js. Never shown in desktop
+       false} — see checkAuthStatus() in js/boot.js. Never shown in desktop
        mode or when --web-multiuser isn't in use. -->
   <div id="login-modal" class="api-modal hidden">
     <div class="api-modal-backdrop"></div>
@@ -2498,7 +2498,7 @@
     </div>
   </div>
 
-<!-- Connect, as in Spotify (openCastPicker in app.js): where the music plays
+<!-- Connect, as in Spotify (openCastPicker in js/connect.js): where the music plays
      on top, in the signal colour; the account's other devices and the
      receivers this computer can cast to below. A click moves playback. -->
 <aside id="connect-panel" class="connect-panel hidden" role="dialog" aria-labelledby="connect-panel-title">
@@ -2590,7 +2590,7 @@
     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>
   </div>
   <div class="np-left">
-    <div class="np-cover-wrap"><img id="np-cover" alt="Cover"><div id="np-cover-empty" class="np-cover-empty">🎵</div><!-- The track's Spotify Canvas plays in the cover's place (Settings → Player → Canvas; npShowCanvas in app.js). --><video id="np-canvas" muted loop playsinline preload="auto" aria-hidden="true" tabindex="-1"></video></div>
+    <div class="np-cover-wrap"><img id="np-cover" alt="Cover"><div id="np-cover-empty" class="np-cover-empty">🎵</div><!-- The track's Spotify Canvas plays in the cover's place (Settings → Player → Canvas; npShowCanvas in js/now-playing.js). --><video id="np-canvas" muted loop playsinline preload="auto" aria-hidden="true" tabindex="-1"></video></div>
     <div class="np-meta">
       <div class="np-title-row"><span id="np-title" class="np-title"></span><span id="np-explicit" class="np-e hidden">E</span></div>
       <div id="np-artist" class="np-artist"></div>

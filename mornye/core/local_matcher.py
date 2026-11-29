@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 #: At or above this the UI pre-selects the match, so applying is one click
-#: with no per-file review (see renderLocalTracks() in frontend/app.js).
+#: with no per-file review (see renderLocalTracks() in frontend/js/local-tools.js).
 #: That makes it a threshold for *writing to someone's files unattended*,
 #: which is why it sits well above "probably right".
 SAFE_MATCH_THRESHOLD = 90.0

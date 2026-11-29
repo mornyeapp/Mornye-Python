@@ -20,6 +20,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from mornye import webapp
+from tests.frontend_sources import app_scripts
 
 FRONT = webapp.FRONTEND_DIR
 _ON_ATTR = re.compile(r"\son[a-z]+\s*=\s*[\"']", re.I)
@@ -82,7 +83,7 @@ def test_inline_script_check_ignores_external_scripts():
     assert _inline_script_bodies(html) == []
 
 
-@pytest.mark.parametrize("name", ["app.js", "toast-system.js"])
+@pytest.mark.parametrize("name", [*app_scripts(), "toast-system.js"])
 def test_generated_markup_has_no_handler_attribute(name):
     lines = (FRONT / name).read_text(encoding="utf-8").splitlines()
     code = [line for line in lines if not line.lstrip().startswith(("//", "*"))]

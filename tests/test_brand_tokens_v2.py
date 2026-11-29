@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from mornye import branding_tokens as bt
+from tests.frontend_sources import app_source
 
 TOKENS_CSS = Path(bt.__file__).with_name("frontend") / "css" / "tokens.css"
 HEX = re.compile(r"^#[0-9a-f]{6}$")
@@ -156,7 +157,7 @@ def test_every_token_a_stylesheet_names_exists(sheet: str) -> None:
             (TOKENS_CSS.parent / "music-tokens.css").read_text(encoding="utf-8"),
         )
     )
-    script = (TOKENS_CSS.parent.parent / "app.js").read_text(encoding="utf-8")
+    script = app_source()
     defined |= set(re.findall(r"setProperty\(\s*'--([\w-]+)'", script))
     defined |= set(re.findall(r"--([\w-]+):\$\{", script))
     used = set(re.findall(r"var\(--([\w-]+)", css))
