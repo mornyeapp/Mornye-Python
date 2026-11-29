@@ -50,6 +50,16 @@ test('chips escape what a service said', () => {
   assert.equal(fns.trackQualityChipsHtml(undefined), '');
 });
 
+test('hi-res results show a badge and retain the reported format', () => {
+  const { fns } = setup({ tracks: [], answer: () => ok('hires') });
+  const html = fns.trackQualityChipsHtml([
+    { service: 'qobuz', state: 'hires', label: 'Qobuz 24-bit/44.1 kHz', detail: '' },
+  ]);
+  assert.ok(html.includes('tr-quality-hires'));
+  assert.ok(html.includes('aria-label="Hi-Res Audio"'));
+  assert.ok(html.includes('24-bit/44.1 kHz'));
+});
+
 test('a track keeps its key wherever it is in the list', () => {
   const { fns } = setup({ tracks: [], answer: () => ok('hires') });
   assert.equal(fns.trackQualityKey({ isrc: 'ISRC1', id: 'a' }), 'ISRC1');

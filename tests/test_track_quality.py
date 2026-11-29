@@ -304,6 +304,31 @@ def test_uses_metadata_hints_when_extension_resolve_returns_no_native_track(inst
         assert f"{service.removesuffix('-web')}_id" not in options
 
 
+def test_uses_quality_from_qobuz_availability_track(tmp_path):
+    extension_name = "qobuz-web"
+    manager = _Manager(_extension(tmp_path, extension_name))
+    providers = {
+        extension_name: _Provider(
+            {
+                "available": True,
+                "prepared_context": {
+                    "raw_track": {
+                        "maximum_bit_depth": 24,
+                        "maximum_sampling_rate": 44.1,
+                    }
+                },
+            },
+            "qobuz",
+            audio_quality="unknown",
+        )
+    }
+
+    answer = _check(manager, providers)
+
+    assert answer["results"][0]["state"] == "hires"
+    assert answer["results"][0]["label"] == "Qobuz 24-bit/44.1 kHz"
+
+
 def test_a_known_answer_is_not_asked_for_again(installed):
     providers = {"qobuz-web": _Provider(HIRES), "tidal-web": _Provider(HIRES)}
 

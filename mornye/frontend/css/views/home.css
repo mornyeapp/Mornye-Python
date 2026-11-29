@@ -677,12 +677,28 @@
 }
 .tr-quality-chip[data-state="hires"] { color: var(--text); border-color: var(--ok); }
 .tr-quality-chip[data-state="error"] { border-style: dashed; }
+.tr-quality-chip.tr-quality-hires {
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  padding: 2px var(--space-2) 2px 2px;
+}
+.tr-quality-chip.tr-quality-hires[data-state="hires"] { border-color: var(--signal); }
+.tr-quality-hires__mark {
+  display: flex; min-width: 38px; min-height: 25px; padding: 2px;
+  flex-direction: column; align-items: center; justify-content: center;
+  border-radius: 2px; background: var(--signal); color: var(--signal-ink);
+  font-size: 7px; font-weight: 800; letter-spacing: .03em; line-height: 1.05;
+}
+.tr-quality-hires__meta { display: flex; flex-direction: column; line-height: 1.15; }
+.tr-quality-hires__service { color: var(--text-muted); font-size: 9px; }
+.tr-quality-hires__spec { font-variant-numeric: tabular-nums; }
 /* On the single-track card they match the duration chip beside them. */
 .track-quality-row .tr-quality { gap: var(--space-2); margin-top: 0; }
 .track-quality-row .tr-quality-chip {
   display: inline-flex; align-items: center;
   padding: var(--space-1) var(--space-3); font-size: var(--text-sm);
 }
+.track-quality-row .tr-quality-chip.tr-quality-hires { padding: var(--space-1) var(--space-2); }
+.track-quality-row .tr-quality-hires__mark { min-width: 44px; min-height: 31px; font-size: 8px; }
 
 .tr-dur { text-align: right; }
 .tr-playcount {

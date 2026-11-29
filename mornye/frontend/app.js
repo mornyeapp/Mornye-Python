@@ -4658,9 +4658,17 @@ function trackQualityKey(t) {
 }
 
 function trackQualityChipsHtml(results) {
-  return (results || []).map(r =>
-    `<span class="tr-quality-chip" data-state="${escHtml(r.state)}" title="${escHtml(r.detail || r.label)}">${escHtml(r.label)}</span>`
-  ).join('');
+  return (results || []).map(r => {
+    const label = String(r.label || '');
+    const title = escHtml(r.detail || label);
+    if (r.state !== 'hires') {
+      return `<span class="tr-quality-chip" data-state="${escHtml(r.state)}" title="${title}">${escHtml(label)}</span>`;
+    }
+
+    const service = r.service === 'qobuz' ? 'Qobuz' : r.service === 'tidal' ? 'TIDAL' : '';
+    const spec = label.replace(/^(?:Qobuz|TIDAL)\s+/i, '') || label;
+    return `<span class="tr-quality-chip tr-quality-hires" data-state="hires" title="${title}"><span class="tr-quality-hires__mark" role="img" aria-label="Hi-Res Audio"><span>HI-RES</span><span>AUDIO</span></span><span class="tr-quality-hires__meta"><span class="tr-quality-hires__service">${escHtml(service)}</span><span class="tr-quality-hires__spec">${escHtml(spec)}</span></span></span>`;
+  }).join('');
 }
 
 function trackQualityHtml(t) {

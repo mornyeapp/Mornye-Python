@@ -120,15 +120,22 @@ def _extension_quality(service: str, track: Any) -> dict | None:
             label,
             re.IGNORECASE,
         )
-        if not match:
-            return None
-        depth = int(match.group(1))
-        rate = float(match.group(2) or 0)
-        return {
-            "hires": depth > 16,
-            "max_bit_depth": depth,
-            "max_sampling_rate": rate,
-        }
+        if match:
+            depth = int(match.group(1))
+            rate = float(match.group(2) or 0)
+            return {
+                "hires": depth > 16,
+                "max_bit_depth": depth,
+                "max_sampling_rate": rate,
+            }
+        depth = int(_number(track.get("maximum_bit_depth")))
+        if depth:
+            return {
+                "hires": depth > 16,
+                "max_bit_depth": depth,
+                "max_sampling_rate": _number(track.get("maximum_sampling_rate")),
+            }
+        return None
 
     normalized = re.sub(r"\s+", "", label).upper()
     if normalized == "24BIT":
@@ -309,7 +316,17 @@ async def _ask(
             artist_name=metadata.artists,
             options=options,
         )
-        native_quality = _extension_quality(service, resolved_track)
+        prepared_context = (
+            answer.get("prepared_context") if isinstance(answer, dict) else None
+        )
+        raw_track = (
+            prepared_context.get("raw_track")
+            if isinstance(prepared_context, dict)
+            else None
+        )
+        native_quality = _extension_quality(service, raw_track) or _extension_quality(
+            service, resolved_track
+        )
         if (
             isinstance(answer, dict)
             and answer.get("available")
