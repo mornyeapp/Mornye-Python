@@ -2410,6 +2410,57 @@ async def _cli_tui() -> None:
     return
 
 
+#: Download flags `mornye --web` also honours, as (flag, setting, kind).
+#: The web server takes its settings from the page, so these used to be
+#: parsed by nobody under --web and silently dropped (issue #301). They are
+#: handed on as MORNYE_<SETTING>, which the server already reads for every
+#: setting the page does not send (core/env_settings.py).
+_WEB_DOWNLOAD_FLAGS: tuple[tuple[str, str, str], ...] = (
+    ("--save-lrc", "save_lrc", "flag"),
+    ("--lrc-dir", "lrc_library_dir", "value"),
+    ("--save-canvas", "save_canvas", "flag"),
+    ("--canvas-dir", "canvas_library_dir", "value"),
+    ("--canvas-providers", "canvas_providers", "list"),
+)
+
+
+def _apply_web_download_flags(
+    argv: list[str], environ: dict[str, str] | None = None
+) -> dict[str, str]:
+    """Copy the download flags given alongside --web into the environment.
+
+    A variable the container already sets wins over the flag only when the
+    flag is absent: an explicit flag on the command line is the newer word.
+    Returns what was set, for logging and tests.
+    """
+    from .core.env_settings import env_name
+
+    target = os.environ if environ is None else environ
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    for flag, setting, kind in _WEB_DOWNLOAD_FLAGS:
+        if kind == "flag":
+            parser.add_argument(flag, dest=setting, action="store_true", default=None)
+        elif kind == "list":
+            parser.add_argument(flag, dest=setting, nargs="+", default=None)
+        else:
+            parser.add_argument(flag, dest=setting, default=None)
+    parsed, _ = parser.parse_known_args(argv)
+    applied: dict[str, str] = {}
+    for _flag, setting, kind in _WEB_DOWNLOAD_FLAGS:
+        value = getattr(parsed, setting)
+        if value is None:
+            continue
+        if kind == "flag":
+            text = "true"
+        elif kind == "list":
+            text = ",".join(str(v) for v in value)
+        else:
+            text = str(value)
+        target[env_name(setting)] = text
+        applied[env_name(setting)] = text
+    return applied
+
+
 async def _cli_web() -> None:
     """The --web command, as amain runs it (split out of amain, M2)."""
     # --host/--port need the parsed args (argparse), not a raw sys.argv
@@ -2426,6 +2477,7 @@ async def _cli_web() -> None:
     web_parser.add_argument("--web-token", dest="token", default=None)
     web_parser.add_argument("--web-multiuser", dest="multiuser", action="store_true")
     web_args, _ = web_parser.parse_known_args(sys.argv[1:])
+    _apply_web_download_flags(sys.argv[1:])
 
     try:
         from .webapp import resolve_web_token
