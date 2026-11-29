@@ -1668,6 +1668,20 @@ body:has(#album-card:not(.hidden)) #fetchBtn {
     border-top: 1px solid var(--rule);
   }
 }
+/* The full sheet (a track's or an album's six facts) is 300–440px wide. Beside
+   the cover it left the text column ~110px on a card of ~770px (sidebar open,
+   window ~1150–1300px): the title cut to "All'Ulti…", one action button per
+   line, and the sheet drawn over the Download button. On a card narrower than
+   the short sheet's breakpoint above it moves to a row of its own under the
+   cover and the text, its facts in columns. */
+@container albumcard (max-width: 1039px) {
+  #album-tech {
+    width: 100%;
+    flex-basis: 100%;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  }
+  html[data-style="music"] #album-card:not(.artist-mode) #album-tech { margin-top: 0; }
+}
 
 /* A download per row would be a column of signal: neutral until pointed at. */
 .ta-btn.dl { background: transparent; border-color: var(--rule-strong); color: var(--text-2); }
