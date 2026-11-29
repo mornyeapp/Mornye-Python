@@ -348,7 +348,6 @@ class LinkServer:
                 threading.Thread(
                     target=self._advertise, name="mornye-link-mdns", daemon=True
                 ).start()
-            logger.info("[link] listening on port %d", self.port)
             return self.status()
 
     def _serve(self, sock: socket.socket) -> None:
