@@ -2733,6 +2733,8 @@ class MornyeDownloader:
     #: the same host is how a run earns a 429 before it has downloaded
     #: anything.
     TRACK_RESOLVE_CONCURRENCY = 8
+    #: Links resolved and downloaded per chunk in run_tracks_async (#302).
+    TRACK_RUN_CHUNK = 100
 
     async def run_tracks_async(
         self,
@@ -2765,16 +2767,6 @@ class MornyeDownloader:
         numbered as one batch they count 1..N in the order selected, which is
         what downloading the same tracks as a collection already did.
         """
-        tracks = await self._resolve_track_list_async(urls, prefetched)
-        if not tracks:
-            logger.warning(
-                "[downloader] No track could be resolved from %d link(s)",
-                len(urls),
-            )
-            return
-
-        pending = await self._resolve_isrc_bulk_async(tracks)
-        existing_paths = await self._library_matches_async(pending)
         # The full current listing rewrites the M3U only inside a library:
         # without library_dir (playlist subfolders off) the tracks already
         # downloaded are never looked up, and the rewrite would leave the
@@ -2782,19 +2774,49 @@ class MornyeDownloader:
         current_playlist = (
             self._opts.m3u_playlist_tracks if self._opts.library_dir else None
         )
-        playlist_existing_paths = (
-            await self._library_matches_async(current_playlist)
-            if current_playlist is not None
-            else None
-        )
         playlist_file = (
             "rewrite"
             if current_playlist is not None
             else "append" if self._opts.library_dir else None
         )
+
+        # Large selections go in chunks (issue #302). Every link used to be
+        # resolved — composer, ISRC, release date, library match — before the
+        # first download began: for 2,389 queued tracks that was 5–10 minutes
+        # with nothing downloading and nothing said. Each chunk now starts
+        # downloading as soon as its own tracks are resolved. Positions keep
+        # counting across chunks, so use_track_numbers still numbers 1..N.
+        chunk = max(1, int(self.TRACK_RUN_CHUNK))
+        results: dict[str, DownloadResult] = {}
+        failed: list[TrackMetadata] = []
+        resolved_any = False
+        position = 0
+        seen_ids: set[str] = set()
         try:
-            while True:
-                failed = await self._run_worker_async(
+            for start in range(0, len(urls), chunk):
+                tracks = [
+                    t
+                    for t in await self._resolve_track_list_async(
+                        urls[start : start + chunk], prefetched
+                    )
+                    if t.id not in seen_ids
+                ]
+                seen_ids.update(t.id for t in tracks)
+                if not tracks:
+                    continue
+                resolved_any = True
+                pending = await self._resolve_isrc_bulk_async(tracks)
+                existing_paths = await self._library_matches_async(pending)
+                # Read again per chunk: the previous chunk's downloads are
+                # in the library now, and the rewritten M3U must list them.
+                playlist_existing_paths = (
+                    await self._library_matches_async(current_playlist)
+                    if current_playlist is not None
+                    else None
+                )
+                positions = list(range(position + 1, position + len(pending) + 1))
+                position += len(pending)
+                failed += await self._run_worker_async(
                     pending,
                     "",
                     {},
@@ -2804,11 +2826,35 @@ class MornyeDownloader:
                     playlist_file=playlist_file,
                     playlist_tracks=current_playlist,
                     playlist_existing_paths=playlist_existing_paths,
+                    positions=positions,
                 )
-                if not loop_minutes or loop_minutes <= 0 or not failed:
-                    break
+                results.update(self._last_results)
+                self._last_results = dict(results)
+            if not resolved_any:
+                logger.warning(
+                    "[downloader] No track could be resolved from %d link(s)",
+                    len(urls),
+                )
+                return
+            while loop_minutes and loop_minutes > 0 and failed:
                 await asyncio.sleep(loop_minutes * 60)
-                pending = failed
+                failed = await self._run_worker_async(
+                    failed,
+                    "",
+                    {},
+                    False,
+                    False,
+                    existing_paths=await self._library_matches_async(failed),
+                    playlist_file=playlist_file,
+                    playlist_tracks=current_playlist,
+                    playlist_existing_paths=(
+                        await self._library_matches_async(current_playlist)
+                        if current_playlist is not None
+                        else None
+                    ),
+                )
+                results.update(self._last_results)
+                self._last_results = dict(results)
         finally:
             await _close_shared_browser_sessions()
 
@@ -3768,6 +3814,7 @@ class MornyeDownloader:
         playlist_file: str | None = None,
         playlist_tracks: list[TrackMetadata] | None = None,
         playlist_existing_paths: dict[str, Path] | None = None,
+        positions: list[int] | None = None,
     ) -> list[TrackMetadata]:
         """Runs one worker over `tracks`.
 
@@ -3785,6 +3832,7 @@ class MornyeDownloader:
             is_album=is_album,
             is_playlist=is_playlist,
             existing_paths=existing_paths,
+            positions=positions,
         )
 
         failed_tuples = await worker.run_async()

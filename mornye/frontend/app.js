@@ -6163,9 +6163,18 @@ async function removeRecent(url) {
 
 // ── Download queue ────────────────────────────────────────────────────────────
 function addToQueue(indices, { requeueFinished = false } = {}) {
-  console.log('addToQueue called', { indices, currentTracksLength: currentTracks.length, queueLengthBefore: queue.length });
   let added = false;
   const skipped = [];
+  // Indexed once: a find() over the whole queue per added track was
+  // quadratic, and a 2,000-track list froze the window while it ran (#302).
+  const sameListItems = new Map();
+  const sameListByPos = new Map();
+  for (const q of queue) {
+    if ((q.source || '') !== (currentUrl || '')) continue;
+    if (q.spotify_id && !sameListItems.has(q.spotify_id)) sameListItems.set(q.spotify_id, q);
+    const posKey = `${q.index}\u0000${q.title}`;
+    if (!sameListByPos.has(posKey)) sameListByPos.set(posKey, q);
+  }
   indices.forEach(i => {
       const t = currentTracks[i];
       if (!t) {
@@ -6188,10 +6197,9 @@ function addToQueue(indices, { requeueFinished = false } = {}) {
       // list as a playlist (own folder + M3U) only when every one of its
       // tracks is selected, so a playlist sharing songs with an earlier one
       // lost them and fell back to loose files in the download folder.
-      const sameList = q => (q.source || '') === (currentUrl || '');
       const duplicate = spotifyId
-        ? queue.find(q => sameList(q) && q.spotify_id === spotifyId)
-        : queue.find(q => sameList(q) && q.index === realIndex && q.title === t.title);
+        ? sameListItems.get(spotifyId)
+        : sameListByPos.get(`${realIndex}\u0000${t.title}`);
       if (duplicate) {
         if (requeueFinished && ['done', 'skipped', 'error'].includes(duplicate.status)) {
           // A playlist rerun also repairs its M3U; the downloader skips audio
@@ -6212,7 +6220,7 @@ function addToQueue(indices, { requeueFinished = false } = {}) {
         skipped.push(duplicate);
         return;
       }
-      queue.push({
+      const entry = {
         id: itemId,
         spotify_id: spotifyId,
         source: currentUrl || '',
@@ -6227,10 +6235,12 @@ function addToQueue(indices, { requeueFinished = false } = {}) {
         progress: 0,
         file_path: '',
         file_size_mb: 0,
-      });
+      };
+      queue.push(entry);
+      sameListItems.set(spotifyId, entry);
+      sameListByPos.set(`${realIndex}\u0000${t.title}`, entry);
     added = true;
   });
-  console.log('queue state after add', { queueLengthAfter: queue.length, queue });
   renderQueue();
   const emptyMsg = $('queue-empty');
   if (emptyMsg) emptyMsg.style.display = queue.length > 0 ? 'none' : 'flex';
@@ -6323,6 +6333,26 @@ function syncTrackRowsWithQueue() {
 // changed are written; renders are coalesced into at most one per frame.
 const queueNodes = new Map();
 let queueRenderScheduled = false;
+// Rows drawn at once. Every row is a live node repainted on each progress
+// tick, and a queue of 2,389 tracks made the page unusable (#302): the rest
+// arrive QUEUE_RENDER_STEP at a time from "Show more". Downloads in progress
+// are always drawn first, so the rows that change are the ones on screen.
+const QUEUE_RENDER_STEP = 200;
+let queueRenderLimit = QUEUE_RENDER_STEP;
+
+function showMoreQueueItems() {
+  queueRenderLimit += QUEUE_RENDER_STEP;
+  renderQueue();
+}
+
+// Pure, for tests: the [item, index] pairs to draw, active ones first, and
+// how many matched in all.
+function queueVisibleSlice(matches, limit) {
+  const active = [];
+  const rest = [];
+  for (const pair of matches) (pair[0].status === 'active' ? active : rest).push(pair);
+  return { shown: active.concat(rest).slice(0, Math.max(0, limit)), total: matches.length };
+}
 
 function renderQueue() {
   if (queueRenderScheduled) return;
@@ -6540,11 +6570,24 @@ function renderQueueNow() {
     place(none);
   }
 
-  visible.forEach(([item, qi]) => {
+  const { shown } = queueVisibleSlice(visible, queueRenderLimit);
+  shown.forEach(([item, qi]) => {
     const el = queueItemNode(item);
     paintQueueItem(el, item, qi);
     place(el);
   });
+  if (visible.length > shown.length) {
+    let more = list.querySelector('.queue-show-more');
+    if (!more) {
+      more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'queue-show-more act-btn secondary';
+      more.addEventListener('click', showMoreQueueItems);
+    }
+    const left = visible.length - shown.length;
+    more.textContent = `Show ${Math.min(left, QUEUE_RENDER_STEP)} more (${left} not shown)`;
+    place(more);
+  }
 
   while (list.children.length > cursor) list.removeChild(list.lastChild);
 
@@ -7156,11 +7199,13 @@ async function clearFailedTracks() {
 // count plus a separate status dropdown. Clicking the active one clears it.
 function filterQueue(status) {
   queueFilterStatus = (queueFilterStatus === status) ? null : status;
+  queueRenderLimit = QUEUE_RENDER_STEP;
   renderQueue();
 }
 
 function onQueueSearch(value) {
   queueSearch = value || '';
+  queueRenderLimit = QUEUE_RENDER_STEP;
   renderQueue();
 }
 
@@ -7366,7 +7411,6 @@ document.addEventListener('keydown', (event) => {
 
 // Execute downloads immediately without waiting for previous batches
 async function startDownloadQueue() {
-  console.log('[startDownloadQueue] Starting... Queue status:', queue.map(q => q.status));
   
   // One tracklist per batch: its positions only mean something against the
   // list they came from (issue #277). The oldest waiting item's list goes
@@ -7412,8 +7456,6 @@ async function startDownloadQueue() {
   // is a position in the fetched tracklist, and a second fetch puts a
   // different track at index 0 — the same trap the dedup above sidesteps.
   const batchIds = new Set(waiting.map(w => w.id));
-  console.log('[startDownloadQueue] Indices to download:', indices);
-  console.log('[startDownloadQueue] Config:', config);
   console.log('[startDownloadQueue] pywebview available:', !!window.pywebview?.api);
 
   if (window.pywebview?.api) {
@@ -7422,7 +7464,6 @@ async function startDownloadQueue() {
     // a batch queued up for the next real one to consume.
     dispatchedBatches.push(batchIds);
     try {
-      console.log('[startDownloadQueue] Calling download_tracks with indices:', indices);
       // Send the tracks directly to the Python backend
       const op = window.pywebview.api.download_tracks(indices, config, list);
       console.log('[startDownloadQueue] download_tracks returned:', op);

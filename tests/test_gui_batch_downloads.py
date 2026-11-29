@@ -335,3 +335,37 @@ def test_nothing_resolvable_means_no_run_at_all(batching_downloader) -> None:
     downloader, runs = batching_downloader
     asyncio.run(downloader.run_tracks_async(["https://open.spotify.com/track/missing"]))
     assert runs == []
+
+
+def test_a_large_selection_starts_downloading_chunk_by_chunk(
+    batching_downloader, monkeypatch
+) -> None:
+    """Issue #302: 2,389 queued tracks were all resolved before the first
+    download began, which looked like a 5–10 minute freeze."""
+    downloader, runs = batching_downloader
+    monkeypatch.setattr(downloader, "TRACK_RUN_CHUNK", 2)
+    positions: list[list[int]] = []
+    record = downloader._run_worker_async
+
+    async def worker(tracks, *args, **kw):
+        positions.append(kw.get("positions"))
+        return await record(tracks, *args, **kw)
+
+    monkeypatch.setattr(downloader, "_run_worker_async", worker)
+    urls = [f"https://open.spotify.com/track/t{n}" for n in range(5)]
+
+    asyncio.run(downloader.run_tracks_async(urls))
+
+    assert [r["tracks"] for r in runs] == [["t0", "t1"], ["t2", "t3"], ["t4"]]
+    # Numbering carries on across chunks (use_track_numbers).
+    assert positions == [[1, 2], [3, 4], [5]]
+
+
+def test_a_track_repeated_in_a_later_chunk_is_downloaded_once(
+    batching_downloader, monkeypatch
+) -> None:
+    downloader, runs = batching_downloader
+    monkeypatch.setattr(downloader, "TRACK_RUN_CHUNK", 1)
+    url = "https://open.spotify.com/track/t0"
+    asyncio.run(downloader.run_tracks_async([url, url]))
+    assert [r["tracks"] for r in runs] == [["t0"]]
