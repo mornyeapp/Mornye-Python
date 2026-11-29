@@ -302,9 +302,51 @@ def normal(text: str) -> str:
     return re.sub(r"[\W_]+", "", value)
 
 
+#: Host → the name its button reads ("Open in Spotify"), as Spotify's own
+#: presence does. Any other web link gets a plain "Open track".
+_SERVICES = {
+    "open.spotify.com": "Spotify",
+    "music.apple.com": "Apple Music",
+    "deezer.com": "Deezer",
+    "tidal.com": "TIDAL",
+    "qobuz.com": "Qobuz",
+    "music.youtube.com": "YouTube Music",
+    "youtube.com": "YouTube",
+    "soundcloud.com": "SoundCloud",
+    "music.amazon.com": "Amazon Music",
+}
+
+
+def track_link(url: Any) -> str:
+    """`url` when it is a web link Discord can open, else "". A
+    ``spotify:track:ID`` URI becomes its open.spotify.com link."""
+    text = str(url or "").strip()
+    match = re.fullmatch(r"spotify:(track|album|playlist|episode):(\w+)", text)
+    if match:
+        text = f"https://open.spotify.com/{match[1]}/{match[2]}"
+    # Discord refuses a button URL over 512 characters.
+    if not re.match(r"https?://[^\s/]+", text) or len(text) > 512:
+        return ""
+    return text
+
+
+def link_button(url: str) -> dict | None:
+    """The "Open in …" button under the song for `url`, or None."""
+    url = track_link(url)
+    if not url:
+        return None
+    host = re.sub(r"^https?://", "", url).split("/", 1)[0].split(":", 1)[0].lower()
+    host = host.removeprefix("www.")
+    name = next(
+        (n for h, n in _SERVICES.items() if host == h or host.endswith("." + h)),
+        None,
+    )
+    return {"label": f"Open in {name}" if name else "Open track", "url": url}
+
+
 def build_activity(track: dict, start: float, artwork: str | None = None) -> dict:
-    """The SET_ACTIVITY body for `track` (title, artist, album, duration)
-    playing since the Unix time `start`."""
+    """The SET_ACTIVITY body for `track` (title, artist, album, duration,
+    url) playing since the Unix time `start`."""
     activity: dict[str, Any] = {
         # 2 is "Listening to"; status_display_type 1 puts the artist in the
         # member list line instead of the application's name.
@@ -327,6 +369,11 @@ def build_activity(track: dict, start: float, artwork: str | None = None) -> dic
         assets["large_text"] = field(track["album"])
     if assets:
         activity["assets"] = assets
+    # Shown to everyone but the listener: Discord hides a presence's own
+    # buttons from the profile that sets them.
+    button = link_button(track.get("url") or "")
+    if button:
+        activity["buttons"] = [button]
     return activity
 
 
@@ -492,13 +539,15 @@ class DiscordPresence:
 
     def now_playing(self, track: dict | None) -> None:
         """What plays now: title, artist, album, duration and position in
-        seconds, and whether it is playing; None when nothing is."""
+        seconds, whether it is playing, and the track's link (url) for the
+        "Open in …" button; None when nothing is."""
         state = None
         if isinstance(track, dict) and str(track.get("title") or "").strip():
             state = {
                 "title": str(track.get("title") or "").strip(),
                 "artist": str(track.get("artist") or "").strip(),
                 "album": str(track.get("album") or "").strip(),
+                "url": track_link(track.get("url")),
                 "duration": _seconds(track.get("duration")),
                 "start": time.time() - _seconds(track.get("position")),
                 "playing": bool(track.get("playing")),
@@ -548,7 +597,13 @@ class DiscordPresence:
         if not track or not track["playing"]:
             return "", None
         key = "|".join(
-            [track["title"], track["artist"], track["album"], str(cfg.show_artwork)]
+            [
+                track["title"],
+                track["artist"],
+                track["album"],
+                track.get("url", ""),
+                str(cfg.show_artwork),
+            ]
         )
         return key, track
 

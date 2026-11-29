@@ -529,6 +529,10 @@ class LibraryToolsMixin:
             "cover": "",
             "lyrics": "",
             "explicit": False,
+            # The track's page on its service (the URL tag), for the
+            # "Open in …" button of the Discord presence. Not "url", which
+            # is the file on the media server.
+            "track_url": "",
         }
         try:
             data = read_file_tags(path)
@@ -542,6 +546,7 @@ class LibraryToolsMixin:
                 album=tags.get("ALBUM", ""),
                 lyrics=data.lyrics,
                 explicit=str(tags.get("ITUNESADVISORY", "")).strip() in ("1", "2"),
+                track_url=str(tags.get("URL", "") or "").strip(),
             )
             if data.cover:
                 b64 = base64.b64encode(data.cover).decode("ascii")

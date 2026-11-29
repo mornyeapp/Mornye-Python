@@ -1609,7 +1609,12 @@ async def embed_metadata_async(
 
     # ── 4. Build the base tag dict ──────────────────────────────────────────
     tags = metadata.as_flac_tags(first_artist_only=opts.first_artist_only)
-    tags["DESCRIPTION"] = f"Downloaded from: {SOURCE_TAG}"
+    # The track's own link first, where players that show one line of the
+    # description show it; the link also has a tag of its own (URL).
+    description = f"Downloaded from: {SOURCE_TAG}"
+    if metadata.external_url:
+        description = f"{metadata.external_url}\n{description}"
+    tags["DESCRIPTION"] = description
 
     # Merge enrichment + extra (MusicBrainz, ecc.)
     merged_extra: dict[str, str] = {**enriched_tags}

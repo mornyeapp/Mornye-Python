@@ -347,3 +347,39 @@ def test_a_refused_client_id_is_reported_and_not_retried(
     finally:
         presence.shutdown()
         discord.close()
+
+
+# ── The "Open in …" button ──────────────────────────────────────────────────
+
+
+def test_a_spotify_link_adds_an_open_in_spotify_button() -> None:
+    url = "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"
+    activity = dp.build_activity({**SONG, "url": url}, start=0)
+    assert activity["buttons"] == [{"label": "Open in Spotify", "url": url}]
+
+
+@pytest.mark.parametrize(
+    ("url", "label"),
+    [
+        ("https://music.apple.com/it/song/123", "Open in Apple Music"),
+        ("https://www.deezer.com/track/1", "Open in Deezer"),
+        ("https://tidal.com/browse/track/1", "Open in TIDAL"),
+        ("https://music.youtube.com/watch?v=x", "Open in YouTube Music"),
+        ("https://example.test/song", "Open track"),
+    ],
+)
+def test_the_button_names_the_service(url, label) -> None:
+    assert dp.link_button(url) == {"label": label, "url": url}
+
+
+def test_a_spotify_uri_becomes_its_web_link() -> None:
+    assert (
+        dp.track_link("spotify:track:abc123") == "https://open.spotify.com/track/abc123"
+    )
+
+
+@pytest.mark.parametrize(
+    "url", ["", "not a link", "file:///x.flac", "https://" + "a" * 600]
+)
+def test_no_button_without_a_web_link(url) -> None:
+    assert "buttons" not in dp.build_activity({**SONG, "url": url}, start=0)

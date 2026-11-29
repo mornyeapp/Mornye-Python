@@ -12104,7 +12104,7 @@ function presenceInfo() {
   if (!it?.title) return null;
   const duration = Number.isFinite(playerEngine.duration) ? playerEngine.duration : (listenState.duration || 0);
   return {
-    title: it.title || '', artist: it.artist || '', album: it.album || '',
+    title: it.title || '', artist: it.artist || '', album: it.album || '', url: it.track_url || '',
     duration: duration || 0, position: playerEngine.currentTime || 0, playing: !playerEngine.paused,
   };
 }
@@ -12122,6 +12122,7 @@ function presenceRemoteInfo() {
   const duration = durationMs ? durationMs / 1000 : (track.duration_s || 0);
   return {
     title: track.title || '', artist: track.artist || '', album: track.album || '',
+    url: track.track_url || track.external_url || '',
     duration, position: playerEngine.currentTime || 0, playing: !playerEngine.paused,
   };
 }
@@ -12134,7 +12135,7 @@ function presenceSync() {
     // The start time, rounded, so a playing song is not re-sent every
     // tick; Mornye itself skips what moved by less than a few seconds.
     const key = info
-      ? [info.title, info.artist, info.album, info.playing, Math.round(Date.now() / 1000 - info.position)].join('|')
+      ? [info.title, info.artist, info.album, info.url, info.playing, Math.round(Date.now() / 1000 - info.position)].join('|')
       : '';
     if (key === presenceSent) return;
     presenceSent = key;
@@ -12204,7 +12205,7 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
   playerShowQuality();
   // A listen is counted where the music plays, not on a remote.
   if (!remote) {
-    listenState = listenNew({ ...item, title: res.title || item.title, artist: res.artist || item.artist, album: res.album || item.album }, res.quality);
+    listenState = listenNew({ ...item, title: res.title || item.title, artist: res.artist || item.artist, album: res.album || item.album, track_url: res.track_url || item.external_url || '' }, res.quality);
     listenAdvance(listenState, performance.now(), !audio.paused);
   }
   fillNowPlaying(item, res);
