@@ -30,6 +30,8 @@ _MB_RETRIES = 2
 _MB_RETRY_WAIT = 1.5
 _MB_MIN_REQ_INTERVAL = 1.1
 _MB_THROTTLE_COOLDOWN = 5.0
+#: How long the ISRC check behind a downloaded file may wait for MusicBrainz.
+_ISRC_PAIR_WAIT_S = 45.0
 
 _USER_AGENT = "mornye/2.0 ( support@spotbye.qzz.io )"
 
@@ -1102,13 +1104,40 @@ async def isrcs_share_recording_async(isrc_a: str, isrc_b: str) -> bool | None:
     key = frozenset((a, b))
     if key in _isrc_pair_cache:
         return _isrc_pair_cache[key]
-    if should_skip_mb():
-        return None
-    try:
-        data = await _query_recordings_async(f"isrc:{a}")
-    except Exception as exc:
-        logger.debug("[MusicBrainz] ISRC pair lookup %s/%s failed: %s", a, b, exc)
-        return None
+    # "Unknown" throws away a file already downloaded — often a 24-bit one,
+    # with only a 16-bit copy left to fall back on — and MusicBrainz's 503 is
+    # usually its rate limit, gone in seconds. So the pause another lookup
+    # started is waited out, and a failed lookup tried again, for a while.
+    deadline = time.monotonic() + _ISRC_PAIR_WAIT_S
+    while True:
+        pause = mb_skip_remaining()
+        if pause > 0:
+            if time.monotonic() + pause > deadline:
+                return None
+            logger.info(
+                "[MusicBrainz] Paused after a failed lookup: checking ISRCs "
+                "%s/%s in %d s",
+                a,
+                b,
+                round(pause),
+            )
+            await asyncio.sleep(pause)
+        try:
+            data = await _query_recordings_async(f"isrc:{a}")
+            break
+        except Exception as exc:
+            if time.monotonic() + _MB_THROTTLE_COOLDOWN > deadline:
+                logger.info(
+                    "[MusicBrainz] ISRC pair lookup %s/%s failed: %s", a, b, exc
+                )
+                return None
+            logger.debug(
+                "[MusicBrainz] ISRC pair lookup %s/%s failed (%s), retrying",
+                a,
+                b,
+                exc,
+            )
+            await asyncio.sleep(_MB_THROTTLE_COOLDOWN)
     shared = False
     for rec in data.get("recordings") or []:
         isrcs = {str(i).strip().upper() for i in (rec.get("isrcs") or [])}
