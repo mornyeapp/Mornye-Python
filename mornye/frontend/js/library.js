@@ -623,9 +623,14 @@ function renderSidebarPlaylists() {
   const box = $('sb-playlist-list');
   if (!box) return;
   const icon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15V6"/><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/></svg>';
-  box.innerHTML = lib.playlists.map(p =>
-    `<button type="button" class="nav-btn sb-pl-item" role="listitem" data-id="${escHtml(p.id)}" title="${escHtml(p.name)}"`
-    + ` data-onclick="openLibraryPlaylist(this.dataset.id)">${icon}<span class="nav-label">${escHtml(p.name)}</span></button>`).join('');
+  // The cover when the playlist has one (the music look shows it as a tile;
+  // the console look keeps the glyph).
+  box.innerHTML = lib.playlists.map(p => {
+    const cover = p.cover ? `<img src="${escHtml(p.cover)}" alt="" loading="lazy" draggable="false">` : '';
+    return `<button type="button" class="nav-btn sb-pl-item" role="listitem" data-id="${escHtml(p.id)}" title="${escHtml(p.name)}"`
+      + ` data-onclick="openLibraryPlaylist(this.dataset.id)"><span class="sb-pl-art">${cover}${icon}</span>`
+      + `<span class="nav-label">${escHtml(p.name)}</span></button>`;
+  }).join('');
   syncLibraryNav();
 }
 

@@ -436,7 +436,23 @@ function paintQueueItem(el, item, qi) {
   }
 }
 
+// The ring beside Queue in the sidebar: how far the batch has got while
+// something downloads (finished, skipped and failed tracks count as done).
+function updateQueueRing() {
+  const ring = $('nav-queue-ring');
+  if (!ring) return;
+  const downloading = queue.some(q => q.status === 'active' || q.status === 'waiting');
+  ring.classList.toggle('hidden', !downloading);
+  if (!downloading) return;
+  const sum = queue.reduce((n, q) =>
+    n + (q.status === 'active' ? (q.progress || 0) : q.status === 'waiting' ? 0 : 100), 0);
+  const pct = Math.round(sum / queue.length);
+  ring.querySelector('.nav-ring-fill')?.setAttribute('stroke-dasharray', `${pct} 100`);
+  ring.setAttribute('aria-label', `Download progress ${pct}%`);
+}
+
 function renderQueueNow() {
+  updateQueueRing();
   const list = $('queue-list');
   if (!list) return;
   let empty = $('queue-empty');

@@ -89,7 +89,7 @@
       <span class="nav-label">Explore</span>
     </button>
     <button class="nav-btn" id="nav-following" data-onclick="switchView('following')" title="Following" data-label="Following">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/></svg>
       <span class="nav-label">Following</span>
     </button>
     <div class="sb-group">Library</div>
@@ -116,7 +116,7 @@
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l10-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></svg>
       <span class="nav-label">Songs</span>
     </button>
-    <div class="sb-group sb-lib-group">Playlists</div>
+    <div class="sb-group sb-lib-group"><button type="button" class="sb-group-label" data-onclick="openLibrary('playlists')" title="All Playlists">Playlists</button><button type="button" class="sb-group-add m-only" data-onclick="newLibraryPlaylist()" title="New Playlist" aria-label="New Playlist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>
     <button class="nav-btn nav-lib" id="nav-lib-playlists" type="button" data-onclick="openLibrary('playlists')" title="All Playlists" data-label="All Playlists">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
       <span class="nav-label">All Playlists</span>
@@ -130,12 +130,14 @@
     <button class="nav-btn" id="nav-queue" data-onclick="switchView('queue')" title="Queue" data-label="Queue">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg>
       <span class="nav-label">Queue</span>
+      <svg class="nav-ring hidden" id="nav-queue-ring" viewBox="0 0 20 20" role="img" aria-label="Download progress"><circle cx="10" cy="10" r="7.5"/><circle class="nav-ring-fill" cx="10" cy="10" r="7.5" pathLength="100" stroke-dasharray="0 100"/></svg>
       <span class="nav-badge hidden" id="nav-queue-badge"></span>
     </button>
     <button class="nav-btn" id="nav-history" data-onclick="switchView('history')" title="History" data-label="History">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
       <span class="nav-label">History</span>
     </button>
+    <div class="sb-group">Tools</div>
     <button class="nav-btn" id="nav-local" data-onclick="switchView('local')" title="Fix Local Files" data-label="Fix Local Files">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
       <span class="nav-label">Fix Local Files</span>
