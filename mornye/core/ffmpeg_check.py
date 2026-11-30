@@ -225,6 +225,11 @@ def ensure_ffmpeg_installed(*, print_progress: bool = True) -> dict:
         return result
 
     _say(f"[ffmpeg] {manager_name} finished. Verifying ffmpeg is now available…")
+    # The installer may have put ffmpeg in a folder this process's PATH,
+    # fixed when it started, does not list (winget's Links on Windows).
+    from .system_path import extend_path
+
+    extend_path()
     result = check_ffmpeg()
     if result["available"]:
         _say(f"[ffmpeg] ffmpeg installed successfully: {result['version']}")
