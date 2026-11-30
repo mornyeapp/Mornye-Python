@@ -54,13 +54,21 @@ function trackQualityChipsHtml(results) {
   return (results || []).map(r => {
     const label = String(r.label || '');
     const title = escHtml(r.detail || label);
-    if (r.state !== 'hires') {
+    const spec = label.replace(/^(?:Qobuz|TIDAL)\s+/i, '') || label;
+    // CD-quality lossless ("16-bit/44.1 kHz", TIDAL's "Lossless") gets the
+    // CD disc Qobuz shows for it, laid out like the Hi-Res badge: the gold
+    // logo stays for what really is above CD. Lossy tiers stay plain chips.
+    const lossless = r.state === 'standard' && /^(?:16-bit\b|Lossless$)/i.test(spec);
+    if (r.state !== 'hires' && !lossless) {
       return `<span class="tr-quality-chip" data-state="${escHtml(r.state)}" title="${title}">${escHtml(label)}</span>`;
     }
 
     const service = r.service === 'qobuz' ? 'Qobuz' : r.service === 'tidal' ? 'TIDAL' : '';
-    const spec = label.replace(/^(?:Qobuz|TIDAL)\s+/i, '') || label;
-    return `<span class="tr-quality-chip tr-quality-hires" data-state="hires" title="${title}"><img class="tr-quality-hires__mark" src="assets/icons/hi-res-audio.png" alt="Hi-Res Audio" width="26" height="26"><span class="tr-quality-hires__meta"><span class="tr-quality-hires__service">${escHtml(service)}</span><span class="tr-quality-hires__spec">${escHtml(spec)}</span></span></span>`;
+    const mark = lossless
+      ? '<svg class="tr-quality-hires__mark tr-quality-lossless__mark" viewBox="0 0 24 24" role="img" aria-label="Lossless, CD quality"><circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="var(--surface, #111)"/></svg>'
+      : '<img class="tr-quality-hires__mark" src="assets/icons/hi-res-audio.png" alt="Hi-Res Audio" width="26" height="26">';
+    const kind = lossless ? 'tr-quality-lossless' : '';
+    return `<span class="tr-quality-chip tr-quality-hires ${kind}" data-state="${escHtml(r.state)}" title="${title}">${mark}<span class="tr-quality-hires__meta"><span class="tr-quality-hires__service">${escHtml(service)}</span><span class="tr-quality-hires__spec">${escHtml(spec)}</span></span></span>`;
   }).join('');
 }
 

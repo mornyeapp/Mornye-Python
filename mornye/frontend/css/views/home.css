@@ -684,6 +684,8 @@
 .tr-quality-chip.tr-quality-hires[data-state="hires"] { border-color: var(--signal); }
 /* The Hi-Res Audio logo, the same image Qobuz shows. */
 .tr-quality-hires__mark { display: block; flex: none; width: 26px; height: 26px; border-radius: 2px; }
+/* Its CD-quality counterpart: the CD disc Qobuz shows for lossless. */
+.tr-quality-lossless__mark { color: var(--text); }
 .tr-quality-hires__meta { display: flex; flex-direction: column; line-height: 1.15; }
 .tr-quality-hires__service { color: var(--text-muted); font-size: 9px; }
 .tr-quality-hires__spec { font-variant-numeric: tabular-nums; }
