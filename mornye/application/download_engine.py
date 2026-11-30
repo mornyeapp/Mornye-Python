@@ -2787,9 +2787,7 @@ class MornyeDownloader:
         playlist_file = (
             "rewrite"
             if current_playlist is not None
-            else "append"
-            if self._opts.library_dir
-            else None
+            else "append" if self._opts.library_dir else None
         )
 
         # Large selections go in chunks (issue #302). Every link used to be
@@ -3393,7 +3391,9 @@ class MornyeDownloader:
                     collection_name,
                     tracks,
                     *own_rest,
-                ) = await ExtensionUrlClient(own_source, own_source).get_url_async(url)
+                ) = await ExtensionUrlClient(
+                    own_source, own_source
+                ).get_url_async(url)
                 if len(own_rest) > 1 and isinstance(own_rest[1], dict):
                     own_meta = own_rest[1]
                 collection_cover = list(own_rest)

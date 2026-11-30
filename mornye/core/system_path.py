@@ -37,7 +37,12 @@ def _norm(folder: str) -> str:
 
 
 def _macos_folders(home: Path) -> list[str]:
-    folders = ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/opt/local/bin"]
+    folders = [
+        "/opt/homebrew/bin",
+        "/opt/homebrew/sbin",
+        "/usr/local/bin",
+        "/opt/local/bin",
+    ]
     # What path_helper adds for a login shell: /etc/paths, then each file in
     # /etc/paths.d, one folder per line.
     sources = [Path("/etc/paths")]
@@ -76,7 +81,10 @@ def _windows_registry_path() -> list[str]:
     except ImportError:
         return []
     keys = (
-        (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+        (
+            winreg.HKEY_LOCAL_MACHINE,
+            r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+        ),
         (winreg.HKEY_CURRENT_USER, r"Environment"),
     )
     folders: list[str] = []
@@ -87,7 +95,9 @@ def _windows_registry_path() -> list[str]:
         except OSError:
             continue
         if isinstance(value, str):
-            folders += [os.path.expandvars(f) for f in value.split(os.pathsep) if f.strip()]
+            folders += [
+                os.path.expandvars(f) for f in value.split(os.pathsep) if f.strip()
+            ]
     return folders
 
 

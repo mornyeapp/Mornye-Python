@@ -45,7 +45,9 @@ def _tidal_hires(track: dict) -> bool | None:
     meta = track.get("mediaMetadata")
     raw_tags = meta.get("tags") if isinstance(meta, dict) else None
     tags = (
-        {str(t or "").upper() for t in raw_tags} if isinstance(raw_tags, list) else set()
+        {str(t or "").upper() for t in raw_tags}
+        if isinstance(raw_tags, list)
+        else set()
     )
     quality = str(track.get("audioQuality") or "").upper()
 

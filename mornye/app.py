@@ -1560,7 +1560,13 @@ class MornyeAPI(
             if sys.platform == "darwin":
                 cmd = ["pbpaste"]
             elif sys.platform == "win32":
-                cmd = ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Get-Clipboard -Raw"]
+                cmd = [
+                    "powershell",
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    "Get-Clipboard -Raw",
+                ]
             elif shutil.which("wl-paste"):
                 cmd = ["wl-paste", "--no-newline"]
             else:
@@ -1568,7 +1574,9 @@ class MornyeAPI(
             kwargs: dict[str, Any] = {}
             if sys.platform == "win32":
                 kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            out = subprocess.run(cmd, capture_output=True, timeout=5, check=False, **kwargs)
+            out = subprocess.run(
+                cmd, capture_output=True, timeout=5, check=False, **kwargs
+            )
             text = out.stdout.decode("utf-8", errors="replace")
             if sys.platform == "win32" and text.endswith("\r\n"):
                 text = text[:-2]

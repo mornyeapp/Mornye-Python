@@ -38,7 +38,9 @@ def test_extra_folders_linux_includes_user_bins(tmp_path):
 
 def test_extra_folders_windows_includes_winget_links(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
-    monkeypatch.setattr(system_path, "_windows_registry_path", lambda: [r"C:\from\registry"])
+    monkeypatch.setattr(
+        system_path, "_windows_registry_path", lambda: [r"C:\from\registry"]
+    )
     folders = extra_folders("win32", tmp_path)
     assert folders[0] == r"C:\from\registry"
     assert any(f.endswith(os.path.join("WinGet", "Links")) for f in folders)

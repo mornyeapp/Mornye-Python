@@ -16,7 +16,6 @@ from mornye import app as app_module
 from tests.frontend_sources import app_source
 
 
-
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
