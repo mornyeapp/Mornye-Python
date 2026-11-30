@@ -841,20 +841,19 @@
           <button type="button" class="m-only m-bulk-toggle" data-onclick="toggleBulkFollow()" aria-expanded="false" aria-controls="m-bulk-follow">Follow several artists at once…</button>
           <div class="bulk-follow" id="m-bulk-follow">
             <label for="subscription-bulk-input" class="field-label">Follow several artists at once</label>
-            <p class="field-hint">One artist link per line, or separate them with commas.</p>
-            <textarea id="subscription-bulk-input" class="field-textarea" rows="4"
+            <p class="field-hint" id="subscription-bulk-hint">Paste Spotify artist links, one per line or separated by commas.</p>
+            <textarea id="subscription-bulk-input" class="field-textarea" rows="4" spellcheck="false"
+              aria-describedby="subscription-bulk-hint subscription-bulk-count"
+              data-oninput="updateBulkFollowCount()"
               placeholder="https://open.spotify.com/artist/…&#10;https://open.spotify.com/artist/…"></textarea>
+            <div class="bulk-follow-count" id="subscription-bulk-count" aria-live="polite"></div>
             <div class="s-row u-items-center u-justify-space-between u-gap-10 u-mt-8 u-wrap-wrap">
-              <label class="u-items-center u-gap-8 u-fs-12 u-c-muted" style="display:flex;">
+              <label class="bulk-follow-backfill">
                 <input type="checkbox" id="subscription-bulk-backfill" checked>
-                Reset seen history so the whole back catalogue is found
+                <span>Include their back catalogue<small>Releases already out count as new, so the next check offers them too</small></span>
               </label>
-              <button class="act-btn secondary u-p-8-16 u-fs-12 u-ws-nowrap" type="button" data-onclick="addSubscriptionsBulk()">Follow all</button>
+              <button class="act-btn secondary u-p-8-16 u-fs-12 u-ws-nowrap" type="button" id="subscription-bulk-btn" data-onclick="addSubscriptionsBulk()" disabled>Follow all</button>
             </div>
-            <p class="u-fs-11_5 u-c-muted u-m-8-0-0 u-lh-1_5">
-              Accepts Spotify artist URLs only. Duplicates are ignored. With back catalogue enabled,
-              the next <strong>Check &amp; download</strong> will offer existing releases too.
-            </p>
           </div>
         </div>
 

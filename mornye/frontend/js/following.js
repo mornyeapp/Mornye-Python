@@ -286,6 +286,29 @@ async function subFillMissingDetails(subs) {
   }
 }
 
+const SPOTIFY_ARTIST_URL = /^https?:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?artist\/[A-Za-z0-9]+(?:[/?#].*)?$/i;
+
+// Under the bulk box: how many artists the pasted text holds, and how many
+// lines are not artist links, before the user presses the button.
+function updateBulkFollowCount() {
+  const urls = parseSubscriptionUrlList($('subscription-bulk-input')?.value);
+  const bad = urls.filter(url => !SPOTIFY_ARTIST_URL.test(url)).length;
+  const good = urls.length - bad;
+  const count = $('subscription-bulk-count');
+  const btn = $('subscription-bulk-btn');
+  if (count) {
+    const parts = [];
+    if (good) parts.push(`${good} ${good === 1 ? 'artist' : 'artists'}`);
+    if (bad) parts.push(`${bad} not ${bad === 1 ? 'an artist link' : 'artist links'}`);
+    count.textContent = parts.join(' · ');
+    count.classList.toggle('has-error', bad > 0);
+  }
+  if (btn) {
+    btn.disabled = !good || bad > 0;
+    btn.textContent = good > 1 && !bad ? `Follow ${good} artists` : 'Follow all';
+  }
+}
+
 function parseSubscriptionUrlList(raw) {
   // Split on newlines and commas; trim whitespace and discard empty/duplicate entries.
   const values = String(raw || '').split(/[\n,]+/).map(value => value.trim()).filter(Boolean);
@@ -300,9 +323,7 @@ async function addSubscriptionsBulk() {
     return;
   }
 
-  const invalid = urls.filter(url =>
-    !/^https?:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?artist\/[A-Za-z0-9]+(?:[/?#].*)?$/i.test(url)
-  );
+  const invalid = urls.filter(url => !SPOTIFY_ARTIST_URL.test(url));
   if (invalid.length) {
     showToast('Only Spotify artist URLs are accepted in bulk mode. Check the pasted list.', 'error');
     return;
@@ -339,6 +360,7 @@ async function addSubscriptionsBulk() {
   }
 
   input.value = results.failed.map(({ url }) => url).join('\n');
+  updateBulkFollowCount();
   loadSubscriptions();
   if (results.failed.length) {
     showToast(`Followed ${results.added}; reset ${results.reset}; ${results.failed.length} failed. See the Logs or retry failed URLs.`, 'error');

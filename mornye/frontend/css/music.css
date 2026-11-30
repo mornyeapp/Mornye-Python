@@ -1022,6 +1022,15 @@ html[data-style="music"] .m-bulk-toggle {
 html[data-style="music"] body.light-theme .m-bulk-toggle { color: var(--signal-text); }
 html[data-style="music"] #view-following .bulk-follow { display: none; border-top: 0; margin-top: 8px; }
 html[data-style="music"] #view-following .bulk-follow.m-open { display: block; }
+/* The bulk box matches the link field above it: same fill, radius, size;
+   focus is a border change, not a heavy ring. */
+html[data-style="music"] #view-following #subscription-bulk-input {
+  min-height: 96px; padding: 10px 14px; border-radius: 10px;
+  background-color: var(--m-fill); border-color: var(--rule);
+  font-size: 14px; line-height: 1.6;
+}
+html[data-style="music"] #view-following #subscription-bulk-input::placeholder { font-size: 14px; }
+html[data-style="music"] #view-following #subscription-bulk-input:focus { border-color: var(--text-muted); box-shadow: none; }
 html[data-style="music"] #view-following .s-title {
   margin: 0 0 10px; padding: 0; font-size: 17px; font-weight: 700; color: var(--text);
 }

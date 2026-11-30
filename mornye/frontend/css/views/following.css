@@ -72,6 +72,13 @@
 .field-hint { color: var(--text-muted); font-size: var(--text-sm); }
 .bulk-follow { border-top: 1px solid var(--rule); }
 
+/* Live count under the bulk box; turns to the error colour on a bad link. */
+.bulk-follow-count { min-height: 1.4em; margin-top: var(--space-1); color: var(--text-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.bulk-follow-count.has-error { color: var(--error); }
+.bulk-follow-backfill { display: flex; align-items: flex-start; gap: var(--space-2); color: var(--text-2); font-size: var(--text-sm); cursor: pointer; }
+.bulk-follow-backfill input { margin-top: 3px; flex: none; }
+.bulk-follow-backfill small { display: block; margin-top: 1px; color: var(--text-muted); font-size: var(--text-xs); }
+
 /* The bulk textarea wraps its links instead of growing a horizontal bar. */
 #subscription-bulk-input { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
 
