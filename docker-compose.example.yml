@@ -21,17 +21,6 @@ services:
     # image: ghcr.io/mornyeapp/mornye-python:latest
     build: .
     command: ["--web", "--host", "0.0.0.0", "--port", "8000"]
-    # Who the container runs as. Set PUID/PGID (here, in .env, or in your
-    # shell) to the owner of the directories mounted below — `id -u` / `id -g`
-    # on the host. No root is involved; the directories must already be
-    # writable by that user.
-    #
-    # If they are not (a named volume, a directory Docker created for you),
-    # use the root-assisted variant instead: replace this line with
-    # `user: "0:0"` and uncomment PUID/PGID under `environment`. The
-    # entrypoint then chowns the data directories and drops to PUID:PGID
-    # before anything else runs.
-    user: "${PUID:-1000}:${PGID:-1000}"
     ports:
       - "8000:8000"
     # A download can hit a Turnstile challenge, which launches a real
@@ -54,9 +43,13 @@ services:
       # enable it by default; the Settings toggle can still override it.
       MORNYE_ANIMATED_ARTWORKS_ENABLED: "${MORNYE_ANIMATED_ARTWORKS_ENABLED:-0}"
       MORNYE_ANIMATED_ARTWORKS_API_URL: "${MORNYE_ANIMATED_ARTWORKS_API_URL:-https://artwork.m8tec.top}"
-      # Root-assisted variant only (see `user:` above):
-      # PUID: "${PUID:-1000}"
-      # PGID: "${PGID:-1000}"
+      # Who the container runs as: the owner of the directories mounted
+      # below (`id -u` / `id -g` on the host). The entrypoint chowns the data
+      # directories to PUID:PGID and drops to them before anything else runs,
+      # so nothing Mornye does runs as root. Don't add `user:` as well — it
+      # starts the container unprivileged and PUID/PGID can then not apply.
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
       # Plain lines instead of animated bars, which `docker logs` mangles.
       MORNYE_PROGRESS_BARS: "${MORNYE_PROGRESS_BARS:-0}"
       # Notifications for every download, GUI and web included (webhook,

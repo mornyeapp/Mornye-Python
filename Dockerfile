@@ -41,7 +41,7 @@ RUN python3 -m pip install --upgrade pip setuptools wheel \
 COPY . .
 RUN python3 -m pip install --no-cache-dir .
 
-# Runs as a normal user, not root. This image installs and then executes
+# Mornye runs as a normal user, not root. This image installs and then executes
 # third-party extensions (Node and Python) fetched from whatever registry the
 # operator configured, and — in --web mode — does so behind a server that is
 # unauthenticated unless a token is set. Root inside the container is a much
@@ -50,10 +50,10 @@ RUN python3 -m pip install --no-cache-dir .
 #
 # UID 1000 matches the first non-system user on most Linux hosts, so mounted
 # volumes line up without a chown. If yours differs there is no need to
-# rebuild: run the container with `user: "UID:GID"`, or with `user: "0:0"` and
-# PUID/PGID to have the volumes chowned for you before privileges are dropped
-# (see docker-entrypoint.sh and docs/guide/docker.md). The build args remain
-# for anyone who wants the image's own default changed:
+# rebuild: set PUID/PGID to have the volumes chowned for you before privileges
+# are dropped, or run the container with `user: "UID:GID"` to stay unprivileged
+# from the start (see docker-entrypoint.sh and docs/guide/docker.md). The build
+# args remain for anyone who wants the image's own user changed:
 #   docker build --build-arg APP_UID=1234 --build-arg APP_GID=1234 .
 ARG APP_UID=1000
 ARG APP_GID=1000
@@ -92,9 +92,10 @@ EXPOSE 6080 5900 8000
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
-# Last, and after the chmod above: /usr/local/bin is root-owned, so dropping
-# privileges any earlier makes that RUN fail and the image fail to build.
-USER mornye
+# No `USER` here: the entrypoint starts as root only to hand the volumes to
+# PUID:PGID (default 1000:1000) and then drops to them with setpriv before
+# anything else runs. With `USER mornye` the image could never honour
+# PUID/PGID — an unprivileged process cannot become another user (#306).
 
 # tini as PID 1. The entrypoint execs python, which would otherwise be PID 1 —
 # and PID 1 is who inherits every orphan. core/solver.py ends a Turnstile
