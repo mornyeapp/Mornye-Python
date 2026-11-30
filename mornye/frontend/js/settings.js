@@ -649,8 +649,17 @@ function copyLogs() {
         return;
     }
 
-    // Extract just the plain text (without the HTML tags)
-    const logsText = logArea.innerText;
+    // One line per entry, "time  message". innerText of the flex rows put
+    // the time and the message on separate lines.
+    const logsText = [...logArea.querySelectorAll('.log-line')].map(line => {
+        const time = line.querySelector('.log-ts')?.textContent || '';
+        const msg = line.querySelector('.log-msg')?.textContent || '';
+        return `${time}  ${msg}`;
+    }).join('\n');
+    if (!logsText) {
+        toastMgr.info('There are no logs to copy.');
+        return;
+    }
 
     if (navigator.clipboard) {
         navigator.clipboard.writeText(logsText).then(() => {

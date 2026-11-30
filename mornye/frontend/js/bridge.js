@@ -2,6 +2,8 @@
 // Part of the app script: see the note at the top of app.js.
 
 // ── Logging & Python bridge ──────────────────────────────────────────────────
+const LOG_MAX_LINES = 2000;
+
 function logMessage(msg, type = '') {
   // A '-quiet' suffix means "colour this line like its base type, but never
   // toast it". It exists for lists the user genuinely wants itemised in the
@@ -15,11 +17,18 @@ function logMessage(msg, type = '') {
   // Write to the log UI panel
   const area = $('logArea');
   if (area) {
+    // Follow new lines only when the reader is already at the bottom: someone
+    // scrolled up to read a traceback should not be pulled away from it.
+    const atBottom = area.scrollHeight - area.scrollTop - area.clientHeight < 24;
     const line = document.createElement('div');
     line.className = 'log-line';
+    if (base) line.dataset.level = base;
     line.innerHTML = `<span class="log-ts">${ts()}</span><span class="log-msg ${base}">${escHtml(msg)}</span>`;
     area.appendChild(line);
-    area.scrollTop = area.scrollHeight;
+    // A long session (a big batch download) logs without end; keep the panel
+    // to its most recent lines so it stays quick to scroll and to copy.
+    while (area.childElementCount > LOG_MAX_LINES) area.firstElementChild.remove();
+    if (atBottom) area.scrollTop = area.scrollHeight;
   }
 
   // Also generate a visual Toast based on the event type.

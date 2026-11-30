@@ -101,7 +101,7 @@ const $ = id => document.getElementById(id);
 // A top-level const is not a window property; the markup's data-on*
 // handlers (inline-handlers.js) name it, so it is registered there.
 window.MornyeHandlers?.expose({ $ });
-const ts = () => new Date().toLocaleTimeString('en-US');
+const ts = () => new Date().toLocaleTimeString('en-GB', { hour12: false });
 // ── Global Initialization ──────────────────────────────────────────────────
 const toastMgr = new ToastManager();
 // A top-level `const` is not a property of `window`, and the settings code
