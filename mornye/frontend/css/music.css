@@ -1509,3 +1509,78 @@ html[data-style="music"] #view-player.is-songs .pl-row-more:hover { color: var(-
   html[data-style="music"] #view-player.is-songs { padding: 20px 16px 32px; }
   html[data-style="music"] #view-player.is-songs #player-libbar { order: 3; margin-left: 0; }
 }
+
+/* ══ Phone (--web, ≤700px) ═════════════════════════════════════════════ */
+/* layout.css turns the rail into a bottom bar on a phone, but the rules
+   above for #sidebar, .nav-btn, the player pill and the dock carry the same
+   weight and come later, so here they are put back for the bar: a full-width
+   row of icons, the pill and the dock riding above it. */
+@media (max-width: 700px) {
+  html[data-style="music"] body.web-mode #sidebar {
+    width: 100%;
+    padding: 0 var(--space-2) env(safe-area-inset-bottom);
+    gap: var(--space-1);
+    border-right: 0;
+    border-top: 1px solid var(--rule);
+  }
+  html[data-style="music"] body.web-mode .nav-btn {
+    height: 44px; padding: 0; justify-content: center;
+  }
+  html[data-style="music"] body.web-mode .nav-btn svg { width: 22px; height: 22px; }
+  html[data-style="music"] body.web-mode .nav-btn.active { background: transparent; }
+  html[data-style="music"] body.web-mode .nav-btn.active svg { color: var(--signal); }
+  /* Search lives in Home's fetch field, Logs in Settings → General; the
+     version, Report a Bug and the queue's badge and ring have no room. */
+  html[data-style="music"] body.web-mode :is(.nav-btn.m-search, #nav-logs, #nav-queue-ring, .nav-badge),
+  html[data-style="music"] body.web-mode #sidebar > :is(.sb-version, .nav-btn[title="Report a Bug on GitHub"]) { display: none; }
+
+  /* The pill: the display takes the row, then previous / play / next and
+     close. Shuffle, repeat, lyrics, Up Next and volume are in the full
+     player, a tap on the display away. */
+  html[data-style="music"] body.web-mode #player-bar {
+    left: 50%; bottom: calc(var(--nav-total-h) + 8px);
+    width: calc(100% - 16px); height: 56px; padding: 0 8px 0 7px; gap: 4px;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  html[data-style="music"] body.web-mode #player-bar .pl-info { grid-column: 1; padding-right: 8px; }
+  html[data-style="music"] body.web-mode #player-bar .pl-track-meta { text-align: left; }
+  html[data-style="music"] body.web-mode #player-bar .pl-seek { grid-column: 1; }
+  html[data-style="music"] body.web-mode #player-bar .pl-controls { grid-column: 2; }
+  html[data-style="music"] body.web-mode #player-bar :is(.pl-mode, #pl-lyrics-btn, #pl-queue-btn, .pl-vol-icon) { display: none; }
+  html[data-style="music"] body.web-mode #player-bar .pl-btn { width: 36px; height: 36px; }
+  html[data-style="music"] body.web-mode #player-bar .pl-btn[aria-label="Close player"] { width: 28px; height: 28px; }
+  html[data-style="music"] body.web-mode.has-player #content { padding-bottom: 76px; }
+
+  html[data-style="music"] body.web-mode #queue-dock {
+    left: 50%; right: auto; bottom: calc(var(--nav-total-h) + 8px);
+    width: calc(100% - 16px);
+  }
+  html[data-style="music"] body.web-mode.has-player #queue-dock { bottom: calc(var(--nav-total-h) + 72px); }
+  html[data-style="music"] body.web-mode #queue-dock .qd-bar { width: auto; flex: 1; min-width: 40px; }
+  html[data-style="music"] body.web-mode.has-dock #content { padding-bottom: 76px; }
+  html[data-style="music"] body.web-mode.has-dock.has-player #content { padding-bottom: 140px; }
+
+  /* Page heads and bodies: 16px margins instead of the desktop's 40. */
+  html[data-style="music"] :is(#view-local, #view-following, #view-stats, #view-queue, #view-history) > .s-header {
+    padding: 20px 16px 16px; column-gap: 10px;
+  }
+  html[data-style="music"] :is(#view-queue, #view-history) > .page-body,
+  html[data-style="music"] :is(#view-local, #view-following, #view-stats) > .s-body { padding: 0 16px 24px; }
+  html[data-style="music"] .tb-field.tb-search { width: auto; flex: 1 1 140px; min-width: 0; }
+  html[data-style="music"] .s-header,
+  html[data-style="music"] #view-player > .s-header { padding: 20px 16px 14px; }
+  html[data-style="music"] .m-home-head { padding: 20px 16px 0; }
+  html[data-style="music"] #search-bar { padding: 14px 16px 8px; }
+  html[data-style="music"] #main-split { padding: 0 16px; }
+  html[data-style="music"] #status-bar { margin: 8px 16px 0; }
+  html[data-style="music"] #view-settings .s-body,
+  html[data-style="music"] #view-settings > .s-body { padding-left: 16px; padding-right: 16px; }
+  html[data-style="music"] #view-player #player-body { padding: 0 16px 24px; }
+  html[data-style="music"] #view-local #local-footer { margin: 0 16px 14px; }
+  html[data-style="music"] #view-player.is-artist-page #player-scroll { margin: 0 -16px; padding: 0 16px; }
+  html[data-style="music"] #view-player.is-artist-page .pl-artist-hero { margin: 0 -16px; padding-inline: 16px; }
+
+  /* The look leaves the Player entry to the Library links, which a phone
+     bar has no room for: it is the way into the library here. */
+  html[data-style="music"] body.web-mode #nav-player { display: flex; }
+}
