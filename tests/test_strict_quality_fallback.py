@@ -504,3 +504,48 @@ def test_a_hi_res_option_named_only_in_its_description_counts() -> None:
     )
     assert dl._offers_tier(amazon, "HI_RES_LOSSLESS", opts) is True
     assert dl._offers_tier(cd_only, "HI_RES_LOSSLESS", opts) is False
+
+
+def test_a_16_bit_pick_sits_out_the_hi_res_tier_pass_only() -> None:
+    # Deezer set to "FLAC" in a Hi-Res pass of the quality fallback would
+    # answer 16-bit and end the search before Amazon offered 24-bit.
+    deezer = _ExtProvider(
+        "ext:deezer",
+        Path("unused"),
+        [
+            {"id": "flac", "label": "FLAC 16-bit", "kind": "lossless"},
+            {"id": "mp3_320", "label": "MP3 320", "kind": "lossy"},
+        ],
+    )
+    amazon = _ExtProvider(
+        "ext:amazon",
+        Path("unused"),
+        [
+            {
+                "id": "best",
+                "label": "FLAC Best Available",
+                "description": "Best available quality (up to 24-bit/192kHz)",
+                "kind": "lossless",
+            }
+        ],
+    )
+    picks = {"deezer": "flac", "amazon": "best"}
+    tier_pass = dl.DownloadOptions(
+        output_dir=".",
+        quality="HI_RES_LOSSLESS",
+        allow_fallback=False,
+        quality_tier_pass=True,
+        extension_quality=picks,
+    )
+    fallback_off = dl.DownloadOptions(
+        output_dir=".",
+        quality="HI_RES_LOSSLESS",
+        allow_fallback=False,
+        extension_quality=picks,
+    )
+
+    assert dl._offers_tier(deezer, "HI_RES_LOSSLESS", tier_pass) is False
+    assert dl._offers_tier(amazon, "HI_RES_LOSSLESS", tier_pass) is True
+    # With fallback really off the user's pick is still honoured.
+    assert dl._offers_tier(deezer, "HI_RES_LOSSLESS", fallback_off) is True
+    assert dl._offers_tier(deezer, "LOSSLESS", tier_pass) is True
