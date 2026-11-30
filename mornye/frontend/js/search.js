@@ -60,7 +60,7 @@ function trackQualityChipsHtml(results) {
 
     const service = r.service === 'qobuz' ? 'Qobuz' : r.service === 'tidal' ? 'TIDAL' : '';
     const spec = label.replace(/^(?:Qobuz|TIDAL)\s+/i, '') || label;
-    return `<span class="tr-quality-chip tr-quality-hires" data-state="hires" title="${title}"><span class="tr-quality-hires__mark" role="img" aria-label="Hi-Res Audio"><span>HI-RES</span><span>AUDIO</span></span><span class="tr-quality-hires__meta"><span class="tr-quality-hires__service">${escHtml(service)}</span><span class="tr-quality-hires__spec">${escHtml(spec)}</span></span></span>`;
+    return `<span class="tr-quality-chip tr-quality-hires" data-state="hires" title="${title}"><img class="tr-quality-hires__mark" src="assets/icons/hi-res-audio.png" alt="Hi-Res Audio" width="26" height="26"><span class="tr-quality-hires__meta"><span class="tr-quality-hires__service">${escHtml(service)}</span><span class="tr-quality-hires__spec">${escHtml(spec)}</span></span></span>`;
   }).join('');
 }
 
