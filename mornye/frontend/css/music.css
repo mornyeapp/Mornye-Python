@@ -995,6 +995,9 @@ html[data-style="music"] .stat-bar-track {
 /* The follow form first, as one card: no paragraphs, the bulk form behind
    a plain button; then New This Week; then who you follow. */
 html[data-style="music"] #view-following > .s-body { display: flex; flex-direction: column; }
+/* The body scrolls; its sections keep their height. Left to shrink, a short
+   window squeezed them and their overflow: hidden cut the text off. */
+html[data-style="music"] #view-following > .s-body > * { flex-shrink: 0; }
 html[data-style="music"] #view-following .m-follow-card { order: -2; }
 html[data-style="music"] #view-following #weekly-section { order: -1; }
 html[data-style="music"] #view-following .s-section {
