@@ -8,9 +8,10 @@ name-parity check in test_web_shim_methods_in_sync.py.
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
 import pytest
+
+from tests.frontend_sources import app_source, app_source_over
 
 fastapi_testclient = pytest.importorskip("fastapi.testclient")
 webapp = pytest.importorskip("mornye.webapp")
@@ -51,7 +52,7 @@ def test_the_status_line_has_somewhere_to_land(client) -> None:
     assert 'id="status-text"' in html
     assert 'id="spinner"' in html
 
-    app_js = client.get("/app.js").text
+    app_js = app_source_over(client)
     for element_id in ("status-bar", "status-text", "spinner"):
         assert f"$('{element_id}')" in app_js
 
@@ -64,7 +65,7 @@ def test_the_parallel_downloads_setting_is_wired_end_to_end(client) -> None:
     html = client.get("/").text
     assert 'id="config-concurrent"' in html
 
-    app_js = client.get("/app.js").text
+    app_js = app_source_over(client)
     assert "$('config-concurrent')" in app_js
     assert "max_concurrent_downloads" in app_js
 
@@ -76,7 +77,7 @@ def test_animated_artwork_setting_is_in_metadata_enrichment(client) -> None:
         "Metadata Enrichment"
     )
 
-    app_js = client.get("/app.js").text
+    app_js = app_source_over(client)
     assert "save_animated_artwork" in app_js
     assert "$('config-animated-artwork')" in app_js
     assert 'id="config-animated-artwork-api-url"' in html
@@ -90,7 +91,7 @@ def test_the_download_finished_event_takes_the_batch_it_closed(client) -> None:
     verbatim copy of the declaration, so re-indenting the file or putting a
     space either side of an `=` failed a test about the callback's shape.
     """
-    app_js = client.get("/app.js").text
+    app_js = app_source_over(client)
     declaration = re.compile(
         r"window\.app_download_finished\s*=\s*\(\s*"
         r"success\s*=\s*true\s*,\s*"
@@ -214,15 +215,12 @@ def test_the_dashboard_and_csv_import_are_in_the_page(client) -> None:
     assert 'id="stats-body"' in html
     assert "onclick=\"switchView('stats')\"" in html
     # switchView loads the page itself, whichever way it is opened.
-    app_src = (
-        Path(__file__).resolve().parents[1] / "mornye" / "frontend" / "app.js"
-    ).read_text(encoding="utf-8")
+    app_src = app_source()
     assert "if (name === 'stats') loadStats();" in app_src
     # The CSV button sits next to the link/search toggle: a third way in.
     assert 'id="csvFileInput"' in html
     assert 'onclick="openCsvPicker()"' in html
-    app_js = Path(__file__).resolve().parents[1] / "mornye" / "frontend" / "app.js"
-    assert "get_stats(year, days, 10, true)" in app_js.read_text(encoding="utf-8")
+    assert "get_stats(year, days, 10, true)" in app_source()
 
 
 def test_the_dashboard_round_trips_over_http(client) -> None:

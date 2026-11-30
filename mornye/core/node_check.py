@@ -219,6 +219,11 @@ def ensure_node_installed(
         return result
 
     _say(f"[node] {manager_name} finished. Verifying Node.js is now available…")
+    # The installer may have put node in a folder this process's PATH, fixed
+    # when it started, does not list (Program Files\nodejs on Windows).
+    from .system_path import extend_path
+
+    extend_path()
     result = check_node(node_executable)
     if result["available"]:
         _say(f"[node] Node.js installed successfully: {result['version']}")

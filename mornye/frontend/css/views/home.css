@@ -682,12 +682,10 @@
   padding: 2px var(--space-2) 2px 2px;
 }
 .tr-quality-chip.tr-quality-hires[data-state="hires"] { border-color: var(--signal); }
-.tr-quality-hires__mark {
-  display: flex; min-width: 38px; min-height: 25px; padding: 2px;
-  flex-direction: column; align-items: center; justify-content: center;
-  border-radius: 2px; background: var(--signal); color: var(--signal-ink);
-  font-size: 7px; font-weight: 800; letter-spacing: .03em; line-height: 1.05;
-}
+/* The Hi-Res Audio logo, the same image Qobuz shows. */
+.tr-quality-hires__mark { display: block; flex: none; width: 26px; height: 26px; border-radius: 2px; }
+/* Its CD-quality counterpart: the CD disc Qobuz shows for lossless. */
+.tr-quality-lossless__mark { color: var(--text); }
 .tr-quality-hires__meta { display: flex; flex-direction: column; line-height: 1.15; }
 .tr-quality-hires__service { color: var(--text-muted); font-size: 9px; }
 .tr-quality-hires__spec { font-variant-numeric: tabular-nums; }
@@ -698,7 +696,7 @@
   padding: var(--space-1) var(--space-3); font-size: var(--text-sm);
 }
 .track-quality-row .tr-quality-chip.tr-quality-hires { padding: var(--space-1) var(--space-2); }
-.track-quality-row .tr-quality-hires__mark { min-width: 44px; min-height: 31px; font-size: 8px; }
+.track-quality-row .tr-quality-hires__mark { width: 32px; height: 32px; }
 
 .tr-dur { text-align: right; }
 .tr-playcount {
@@ -2159,7 +2157,7 @@ body:has(#album-card:not(.hidden)) #home-hero,
 body:has(#text-search-container:not(.hidden)) #home-hero { display: none; }
 
 /* An artist's releases, in groups: Albums, Singles & EPs, Appears On
-   (artistAlbumGroups in app.js); each title spans the grid. */
+   (artistAlbumGroups in js/albums.js); each title spans the grid. */
 .artist-albums-grid > .aac-group {
   grid-column: 1 / -1; margin: var(--space-5) 0 0;
   color: var(--text); font-size: var(--text-lg); font-weight: 700;
@@ -2170,7 +2168,7 @@ body:has(#text-search-container:not(.hidden)) #home-hero { display: none; }
    releases in groups (Albums, Singles & EPs, Appears On) straight away. */
 .artist-tabs-bar { display: none; }
 
-/* Apple Music's artist header (setArtistExpression in app.js): the motion
+/* Apple Music's artist header (setArtistExpression in js/albums.js): the motion
    video sits over its own still, and the artist's wordmark — a white
    transparent PNG — takes the place of the typed name. */
 .artist-hero-bg video {
@@ -2185,7 +2183,7 @@ body:has(#text-search-container:not(.hidden)) #home-hero { display: none; }
   filter: drop-shadow(0 2px 14px rgba(var(--shade-rgb), .45));
 }
 
-/* ── Personal Home (music look; renderPersonalHome in app.js) ───────────
+/* ── Personal Home (music look; renderPersonalHome in js/home.js) ───────────
    #recent-wrap lays its sections out in the order Edit Home saved: each
    section's `order` is set from the layout, a hidden one carries
    .m-home-off. "Recent fetches" stays last. */

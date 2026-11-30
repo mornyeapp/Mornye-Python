@@ -18,6 +18,7 @@ import pytest
 from mornye.app import MornyeAPI
 from mornye import __file__ as mornye_file
 from tests.application_download_capture import capture_service
+from tests.frontend_sources import app_source
 
 FRONTEND = Path(mornye_file).parent / "frontend"
 
@@ -83,7 +84,7 @@ def test_turning_the_check_off_clears_the_toggle_it_hides() -> None:
     backend reads "replace" as implying "verify" — so the setting the user
     had just turned off came straight back on at the next download.
     """
-    js = (FRONTEND / "app.js").read_text(encoding="utf-8")
+    js = app_source()
     handler = js[js.index("function onVerifyHiresChange()") :]
     handler = handler[: handler.index("\n}")]
     assert "$('config-redownload-fake-hires').checked = false" in handler
@@ -95,7 +96,7 @@ def test_a_config_carrying_only_the_nested_key_loads_visibly() -> None:
     also carry `verify_hires`, so the panel mirrors the backend's implication
     on load instead.
     """
-    js = (FRONTEND / "app.js").read_text(encoding="utf-8")
+    js = app_source()
     assert (
         "$('config-verify-hires').checked = "
         "!!cfg.verify_hires || !!cfg.redownload_fake_hires" in js
@@ -103,7 +104,7 @@ def test_a_config_carrying_only_the_nested_key_loads_visibly() -> None:
 
 
 def test_the_frontend_round_trips_both_keys() -> None:
-    js = (FRONTEND / "app.js").read_text(encoding="utf-8")
+    js = app_source()
     for key in ("verify_hires", "redownload_fake_hires"):
         # Written into the config the backend reads...
         assert f"{key}:" in js

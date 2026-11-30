@@ -15,9 +15,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from tests.frontend_sources import app_source
+
 FRONT = Path(__file__).resolve().parents[1] / "mornye" / "frontend"
 INDEX = (FRONT / "index.html").read_text(encoding="utf-8")
-APP = (FRONT / "app.js").read_text(encoding="utf-8")
+APP = app_source()
 
 _NATIVE = {"button", "a", "input", "select", "textarea", "label", "option", "summary"}
 #: Clicks that dismiss or only stop propagation, never an action of their own.
@@ -40,7 +42,7 @@ def test_no_native_confirm():
 
 def test_clickable_non_controls_are_keyboard_reachable():
     offenders = []
-    for name, text in (("index.html", INDEX), ("app.js", APP)):
+    for name, text in (("index.html", INDEX), ("the app script", APP)):
         for m in re.finditer(r"<([a-z][a-z0-9]*)\b[^<>]*\bonclick=[^<>]*>", text):
             tag, markup = m.group(1), m.group(0)
             if tag in _NATIVE or any(x in markup for x in _EXEMPT):

@@ -1514,7 +1514,7 @@ async def _download_one_pass_async(
     download_one_async(), when a Hi-Res file turns out to be upsampled and
     is fetched again at LOSSLESS.
     """
-    from ..core import provider_cooldown
+    from ..core import provider_circuit, provider_cooldown
 
     stop_event = asyncio.Event()
     DownloadManager()
@@ -1601,7 +1601,11 @@ async def _download_one_pass_async(
                 f"Download timed out after {opts.timeout_s}s",
             )
 
-        usable = provider_cooldown.usable_providers(providers)
+        # Paused (said when it works again) or failing over and over (see
+        # core/provider_circuit.py): left out of the rotation for a while.
+        usable = provider_circuit.usable_providers(
+            provider_cooldown.usable_providers(providers)
+        )
         if attempt > 0:
             # A provider that answered "not there" is not asked again: the
             # log of a track no service carries showed every provider asked
@@ -1926,6 +1930,7 @@ async def _download_one_pass_async(
                     True,
                     time.monotonic() - provider_started_at,
                 )
+                provider_circuit.record_success(provider.name)
 
             if result.success:
                 if result.skipped:
@@ -1942,6 +1947,7 @@ async def _download_one_pass_async(
                     # would make a re-run of an already-complete album look
                     # like the provider had got dramatically faster.
                     await _record_provider_outcome(provider.name, True, 0.0)
+                    provider_circuit.record_success(provider.name)
                     return result
                 if opts.output_path and result.file_path:
                     _, ext = os.path.splitext(result.file_path)
@@ -1977,6 +1983,10 @@ async def _download_one_pass_async(
             errors[provider.name] = result.error or "unknown error"
             if _definitive_failure(result.error):
                 settled.add(provider.name)
+                # "Not there" is an answer: the provider itself works.
+                provider_circuit.record_success(provider.name)
+            elif not _is_tier_miss(opts, result.error):
+                provider_circuit.record_failure(provider.name, errors[provider.name])
             if not _is_tier_miss(opts, result.error):
                 await _record_provider_outcome(
                     provider.name,

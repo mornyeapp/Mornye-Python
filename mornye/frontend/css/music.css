@@ -36,13 +36,19 @@ html[data-style="music"] .nav-btn {
   font-size: 14px; font-weight: 400; color: var(--text);
   background: transparent;
 }
-html[data-style="music"] .nav-btn svg { width: 22px; height: 22px; color: var(--m-nav-icon); }
+/* Grey glyphs; the accent marks only the page you are on. */
+html[data-style="music"] .nav-btn svg { width: 20px; height: 20px; color: var(--text-2); }
 html[data-style="music"] .nav-btn:hover { background: var(--m-sel); color: var(--text); }
-html[data-style="music"] .nav-btn:hover svg { color: var(--m-nav-icon); }
-html[data-style="music"] .nav-btn.active { background: var(--m-sel); font-weight: 500; }
+html[data-style="music"] .nav-btn:hover svg { color: var(--text); }
+html[data-style="music"] .nav-btn.active { background: var(--m-fill); font-weight: 600; }
 html[data-style="music"] .nav-btn.active svg { color: var(--m-nav-icon); }
+html[data-style="music"] .nav-btn .nav-ring { width: 14px; height: 14px; color: inherit; }
 html[data-style="music"] .nav-btn.active::before { display: none; }
-html[data-style="music"] .nav-badge { background: var(--signal); color: var(--signal-ink); border-radius: 10px; }
+html[data-style="music"] .nav-badge {
+  min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 6px;
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  background: var(--signal); color: var(--signal-ink); border-radius: 10px; font-size: 11px; font-weight: 600;
+}
 html[data-style="music"] body.sidebar-collapsed #sidebar { padding: 22px 8px 14px; }
 html[data-style="music"] body.sidebar-collapsed .nav-btn { justify-content: center; padding: 0; height: 40px; }
 
@@ -317,10 +323,11 @@ html[data-style="music"] .status-pill { border-radius: 10px; }
 
 /* ══ Parity with the mockup (docs/mocks/music-style/) ══════════════════ */
 
-/* Sidebar: a search field on top, no Discover / System headings, Logs and
-   Settings at the foot with the version under them; the Player entry and
-   New Playlist (both reached from the Library pages) and the collapse and
-   bug-report buttons are left to the console look. */
+/* Sidebar: a search field on top, no Discover heading, the System heading
+   turned into a rule over Logs, Settings and Report a Bug (quieter rows at
+   the foot, the version under them); the Playlists heading opens All
+   Playlists and carries the + for a new one, so neither row shows; the
+   Player entry and the collapse button are left to the console look. */
 html[data-style="music"] .nav-btn.m-search {
   display: flex; height: 32px; margin: 0 0 10px; padding: 0 8px; gap: 8px;
   border: 1px solid var(--rule); border-radius: 8px;
@@ -329,17 +336,52 @@ html[data-style="music"] .nav-btn.m-search {
 html[data-style="music"] .nav-btn.m-search svg { width: 15px; height: 15px; color: var(--text-muted); }
 html[data-style="music"] .nav-btn.m-search:hover { background: var(--m-fill-2); }
 html[data-style="music"] #sidebar > .sb-group:has(+ #nav-home),
-html[data-style="music"] #sidebar > .sb-group:has(+ #nav-logs),
 html[data-style="music"] #nav-player,
 html[data-style="music"] #nav-lib-new,
+html[data-style="music"] #nav-lib-playlists,
 html[data-style="music"] #sidebar .sb-collapse,
-html[data-style="music"] #sidebar > .nav-btn[title="Report a Bug on GitHub"],
 html[data-style="music"] #sidebar > .nav-spacer { display: none; }
-/* Logs opens from Settings → General in this look (the Terminal Logs row). */
-html[data-style="music"] #nav-logs { display: none; }
-html[data-style="music"] #nav-settings { margin-top: auto; }
-/* The version, moved under Settings by placeVersion() in app.js. */
+html[data-style="music"] #sidebar > .sb-group:has(+ #nav-logs) {
+  flex-shrink: 0; height: 0; margin: auto 6px 6px; padding: 0; overflow: hidden;
+  border-top: 1px solid var(--rule);
+}
+html[data-style="music"] body.sidebar-collapsed #sidebar > .sb-group:has(+ #nav-logs) { display: block; }
+/* Folded, the headings go: All Playlists comes back as the way in. */
+html[data-style="music"] body.sidebar-collapsed #nav-lib-playlists { display: flex; }
+@media (max-width: 900px) {
+  html[data-style="music"] body:not(.web-mode) #nav-lib-playlists { display: flex; }
+}
+html[data-style="music"] #nav-logs,
+html[data-style="music"] #nav-settings,
+html[data-style="music"] #sidebar > .nav-btn[title="Report a Bug on GitHub"] {
+  height: 30px; font-size: 13px; color: var(--text-2);
+}
+html[data-style="music"] #nav-logs svg,
+html[data-style="music"] #nav-settings svg,
+html[data-style="music"] #sidebar > .nav-btn[title="Report a Bug on GitHub"] svg { width: 16px; height: 16px; }
+html[data-style="music"] #nav-settings.active,
+html[data-style="music"] #nav-logs.active { color: var(--text); }
+html[data-style="music"] .sb-lib-group { padding-right: 0; }
+html[data-style="music"] .sb-group-add.m-only {
+  display: flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; margin: -6px 0 -4px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text-2); cursor: pointer;
+}
+html[data-style="music"] .sb-group-add svg { width: 15px; height: 15px; }
+html[data-style="music"] .sb-group-add:hover { background: var(--m-sel); color: var(--text); }
+/* Each playlist row shows its cover, or a tile with the playlist glyph. */
+html[data-style="music"] .sb-pl-item { height: 40px; }
+html[data-style="music"] .sb-pl-item .sb-pl-art {
+  width: 28px; height: 28px; flex-shrink: 0; border-radius: 5px; overflow: hidden;
+  display: flex; align-items: center; justify-content: center; background: var(--m-fill-2);
+}
+html[data-style="music"] .sb-pl-item .sb-pl-art svg { width: 15px; height: 15px; }
+html[data-style="music"] .sb-pl-item .sb-pl-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+html[data-style="music"] .sb-pl-item .sb-pl-art img + svg { display: none; }
+/* The version, moved under Settings by placeVersion() in app.js; order puts
+   it after Report a Bug, which sits later in the markup. */
 html[data-style="music"] #sidebar > .sb-version {
+  order: 1;
   display: block; align-self: flex-start; margin: 4px 0 0; padding: 6px 6px 0;
   background: transparent; color: var(--text-muted); font-size: 12px; font-weight: 400; letter-spacing: normal;
 }
@@ -953,6 +995,9 @@ html[data-style="music"] .stat-bar-track {
 /* The follow form first, as one card: no paragraphs, the bulk form behind
    a plain button; then New This Week; then who you follow. */
 html[data-style="music"] #view-following > .s-body { display: flex; flex-direction: column; }
+/* The body scrolls; its sections keep their height. Left to shrink, a short
+   window squeezed them and their overflow: hidden cut the text off. */
+html[data-style="music"] #view-following > .s-body > * { flex-shrink: 0; }
 html[data-style="music"] #view-following .m-follow-card { order: -2; }
 html[data-style="music"] #view-following #weekly-section { order: -1; }
 html[data-style="music"] #view-following .s-section {
@@ -977,6 +1022,15 @@ html[data-style="music"] .m-bulk-toggle {
 html[data-style="music"] body.light-theme .m-bulk-toggle { color: var(--signal-text); }
 html[data-style="music"] #view-following .bulk-follow { display: none; border-top: 0; margin-top: 8px; }
 html[data-style="music"] #view-following .bulk-follow.m-open { display: block; }
+/* The bulk box matches the link field above it: same fill, radius, size;
+   focus is a border change, not a heavy ring. */
+html[data-style="music"] #view-following #subscription-bulk-input {
+  min-height: 96px; padding: 10px 14px; border-radius: 10px;
+  background-color: var(--m-fill); border-color: var(--rule);
+  font-size: 14px; line-height: 1.6;
+}
+html[data-style="music"] #view-following #subscription-bulk-input::placeholder { font-size: 14px; }
+html[data-style="music"] #view-following #subscription-bulk-input:focus { border-color: var(--text-muted); box-shadow: none; }
 html[data-style="music"] #view-following .s-title {
   margin: 0 0 10px; padding: 0; font-size: 17px; font-weight: 700; color: var(--text);
 }
@@ -1383,7 +1437,7 @@ html[data-style="music"] .fl-label { font-size: 13px; font-weight: 500; }
    As music.apple.com does with --artist-joe-color: while an Apple Music
    artist is open on Home, the sidebar and the top of the page take the
    colour its header video was graded in (--artist-tint, set from the
-   preview frame's bgColor by setArtistExpression in app.js). Light theme
+   preview frame's bgColor by setArtistExpression in js/albums.js). Light theme
    keeps a faint wash so dark text still reads. */
 html[data-style="music"] #sidebar,
 html[data-style="music"] #content { transition: background-color var(--motion) ease, background var(--motion) ease; }
@@ -1466,4 +1520,79 @@ html[data-style="music"] #view-player.is-songs .pl-row-more:hover { color: var(-
 @media (max-width: 700px) {
   html[data-style="music"] #view-player.is-songs { padding: 20px 16px 32px; }
   html[data-style="music"] #view-player.is-songs #player-libbar { order: 3; margin-left: 0; }
+}
+
+/* ══ Phone (--web, ≤700px) ═════════════════════════════════════════════ */
+/* layout.css turns the rail into a bottom bar on a phone, but the rules
+   above for #sidebar, .nav-btn, the player pill and the dock carry the same
+   weight and come later, so here they are put back for the bar: a full-width
+   row of icons, the pill and the dock riding above it. */
+@media (max-width: 700px) {
+  html[data-style="music"] body.web-mode #sidebar {
+    width: 100%;
+    padding: 0 var(--space-2) env(safe-area-inset-bottom);
+    gap: var(--space-1);
+    border-right: 0;
+    border-top: 1px solid var(--rule);
+  }
+  html[data-style="music"] body.web-mode .nav-btn {
+    height: 44px; padding: 0; justify-content: center;
+  }
+  html[data-style="music"] body.web-mode .nav-btn svg { width: 22px; height: 22px; }
+  html[data-style="music"] body.web-mode .nav-btn.active { background: transparent; }
+  html[data-style="music"] body.web-mode .nav-btn.active svg { color: var(--signal); }
+  /* Search lives in Home's fetch field, Logs in Settings → General; the
+     version, Report a Bug and the queue's badge and ring have no room. */
+  html[data-style="music"] body.web-mode :is(.nav-btn.m-search, #nav-logs, #nav-queue-ring, .nav-badge),
+  html[data-style="music"] body.web-mode #sidebar > :is(.sb-version, .nav-btn[title="Report a Bug on GitHub"]) { display: none; }
+
+  /* The pill: the display takes the row, then previous / play / next and
+     close. Shuffle, repeat, lyrics, Up Next and volume are in the full
+     player, a tap on the display away. */
+  html[data-style="music"] body.web-mode #player-bar {
+    left: 50%; bottom: calc(var(--nav-total-h) + 8px);
+    width: calc(100% - 16px); height: 56px; padding: 0 8px 0 7px; gap: 4px;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  html[data-style="music"] body.web-mode #player-bar .pl-info { grid-column: 1; padding-right: 8px; }
+  html[data-style="music"] body.web-mode #player-bar .pl-track-meta { text-align: left; }
+  html[data-style="music"] body.web-mode #player-bar .pl-seek { grid-column: 1; }
+  html[data-style="music"] body.web-mode #player-bar .pl-controls { grid-column: 2; }
+  html[data-style="music"] body.web-mode #player-bar :is(.pl-mode, #pl-lyrics-btn, #pl-queue-btn, .pl-vol-icon) { display: none; }
+  html[data-style="music"] body.web-mode #player-bar .pl-btn { width: 36px; height: 36px; }
+  html[data-style="music"] body.web-mode #player-bar .pl-btn[aria-label="Close player"] { width: 28px; height: 28px; }
+  html[data-style="music"] body.web-mode.has-player #content { padding-bottom: 76px; }
+
+  html[data-style="music"] body.web-mode #queue-dock {
+    left: 50%; right: auto; bottom: calc(var(--nav-total-h) + 8px);
+    width: calc(100% - 16px);
+  }
+  html[data-style="music"] body.web-mode.has-player #queue-dock { bottom: calc(var(--nav-total-h) + 72px); }
+  html[data-style="music"] body.web-mode #queue-dock .qd-bar { width: auto; flex: 1; min-width: 40px; }
+  html[data-style="music"] body.web-mode.has-dock #content { padding-bottom: 76px; }
+  html[data-style="music"] body.web-mode.has-dock.has-player #content { padding-bottom: 140px; }
+
+  /* Page heads and bodies: 16px margins instead of the desktop's 40. */
+  html[data-style="music"] :is(#view-local, #view-following, #view-stats, #view-queue, #view-history) > .s-header {
+    padding: 20px 16px 16px; column-gap: 10px;
+  }
+  html[data-style="music"] :is(#view-queue, #view-history) > .page-body,
+  html[data-style="music"] :is(#view-local, #view-following, #view-stats) > .s-body { padding: 0 16px 24px; }
+  html[data-style="music"] .tb-field.tb-search { width: auto; flex: 1 1 140px; min-width: 0; }
+  html[data-style="music"] .s-header,
+  html[data-style="music"] #view-player > .s-header { padding: 20px 16px 14px; }
+  html[data-style="music"] .m-home-head { padding: 20px 16px 0; }
+  html[data-style="music"] #search-bar { padding: 14px 16px 8px; }
+  html[data-style="music"] #main-split { padding: 0 16px; }
+  html[data-style="music"] #status-bar { margin: 8px 16px 0; }
+  html[data-style="music"] #view-settings .s-body,
+  html[data-style="music"] #view-settings > .s-body { padding-left: 16px; padding-right: 16px; }
+  html[data-style="music"] #view-player #player-body { padding: 0 16px 24px; }
+  html[data-style="music"] #view-local #local-footer { margin: 0 16px 14px; }
+  html[data-style="music"] #view-player.is-artist-page #player-scroll { margin: 0 -16px; padding: 0 16px; }
+  html[data-style="music"] #view-player.is-artist-page .pl-artist-hero { margin: 0 -16px; padding-inline: 16px; }
+
+  /* The look leaves the Player entry to the Library links, which a phone
+     bar has no room for: it is the way into the library here. */
+  html[data-style="music"] body.web-mode #nav-player { display: flex; }
 }

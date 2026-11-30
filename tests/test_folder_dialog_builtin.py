@@ -8,14 +8,12 @@ drawn in the page, the one the web build already uses.
 
 from __future__ import annotations
 
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from mornye import app as app_module
-
-FRONTEND = Path(app_module.__file__).parent / "frontend" / "app.js"
+from tests.frontend_sources import app_source
 
 
 @pytest.mark.parametrize(
@@ -67,7 +65,7 @@ def test_without_the_variable_the_native_dialog_is_used(monkeypatch):
 
 
 def test_the_page_has_the_handler_and_ends_in_set_download_dir():
-    source = FRONTEND.read_text(encoding="utf-8")
+    source = app_source()
     assert (
         "window.openDownloadFolderBrowser = () => openFolderBrowser('download')"
         in source

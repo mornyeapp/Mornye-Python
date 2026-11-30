@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from mornye import branding_tokens as bt
+from tests.frontend_sources import app_source
 
 FRONTEND = Path(__file__).resolve().parents[1] / "mornye" / "frontend"
 TOKENS_CSS = (FRONTEND / "css" / "tokens.css").read_text(encoding="utf-8")
@@ -73,7 +74,7 @@ def test_amber_is_the_default_accent_everywhere() -> None:
     from mornye.app import MornyeAPI
 
     frontend = Path(__file__).resolve().parents[1] / "mornye" / "frontend"
-    app_js = (frontend / "app.js").read_text(encoding="utf-8")
+    app_js = app_source()
     accents_css = (frontend / "css" / "accents.css").read_text(encoding="utf-8")
     js_accents = re.search(r"const ACCENTS = \[(.*?)\];", app_js).group(1)
     assert [a.strip(" '") for a in js_accents.split(",")] == list(MornyeAPI.ACCENTS)

@@ -788,6 +788,45 @@ class JSExtensionProvider(BaseProvider):
 
     # ─────────────────────── BaseProvider (async, richiesto da 1.3.x) ─────
 
+    def _catalog_below_requested(
+        self, avail: dict, requested: str, allow_fallback: bool
+    ) -> str:
+        """Why a strict Hi-Res request stops before the download, or "".
+
+        The catalogue metadata checkAvailability() already fetched says
+        what the service has. When it explicitly lists the track at 16-bit,
+        the file would only be downloaded for the engine to delete it, so
+        the same "Quality below requested" answer is given up front. A
+        listing that is missing or ambiguous changes nothing.
+        """
+        if allow_fallback or requested not in ("HI_RES_LOSSLESS", "HI_RES"):
+            return ""
+        from mornye.core.catalog_quality import (
+            describe_listing,
+            metadata_hires,
+            service_of,
+        )
+
+        context = avail.get("prepared_context")
+        raw_track = context.get("raw_track") if isinstance(context, dict) else None
+        service = service_of(self.name)
+        if not isinstance(raw_track, dict):
+            return ""
+        if metadata_hires(service, raw_track) is not False:
+            return ""
+        listing = describe_listing(service, raw_track)
+        logger.info(
+            "[%s] Catalogue lists the track at %s, wanted %s: skipped before "
+            "download (quality fallback is off)",
+            self.name,
+            listing,
+            requested,
+        )
+        return (
+            f"Quality below requested: catalogue lists {listing}, "
+            f"wanted {requested} (nothing downloaded)"
+        )
+
     async def download_track_async(
         self,
         metadata: TrackMetadata,
@@ -913,6 +952,12 @@ class JSExtensionProvider(BaseProvider):
                 self.name,
                 "checkAvailability returned no track_id",
             )
+
+        listed_below = self._catalog_below_requested(
+            avail, requested_quality or normalize_quality(quality), allow_fallback
+        )
+        if listed_below:
+            return DownloadResult.fail(self.name, listed_below)
 
         # The JS contract accepts the same provider-specific hints in
         # download() as in checkAvailability().  Forward both the resolver

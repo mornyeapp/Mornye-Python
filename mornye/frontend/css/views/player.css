@@ -974,7 +974,7 @@
 
 /* Player lines too long for their box (artists · album, the title, the
    player bar's "title — artist") scroll to their end and back rather than
-   ending in "…"; see marqueeFit() in app.js. The inner span is inline until
+   ending in "…"; see marqueeFit() in js/now-playing.js. The inner span is inline until
    it has to move, so a line that fits renders exactly as before. */
 .marquee { text-overflow: clip; }
 .marquee > .marquee-inner { display: inline-block; animation: marquee-pingpong var(--marquee-dur, 8s) ease-in-out infinite alternate; will-change: transform; }
@@ -992,7 +992,7 @@
 /* Between the artists and the album on Now Playing (npFillCredits). */
 .np-sep::before { content: " \00B7  "; white-space: pre; }
 
-/* ── Action menus ("…" and a song's "+"; openActionMenu in app.js) ────── */
+/* ── Action menus ("…" and a song's "+"; openActionMenu in js/menus.js) ────── */
 .action-menu {
   position: fixed; z-index: 3000; min-width: 220px; max-width: 320px; max-height: 60vh; overflow-y: auto;
   padding: 5px; border: 1px solid var(--rule-strong); border-radius: var(--radius-2);
@@ -1043,7 +1043,7 @@
 .pl-row .pl-main { justify-content: flex-start; }
 .pl-row .pl-main > .pl-main-info { margin-right: auto; }
 
-/* Cast and Mornye Connect (openCastPicker in app.js): the button lights in
+/* Cast and Mornye Connect (openCastPicker in js/connect.js): the button lights in
    the signal colour while the music plays somewhere else, as Spotify's does.
    The music look's player bar greys its buttons; this one stays lit. */
 #pl-cast-btn.on, .np-cast.on,

@@ -18,6 +18,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from tests.frontend_sources import app_source
+
 INDEX = Path(__file__).resolve().parents[1] / "mornye" / "frontend" / "index.html"
 
 #: Cleared by app.js somewhere, so they may stay inline on any element.
@@ -77,7 +79,7 @@ def test_inline_styles_hold_only_what_must_stay_inline() -> None:
 
 def test_every_utility_class_used_in_the_markup_exists() -> None:
     html = INDEX.read_text(encoding="utf-8")
-    html += (INDEX.parent / "app.js").read_text(encoding="utf-8")
+    html += app_source()
     css = (INDEX.parent / "css" / "utilities.css").read_text(encoding="utf-8")
     used = set(re.findall(r'class="[^"]*|className\s*=\s*[\'`][^\'`]*', html))
     names = {n for chunk in used for n in re.findall(r"\bu-[\w-]+", chunk)}

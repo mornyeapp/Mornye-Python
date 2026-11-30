@@ -1,0 +1,1651 @@
+// js/queue.js — recent fetches, the download queue, staged items, "copy as CLI",
+// history, missing tracks, downloads and the main fetch action.
+// Part of the app script: see the note at the top of app.js.
+
+// ── Recent fetches ────────────────────────────────────────────────────────────
+function detectUrlType(url) {
+  if (!url) return '';
+  const u = url.toLowerCase();
+  if (isSongUrl(u)) return 'track';
+  if (u.includes('spotify:album:') || u.includes('/album/') || u.includes('/albums/') || (u.includes('playlist') && u.includes('olak5uy_'))) return 'album';
+  if (u.includes('spotify:playlist:') || u.includes('/playlist/') || u.includes('/playlists/') || (u.includes('list=') && !u.includes('olak5uy_'))) return 'playlist';
+  if (u.includes('spotify:artist:') || u.includes('/artist/') || u.includes('/artists/') || u.includes('/browse/artist')) return 'artist';
+  return '';
+}
+
+// Convert legacy Spotify URIs (spotify:track:ID) and similar short URIs into web links
+function normalizeHistoryUrl(url) {
+  if (!url) return '';
+  const u = String(url).trim();
+  try {
+    if (u.startsWith('spotify:')) {
+      const parts = u.split(':');
+      if (parts.length >= 3) {
+        const type = parts[1];
+        const id = parts.slice(2).join(':');
+        return `https://open.spotify.com/${type}/${id}`;
+      }
+    }
+    // If it already looks like an http(s) link, return as-is
+    if (u.startsWith('http://') || u.startsWith('https://')) return u;
+    // Support bare open.spotify.com/... without protocol. Match the host
+    // exactly (end of string, or followed by '/', ':' or '?') so a hostile
+    // value like "open.spotify.com.evil.com" isn't mistaken for the real
+    // domain by a plain prefix check.
+    const bareHostMatch = /^(open|play)\.spotify\.com(?:[/:?]|$)/.exec(u);
+    if (bareHostMatch) return `https://${u}`;
+    return u;
+  } catch (e) {
+    return url;
+  }
+}
+
+//: The three screens that can open on nothing say so the same way.
+const EMPTY_ICONS = {
+  disc: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>',
+  user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  chart: '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
+};
+
+function emptyState(icon, title, hint) {
+  return `<div class="empty-state">
+    <div class="es-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${EMPTY_ICONS[icon] || EMPTY_ICONS.disc}</svg></div>
+    <div class="es-title">${escHtml(title)}</div>
+    <div class="es-hint">${escHtml(hint)}</div>
+  </div>`;
+}
+
+function renderRecent(hist) {
+  const grid = $('recent-grid'); grid.innerHTML = '';
+  // Artwork tiles, not the one-line rows renderRecentSearches() builds.
+  grid.classList.remove('searches');
+  if (!hist || !hist.length) {
+    grid.innerHTML = `<div class="u-grid-column-1-n1">${emptyState(
+      'disc',
+      'No recent fetches yet',
+      'Paste a Spotify track, album or playlist link above — what you fetch shows up here.',
+    )}</div>`;
+    return;
+  }
+  const BADGE_CFG = {
+    playlist: { label:'Playlist', icon:'☰' },
+    artist:   { label:'Artist',  icon:'♪' },
+    album:    { label:'Album',   icon:'◎' },
+    track:    { label:'Track',   icon:'♩' },
+  };
+  hist.slice(0, 16).forEach(item => {
+    const card = document.createElement('div');
+    card.className = 'recent-card';
+    makeActivatable(card);
+  const rawUrl = item.url || '';
+  const link = normalizeHistoryUrl(rawUrl);
+  card.onclick = () => {
+    if (!link) return;
+    $('urlInput').value = link;
+    highlightRecentCard(link);
+    onFetch();
+  };
+ 
+    const coverUrl = artSized(item.cover || item.cover_url || item.image || '', 240);
+    const coverBg  = coverUrl ? `background-image:url('${encodeURI(coverUrl)}');` : '';
+ 
+    const urlType = item.url_type || detectUrlType(item.url || '');
+    const badge   = BADGE_CFG[urlType] || null;
+ 
+    // Subtitle: artist name for tracks, count for everything else
+    let subtitle = '';
+    if (urlType === 'track') {
+      subtitle = escHtml(item.artist || '');
+    } else if (item.track_count > 0) {
+      subtitle = `${item.track_count} tracks`;
+    } else if (item.album_count > 0) {
+      subtitle = `${item.album_count} albums`;
+    }
+ 
+    const badgeHtml = badge
+      ? `<span class="rc-badge ${urlType}">${badge.icon} ${badge.label}</span>`
+      : '';
+    const subHtml = subtitle ? `<div class="rc-sub">${subtitle}</div>` : '';
+ 
+    card.innerHTML = `
+      <div class="rc-cover" style="${coverBg}">${coverUrl ? '' : '🎵'}
+        <button class="rc-remove" title="Remove from history"
+          data-onclick="event.stopPropagation();removeRecent(this.closest('.recent-card').dataset.url)">✕</button>
+      </div>
+      <div class="rc-info">
+        <div class="rc-title">${escHtml(item.label || item.title || item.url || '—')}</div>
+        ${subHtml}
+        ${badgeHtml}
+      </div>
+    `;
+    card.dataset.url = link || item.url || '';
+    grid.appendChild(card);
+  });
+}
+
+function highlightRecentCard(url) {
+  document.querySelectorAll('.recent-card').forEach(card => {
+    card.classList.toggle('active', card.dataset.url === url);
+  });
+}
+
+async function removeRecent(url) {
+  if (!url || !window.pywebview?.api) return;
+  try {
+    await window.pywebview.api.remove_history_item(url);
+    const hist = await window.pywebview.api.get_history();
+    renderRecent(hist);
+  } catch (e) {
+    logMessage('Could not remove history item: ' + e, 'error');
+  }
+}
+
+// ── Download queue ────────────────────────────────────────────────────────────
+function addToQueue(indices, { requeueFinished = false } = {}) {
+  let added = false;
+  const skipped = [];
+  // Indexed once: a find() over the whole queue per added track was
+  // quadratic, and a 2,000-track list froze the window while it ran (#302).
+  const sameListItems = new Map();
+  const sameListByPos = new Map();
+  for (const q of queue) {
+    if ((q.source || '') !== (currentUrl || '')) continue;
+    if (q.spotify_id && !sameListItems.has(q.spotify_id)) sameListItems.set(q.spotify_id, q);
+    const posKey = `${q.index}\u0000${q.title}`;
+    if (!sameListByPos.has(posKey)) sameListByPos.set(posKey, q);
+  }
+  indices.forEach(i => {
+      const t = currentTracks[i];
+      if (!t) {
+        console.warn('Skipped invalid track index', i);
+        return;
+      }
+
+      // Usa l'indice originale per evitare che Python scarichi la track sbagliata
+      const realIndex = t._originalIndex !== undefined ? t._originalIndex : i;
+
+      const itemId = t.id || t.external_url || `queue-${realIndex}-${Math.random().toString(16).slice(2)}`;
+      const spotifyId = t.id || t.external_url || itemId;
+
+      // Deduped on the track's own identity, never on its position: a
+      // second fetch puts a *different* track at index 0, and matching on
+      // the index there silently refused to download it.
+      //
+      // And only within the list it came from. A track a different playlist
+      // already queued must not be dropped here: the backend downloads the
+      // list as a playlist (own folder + M3U) only when every one of its
+      // tracks is selected, so a playlist sharing songs with an earlier one
+      // lost them and fell back to loose files in the download folder.
+      const duplicate = spotifyId
+        ? sameListItems.get(spotifyId)
+        : sameListByPos.get(`${realIndex}\u0000${t.title}`);
+      if (duplicate) {
+        if (requeueFinished && ['done', 'skipped', 'error'].includes(duplicate.status)) {
+          // A playlist rerun also repairs its M3U; the downloader skips audio
+          // already in the library and fetches only tracks that are missing.
+          duplicate.list = t.list_id ?? null;
+          duplicate.index = realIndex;
+          duplicate.title = t.title;
+          duplicate.artist = t.artist || t.artists || '';
+          duplicate.album = t.album || '';
+          duplicate.status = 'waiting';
+          duplicate.progress = 0;
+          duplicate.file_path = '';
+          duplicate.file_size_mb = 0;
+          added = true;
+          return;
+        }
+        console.warn('Track already in queue', spotifyId || realIndex);
+        skipped.push(duplicate);
+        return;
+      }
+      const entry = {
+        id: itemId,
+        spotify_id: spotifyId,
+        source: currentUrl || '',
+        // The tracklist `index` points into (Python numbers each one it
+        // shows): the queue can hold several lists by the time it starts.
+        list: t.list_id ?? null,
+        index: realIndex,
+        title: t.title,
+        artist: t.artist || t.artists || '',
+        album: t.album || '',
+        status: 'waiting',
+        progress: 0,
+        file_path: '',
+        file_size_mb: 0,
+      };
+      queue.push(entry);
+      sameListItems.set(spotifyId, entry);
+      sameListByPos.set(`${realIndex}\u0000${t.title}`, entry);
+    added = true;
+  });
+  renderQueue();
+  const emptyMsg = $('queue-empty');
+  if (emptyMsg) emptyMsg.style.display = queue.length > 0 ? 'none' : 'flex';
+
+  // Nothing was added and something was recognised: say so. Refusing in
+  // silence is what made a re-queued track look like a dead button.
+  if (!added && skipped.length) {
+    const one = skipped[0];
+    const done = skipped.every(q => q.status === 'done');
+    toastMgr.info(
+      skipped.length === 1
+        ? `${one.title} is already ${done ? 'downloaded' : 'in the queue'}.`
+        : `Those ${skipped.length} tracks are already ${done ? 'downloaded' : 'in the queue'}.`,
+    );
+  }
+  return added;
+}
+
+function updateQueueDuration() {
+  const durationEl = $('qd-duration');
+  if (!durationEl) return;
+  
+  if (!queueStartTime) {
+    durationEl.textContent = '0s';
+    return;
+  }
+  
+  // Calculate elapsed time in seconds
+  const seconds = Math.floor((Date.now() - queueStartTime) / 1000);
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  
+  durationEl.textContent = m > 0 ? `${m}m ${s}s` : `${seconds}s`;
+}
+
+function resetQueueDuration() {
+  queueStartTime = null;
+  if (queueDurationInterval) {
+    clearInterval(queueDurationInterval);
+    queueDurationInterval = null;
+  }
+  updateQueueDuration();
+}
+
+// Mirrors each queue item's status/progress onto its row in the (still
+// visible) track table — a queue-drawer-only view meant scrolling away to
+// check on a download in progress. Matched by data-spotifyId first (stable
+// across a re-sort, which reshuffles which #track-row-N id a track holds);
+// falls back to the original pre-sort index for tracks with neither an id
+// nor an external_url (the same fallback addToQueue() already accepts for
+// its own dedup lookup, so this isn't a new class of mismatch).
+function syncTrackRowsWithQueue() {
+  const rows = document.getElementById('track-rows');
+  if (!rows || !rows.children.length) return;
+  // The rows are indexed once per call instead of running a document query
+  // per queue item: with a few hundred tracks queued those N queries were
+  // the bulk of a render, and a render happens four times a second while a
+  // download is running.
+  const byId = new Map();
+  for (const row of rows.children) {
+    const sid = row.dataset && row.dataset.spotifyId;
+    if (sid) byId.set(sid, row);
+  }
+  queue.forEach(item => {
+    let row = (item.spotify_id && byId.get(item.spotify_id)) || null;
+    if (!row && item.index != null) {
+      row = document.getElementById(`track-row-${item.index}`);
+    }
+    if (!row) return;
+    row.classList.toggle('dl-active', item.status === 'active');
+    row.classList.toggle('done', item.status === 'done');
+    row.classList.toggle('failed', item.status === 'error');
+    row.classList.toggle('skipped', item.status === 'skipped');
+    const pct = item.status === 'active' ? item.progress : (item.status === 'done' ? 100 : 0);
+    // Writing the custom property unconditionally invalidates the row's
+    // style on every render even when the number has not moved.
+    if (row._rowProgress !== pct) {
+      row._rowProgress = pct;
+      row.style.setProperty('--row-progress', pct + '%');
+    }
+  });
+}
+
+// Rendering the queue used to mean `list.innerHTML = ''` followed by one
+// innerHTML parse per item, on every single state change. "Download All"
+// fired one full rebuild per track (startDownloadQueue marks each waiting
+// item active one at a time) and Python pushes download stats four times a
+// second on top of that, so a long tracklist locked the window solid.
+// Item nodes are now built once, reused, and only the fields that actually
+// changed are written; renders are coalesced into at most one per frame.
+const queueNodes = new Map();
+let queueRenderScheduled = false;
+// Rows drawn at once. Every row is a live node repainted on each progress
+// tick, and a queue of 2,389 tracks made the page unusable (#302): the rest
+// arrive QUEUE_RENDER_STEP at a time from "Show more". Downloads in progress
+// are always drawn first, so the rows that change are the ones on screen.
+const QUEUE_RENDER_STEP = 200;
+let queueRenderLimit = QUEUE_RENDER_STEP;
+
+function showMoreQueueItems() {
+  queueRenderLimit += QUEUE_RENDER_STEP;
+  renderQueue();
+}
+
+// Pure, for tests: the [item, index] pairs to draw, active ones first, and
+// how many matched in all.
+function queueVisibleSlice(matches, limit) {
+  const active = [];
+  const rest = [];
+  for (const pair of matches) (pair[0].status === 'active' ? active : rest).push(pair);
+  return { shown: active.concat(rest).slice(0, Math.max(0, limit)), total: matches.length };
+}
+
+function renderQueue() {
+  if (queueRenderScheduled) return;
+  queueRenderScheduled = true;
+  const run = () => {
+    if (!queueRenderScheduled) return;
+    queueRenderScheduled = false;
+    renderQueueNow();
+  };
+  // The frame callback is the fast path, but it never fires while the window
+  // is hidden or minimised — which would leave the queue frozen mid-download
+  // until it came back — so a timer races it and whichever arrives first
+  // renders.
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+  setTimeout(run, 120);
+}
+
+function queueItemNode(item) {
+  let el = queueNodes.get(item.id);
+  if (el) return el;
+  el = document.createElement('div');
+  el.className = 'queue-item';
+  el.innerHTML = `
+      <div class="qi-top">
+        <div class="qi-meta">
+          <div class="qi-title"></div>
+          <div class="qi-artist"></div>
+        </div>
+        <div class="qi-pill"></div>
+      </div>
+      <div class="qi-bottom"></div>
+      <div class="qi-bottom-meta"><span class="qi-bm-size"></span><span class="qi-bm-path"></span></div>
+    `;
+  el._parts = {
+    title:  el.querySelector('.qi-title'),
+    artist: el.querySelector('.qi-artist'),
+    pill:   el.querySelector('.qi-pill'),
+    bottom: el.querySelector('.qi-bottom'),
+    meta:   el.querySelector('.qi-bottom-meta'),
+    size:   el.querySelector('.qi-bm-size'),
+    path:   el.querySelector('.qi-bm-path'),
+  };
+  queueNodes.set(item.id, el);
+  return el;
+}
+
+function paintQueueItem(el, item, qi) {
+  const id = `qi-${qi}`;
+  if (el.id !== id) el.id = id;
+
+  const artistAlbum = item.album
+    ? `${item.artist || ''} • ${item.album}`
+    : (item.artist || '');
+  // Nothing below depends on anything outside this signature, so an item
+  // whose signature is unchanged needs no DOM write at all.
+  const sig = [item.status, item.progress, item.title, artistAlbum,
+               item.file_path, item.file_size_mb].join('\u0000');
+  if (el._sig === sig) return;
+  el._sig = sig;
+
+  const p = el._parts;
+  const statusLabel = { waiting:'Queued', active:'Downloading', done:'completed', error:'Failed', skipped:'Skipped' }[item.status] || 'Queued';
+  const statusText = item.status === 'active'
+    ? `Downloading… ${item.progress}%`
+    : item.status === 'done'
+    ? 'Completed'
+    : item.status === 'error'
+    ? 'Failed'
+    : item.status === 'skipped'
+    ? 'Skipped'
+    : 'Queued';
+
+  p.title.textContent  = item.title || '';
+  p.artist.textContent = artistAlbum;
+  p.pill.className = `qi-pill ${item.status}`;
+  p.pill.textContent = statusLabel;
+
+  if (item.status === 'done') {
+    const hasSize = item.file_size_mb > 0;
+    const hasPath = !!item.file_path;
+    p.size.textContent = hasSize ? `${item.file_size_mb.toFixed(2)} MB` : '';
+    p.size.style.display = hasSize ? '' : 'none';
+    p.path.textContent = hasPath ? item.file_path : '';
+    p.path.title = hasPath ? item.file_path : '';
+    p.path.style.display = hasPath ? '' : 'none';
+    p.meta.style.display = (hasSize || hasPath) ? '' : 'none';
+    p.bottom.style.display = 'none';
+  } else {
+    p.meta.style.display = 'none';
+    p.bottom.style.display = '';
+    if (item.status === 'active') {
+      // A segmented meter in whole steps (css/views/queue.css), then the words.
+      const lit = Math.round((Math.max(0, Math.min(100, Number(item.progress) || 0)) / 100) * 20);
+      const steps = Array.from({ length: 20 }, (_, i) => (i < lit ? '<i class="on"></i>' : '<i></i>')).join('');
+      // --qi-p: the same share as a smooth bar, for the music look.
+      p.bottom.innerHTML = `<span class="qi-meter" aria-hidden="true" style="--qi-p:${lit * 5}%">${steps}</span><span></span>`;
+      p.bottom.lastChild.textContent = statusText;
+    } else {
+      p.bottom.textContent = statusText;
+    }
+  }
+}
+
+// The ring beside Queue in the sidebar: how far the batch has got while
+// something downloads (finished, skipped and failed tracks count as done).
+function updateQueueRing() {
+  const ring = $('nav-queue-ring');
+  if (!ring) return;
+  const downloading = queue.some(q => q.status === 'active' || q.status === 'waiting');
+  ring.classList.toggle('hidden', !downloading);
+  if (!downloading) return;
+  const sum = queue.reduce((n, q) =>
+    n + (q.status === 'active' ? (q.progress || 0) : q.status === 'waiting' ? 0 : 100), 0);
+  const pct = Math.round(sum / queue.length);
+  ring.querySelector('.nav-ring-fill')?.setAttribute('stroke-dasharray', `${pct} 100`);
+  ring.setAttribute('aria-label', `Download progress ${pct}%`);
+}
+
+function renderQueueNow() {
+  updateQueueRing();
+  const list = $('queue-list');
+  if (!list) return;
+  let empty = $('queue-empty');
+  if (!empty) {
+    empty = document.createElement('div');
+    empty.id = 'queue-empty';
+    empty.className = 'queue-empty';
+    empty.innerHTML = `
+      <div class="q-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></div>
+      <div class="q-title">Nothing downloading</div>
+      <div class="q-hint">Press Download on a track, album or playlist — or Start on the queue above.</div>
+    `;
+  }
+
+  const queuedCount = queue.filter(q => q.status === 'waiting').length;
+  const completedCount = queue.filter(q => q.status === 'done').length;
+  const skippedCount = queue.filter(q => q.status === 'skipped').length;
+  const failedCount = queue.filter(q => q.status === 'error').length;
+
+  $('q-queued').textContent = queuedCount;
+  $('q-completed').textContent = completedCount;
+  $('q-skipped').textContent = skippedCount;
+  $('q-failed').textContent = failedCount;
+  updateMusicQueueSub();
+
+  // Which counter is currently acting as the filter, and whether the "Clear
+  // filter" escape hatch is needed at all.
+  const filterMap = { waiting: 'queued', done: 'completed', skipped: 'skipped', error: 'failed' };
+  document.querySelectorAll('.queue-summary .qs-item').forEach(el => {
+    const on = !!queueFilterStatus && el.classList.contains(filterMap[queueFilterStatus]);
+    el.classList.toggle('is-filtering', on);
+    el.setAttribute('aria-pressed', String(on));
+  });
+  $('queue-clear-filters')?.classList.toggle('hidden', !queueFilterStatus && !queueSearch);
+
+  const dock = $('queue-dock');
+  // Something in the live list: the empty staged-queue placeholder above it
+  // shrinks to one line so "Downloading now" sits near the top.
+  $('view-queue')?.classList.toggle('has-live', queue.length > 0);
+  if (queue.length === 0) {
+    queueStats = { downloaded:'0.00 MB', speed:'0.0 MB/s', eta:'' };
+    if (dock) dock.classList.remove('visible');
+    document.body.classList.remove('has-dock');
+    $('queue-drawer')?.classList.remove('open');
+
+    empty.style.display = 'flex';
+    if (list.firstChild !== empty) list.insertBefore(empty, list.firstChild);
+    while (list.children.length > 1) list.removeChild(list.lastChild);
+    queueNodes.clear();
+    $('q-count').textContent = '0 tracks'; $('q-done').textContent = '';
+    const downloaded = $('qd-downloaded');
+    const speed = $('qd-speed');
+    if (downloaded) downloaded.textContent = queueStats.downloaded;
+    if (speed) speed.textContent = 'Idle';
+    const bar = $('qd-bar-fill');
+    if (bar) bar.style.width = '0px';
+    dock?.classList.remove('done');
+    resetQueueDuration();
+    // Queue just went empty (cleared, or its last item removed) — nothing
+    // left for syncTrackRowsWithQueue() to match, so any row still carrying
+    // dl-active/done/failed/skipped from before would otherwise be stuck.
+    document.querySelectorAll('#track-rows .track-row').forEach(row => {
+      row.classList.remove('dl-active', 'done', 'failed', 'skipped');
+      row.style.removeProperty('--row-progress');
+    });
+    return;
+  }
+
+  empty.style.display = 'none';
+  if (dock) dock.classList.add('visible');
+  // Drives the bottom padding of #content (css/layout.css) under the bar.
+  document.body.classList.add('has-dock');
+
+  // Filtering happens here, not over the rendered nodes: the counts above
+  // must keep describing the whole queue (that is what makes them useful as
+  // filter buttons), and re-rendering is what this function does anyway.
+  // 'active' counts as queued for filtering — a download in flight is one
+  // you are waiting on, and having it vanish from "Queued" the moment it
+  // starts is not what anyone means by the word.
+  const q = (queueSearch || '').toLowerCase();
+  const visible = [];
+  queue.forEach((item, qi) => {
+    if (queueFilterStatus) {
+      const matchesStatus = queueFilterStatus === 'waiting'
+        ? (item.status === 'waiting' || item.status === 'active')
+        : item.status === queueFilterStatus;
+      if (!matchesStatus) return;
+    }
+    if (q && !`${item.title || ''} ${item.artist || ''} ${item.album || ''}`.toLowerCase().includes(q)) return;
+    visible.push([item, qi]);
+  });
+
+  // Reconcile in place: existing nodes are moved at most once and dropped
+  // only when they leave the list, so a filter keystroke or a progress tick
+  // no longer rebuilds every row from scratch.
+  let cursor = 0;
+  const place = (node) => {
+    if (list.children[cursor] !== node) list.insertBefore(node, list.children[cursor] || null);
+    cursor++;
+  };
+
+  if (!visible.length) {
+    let none = list.querySelector('.queue-no-match');
+    if (!none) {
+      none = document.createElement('div');
+      none.className = 'queue-no-match';
+    }
+    none.textContent = queueFilterStatus || q
+      ? 'Nothing in the queue matches this filter.'
+      : 'Queue is empty.';
+    place(none);
+  }
+
+  const { shown } = queueVisibleSlice(visible, queueRenderLimit);
+  shown.forEach(([item, qi]) => {
+    const el = queueItemNode(item);
+    paintQueueItem(el, item, qi);
+    place(el);
+  });
+  if (visible.length > shown.length) {
+    let more = list.querySelector('.queue-show-more');
+    if (!more) {
+      more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'queue-show-more act-btn secondary';
+      more.addEventListener('click', showMoreQueueItems);
+    }
+    const left = visible.length - shown.length;
+    more.textContent = `Show ${Math.min(left, QUEUE_RENDER_STEP)} more (${left} not shown)`;
+    place(more);
+  }
+
+  while (list.children.length > cursor) list.removeChild(list.lastChild);
+
+  // Drop the cached nodes of items that are no longer in the queue (removed
+  // or cleared), otherwise the map would grow for the life of the session.
+  if (queueNodes.size > queue.length) {
+    const live = new Set(queue.map(item => item.id));
+    for (const key of [...queueNodes.keys()]) if (!live.has(key)) queueNodes.delete(key);
+  }
+  
+  $('q-count').textContent = `${queue.length} track${queue.length !== 1 ? 's' : ''}`;
+  const done = queue.filter(q => q.status === 'done').length;
+  $('q-done').textContent = done > 0 ? `${done} done` : '';
+  
+  // Sync the new Stats Bar inside the drawer
+  const qsbDownloaded = $('qsb-downloaded');
+  const qsbSpeed = $('qsb-speed');
+  if (qsbDownloaded) qsbDownloaded.textContent = queueStats.downloaded;
+  if (qsbSpeed) qsbSpeed.textContent = queueStats.speed;
+  const qsbEta = $('qsb-eta');
+  if (qsbEta) qsbEta.textContent = queueStats.eta || '—';
+
+  // Sync the Dock indicators
+  const downloaded = $('qd-downloaded');
+  const speed = $('qd-speed');
+  if (downloaded) downloaded.textContent = queueStats.downloaded;
+  if (speed) {
+    // A live rate only exists while a provider is reporting one. Printing
+    // "0.00 MB/s" the rest of the time made a working download look stalled;
+    // what is actually known then is how far through the queue we are.
+    const rate = parseFloat(queueStats.speed);
+    const active = queue.some(q => q.status === 'active');
+    speed.textContent = rate > 0
+      ? queueStats.speed + (queueStats.eta ? ` · ${queueStats.eta} left` : '')
+      : active
+        ? `Downloading ${done + 1} of ${queue.length}…`
+        : `${done} of ${queue.length} done`;
+  }
+  const bar = $('qd-bar-fill');
+  // The dock's meter has 24 LED steps of 8px (css/layout.css): whole steps
+  // only, so a step is either lit or not.
+  if (bar) bar.style.width = `${queue.length ? Math.round((done / queue.length) * 24) * 8 : 0}px`;
+  dock?.classList.toggle('done', queue.length > 0 && done === queue.length);
+
+  updateQueueDuration();
+  syncTrackRowsWithQueue();
+}
+
+// The queue is a page now (Queue in the sidebar): the bottom bar and every
+// old "open the drawer" call land there.
+function toggleQueueDrawer() {
+  switchView('queue');
+  loadFailedTracks();
+}
+
+// ── Queue page: staged items ────────────────────────────────────────────────
+let stagedState = { items: [], counts: {}, running: false };
+let stagedKind = '';
+
+const KIND_META = {
+  track:    { label: 'Track',    icon: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>' },
+  album:    { label: 'Album',    icon: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/>' },
+  playlist: { label: 'Playlist', icon: '<path d="M21 15V6"/><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/>' },
+  artist:   { label: 'Artist',   icon: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>' },
+};
+const STATUS_META = {
+  pending: { label: 'Waiting',     cls: 'queued' },
+  running: { label: 'Downloading', cls: 'active' },
+  done:    { label: 'Done',        cls: 'done' },
+  failed:  { label: 'Failed',      cls: 'failed' },
+};
+
+// "~42s" / "~3m05s" — the same format as core/progress.format_eta and
+// Mornye's queue labels. Empty when there is no estimate.
+function formatEta(seconds) {
+  const s = Math.round(Number(seconds) || 0);
+  if (s <= 0) return '';
+  if (s < 60) return `~${s}s`;
+  return `~${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}s`;
+}
+
+function timeAgo(seconds) {
+  const t = Number(seconds) || 0;
+  if (!t) return '';
+  const diff = Math.max(0, Date.now() / 1000 - t);
+  if (diff < 60) return 'just now';
+  if (diff < 3600) return `${Math.floor(diff / 60)} min ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)} h ago`;
+  if (diff < 86400 * 7) return `${Math.floor(diff / 86400)} d ago`;
+  return new Date(t * 1000).toLocaleDateString();
+}
+
+function formatSize(bytes) {
+  const b = Number(bytes) || 0;
+  if (!b) return '';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let v = b, u = 0;
+  while (v >= 1024 && u < units.length - 1) { v /= 1024; u++; }
+  return `${v.toFixed(v >= 100 || u === 0 ? 0 : 1)} ${units[u]}`;
+}
+
+async function loadStaged() {
+  if (!window.pywebview?.api?.get_staged_queue) return;
+  try {
+    stagedState = await window.pywebview.api.get_staged_queue() || stagedState;
+  } catch (e) { /* keep what is shown */ }
+  renderStaged();
+}
+
+window.app_staged_queue_changed = function (state) {
+  if (state && Array.isArray(state.items)) stagedState = state;
+  renderStaged();
+};
+
+function setStagedKind(kind) {
+  stagedKind = kind || '';
+  document.querySelectorAll('#view-queue .seg-tab').forEach(tab => {
+    const on = tab.dataset.kind === stagedKind;
+    tab.classList.toggle('active', on);
+    tab.setAttribute('aria-selected', String(on));
+  });
+  renderStaged();
+}
+
+function visibleStaged() {
+  const q = ($('sq-search')?.value || '').trim().toLowerCase();
+  const status = $('sq-status')?.value || '';
+  return (stagedState.items || []).filter(item =>
+    (!stagedKind || item.kind === stagedKind)
+    && (!status || item.status === status)
+    && (!q || `${item.title} ${item.subtitle}`.toLowerCase().includes(q)));
+}
+
+function renderStaged() {
+  const items = stagedState.items || [];
+  const counts = { '': items.length, ...(stagedState.counts || {}) };
+  for (const kind of ['', 'track', 'album', 'playlist', 'artist']) {
+    const el = $(`sq-count-${kind || 'all'}`);
+    if (el) el.textContent = counts[kind] || 0;
+  }
+  const pending = items.filter(i => i.status === 'pending').length;
+  const badge = $('nav-queue-badge');
+  if (badge) { badge.textContent = pending; badge.classList.toggle('hidden', !pending); }
+  const startAll = $('sq-start-all');
+  if (startAll) startAll.disabled = !pending;
+  updateMusicQueueSub();
+
+  const list = $('sq-list');
+  if (!list) return;
+  const shown = visibleStaged();
+  list.classList.toggle('is-empty', !items.length);
+  if (!shown.length) {
+    list.innerHTML = items.length
+      ? emptyState('disc', 'Nothing matches', 'Try another type, status or search.')
+      : emptyState('disc', 'The queue is empty',
+          'Use Add to queue on a track, album, playlist or discography, then press Start.');
+    return;
+  }
+  list.innerHTML = shown.map(item => {
+    const kind = KIND_META[item.kind] || KIND_META.album;
+    const st = STATUS_META[item.status] || STATUS_META.pending;
+    const cover = item.cover
+      ? `<img src="${escHtml(item.cover)}" alt="" loading="lazy">`
+      : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${kind.icon}</svg>`;
+    const meta = [kind.label, `${item.track_count} track${item.track_count === 1 ? '' : 's'}`, `added ${timeAgo(item.added_at)}`]
+      .filter(Boolean).join(' · ');
+    const actions = [
+      item.status === 'pending' ? `<button type="button" class="row-btn accent" title="Start" data-onclick="startStagedOne('${item.id}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg></button>` : '',
+      (item.status === 'failed' || item.status === 'done') ? `<button type="button" class="row-btn" title="Queue again" data-onclick="retryStaged('${item.id}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>` : '',
+      item.status !== 'running' ? `<button type="button" class="row-btn" title="Remove" data-onclick="removeStaged('${item.id}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>` : '',
+    ].join('');
+    return `<div class="page-row status-${item.status}">
+      <div class="pr-cover">${cover}</div>
+      <div class="pr-main">
+        <div class="pr-title">${escHtml(item.title)}</div>
+        <div class="pr-sub">${escHtml(item.subtitle || (item.preview || []).join(', '))}</div>
+        <div class="pr-meta">${escHtml(meta)}${item.error ? ` · <span class="pr-error">${escHtml(item.error)}</span>` : ''}</div>
+      </div>
+      <span class="status-pill ${st.cls}">${item.status === 'running' ? '<i class="pill-spinner"></i>' : ''}${st.label}</span>
+      <div class="pr-actions">${actions}</div>
+    </div>`;
+  }).join('');
+}
+
+// N2: the album/track card's "CLI" action (copyCliCommand below).
+const CLI_BUTTON_HTML = `
+    <button class="act-btn secondary" type="button" id="copy-cli-btn" data-onclick="copyCliCommand()" data-tip="Copy as CLI command" aria-label="Copy as CLI command">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+      CLI
+    </button>`;
+
+// ── Copy as CLI command (N2) ────────────────────────────────────────────────
+// The TUI has a Command panel; here the album card copies the same thing:
+// the `mornye …` line that downloads this link with the current settings
+// (core/cli_preview.py gui_command, the same rendering the TUI uses).
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // No async clipboard (an insecure origin, an old web view): the
+    // selection route, which every engine still supports.
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none;';
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    area.remove();
+    return ok;
+  }
+}
+
+async function copyCliCommand() {
+  const api = window.pywebview?.api;
+  const url = String(currentUrl || '').trim();
+  if (!/^(https?:|spotify:)/i.test(url)) {
+    toastMgr.error('Open a link first: a search has no command line.', { title: 'Nothing to copy' });
+    return;
+  }
+  if (typeof api?.get_cli_command !== 'function') {
+    toastMgr.error('This build cannot build the command.', { title: 'Copy as CLI command' });
+    return;
+  }
+  const res = await apiSafe(api.get_cli_command(url, buildConfig()));
+  if (!res || res.status !== 'ok') {
+    toastMgr.error(res?.error || 'Could not build the command.', { title: 'Copy as CLI command' });
+    return;
+  }
+  if (await copyText(res.command)) {
+    toastMgr.success('Paste it in a terminal to run the same download.', { title: 'Command copied', duration: 3000 });
+  } else {
+    logMessage(res.command, 'info');
+    toastMgr.info('The clipboard is not available; the command is in Logs.', { title: 'Copy as CLI command' });
+  }
+}
+
+async function addToStagedQueue() {
+  if (!window.pywebview?.api?.add_to_staged_queue) return;
+  const checked = [...document.querySelectorAll('.track-cb:checked')].map(cb => parseInt(cb.value));
+  const indices = checked.length ? checked : currentTracks.map((_, i) => i);
+  if (!indices.length) { setStatus('No tracks loaded.'); return; }
+  const coverImg = document.querySelector('#album-cover img');
+  const bg = $('album-cover')?.style.backgroundImage || '';
+  const info = {
+    kind: detectUrlType(currentUrl) || (indices.length === 1 ? 'track' : 'album'),
+    title: ($('album-title')?.textContent || '').trim(),
+    subtitle: ($('album-artist')?.textContent || '').trim().replace(/^—$/, ''),
+    cover: coverImg?.src || (bg.match(/url\(["']?(.*?)["']?\)/) || [])[1] || '',
+    source_url: currentUrl || '',
+  };
+  try {
+    const res = await window.pywebview.api.add_to_staged_queue(indices, info);
+    if (res?.ok) {
+      showToast(`Added "${res.item.title}" to the queue (${res.item.track_count} track${res.item.track_count === 1 ? '' : 's'}).`);
+      // Into the Logs panel only: the toast above already says it, and an
+      // 'ok' line would raise a second one with the same news.
+      logMessage(`Queued for later: ${res.item.title}`);
+    } else {
+      showToast(res?.error || 'Could not add to the queue.', 'error');
+    }
+  } catch (e) {
+    showToast('Could not add to the queue: ' + e, 'error');
+  }
+}
+
+async function startStaged(onlyShown) {
+  if (!window.pywebview?.api?.start_staged_items) return;
+  const ids = onlyShown ? visibleStaged().filter(i => i.status === 'pending').map(i => i.id) : [];
+  if (onlyShown && !ids.length) { showToast('Nothing waiting among the items shown.', 'info'); return; }
+  const config = await chooseProviderForBatch(buildConfig());
+  if (!config) return;
+  const res = await apiSafe(window.pywebview.api.start_staged_items(ids, config));
+  if (res?.ok) showToast(`Starting ${res.started} item${res.started === 1 ? '' : 's'}.`);
+  else showToast(res?.error || 'Nothing to start.', 'info');
+  loadStaged();
+}
+
+async function stopAllDownloads() {
+  const stop = window.pywebview?.api?.stop_all_downloads;
+  if (typeof stop !== 'function') {
+    showToast('Stop all is unavailable in this client.', 'error');
+    return;
+  }
+  try {
+    const result = await stop();
+    if (!result?.ok) throw new Error(result?.error || 'The stop request failed.');
+    showToast(
+      `Stopping ${result.stopped} active download(s); cancelled ${result.cancelled_pending} queued download(s).`,
+      'info',
+    );
+    logMessage('Stop-all requested.', 'warning');
+  } catch (error) {
+    showToast(`Could not stop downloads: ${error}`, 'error');
+  }
+}
+
+async function finishCurrentDownloads() {
+  const finish = window.pywebview?.api?.finish_current_downloads;
+  if (typeof finish !== 'function') {
+    showToast('Finish current is unavailable in this client.', 'error');
+    return;
+  }
+  try {
+    const result = await finish();
+    if (!result?.ok) throw new Error(result?.error || 'The request failed.');
+    showToast(
+      result.finishing
+        ? `Finishing the tracks in progress, then stopping. Cancelled ${result.cancelled_pending} queued download(s).`
+        : `Nothing is downloading. Cancelled ${result.cancelled_pending} queued download(s).`,
+      'info',
+    );
+    logMessage('Finish-current requested: no further tracks will start.', 'warning');
+  } catch (error) {
+    showToast(`Could not finish downloads: ${error}`, 'error');
+  }
+}
+
+async function startStagedOne(id) {
+  const config = await chooseProviderForBatch(buildConfig());
+  if (!config) return;
+  const res = await apiSafe(window.pywebview?.api?.start_staged_items?.([id], config));
+  if (res && !res.ok) showToast(res.error || 'Could not start it.', 'error');
+  loadStaged();
+}
+
+async function removeStaged(id) {
+  await window.pywebview?.api?.remove_staged_items?.([id]);
+  loadStaged();
+}
+
+async function retryStaged(id) {
+  await window.pywebview?.api?.retry_staged_items?.([id]);
+  loadStaged();
+}
+
+async function clearStaged(scope) {
+  if (scope === 'all' && !(await askConfirm('Remove everything waiting in the queue? Downloads in progress keep going.', { title: 'Clear the queue', ok: 'Remove all', danger: true }))) return;
+  await window.pywebview?.api?.clear_staged_queue?.(scope);
+  loadStaged();
+}
+
+// ── History page ────────────────────────────────────────────────────────────
+let historyTab = 'downloads';
+let historySearchTimer = null;
+
+function setHistoryTab(tab) {
+  historyTab = tab;
+  document.querySelectorAll('#view-history .seg-tab').forEach(btn => {
+    const on = btn.dataset.tab === tab;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', String(on));
+  });
+  const search = $('hist-search');
+  if (search) search.placeholder = tab === 'downloads' ? 'Search downloads…' : 'Search fetched links…';
+  $('hist-sort-wrap')?.classList.toggle('hidden', tab !== 'downloads');
+  loadHistory();
+}
+
+function onHistorySearch() {
+  clearTimeout(historySearchTimer);
+  historySearchTimer = setTimeout(loadHistory, 180);
+}
+
+async function loadHistory() {
+  const list = $('hist-list');
+  if (!list || !window.pywebview?.api) return;
+  const q = ($('hist-search')?.value || '').trim();
+  try {
+    if (historyTab === 'downloads') {
+      const res = await window.pywebview.api.get_download_history(q, $('hist-sort')?.value || 'newest', 500);
+      renderDownloadHistory(res?.items || [], res?.totals || {}, q);
+    } else {
+      const hist = await window.pywebview.api.get_history() || [];
+      const ql = q.toLowerCase();
+      renderFetchHistory(hist.filter(h => !ql || `${h.label || ''} ${h.artist || ''} ${h.url || ''}`.toLowerCase().includes(ql)), q);
+    }
+  } catch (e) {
+    list.innerHTML = errorStateHTML(describeError(String(e), 'History'), 'loadHistory()');
+  }
+}
+
+function renderDownloadHistory(items, totals, q) {
+  const list = $('hist-list');
+  const tot = $('hist-totals');
+  if (tot) tot.textContent = totals.tracks ? `${totals.tracks} tracks · ${formatSize(totals.bytes)}` : '';
+  if (!items.length) {
+    list.innerHTML = q
+      ? emptyState('disc', 'No downloads match', 'Try a different title, artist or album.')
+      : emptyState('disc', 'No download history yet', 'Tracks you download show up here.');
+    return;
+  }
+  // The music look groups the rows by day (Today, Yesterday…) when they are
+  // in date order, and reads them as columns: the .m-only cells below.
+  const byDate = ['newest', 'oldest'].includes($('hist-sort')?.value || 'newest');
+  let lastGroup = '';
+  list.innerHTML = items.map(r => {
+    const meta = [r.provider, r.format ? r.format.toUpperCase() : '', formatSize(r.bytes), timeAgo(r.downloaded_at)]
+      .filter(Boolean).join(' · ');
+    const day = historyDay(r.downloaded_at);
+    const head = byDate && day.group !== lastGroup ? `<div class="m-only m-group-label">${escHtml(day.group)}</div>` : '';
+    lastGroup = day.group;
+    return `${head}<div class="page-row${r.success ? '' : ' status-failed'}">
+      <div class="pr-cover" data-thumb="${escHtml(r.success ? r.file_path || '' : '')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${KIND_META.track.icon}</svg></div>
+      <div class="pr-main">
+        <div class="pr-title">${escHtml(r.title || 'Untitled')}</div>
+        <div class="pr-sub">${escHtml([r.artist, r.album].filter(Boolean).join(' · '))}</div>
+        <div class="pr-meta" title="${escHtml(r.file_path || '')}">${escHtml(meta)}</div>
+        <div class="m-only m-h-artist">${escHtml(r.artist || '')}</div>
+      </div>
+      <span class="m-only m-h-album">${escHtml(r.album || '')}</span>
+      <span class="m-only m-h-q">${r.format ? `<span class="m-q">${escHtml(r.format.toUpperCase())}</span>` : ''}</span>
+      <span class="m-only m-h-size${r.success ? '' : ' failed'}">${r.success ? escHtml(formatSize(r.bytes)) : 'Failed'}</span>
+      <span class="m-only m-h-when" title="${escHtml(new Date((r.downloaded_at || 0) * 1000).toLocaleString())}">${escHtml(day.when)}</span>
+      ${r.success ? '' : '<span class="status-pill failed">Failed</span>'}
+      <div class="pr-actions">
+        <button type="button" class="row-btn" title="Remove from history" data-onclick="removeDownloadHistory(${Number(r.id)})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+      </div>
+    </div>`;
+  }).join('');
+  fillHistoryCovers(list);
+}
+
+// The day a download belongs to, for the music look's History: its group
+// (Today, Yesterday, This Week, then the month) and the time shown in the
+// row (the clock today and yesterday, the weekday this week, else the date).
+function historyDay(seconds) {
+  const d = new Date((Number(seconds) || 0) * 1000);
+  const start = new Date(); start.setHours(0, 0, 0, 0);
+  const days = Math.floor((start - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  const clock = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (days <= 0) return { group: 'Today', when: clock };
+  if (days === 1) return { group: 'Yesterday', when: clock };
+  if (days < 7) return { group: 'Earlier This Week', when: d.toLocaleDateString([], { weekday: 'short' }) };
+  return {
+    group: d.toLocaleDateString([], { month: 'long', year: 'numeric' }),
+    when: d.toLocaleDateString([], { day: 'numeric', month: 'short' }),
+  };
+}
+
+// The music look's History shows each file's own cover, read from the file
+// (get_track_thumbs, as the Library does); the console look keeps its icon.
+// Only the first rows ask, the ones that are on screen.
+async function fillHistoryCovers(list) {
+  const api = window.pywebview?.api;
+  if (!isMusicStyle() || typeof api?.get_track_thumbs !== 'function') return;
+  const cells = [...list.querySelectorAll('.pr-cover[data-thumb]')].filter((c) => c.dataset.thumb).slice(0, 120);
+  if (!cells.length) return;
+  let thumbs = {};
+  try { thumbs = (await api.get_track_thumbs([...new Set(cells.map((c) => c.dataset.thumb))], 96)) || {}; } catch (e) { return; }
+  for (const cell of cells) {
+    const src = thumbs[cell.dataset.thumb];
+    if (src && cell.isConnected) cell.innerHTML = `<img src="${escHtml(src)}" alt="" loading="lazy">`;
+  }
+}
+
+function renderFetchHistory(items, q) {
+  const list = $('hist-list');
+  const tot = $('hist-totals');
+  if (tot) tot.textContent = items.length ? `${items.length} link${items.length === 1 ? '' : 's'}` : '';
+  if (!items.length) {
+    list.innerHTML = q
+      ? emptyState('disc', 'No fetched links match', 'Try a different name.')
+      : emptyState('disc', 'Nothing fetched yet', 'Links you open on Home show up here.');
+    return;
+  }
+  list.innerHTML = items.map((h, idx) => {
+    const kind = h.url_type || detectUrlType(h.url || '');
+    const km = KIND_META[kind] || KIND_META.album;
+    const cover = h.cover
+      ? `<img src="${escHtml(h.cover)}" alt="" loading="lazy">`
+      : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${km.icon}</svg>`;
+    const meta = [km.label, h.track_count ? `${h.track_count} tracks` : '', timeAgo(h.at)].filter(Boolean).join(' · ');
+    return `<div class="page-row clickable" role="button" tabindex="0" data-activate data-idx="${idx}" title="Open this link again">
+      <div class="pr-cover">${cover}</div>
+      <div class="pr-main">
+        <div class="pr-title">${escHtml(h.label || h.url || '—')}</div>
+        <div class="pr-sub">${escHtml(h.artist || '')}</div>
+        <div class="pr-meta">${escHtml(meta)}</div>
+      </div>
+      <div class="pr-actions">
+        <button type="button" class="row-btn" title="Remove from history" data-remove="${idx}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+      </div>
+    </div>`;
+  }).join('');
+  list.querySelectorAll('.page-row.clickable').forEach(row => {
+    const h = items[Number(row.dataset.idx)];
+    row.addEventListener('click', (ev) => {
+      if (ev.target.closest('[data-remove]')) {
+        ev.stopPropagation();
+        window.pywebview?.api?.remove_history_item?.(h.url);
+        setTimeout(() => { loadHistory(); window.pywebview?.api?.get_history?.().then(renderRecent); }, 150);
+        return;
+      }
+      switchView('home');
+      $('urlInput').value = normalizeHistoryUrl(h.url || '');
+      onFetch();
+    });
+  });
+}
+
+async function removeDownloadHistory(id) {
+  await window.pywebview?.api?.remove_download_history?.([id]);
+  loadHistory();
+}
+
+async function clearHistory() {
+  const what = historyTab === 'downloads' ? 'the download history (your files stay where they are)' : 'the list of fetched links';
+  if (!(await askConfirm(`Clear ${what}?`, { title: 'Clear history', ok: 'Clear', danger: true }))) return;
+  if (historyTab === 'downloads') await window.pywebview?.api?.clear_download_history?.();
+  else {
+    await window.pywebview?.api?.clear_fetch_history?.();
+    window.pywebview?.api?.get_history?.().then(renderRecent);
+  }
+  loadHistory();
+}
+
+// ── Tracks still missing ─────────────────────────────────────────────────
+// The backend's list (core/failed_tracks.py): every track that failed and has
+// not downloaded since, across runs and restarts. Unlike `queue`, it is not
+// this page's memory, so it is re-read rather than kept in step by hand.
+let failedTracks = [];
+
+async function loadFailedTracks() {
+  if (!window.pywebview?.api?.get_failed_tracks) return;
+  try {
+    const doc = await window.pywebview.api.get_failed_tracks();
+    failedTracks = Array.isArray(doc?.tracks) ? doc.tracks : [];
+  } catch (e) {
+    console.warn('[failed-tracks] could not load the list:', e);
+    return;
+  }
+  renderFailedTracks();
+}
+
+function renderFailedTracks() {
+  const panel = $('failed-panel');
+  if (!panel) return;
+  panel.classList.toggle('hidden', failedTracks.length === 0);
+  const count = $('fp-count');
+  if (count) count.textContent = String(failedTracks.length);
+  const title = $('fp-title');
+  if (title && title.lastChild) {
+    title.lastChild.textContent = failedTracks.length === 1
+      ? ' track still missing'
+      : ' tracks still missing';
+  }
+  const list = $('fp-list');
+  if (!list) return;
+  list.innerHTML = failedTracks.map((t) => {
+    const name = [t.title, t.artists].filter(Boolean).join(' — ') || t.key;
+    const tries = t.attempts > 1 ? `${t.attempts} tries` : '1 try';
+    const error = t.error || 'No error message';
+    return `
+      <li class="fp-item">
+        <div class="fp-main">
+          <div class="fp-name" title="${regEscapeHtml(name)}">${regEscapeHtml(name)}</div>
+          <div class="fp-error" title="${regEscapeHtml(error)}">${regEscapeHtml(error)}</div>
+        </div>
+        <span class="fp-attempts">${tries}</span>
+        <button type="button" class="act-btn secondary" data-key="${regEscapeHtml(t.key)}"
+          data-onclick="retryFailedTracks([this.dataset.key])">Retry</button>
+      </li>`;
+  }).join('');
+}
+
+function toggleFailedList() {
+  const list = $('fp-list');
+  if (!list) return;
+  const open = !list.classList.toggle('hidden');
+  const btn = $('fp-toggle');
+  if (btn) {
+    btn.textContent = open ? 'Hide' : 'Show';
+    btn.setAttribute('aria-expanded', String(open));
+  }
+}
+
+async function retryFailedTracks(keys = null) {
+  if (!window.pywebview?.api?.retry_failed_tracks) return;
+  try {
+    const config = await chooseProviderForBatch(buildConfig());
+    if (!config) return;
+    const res = await window.pywebview.api.retry_failed_tracks(config, keys);
+    if (!res?.queued) {
+      showToast(res?.already_queued
+        ? 'These tracks are already being retried.'
+        : 'Nothing left to retry.', 'info');
+    }
+  } catch (e) {
+    logMessage('Could not retry the missing tracks: ' + e, 'error');
+  }
+}
+
+async function clearFailedTracks() {
+  if (!window.pywebview?.api?.clear_failed_tracks) return;
+  try {
+    await window.pywebview.api.clear_failed_tracks(null);
+  } catch (e) {
+    logMessage('Could not clear the missing-tracks list: ' + e, 'error');
+    return;
+  }
+  loadFailedTracks();
+}
+
+// The four counters double as filters: the number and the way to see what it
+// counts are the same control, which is one fewer thing on screen than a
+// count plus a separate status dropdown. Clicking the active one clears it.
+function filterQueue(status) {
+  queueFilterStatus = (queueFilterStatus === status) ? null : status;
+  queueRenderLimit = QUEUE_RENDER_STEP;
+  renderQueue();
+}
+
+function onQueueSearch(value) {
+  queueSearch = value || '';
+  queueRenderLimit = QUEUE_RENDER_STEP;
+  renderQueue();
+}
+
+function clearQueueFilters() {
+  queueFilterStatus = null;
+  queueSearch = '';
+  const input = $('queue-search');
+  if (input) input.value = '';
+  renderQueue();
+}
+
+function updateQueueItem(qi, status, progress) {
+  if (qi < 0 || qi >= queue.length) return;
+  queue[qi].status = status; queue[qi].progress = progress;
+  renderQueue();
+}
+
+function clearQueue() {
+  queue = []; isDownloading = false; downloadToastMuted = false;
+  queueStats = { downloaded:'0.00 MB', speed:'0.0 MB/s', eta:'' };
+  resetQueueDuration();
+  renderQueue();
+  setStatus('Queue cleared.');
+}
+
+function exportFailures() {
+  const failures = queue.filter(q => q.status === 'error');
+  
+  if (!failures.length) {
+    showToast('No failed tracks to export.');
+    logMessage('Export aborted: No failed tracks found.', 'info');
+    return;
+  }
+  
+  // Construct the text content for the file
+  let text = 'Mornye Failed Downloads Export\n';
+  text += 'Date: ' + new Date().toLocaleString() + '\n';
+  text += 'Total Failures: ' + failures.length + '\n';
+  text += '-'.repeat(40) + '\n\n';
+  
+  failures.forEach(f => {
+    text += `Title:  ${f.title || 'Unknown'}\n`;
+    text += `Artist: ${f.artist || 'Unknown'}\n`;
+    text += `ID/URL: ${f.spotify_id || f.id || 'Unknown'}\n`;
+    text += '-'.repeat(40) + '\n';
+  });
+  
+  // Create and trigger the download blob
+  const blob = new Blob([text], { type: 'text/plain' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  
+  a.href = url;
+  a.download = `mornye_failures_${Date.now()}.txt`;
+  document.body.appendChild(a);
+  a.click();
+  
+  // Cleanup
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  
+  showToast(`${failures.length} failures exported.`);
+  logMessage(`Exported ${failures.length} failed tracks to text file.`, 'ok');
+}
+
+// ── Download functions (actually work!) ───────────────────────────────────────
+function downloadSingle(i) {
+  addToQueue([i]);
+  startDownloadQueue();
+}
+
+function downloadAll() {
+  const all = currentTracks.map((_, i) => i);
+  console.log('[downloadAll] Total tracks:', all.length);
+  if (!all.length) { setStatus('No tracks loaded.'); return; }
+  addToQueue(all, { requeueFinished: detectUrlType(currentUrl) === 'playlist' });
+  console.log('[downloadAll] Queue length after addToQueue:', queue.length);
+  startDownloadQueue();
+  $('queue-drawer').classList.add('open');
+}
+
+function downloadSelected() {
+  const sel = [...document.querySelectorAll('.track-cb:checked')].map(cb => parseInt(cb.value));
+  console.log('[downloadSelected] Selected tracks:', sel.length);
+  if (!sel.length) { setStatus('No tracks selected.'); return; }
+  addToQueue(sel);
+  console.log('[downloadSelected] Queue length after addToQueue:', queue.length);
+  startDownloadQueue();
+  $('queue-drawer').classList.add('open');
+}
+
+let providerPickerResolve = null;
+
+function chooseProviderForBatch(config) {
+  const activeServices = (config.services || []).filter(Boolean);
+  if (!config.ask_provider_before_download) return Promise.resolve(config);
+  if (providerPickerResolve) return Promise.resolve(null);
+  if (!activeServices.length) {
+    toastMgr.error('Enable at least one download source in Settings.');
+    return Promise.resolve(null);
+  }
+  const modal = $('provider-picker-modal');
+  const select = $('provider-picker-service');
+  const fallback = $('provider-picker-fallback');
+  const qualitySelect = $('provider-picker-quality');
+  if (!modal || !select || !fallback || !qualitySelect) {
+    toastMgr.error('The download source picker is unavailable.');
+    return Promise.resolve(null);
+  }
+  const rows = [...$('services-list').querySelectorAll('.service-sort-item')];
+  select.innerHTML = activeServices.map(service => {
+    const row = rows.find(item => item.dataset.value === service);
+    const label = row?.querySelector('.svc-name')?.textContent || service;
+    return `<option value="${escHtml(service)}">${escHtml(label)}</option>`;
+  }).join('');
+  const preferred = config.preferred_service || activeServices[0];
+  select.value = activeServices.includes(preferred) ? preferred : activeServices[0];
+  select.onchange = () => updateProviderPickerQuality(select.value);
+  updateProviderPickerQuality(select.value, config);
+  fallback.checked = config.fallback_services !== false;
+  modal.classList.remove('hidden');
+  select.focus();
+  return new Promise(resolve => { providerPickerResolve = resolve; });
+}
+
+function updateProviderPickerQuality(service, config = buildConfig()) {
+  const select = $('provider-picker-quality');
+  if (!select) return;
+
+  const provider = installedServiceRows.find(row => row.id === service);
+  const options = provider?.quality_options || [];
+  const savedChoice = config.extension_quality?.[service] || '';
+
+  if (options.length) {
+    select.innerHTML = [
+      '<option value="">Use global quality</option>',
+      ...options.map(option =>
+        `<option value="${escHtml(option.id)}" title="${escHtml(option.description || '')}">${escHtml(option.label || option.id)}</option>`
+      ),
+    ].join('');
+    select.value = options.some(option => option.id === savedChoice) ? savedChoice : '';
+    select.disabled = false;
+    return;
+  }
+
+  const globalQuality = $('config-quality');
+  select.innerHTML = [...(globalQuality?.options || [])].map(option =>
+    `<option value="${escHtml(option.value)}">${escHtml(option.textContent)}</option>`
+  ).join('');
+  select.value = config.quality || globalQuality?.value || '';
+  select.disabled = !select.options.length;
+}
+
+function finishProviderPicker(confirmed) {
+  const modal = $('provider-picker-modal');
+  const resolve = providerPickerResolve;
+  providerPickerResolve = null;
+  modal?.classList.add('hidden');
+  if (!resolve) return;
+  if (!confirmed) {
+    resolve(null);
+    return;
+  }
+  const config = buildConfig();
+  const selected = $('provider-picker-service')?.value;
+  const fallback = $('provider-picker-fallback')?.checked === true;
+  const ordered = getChecked('services-list');
+  if (!selected || !ordered.includes(selected)) {
+    toastMgr.error('Choose an enabled download source.');
+    resolve(null);
+    return;
+  }
+  config.preferred_service = selected;
+  config.fallback_services = fallback;
+  config.services = fallback
+    ? [selected, ...ordered.filter(service => service !== selected)]
+    : [selected];
+  const provider = installedServiceRows.find(row => row.id === selected);
+  const pickedQuality = $('provider-picker-quality')?.value || '';
+  if ((provider?.quality_options || []).length) {
+    config.extension_quality = { ...(config.extension_quality || {}) };
+    if (pickedQuality) config.extension_quality[selected] = pickedQuality;
+    else delete config.extension_quality[selected];
+  } else if (pickedQuality) {
+    config.quality = pickedQuality;
+  }
+  resolve(config);
+}
+
+function closeProviderPicker() {
+  finishProviderPicker(false);
+}
+
+function confirmProviderPicker() {
+  finishProviderPicker(true);
+}
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !$('provider-picker-modal')?.classList.contains('hidden')) {
+    closeProviderPicker();
+  }
+});
+
+// Execute downloads immediately without waiting for previous batches
+async function startDownloadQueue() {
+  
+  // One tracklist per batch: its positions only mean something against the
+  // list they came from (issue #277). The oldest waiting item's list goes
+  // now; the others stay waiting and start when this batch ends (see
+  // app_download_finished), which also keeps the batches in order.
+  const pending = queue.filter(q => q.status === 'waiting');
+  const list = pending.length ? (pending[0].list ?? null) : null;
+  const waiting = pending.filter(q => (q.list ?? null) === list);
+  console.log('[startDownloadQueue] Waiting items:', waiting.length);
+  
+  if (!waiting.length) {
+    console.warn('[startDownloadQueue] No waiting items, returning');
+    return false;
+  }
+
+  let config = await chooseProviderForBatch(buildConfig());
+  if (!config) return false;
+
+  console.log('[startDownloadQueue] Proceeding with download for:', waiting.length, 'items');
+
+
+
+  // Force downloading state but do NOT block concurrent executions
+  isDownloading = true;
+
+  // Start duration timer if it's the first active batch
+  if (!queueStartTime) {
+    queueStartTime = Date.now();
+    updateQueueDuration();
+    queueDurationInterval = setInterval(updateQueueDuration, 1000);
+  }
+
+  // Mark this batch's items as active
+  const inBatch = new Set(waiting.map(w => w.id));
+  for (let qi = 0; qi < queue.length; qi++) {
+    if (queue[qi].status === 'waiting' && inBatch.has(queue[qi].id)) updateQueueItem(qi, 'active', 0);
+  }
+  
+  setStatus(`Downloading track(s)…`, true);
+
+  const indices = waiting.map(w => w.index);
+  // The ids, not the indices, are what identifies these rows later: `index`
+  // is a position in the fetched tracklist, and a second fetch puts a
+  // different track at index 0 — the same trap the dedup above sidesteps.
+  const batchIds = new Set(waiting.map(w => w.id));
+  console.log('[startDownloadQueue] pywebview available:', !!window.pywebview?.api);
+
+  if (window.pywebview?.api) {
+    // Recorded only on the path that actually produces an
+    // app_download_finished callback, or the demo fallback below would leave
+    // a batch queued up for the next real one to consume.
+    dispatchedBatches.push(batchIds);
+    try {
+      // Send the tracks directly to the Python backend
+      const op = window.pywebview.api.download_tracks(indices, config, list);
+      console.log('[startDownloadQueue] download_tracks returned:', op);
+      if (op && typeof op.catch === 'function') {
+        op.catch(e => {
+          console.error('[startDownloadQueue] Download error:', e);
+          dispatchedBatches = dispatchedBatches.filter(b => b !== batchIds);
+          queue.forEach((item, qi) => {
+            if (batchIds.has(item.id) && item.status === 'active') updateQueueItem(qi, 'error', 0);
+          });
+          logMessage('Download error: ' + e, 'error');
+          setStatus('Error during download.');
+        });
+      }
+    } catch(e) {
+      console.error('[startDownloadQueue] Exception:', e);
+      logMessage('Download error: ' + e, 'error');
+    }
+  } else {
+    console.warn('[startDownloadQueue] pywebview not available, using demo fallback');
+    // Demo fallback for immediate download execution
+    for (let idx of indices) {
+      const qi = queue.findIndex(q => q.index === idx);
+      if (qi < 0 || queue[qi].status !== 'active') continue;
+      
+      const demoProgress = async () => {
+        for (let p = 20; p <= 100; p += 20) {
+          updateQueueItem(qi, 'active', p);
+          await new Promise(r => setTimeout(r, 150));
+        }
+        updateQueueItem(qi, 'done', 100);
+      };
+      demoProgress();
+    }
+  }
+}
+
+// ── UI State Helpers ────────────────────────────────────────────────────────
+// Global flag to prevent spam clicks
+let isFetchingData = false;
+let toastTimeout;
+
+let currentFetchToastId = null;
+
+function setFetchingState(state, customMsg = null) {
+  // Backward compatibility
+  if (state === true) state = 'start';
+  if (state === false) state = 'hide';
+
+  const rw = $('recent-wrap');
+  const fetchBtn = $('fetchBtn');
+  const urlInput = $('urlInput');
+
+  // Update global lock state
+  isFetchingData = (state === 'start');
+
+  // Lock/Unlock UI components
+  if (rw) {
+    if (isFetchingData) rw.classList.add('fetching-disabled');
+    else rw.classList.remove('fetching-disabled');
+  }
+  if (fetchBtn) fetchBtn.disabled = isFetchingData;
+  const isSearchMode = $('searchMode')?.value === 'search';
+  if (urlInput) urlInput.disabled = isFetchingData && !isSearchMode;
+
+  if (state === 'start') {
+    const title = customMsg || 'fetching metadata...';
+    // If a toast is already open, close it before opening another
+    if (currentFetchToastId) toastMgr.dismiss(currentFetchToastId);
+    
+    // Plain text, not markup: toastMgr escapes the message (see
+    // toast-system.js's escapeHtml), so the <div> that used to be passed
+    // here rendered as a literal tag in the corner of the window — which
+    // is what made a normal fetch look like a debug popup.
+    currentFetchToastId = toastMgr.loading(
+      'please wait...',
+      { title: title, position: 'bottom-left' } // Lo teniamo a sinistra come l'originale
+    );
+  }
+  else if (state === 'success') {
+    if (currentFetchToastId) toastMgr.dismiss(currentFetchToastId);
+    toastMgr.success('Tracklist loaded.', { title: 'Done', position: 'bottom-left', duration: 2500 });
+    currentFetchToastId = null;
+  }
+  else if (state === 'error') {
+    if (currentFetchToastId) toastMgr.dismiss(currentFetchToastId);
+    const errorTitle = customMsg || 'error occurred';
+    toastMgr.error('Unable to retrieve data', { title: errorTitle, position: 'bottom-left', duration: 3500 });
+    currentFetchToastId = null;
+  }
+  else if (state === 'hide') {
+    if (currentFetchToastId) toastMgr.dismiss(currentFetchToastId);
+    currentFetchToastId = null;
+  }
+}
+
+// ── Main fetch action ─────────────────────────────────────────────────────────
+async function onFetch() {
+  if (isFetchingData) return;
+
+  const mode = $('searchMode').value;
+  const url = $('urlInput').value.trim();
+  // 1. Basic check: input must not be empty in any mode
+  if (!url) {
+    setFetchingState('error', "Input empty. Please enter a URL or search term.");
+    return;
+  }
+
+  if (mode === 'search') {
+     saveRecentSearch(url);
+  }
+
+  if (mode === 'link') {
+    const isUrl = url.startsWith('http') || url.startsWith('https') || url.startsWith('spotify:');
+    if (!isUrl) {
+      setFetchingState('error', "Invalid URL. Please enter a valid URL.");
+      return; // Blocca l'esecuzione
+    }
+
+  }
+
+  if (mode === 'search') {
+    if (url.length < 2) {
+      setFetchingState('error', "Search term not valid. Please enter a non-link search term.");
+      return;
+    }
+  }
+
+  setFetchingState('start');
+
+  if (mode === 'search') {
+    highlightRecentCard(url);
+    setStatus(`Searching "${url}"...`, true);
+    // -quiet: still a line in the log panel, but setFetchingState('start')
+    // above already raised a bottom-left "fetching" toast for this same
+    // search — logMessage's own auto-toast would otherwise stack a second
+    // "fetching" notice in the opposite corner for the same action.
+    logMessage(`Text search: ${url}`, 'info-quiet');
+    currentUrl = url;
+
+    if (window.pywebview?.api) {
+      window.pywebview.api.search_provider_async(url, 50, currentSearchSource(), nextSearchRequest())
+        .then(() => {
+          setStatus(`Searching "${url}"...`, true);
+        })
+        .catch((e) => {
+          setStatus(describeError(String(e), 'Search').title + '.', false);
+          logMessage('Search error: ' + e, 'error');
+          setFetchingState('error');
+        });
+    } else {
+      const searchUrl = `https://open.spotify.com/search/$${encodeURIComponent(url)}`;
+      window.open(searchUrl, '_blank');
+      setStatus('Demo: opened Spotify in browser (Python not connected)', false);
+      setFetchingState('success'); // Sblocca demo
+    }
+    return;
+  }
+
+  highlightRecentCard(url);
+  setStatus('Fetching metadata…', true);
+  // -quiet, same reason as the search-mode branch above: setFetchingState('start')
+  // already put up a "fetching metadata…" toast bottom-left for this fetch.
+  logMessage(`Fetching: ${url}`, 'info-quiet');
+  currentUrl = url;
+  showSkeletonTracks(5);
+
+  if (window.pywebview?.api) {
+    try {
+      await window.pywebview.api.fetch_metadata(url);
+      // We do not unlock the UI here. Wait for Python callbacks!
+    } catch (e) {
+      logMessage('Fetch error: ' + e, 'error');
+      setFetchingState('error'); // Sblocca in caso di crash Python
+    }
+  } else {
+    // Demo mode
+    setTimeout(() => {
+      setAlbumCard('ICEMAN', 'Drake', '', 'FLAC · 3 tracks');
+      const demo = [
+        { index:0, id:'abc1', title:'Make Them Cry', artist:'Drake', duration_ms:307000, explicit:true,  cover:'', isrc:'USRC12345678', external_url:'https://open.spotify.com/track/abc1', preview_url:'https://p.scdn.co/mp3-preview/abc1', playcount:'1234567' }
+      ];
+      renderTracks(demo, 1);
+      setStatus('Found: ICEMAN (1 track) — demo mode', false);
+      logMessage('Demo data loaded (Python not connected)', 'warn');
+      setFetchingState('success'); // Sblocca demo con successo
+    }, 1500);
+  }
+}

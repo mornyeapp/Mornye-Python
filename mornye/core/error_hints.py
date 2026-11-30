@@ -1,6 +1,6 @@
 """error_hints.py — turn a backend error into a sentence someone can act on.
 
-The Python twin of describeError() in frontend/app.js, for the TUI. The
+The Python twin of describeError() in frontend/js/search.js, for the TUI. The
 commonest error on a fresh install is a missing extension ("The optional
 utilities extension is not installed; '…' requires 'utilities.sflx' …"):
 that is a setup step, not a network fault, and saying "check your

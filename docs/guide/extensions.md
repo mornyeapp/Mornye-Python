@@ -85,6 +85,15 @@ mornye URL ./out \
   --service ext:tidal-web ext:qobuz-web
 ```
 
+Each track tries them in that order. An extension that **fails three tracks
+in a row** in a way that says it is broken — a timeout, a 5xx, a dropped
+connection; "track not found" does not count — is skipped for five minutes,
+so the rest of the queue goes straight to the others; then one track tries
+it again. `MORNYE_PROVIDER_CIRCUIT_THRESHOLD` (3) and
+`MORNYE_PROVIDER_CIRCUIT_COOLDOWN_S` (300) change the numbers, and a
+threshold of `0` turns this off. When every extension is being skipped,
+all of them are tried anyway.
+
 > **Note:** If Node.js is not installed, Mornye automatically attempts to install it the first time a JavaScript extension is used, printing progress as it goes (`core/node_check.py`) — it never escalates privileges itself (no `sudo`/`runas` is ever added on your behalf), so on Linux it works out of the box only when already running as root, and otherwise tells you the exact command to run yourself. (The Docker image needs neither: Node.js is installed at build time, and the container runs as a non-root user.) A startup check (same idea as the ffmpeg one) also warns upfront if Node.js is missing, independent of whether the auto-install ends up working.
 >
 > Supported package managers:

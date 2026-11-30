@@ -23,9 +23,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.frontend_sources import app_scripts
+
 FRONTEND = Path(__file__).resolve().parents[1] / "mornye" / "frontend"
 INVENTORY = Path(__file__).with_name("frontend_dom_contract.json")
-SCRIPTS = ("app.js", "toast-system.js", "web-shim.js")
+SCRIPTS = (*app_scripts(), "toast-system.js", "web-shim.js")
 
 # Looked up by app.js but no longer in the markup. Each lookup is guarded,
 # so nothing breaks — the update just lands nowhere. Listed so the test

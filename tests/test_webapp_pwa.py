@@ -10,6 +10,8 @@ import json
 
 import pytest
 
+from tests.frontend_sources import app_source
+
 fastapi_testclient = pytest.importorskip("fastapi.testclient")
 webapp = pytest.importorskip("mornye.webapp")
 
@@ -94,7 +96,7 @@ def test_the_browser_chrome_is_painted_in_the_console_ground() -> None:
 
     dark, light = v2_tokens("dark")["ground"], v2_tokens("light")["ground"]
     html = (webapp.FRONTEND_DIR / "index.html").read_text(encoding="utf-8")
-    app_js = (webapp.FRONTEND_DIR / "app.js").read_text(encoding="utf-8")
+    app_js = app_source()
     # The pre-paint script left index.html for boot-head.js (F1).
     boot_head = (webapp.FRONTEND_DIR / "boot-head.js").read_text(encoding="utf-8")
     manifest = json.loads(

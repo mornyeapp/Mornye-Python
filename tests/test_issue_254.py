@@ -10,6 +10,7 @@ import pytest
 
 from mornye.core import notifiers
 from mornye.core.env_settings import env_defaults, env_name, gui_env_defaults
+from tests.frontend_sources import app_source
 
 FRONTEND = Path(__file__).resolve().parent.parent / "mornye" / "frontend"
 
@@ -22,7 +23,7 @@ FRONTEND = Path(__file__).resolve().parent.parent / "mornye" / "frontend"
 def test_the_settings_reach_the_toast_manager() -> None:
     """`const toastMgr` is not `window.toastMgr`; the sound toggle and saved
     settings talk to the latter, so it has to be the same object."""
-    source = (FRONTEND / "app.js").read_text(encoding="utf-8")
+    source = app_source()
     assert re.search(r"const toastMgr = new ToastManager\(\);", source)
     assert "window.toastMgr = toastMgr;" in source
     assert source.index("window.toastMgr = toastMgr;") < source.index(

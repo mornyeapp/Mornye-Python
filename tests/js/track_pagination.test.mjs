@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pick, source } from './load.mjs';
+import { pick, source, appSource } from './load.mjs';
 
 const { clampPage } = pick(['clampPage']);
 
@@ -23,7 +23,7 @@ test('the page number is a field that jumps to the page typed', () => {
   const html = source('index.html');
   assert.match(html, /id="page-jump"[^>]*data-onchange="goToPage\(this\.value\)"/);
   assert.match(html, /id="page-total"/);
-  const app = source('app.js');
+  const app = appSource();
   assert.match(app, /^function previousPage\(\) \{ goToPage\(currentPage - 1\); \}/m);
   assert.match(app, /^function nextPage\(\) \{ goToPage\(currentPage \+ 1\); \}/m);
 });

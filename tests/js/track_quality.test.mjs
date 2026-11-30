@@ -1,7 +1,7 @@
 // The on-demand Qobuz / TIDAL quality check in the track list.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pick, source } from './load.mjs';
+import { pick, source, appSource } from './load.mjs';
 
 const NAMES = [
   'escHtml', 'trackQualityKey', 'trackQualityChipsHtml', 'requestTrackQuality', 'apiSafe', 'apiErrorText',
@@ -56,8 +56,27 @@ test('hi-res results show a badge and retain the reported format', () => {
     { service: 'qobuz', state: 'hires', label: 'Qobuz 24-bit/44.1 kHz', detail: '' },
   ]);
   assert.ok(html.includes('tr-quality-hires'));
-  assert.ok(html.includes('aria-label="Hi-Res Audio"'));
+  assert.ok(html.includes('alt="Hi-Res Audio"'));
   assert.ok(html.includes('24-bit/44.1 kHz'));
+});
+
+test('CD-quality lossless shows the disc; lossy tiers stay plain chips', () => {
+  const { fns } = setup({ tracks: [], answer: () => ok('hires') });
+  const cd = fns.trackQualityChipsHtml([
+    { service: 'qobuz', state: 'standard', label: 'Qobuz 16-bit/44.1 kHz', detail: '' },
+  ]);
+  assert.ok(cd.includes('tr-quality-lossless'));
+  assert.ok(cd.includes('aria-label="Lossless, CD quality"'));
+  assert.ok(!cd.includes('hi-res-audio.png'));
+  const tidal = fns.trackQualityChipsHtml([
+    { service: 'tidal', state: 'standard', label: 'TIDAL Lossless', detail: '' },
+  ]);
+  assert.ok(tidal.includes('tr-quality-lossless'));
+  const lossy = fns.trackQualityChipsHtml([
+    { service: 'tidal', state: 'standard', label: 'TIDAL High', detail: '' },
+  ]);
+  assert.ok(!lossy.includes('tr-quality-lossless'));
+  assert.ok(lossy.includes('TIDAL High'));
 });
 
 test('a track keeps its key wherever it is in the list', () => {
@@ -111,10 +130,10 @@ test('a run stops when another list takes its place', async () => {
 });
 
 test('every row, the card and the toolbar reach the check', () => {
-  const app = source('app.js');
+  const app = appSource();
   assert.ok(app.includes('data-onclick="checkTrackQuality(${globalIndex})"'));
   assert.ok(app.includes('data-onclick="checkTrackQuality(0)"'));
-  for (const file of ['app.js', 'index.html']) {
-    assert.ok(source(file).includes('data-onclick="checkSelectedQuality()"'), file);
+  for (const [file, text] of [['app script', appSource()], ['index.html', source('index.html')]]) {
+    assert.ok(text.includes('data-onclick="checkSelectedQuality()"'), file);
   }
 });

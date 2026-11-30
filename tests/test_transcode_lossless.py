@@ -20,6 +20,7 @@ import pytest
 
 from mornye.core import tagger, transcode
 from mornye.core.errors import MornyeError
+from tests.frontend_sources import app_source
 
 _HAS_FFMPEG = shutil.which("ffmpeg") is not None
 needs_ffmpeg = pytest.mark.skipif(_HAS_FFMPEG is False, reason="ffmpeg not installed")
@@ -540,7 +541,7 @@ def test_web_ui_lossless_list_matches_the_core():
     """app.js hides the bitrate row from a hard-coded list; keep it honest."""
     import re
 
-    js = (_FRONTEND / "app.js").read_text(encoding="utf-8")
+    js = app_source()
     listed = re.search(r"LOSSLESS_TRANSCODE_FORMATS = \[(.*?)\]", js).group(1)
     assert set(re.findall(r"'([^']+)'", listed)) == set(transcode.LOSSLESS_FORMATS)
 

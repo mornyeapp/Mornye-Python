@@ -72,6 +72,13 @@ def main() -> None:
     log = redirect_missing_streams()
     sys.argv = desktop_argv(sys.argv)
 
+    # Opened from Finder, the Start menu or a .desktop launcher, the app does
+    # not get the shell's PATH, and ffmpeg/node installed by Homebrew, winget
+    # and the like would look missing (see core/system_path.py).
+    from .core.system_path import extend_path
+
+    extend_path()
+
     from dotenv import load_dotenv
 
     from .launcher import main as launcher_main
