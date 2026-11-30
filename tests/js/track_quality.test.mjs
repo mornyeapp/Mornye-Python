@@ -56,8 +56,27 @@ test('hi-res results show a badge and retain the reported format', () => {
     { service: 'qobuz', state: 'hires', label: 'Qobuz 24-bit/44.1 kHz', detail: '' },
   ]);
   assert.ok(html.includes('tr-quality-hires'));
-  assert.ok(html.includes('aria-label="Hi-Res Audio"'));
+  assert.ok(html.includes('alt="Hi-Res Audio"'));
   assert.ok(html.includes('24-bit/44.1 kHz'));
+});
+
+test('CD-quality lossless shows the disc; lossy tiers stay plain chips', () => {
+  const { fns } = setup({ tracks: [], answer: () => ok('hires') });
+  const cd = fns.trackQualityChipsHtml([
+    { service: 'qobuz', state: 'standard', label: 'Qobuz 16-bit/44.1 kHz', detail: '' },
+  ]);
+  assert.ok(cd.includes('tr-quality-lossless'));
+  assert.ok(cd.includes('aria-label="Lossless, CD quality"'));
+  assert.ok(!cd.includes('hi-res-audio.png'));
+  const tidal = fns.trackQualityChipsHtml([
+    { service: 'tidal', state: 'standard', label: 'TIDAL Lossless', detail: '' },
+  ]);
+  assert.ok(tidal.includes('tr-quality-lossless'));
+  const lossy = fns.trackQualityChipsHtml([
+    { service: 'tidal', state: 'standard', label: 'TIDAL High', detail: '' },
+  ]);
+  assert.ok(!lossy.includes('tr-quality-lossless'));
+  assert.ok(lossy.includes('TIDAL High'));
 });
 
 test('a track keeps its key wherever it is in the list', () => {
