@@ -824,7 +824,7 @@ input[type="password"].full { width: 100%; }
 #services-list .service-sort-item:hover .drag-h { opacity: 1; }
 #services-list .svc-icon,
 #services-list .svc-icon.icon-image {
-  width: 32px; height: 32px; border-radius: 7px;
+  width: 32px; height: 32px; border-radius: 50%;
   background: var(--raised); border: 1px solid var(--rule);
   font-size: var(--text-xs); font-weight: var(--weight-bold); letter-spacing: .02em;
 }
