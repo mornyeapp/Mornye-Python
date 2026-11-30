@@ -422,6 +422,11 @@ EXTENSION_SETTINGS_ADMIN_METHODS = {
 #       Mornye Connect's server speaker (core/connect/speaker.py): off until
 #       an admin turns it on, and offered to admin accounts only.
 #
+#   read_clipboard
+#       Backs the desktop window's right-click Paste (js/menus.js). Over
+#       --web it would read the clipboard of the machine running Mornye; a
+#       browser has its own right-click menu, so the shim never needs it.
+#
 #   set_now_playing / get_discord_presence / save_discord_presence /
 #   get_lastfm / save_lastfm / connect_lastfm / disconnect_lastfm /
 #   retry_lastfm

@@ -21,7 +21,9 @@ function closeActionMenu() {
   if (anchor && document.contains(anchor)) anchor.focus({ preventScroll: true });
 }
 
-function openActionMenu(anchor, items, title = '') {
+// `at` ({ x, y }) opens the menu at that point (a right click) instead of
+// under the anchor.
+function openActionMenu(anchor, items, title = '', at = null) {
   if (actionMenu?.anchor === anchor) { closeActionMenu(); return; }
   closeActionMenu();
   const el = document.createElement('div');
@@ -77,8 +79,13 @@ function openActionMenu(anchor, items, title = '') {
     el.querySelector('.am-item:not(:disabled)')?.focus({ preventScroll: true });
   };
   const place = () => {
-    const r = anchor.getBoundingClientRect();
+    const r = at ? { left: at.x, right: at.x, top: at.y, bottom: at.y } : anchor.getBoundingClientRect();
     const w = el.offsetWidth, h = el.offsetHeight;
+    if (at) {
+      el.style.left = `${Math.min(window.innerWidth - w - 8, Math.max(8, at.x))}px`;
+      el.style.top = `${Math.min(window.innerHeight - h - 8, Math.max(8, at.y))}px`;
+      return;
+    }
     let left = Math.min(window.innerWidth - w - 8, Math.max(8, r.right - w));
     let top = r.bottom + 6;
     if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
@@ -102,6 +109,84 @@ function openActionMenu(anchor, items, title = '') {
   document.addEventListener('keydown', onKey, true);
   window.addEventListener('resize', closeActionMenu);
   render(items, title);
+}
+
+// ── Right click in a text field: Cut, Copy, Paste, Select All ──────────────
+// The desktop window (pywebview) removes the web view's own context menu
+// outside debug mode, so a right click in a field did nothing and pasting a
+// link meant knowing Cmd/Ctrl+V. Text fields get this small menu instead.
+// Paste asks Python for the clipboard (read_clipboard in app.py); a browser
+// over --web keeps its own menu, which already does all of this.
+const TEXT_INPUT_TYPES = new Set(['text', 'search', 'url', 'email', 'tel', 'password', 'number', '']);
+
+function isTextField(el) {
+  if (!el || el.disabled) return false;
+  if (el.tagName === 'TEXTAREA') return true;
+  return el.tagName === 'INPUT' && TEXT_INPUT_TYPES.has((el.getAttribute('type') || '').toLowerCase());
+}
+
+// Inserts through execCommand so the field's undo stack and its input
+// listeners (the bulk-follow count, live search) see it as typing.
+function insertIntoField(field, text) {
+  field.focus({ preventScroll: true });
+  if (!document.execCommand('insertText', false, text)) {
+    const start = field.selectionStart ?? field.value.length;
+    const end = field.selectionEnd ?? start;
+    field.setRangeText(text, start, end, 'end');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+}
+
+async function readClipboardText() {
+  const api = window.pywebview?.api;
+  if (api?.read_clipboard) {
+    const res = await api.read_clipboard();
+    if (res?.ok) return res.text || '';
+  }
+  return navigator.clipboard.readText();
+}
+
+function openTextFieldMenu(field, x, y) {
+  const start = field.selectionStart, end = field.selectionEnd;
+  // type="number" and others have no selection API; treat as nothing selected.
+  const hasSelection = typeof start === 'number' && end > start;
+  const selected = hasSelection ? field.value.slice(start, end) : '';
+  const editable = !field.readOnly;
+  const isPassword = field.type === 'password';
+  const restore = () => {
+    field.focus({ preventScroll: true });
+    if (typeof start === 'number') field.setSelectionRange(start, end);
+  };
+  openActionMenu(field, [
+    { label: 'Cut', disabled: !hasSelection || !editable || isPassword, action: async () => {
+      await navigator.clipboard.writeText(selected);
+      restore();
+      insertIntoField(field, '');
+    } },
+    { label: 'Copy', disabled: !hasSelection || isPassword, action: async () => {
+      await navigator.clipboard.writeText(selected);
+      restore();
+    } },
+    { label: 'Paste', disabled: !editable, action: async () => {
+      const text = await readClipboardText();
+      restore();
+      if (text) insertIntoField(field, text);
+    } },
+    '-',
+    { label: 'Select All', disabled: !field.value, action: () => {
+      field.focus({ preventScroll: true });
+      field.select();
+    } },
+  ], '', { x, y });
+}
+
+if (!window.__MORNYE_WEB_MODE__) {
+  document.addEventListener('contextmenu', e => {
+    const field = e.target;
+    if (!isTextField(field)) return;
+    e.preventDefault();
+    openTextFieldMenu(field, e.clientX, e.clientY);
+  });
 }
 
 // Play Next / Add to Queue: the songs go into the running queue, right after
