@@ -810,6 +810,8 @@ class JSExtensionProvider(BaseProvider):
         context = avail.get("prepared_context")
         raw_track = context.get("raw_track") if isinstance(context, dict) else None
         service = service_of(self.name)
+        if not isinstance(raw_track, dict):
+            return ""
         if metadata_hires(service, raw_track) is not False:
             return ""
         listing = describe_listing(service, raw_track)

@@ -76,6 +76,10 @@ def _linux_folders(home: Path) -> list[str]:
 
 def _windows_registry_path() -> list[str]:
     """The machine and user ``PATH`` as saved now, not as at login."""
+    # Also tells mypy, which checks on Linux in CI, that winreg's names below
+    # exist only on Windows.
+    if sys.platform != "win32":
+        return []
     try:
         import winreg
     except ImportError:
