@@ -169,6 +169,37 @@ def usable_providers(providers: list) -> list:
     return active
 
 
+def _service_key(name: str) -> str:
+    return (
+        str(name or "")
+        .removeprefix("ext:")
+        .removesuffix("-web")
+        .removesuffix("-py")
+        .lower()
+    )
+
+
+def open_remaining(name: str) -> float:
+    """Seconds left before `name` is tried again; 0.0 unless its circuit is open.
+
+    `name` may be spelt as DownloadService knows it ("deezer") or as the
+    engine records it ("ext:deezer"). Half-open counts as not open: the next
+    track is the one that probes it.
+    """
+    if not enabled():
+        return 0.0
+    key = _service_key(name)
+    with _lock:
+        return max(
+            (
+                b.remaining()
+                for n, b in _breakers.items()
+                if _service_key(n) == key and b.state == "open"
+            ),
+            default=0.0,
+        )
+
+
 def status() -> dict[str, dict[str, float | int | str]]:
     """Every provider that has failed at least once since start-up."""
     with _lock:
@@ -192,6 +223,7 @@ __all__ = [
     "THRESHOLD_ENV",
     "CircuitBreaker",
     "enabled",
+    "open_remaining",
     "record_failure",
     "record_success",
     "reset",
