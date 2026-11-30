@@ -1269,6 +1269,17 @@ class MornyeAPI(
 
     # ── Window controls ───────────────────────────────────────────────────────
 
+    def window_origin(self) -> dict | None:
+        """The window's top-left corner, in the coordinates move() takes.
+
+        The titlebar drag (config.js) anchors on it: the window follows the
+        cursor's screen delta from where the drag started, so the page zoom
+        never enters the sum.
+        """
+        if not self._window:
+            return None
+        return {"x": self._window.x, "y": self._window.y}
+
     def WindowMinimise(self) -> None:
         if self._window:
             self._window.minimize()
@@ -3399,6 +3410,16 @@ def run_gui() -> None:
     if not html_path:
         msg = f"index.html not found. Tried: {candidates}"
         raise FileNotFoundError(msg)
+
+    if sys.platform == "darwin":
+        # pywebview's own titlebar drag puts the window at
+        # screenX/Y - clientX/Y. clientX/Y are CSS pixels and screenX/Y are
+        # screen points, which only agree at pageZoom 1: under the 'large'
+        # density (1.15) the window jumped down and right on the first move,
+        # by the cursor's offset into the window times the zoom minus one.
+        # config.js drags the window itself from screen deltas, so the
+        # built-in handler is pointed at a selector nothing carries.
+        webview.settings["DRAG_REGION_SELECTOR"] = ".mornye-pywebview-drag-unused"
 
     window = webview.create_window(
         "Mornye",
