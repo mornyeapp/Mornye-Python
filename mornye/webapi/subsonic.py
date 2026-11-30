@@ -26,6 +26,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from ..core import subsonic as sub
+from .subsonic_on_demand import OnDemand, is_remote
 
 logger = logging.getLogger(__name__)
 
@@ -808,16 +809,72 @@ def _media(name: str, params: dict[str, list[str]]) -> Response:
     )
 
 
+async def _with_remote_songs(
+    body: dict[str, Any], name: str, params: dict[str, list[str]], on_demand: OnDemand
+) -> dict[str, Any]:
+    """search2/search3 with the Spotify tracks the library lacks appended
+    to the songs (webapi/subsonic_on_demand.py). Only on a real query and
+    the first page: an empty query is a library sync, and a later page
+    would list the same tracks again."""
+    query = _one(params, "query").strip().strip('"').strip("*").strip()
+    if not query or _int(params, "songOffset", 0, 10**9) > 0:
+        return body
+    have = {s.isrc for s in sub.index().songs.values() if s.isrc}
+    found = await on_demand.search(query, _int(params, "songCount", 20, 50), have)
+    if found:
+        key = "searchResult3" if name == "search3" else "searchResult2"
+        body[key]["song"] = [*body[key]["song"], *(t.song() for t in found)]
+    return body
+
+
+async def _remote(
+    name: str, params: dict[str, list[str]], on_demand: OnDemand
+) -> Response:
+    """getSong, stream, download and getCoverArt for an `sp-` id."""
+    song_id = _required(params, "id")
+    track = on_demand.get(song_id)
+    if track is None:
+        raise _Fail(70, "Song not found")
+    if name == "getSong":
+        return _respond(params, {"song": track.song()})
+    if name == "getCoverArt":
+        data = await on_demand.cover(song_id)
+        if not data:
+            raise _Fail(70, "Cover art not found")
+        return Response(
+            data,
+            media_type="image/jpeg",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+    try:
+        path = Path(await on_demand.fetch(song_id))
+    except LookupError as exc:
+        raise _Fail(70, str(exc)) from None
+    if not path.is_file():
+        raise _Fail(70, "Song not found")
+    attachment = name == "download"
+    return FileResponse(
+        path,
+        media_type=sub.content_type(path.suffix.lstrip(".").lower()),
+        filename=path.name if attachment else None,
+        content_disposition_type="attachment" if attachment else "inline",
+    )
+
+
 def build_subsonic_router(
     roots: Callable[[], list[str]],
     authenticate: Callable[[dict[str, str]], str] | None = None,
+    on_demand: OnDemand | None = None,
 ) -> APIRouter:
     """The /rest routes. `roots` names the folders a scan syncs.
 
     `authenticate` replaces the MORNYE_SUBSONIC_* login: Mornye Link passes
     one that accepts its paired devices' keys (core/link.py), and the API
     then answers without those variables. It returns the user whose stars
-    and plays a request sees, or raises `sub.AuthError`."""
+    and plays a request sees, or raises `sub.AuthError`.
+
+    `on_demand` adds the Spotify tracks the library lacks to searches and
+    downloads them when played (webapi/subsonic_on_demand.py)."""
     router = APIRouter(prefix="/rest", include_in_schema=False)
     first_scan = {"done": False}
 
@@ -864,9 +921,18 @@ def build_subsonic_router(
             return _error(params, exc.code, str(exc))
         try:
             ensure_library()
+            if (
+                on_demand is not None
+                and name in ("getSong", "stream", "download", "getCoverArt")
+                and is_remote(_one(params, "id"))
+            ):
+                return await _remote(name, params, on_demand)
             if name in ("stream", "download", "getCoverArt"):
                 return _media(name, params)
-            return _respond(params, handle(name, params, user))
+            body = handle(name, params, user)
+            if on_demand is not None and name in ("search2", "search3"):
+                body = await _with_remote_songs(body, name, params, on_demand)
+            return _respond(params, body)
         except _Fail as exc:
             return _error(params, exc.code, str(exc))
         except Exception:

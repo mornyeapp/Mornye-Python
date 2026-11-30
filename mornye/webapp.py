@@ -1791,7 +1791,54 @@ def _register_subsonic(app: FastAPI, api: MornyeAPI) -> None:
 
     # Registered before the frontend: its StaticFiles mount at "/" would
     # otherwise answer /rest/... with a 404.
-    app.include_router(build_subsonic_router(roots))
+    app.include_router(
+        build_subsonic_router(roots, on_demand=_subsonic_on_demand(app, api, roots))
+    )
+
+
+def _subsonic_on_demand(app: FastAPI, api: MornyeAPI, roots):
+    """Spotify tracks in Subsonic searches, downloaded when played
+    (webapi/subsonic_on_demand.py). None unless MORNYE_SUBSONIC_ON_DEMAND
+    is on."""
+    from .webapi import subsonic_on_demand
+
+    if not subsonic_on_demand.enabled():
+        return None
+
+    from .api_mixins.search import search_metadata_async
+    from .core import subsonic as sub
+    from .core.config import DownloadRequest
+
+    async def download(spotify_id: str) -> str | None:
+        # The download a POST /api/v1/downloads of the track's link runs:
+        # into the download folder, with the saved folder layout and
+        # filename format, through the installed extensions.
+        config = queued_url_config({}, api.download_dir, api.load_settings())
+        request = DownloadRequest(
+            sources=[f"https://open.spotify.com/track/{spotify_id}"],
+            config=config,
+        )
+        service = app.state.application_download_service
+        # Its own loop on a worker thread, like the queued REST downloads:
+        # the engine blocks in places, and /rest keeps answering meanwhile.
+        report = await asyncio.to_thread(asyncio.run, service.download(request))
+        found = [r.file_path for r in report.succeeded if r.file_path] + [
+            s.file_path for s in report.skipped if s.file_path
+        ]
+        if not found:
+            reasons = "; ".join(f.reason for f in report.failed if f.reason)
+            logger.warning(
+                "[subsonic] on-demand download of %s failed: %s",
+                spotify_id,
+                reasons or "no provider matched",
+            )
+            return None
+        # The next library listing has it as an ordinary song.
+        sub.start_scan(roots())
+        return found[0]
+
+    logger.info("[subsonic] on-demand Spotify tracks are on")
+    return subsonic_on_demand.OnDemand(search_metadata_async, download)
 
 
 def _warn_if_exposed(host: str, token: str | None) -> None:

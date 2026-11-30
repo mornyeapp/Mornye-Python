@@ -57,6 +57,36 @@ reads only what is new or changed on disk.
 - Files are streamed as they are, with byte ranges for seeking; nothing is
   transcoded.
 
+## Playing what the library does not have
+
+With `MORNYE_SUBSONIC_ON_DEMAND=1`, a search also lists the Spotify tracks
+the library does not have yet, after the library's own results:
+
+```bash
+export MORNYE_SUBSONIC_PASSWORD="a long random password"
+export MORNYE_SUBSONIC_ON_DEMAND=1
+mornye --web --host 0.0.0.0
+```
+
+- Playing one **downloads it into the library** — into the download folder,
+  with the folder layout, filename format and extensions in your Settings,
+  as a download from the web page would — and then streams the file. It
+  needs at least one download [extension](extensions.md) installed.
+- The **first play waits for that download**: a few seconds to half a
+  minute, depending on the extension. An app that gives up sooner does not
+  cancel it, and playing the track again is served from the finished file.
+- A track whose **ISRC is already in the library** is not listed again, and
+  neither is one already downloaded this way.
+- Only a real search on its first page: an empty query (how Symfonium syncs
+  the library) and later pages list the library alone.
+- These tracks have ids starting with `sp-` and no album or artist page
+  until they are downloaded; after the download, the next scan lists them
+  as ordinary library songs. The server remembers the last 2000 it listed;
+  after a restart, search again before playing one.
+
+It is off by default: every search from an app then also searches Spotify,
+and anyone with the Subsonic password can fill your disk.
+
 ## What apps keep on the server
 
 Stars, play counts (for "most played" and "recently played"), playlists and
