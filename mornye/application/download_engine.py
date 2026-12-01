@@ -2726,6 +2726,7 @@ async def _match_in_libraries_async(
                 track,
                 track_stem(track, opts, position),
                 opts.transcode_to,
+                same_album=opts.is_album,
             )
             if existing is not None:
                 matches[track.id] = existing

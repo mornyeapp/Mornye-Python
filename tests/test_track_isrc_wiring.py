@@ -133,3 +133,33 @@ def test_find_existing_track_cannot_use_a_missing_isrc(isrc) -> None:
     from mornye.core.isrc_utils import normalize_isrc
 
     assert normalize_isrc(isrc) == ""
+
+
+def test_an_album_download_does_not_take_another_edition_by_isrc(tmp_path) -> None:
+    """The deluxe edition shares the standard one's ISRCs: an album download
+    of the deluxe edition must not count the standard file as kept."""
+    from pathlib import Path
+
+    from mornye.core.models import TrackMetadata
+    from mornye.core.playlist_sync import find_existing_track
+
+    standard = tmp_path / "Album" / "01 Song.flac"
+    standard.parent.mkdir()
+    standard.write_bytes(b"x")
+    index = {
+        "__isrc__": {"USAAA0000001": [standard]},
+        "__identity__": {},
+        "__album__": {"album": [standard]},
+    }
+    deluxe = TrackMetadata(
+        id="1",
+        title="Song",
+        artists="A",
+        album="Album (Deluxe)",
+        album_artist="A",
+        isrc="USAAA0000001",
+    )
+    assert find_existing_track(index, deluxe, "nothing") == Path(standard)
+    assert find_existing_track(index, deluxe, "nothing", same_album=True) is None
+    same = deluxe.model_copy(update={"album": "Album"})
+    assert find_existing_track(index, same, "nothing", same_album=True) == standard
