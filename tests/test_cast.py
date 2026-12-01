@@ -203,6 +203,50 @@ def test_dlna_holds_a_renderer_that_starts_by_itself():
     assert session2.observe("PLAYING", True, 1.0, 200.0) == 42.0
 
 
+def test_dlna_fails_a_song_stuck_transitioning():
+    session, status = _session()
+    session.play_state.held_autoplay = True
+    session.play_state.asked_play = time.monotonic() - session.START_LIMIT - 1
+    session.observe("TRANSITIONING", True, None, None)
+    assert status.snapshot()["failed"]
+
+
+def test_dlna_a_song_ending_paused_within_the_vbr_slack_has_ended():
+    session, status = _session()
+    session.play_state.asked_play = time.monotonic()
+    session.play_state.held_autoplay = True
+    session.observe("PLAYING", True, 30.0, 200.0)
+    session.observe("PAUSED_PLAYBACK", True, 192.0, None)
+    assert status.snapshot()["finished"]
+    # A pause mid-song stays a pause.
+    session, status = _session()
+    session.play_state.asked_play = time.monotonic()
+    session.play_state.held_autoplay = True
+    session.observe("PLAYING", True, 30.0, 200.0)
+    session.observe("PAUSED_PLAYBACK", True, 100.0, None)
+    assert status.player_state == st.PAUSED and status.idle_reason is None
+
+
+def test_dlna_keeps_a_session_through_a_busy_renderer(monkeypatch):
+    session, status = _session()
+    now = [1000.0]
+    monkeypatch.setattr(dlna.time, "monotonic", lambda: now[0])
+    for _ in range(5):
+        assert not session._gave_up()
+        now[0] += 5.0
+    now[0] += session.GIVE_UP_AFTER
+    assert session._gave_up()
+    session._answered()
+    assert session.failures == 0 and session.failing_since is None
+    status.end("TV stopped answering")
+    assert status.snapshot() == {
+        "connected": False,
+        "revision": status.revision,
+        "kind": "dlna",
+        "reason": "TV stopped answering",
+    }
+
+
 # ── The media server's answers to renderers ────────────────────────────────
 
 
