@@ -91,6 +91,12 @@ dependencies = [
     # macOS, the distro's libmpv on Linux — see the Player section of the
     # guide). Without libmpv the window's own engine plays.
     "python-mpv>=1.0.8",
+    # Dolby Atmos on Windows (core/windows_media_player.py): Windows' own
+    # media engine through the WinRT projection, which keeps Atmos.
+    "winrt-runtime; sys_platform == 'win32'",
+    "winrt-Windows.Foundation; sys_platform == 'win32'",
+    "winrt-Windows.Media.Core; sys_platform == 'win32'",
+    "winrt-Windows.Media.Playback; sys_platform == 'win32'",
     # Base, not an extra: Mornye Link (link_server.py) advertises this
     # computer as `_mornye._tcp` so the phone app finds it on the Wi-Fi.
     # Without it pairing still works, but only by typing the address.

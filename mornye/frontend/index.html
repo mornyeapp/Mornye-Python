@@ -1671,6 +1671,11 @@
               <span class="s-label">Exclusive mode<small>Takes the device for itself (WASAPI exclusive, Core Audio hog mode): bit-perfect, and no other app is heard meanwhile.</small></span>
               <label class="toggle"><input type="checkbox" id="np-opt-exclusive" data-np-opt="exclusive"><span class="toggle-sl"></span></label>
             </div>
+            <!-- Windows only (shown by js/now-playing.js): core/windows_media_player.py. -->
+            <div class="s-row hidden" id="np-opt-windows-dolby-row">
+              <span class="s-label">Dolby Atmos through Windows<small>Dolby Digital Plus and AC-4 songs play through Windows' own Dolby decoders, which keep Dolby Atmos for the spatial sound chosen in Windows' sound settings. The equalizer, ReplayGain and speed do not apply to them. Off: libmpv plays them as plain channels.</small></span>
+              <label class="toggle"><input type="checkbox" id="np-opt-windows_dolby" data-np-opt="windows_dolby"><span class="toggle-sl"></span></label>
+            </div>
             <div class="s-row">
               <span class="s-label">Bitstream (passthrough)<small>Sends these formats compressed, for the receiver to decode. S/PDIF (coaxial, optical) carries AC-3 and DTS only; E-AC-3, DTS-HD and TrueHD need HDMI.</small></span>
               <div class="np-spdif" role="group" aria-label="Bitstream formats">

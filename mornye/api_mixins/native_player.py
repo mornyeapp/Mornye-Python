@@ -106,16 +106,77 @@ class NativePlayerMixin:
                 aliases.pop(next(iter(aliases)))
             return segment
 
-        if plays_on_system_engine(path, load_options()):
+        options = load_options()
+        if plays_on_system_engine(path, options) or self._on_windows_engine(
+            path, options
+        ):
             return None
         return path
 
+    # -- Dolby Atmos on Windows (core/windows_media_player.py) ----------------
+
+    _windows_player: Any = None
+    #: Songs Windows refused this run: they stay on libmpv.
+    _windows_refused: set[str] = set()
+
+    def _on_windows_engine(self, path: str, options: Any) -> bool:
+        from ..core import windows_media_player as wmp
+
+        if path in self._windows_refused:
+            return False
+        return wmp.plays_on_windows_engine(path, options) and wmp.available()
+
+    def _windows(self) -> Any:
+        from ..core.windows_media_player import WindowsMediaPlayer
+
+        with self._native_player_lock:
+            if self._windows_player is None:
+                self._windows_player = WindowsMediaPlayer(
+                    lambda event: self._push("app_native_player_event", event),
+                    on_failed=self._windows_failed,
+                )
+            return self._windows_player
+
+    def _windows_playing(self) -> bool:
+        player = self._windows_player
+        return player is not None and player.current is not None
+
+    def _windows_failed(self, path: str, message: str) -> None:
+        """Windows could not open a Dolby song: libmpv plays it instead."""
+        player = self._windows_player
+        if not path or player is None or player.current != path:
+            return
+        self._windows_refused.add(path)
+        player.stop()
+        self._push(
+            "app_native_player_event",
+            {
+                "type": "warning",
+                "message": f"Windows cannot play this Dolby song ({message}); "
+                "playing it without Atmos.",
+            },
+        )
+        try:
+            self._native().load(path, None)
+        except Exception as exc:
+            self._push(
+                "app_native_player_event", {"type": "error", "message": str(exc)}
+            )
+
     def native_player_load(self, path: str, next_path: str | None = None) -> dict:
-        """Plays `path` now, with `next_path` queued for a gapless change."""
+        """Plays `path` now, with `next_path` queued for a gapless change.
+        A Dolby song plays through Windows' engine on Windows."""
 
         def run():
             if not isinstance(path, str) or not self._is_approved_path(path):
                 raise ValueError("Path is outside approved directories")
+            if self._desktop() and self._on_windows_engine(path, load_options()):
+                if self._native_player is not None:
+                    self._native_player.command("stop")
+                self._windows().load(path)
+                return
+            if self._windows_playing():
+                self._windows_player.stop()
             self._native().load(path, self._native_next(next_path))
 
         return self._native_call(run)
@@ -124,6 +185,8 @@ class NativePlayerMixin:
         """Replaces the file queued after the current one (None: nothing)."""
 
         def run():
+            if self._windows_playing():
+                return  # no gapless queue on Windows' engine
             self._native().set_next(self._native_next(path))
 
         return self._native_call(run)
@@ -132,7 +195,15 @@ class NativePlayerMixin:
         def run():
             if name not in _COMMANDS:
                 raise ValueError(f"Unknown command: {name}")
+            if self._windows_playing():
+                self._windows().command(name, value)
+                # Volume and mute carry over to the next song on libmpv.
+                if name in ("volume", "mute") and self._native_player is not None:
+                    self._native_player.command(name, value)
+                return
             self._native().command(name, value)
+            if name in ("volume", "mute") and self._windows_player is not None:
+                self._windows_player.command(name, value)
 
         return self._native_call(run)
 

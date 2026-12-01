@@ -321,6 +321,7 @@
  "np-opt-audio_device",
  "np-opt-engine",
  "np-opt-eq_preset",
+ "np-opt-windows-dolby-row",
  "np-peq-add",
  "np-peq-file",
  "np-peq-list",

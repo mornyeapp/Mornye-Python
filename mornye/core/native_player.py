@@ -145,6 +145,9 @@ class PlayerOptions:
     upmix: bool = False
     normalize: str = "off"
     quiet_boost: bool = False
+    #: Windows: Dolby songs (E-AC-3, AC-4) play through Windows' own engine,
+    #: which keeps Dolby Atmos (core/windows_media_player.py).
+    windows_dolby: bool = True
 
     @classmethod
     def from_dict(cls, raw: Any) -> PlayerOptions:
@@ -206,6 +209,7 @@ class PlayerOptions:
             upmix=flag("upmix"),
             normalize=pick("normalize", NORMALIZERS),
             quiet_boost=flag("quiet_boost"),
+            windows_dolby=flag("windows_dolby"),
             eq_mode=pick("eq_mode", EQ_MODES),
             eq_preamp=number("eq_preamp", -PEQ_GAIN_DB, PEQ_GAIN_DB),
             eq_filters=clean_filters(raw.get("eq_filters", base.eq_filters)),

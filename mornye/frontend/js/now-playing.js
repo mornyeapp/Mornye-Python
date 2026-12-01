@@ -604,6 +604,9 @@ function npOptShowValue(name, value) {
   if (out) out.textContent = `${value > 0 && name === 'replaygain_preamp' ? '+' : ''}${value}${NP_OPT_UNITS[name] || ''}`;
 }
 
+// Dolby Atmos through Windows is a Windows setting.
+{ const row = $('np-opt-windows-dolby-row'); if (row && /Windows/.test(navigator.userAgent || '')) row.classList.remove('hidden'); }
+
 function npOptFill(options) {
   if (!options) return;
   document.querySelectorAll('#tc-player [data-np-opt]').forEach(el => {
