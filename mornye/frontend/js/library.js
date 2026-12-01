@@ -433,8 +433,12 @@ function libSortKey(key) {
   const text = v => (v || '').toString().toLowerCase();
   switch (key) {
     case 'title': return (a, b) => text(a.title).localeCompare(text(b.title));
-    case 'artist': return (a, b) => text(a.artist).localeCompare(text(b.artist)) || text(a.album).localeCompare(text(b.album)) || a.disc - b.disc || a.track - b.track;
-    case 'album': return (a, b) => text(a.album).localeCompare(text(b.album)) || a.disc - b.disc || a.track - b.track;
+    // Each album whole and in track order: grouped by its album artist, so
+    // a guest on one song does not pull it out of its album.
+    case 'artist': return (a, b) => text(libArtistOf(a)).localeCompare(text(libArtistOf(b))) || text(a.album).localeCompare(text(b.album)) || libTrackOrder(a, b);
+    case 'album': return (a, b) => text(a.album).localeCompare(text(b.album)) || text(libArtistOf(a)).localeCompare(text(libArtistOf(b))) || libTrackOrder(a, b);
+    // Newest release first, then album: each album kept together.
+    case 'release': return (a, b) => String(b.year || '').localeCompare(String(a.year || '')) || text(a.album).localeCompare(text(b.album)) || text(libArtistOf(a)).localeCompare(text(libArtistOf(b))) || libTrackOrder(a, b);
     case 'duration': return (a, b) => b.duration_s - a.duration_s;
     default: return null;
   }
