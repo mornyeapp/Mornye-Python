@@ -393,6 +393,15 @@ MAX_DECADE_MIXES = 2
 MAX_ARTIST_MIXES = 2
 MIN_ANCHOR_SONGS = 5
 ANCHOR_CHOICES = 4
+#: Artist radio: the artists played most that can seed a station, the songs
+#: a seed needs, the stations a shelf shows, and the similar artists asked.
+RADIO_SEEDS = 6
+RADIO_MIN_SONGS = 8
+MAX_RADIO_MIXES = 2
+RADIO_MIN_SIMILAR = 2
+RADIO_MAX_SIMILAR = 4
+RADIO_SIMILAR_MIN_SONGS = 3
+RADIO_MIN_LIKENESS = 0.3
 DEEP_CUT_ARTISTS = 10
 FRESH_DAYS = 30
 MIN_GENRE_CORE = 12
@@ -414,6 +423,7 @@ def mix_title(mix: dict) -> str:
         "discover": "Discover Mix",
         "year": f"{label} Mix",
         "deepCuts": "Deep Cuts Mix",
+        "artistRadio": f"{label} & Similar Artists",
     }.get(kind, "Mix")
 
 
@@ -760,6 +770,102 @@ class _Mixes:
         seeds = self.by_plays(own, self.rng("artist", a))
         return self.compose("artist", a, self.artist_names.get(a, a), pool, seeds)
 
+    # -- artist radio (Mornye mobile 5.5.0) --
+
+    def genre_profile(self, a: str) -> Counter:
+        return Counter(
+            g
+            for g in (listening.normalize(first_genre(s)) for s in self.artist_songs[a])
+            if g
+        )
+
+    @staticmethod
+    def likeness(one: Counter, other: Counter) -> float:
+        """The cosine of two artists' genre counts."""
+        dot = sum(one[g] * other[g] for g in one.keys() & other.keys())
+        if not dot:
+            return 0.0
+        norm = sum(v * v for v in one.values()) ** 0.5
+        norm *= sum(v * v for v in other.values()) ** 0.5
+        return dot / norm if norm else 0.0
+
+    def radio_seeds(self, avoid: set[str]) -> list[str]:
+        """The artists played most with songs enough, from a different one
+        each day; those without an artist mix of their own today first."""
+        heard = {
+            a: sum(self.plays(s) for s in songs)
+            for a, songs in self.artist_songs.items()
+        }
+        seeds = sorted(
+            (
+                a
+                for a, songs in self.artist_songs.items()
+                if a and heard[a] > 0 and len(songs) >= RADIO_MIN_SONGS
+            ),
+            key=lambda a: (-heard[a], a),
+        )[:RADIO_SEEDS]
+        if not seeds:
+            return []
+        start = self.rng("artistRadio", "rotation").randrange(len(seeds))
+        seeds = seeds[start:] + seeds[:start]
+        return [a for a in seeds if a not in avoid] + [a for a in seeds if a in avoid]
+
+    def similar_artists(self, seed: str) -> list[str]:
+        """Artists whose genres are like the seed's, not credited with it."""
+        mine = self.genre_profile(seed)
+        if not mine:
+            return []
+        scored = []
+        for a, songs in self.artist_songs.items():
+            if a == seed or len(songs) < RADIO_SIMILAR_MIN_SONGS:
+                continue
+            # A feature of the seed's is the seed again, not a neighbour.
+            if any(seed in (s.get("artist") or "").casefold() for s in songs):
+                continue
+            like = self.likeness(mine, self.genre_profile(a))
+            if like >= RADIO_MIN_LIKENESS:
+                scored.append((like, a))
+        scored.sort(key=lambda e: (-e[0], e[1]))
+        return [a for _, a in scored[:RADIO_MAX_SIMILAR]]
+
+    def artist_radio(self, seed: str) -> dict | None:
+        """A station: about half the seed's songs, drawn for the day with
+        played ones likelier, and the rest by turns from similar artists.
+        The seed opens and never plays twice in a row."""
+        similar = self.similar_artists(seed)
+        if len(similar) < RADIO_MIN_SIMILAR:
+            return None
+        rng = self.rng("artistRadio", seed)
+
+        def drawn(songs: list[dict]) -> list[dict]:
+            top = max([self.plays(s) for s in songs] + [1])
+            weight = {s["path"]: rng.random() + self.plays(s) / top for s in songs}
+            return sorted(songs, key=lambda s: -weight[s["path"]])
+
+        own = drawn(self.artist_songs[seed])
+        others = [drawn(self.artist_songs[a]) for a in similar]
+        songs: list[dict] = []
+        turn = 0
+        while len(songs) < MIX_TARGET and own:
+            songs.append(own.pop(0))
+            for _ in range(len(others)):
+                queue = others[turn % len(others)]
+                turn += 1
+                if queue:
+                    songs.append(queue.pop(0))
+                    break
+            else:
+                break
+        if len(songs) < MIX_MIN_SONGS:
+            return None
+        return {
+            "kind": "artistRadio",
+            "key": seed,
+            "label": self.artist_names.get(seed, seed),
+            "artists": [self.artist_names.get(a, a) for a in [seed, *similar[:2]]],
+            "songs": [song(s) for s in songs],
+        }
+
     def build(self) -> list[dict]:
         if len(self.songs) < MIX_MIN_LIBRARY:
             return []
@@ -799,6 +905,11 @@ class _Mixes:
             lambda a: None if any(m["key"] == a for m in made) else self.artist(a),
             3 if sparse else MAX_ARTIST_MIXES,
         )
+        stations = make(
+            self.radio_seeds({m["key"] for m in made if m["kind"] == "artist"}),
+            self.artist_radio,
+            MAX_RADIO_MIXES,
+        )
         others = [g for g in ranked if g not in tried]
         self.rng("genre", "rotation").shuffle(others)
         extra = make(others, genre, 1)
@@ -808,9 +919,11 @@ class _Mixes:
             *found,
             *decades[:1],
             *artists[:1],
+            *stations[:1],
             *genres[LEAD_GENRE_MIXES:],
             *decades[1:],
             *artists[1:],
+            *stations[1:],
             *extra,
         ][:MIX_MAX]
 
@@ -842,7 +955,11 @@ class _Mixes:
                 ordered.append(later[i])
         for m in ordered:
             m["title"] = mix_title(m)
-            m["subtitle"] = mix_subtitle(m["artists"])
+            m["subtitle"] = (
+                "Radio Station"
+                if m["kind"] == "artistRadio"
+                else mix_subtitle(m["artists"])
+            )
         return ordered
 
 

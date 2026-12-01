@@ -388,3 +388,42 @@ def test_api_methods_are_exposed_to_the_web():
         "save_home_layout",
     ):
         assert name in ALLOWED_METHODS
+
+
+def test_artist_radio_mixes_the_seed_with_similar_artists():
+    now = datetime(2026, 11, 26, 12)
+    lib = _lib(240)
+    # Artist 12 plays another kind of music: never a neighbour of Artist 0.
+    for r in lib:
+        if r["artist"] == "Artist 12":
+            r["genre"] = "Classical"
+    plays = {
+        listening.track_key(r["title"], r["artist"]): 3
+        for r in lib
+        if r["artist"] == "Artist 0"
+    }
+    mixes = ph._Mixes(lib, plays, {}, now)
+    seed = ph.first_artist("Artist 0")
+    assert mixes.radio_seeds(set()) == [seed]
+    station = mixes.artist_radio(seed)
+    assert station is not None
+    assert station["kind"] == "artistRadio"
+    assert ph.mix_title(station) == "Artist 0 & Similar Artists"
+    names = [s["artist"] for s in station["songs"]]
+    assert names[0] == "Artist 0"
+    assert "Artist 12" not in names
+    # About half the seed's, never two of its songs in a row.
+    assert abs(names.count("Artist 0") * 2 - len(names)) <= 1
+    assert all(
+        not (a == b == "Artist 0") for a, b in zip(names, names[1:], strict=False)
+    )
+    assert ph.MIX_MIN_SONGS <= len(names) <= ph.MIX_TARGET
+
+
+def test_no_artist_radio_without_similar_artists():
+    now = datetime(2026, 11, 26, 12)
+    lib = _lib(240)
+    for r in lib:
+        r["genre"] = "Solo" if r["artist"] == "Artist 0" else "Other"
+    mixes = ph._Mixes(lib, {}, {}, now)
+    assert mixes.artist_radio(ph.first_artist("Artist 0")) is None
