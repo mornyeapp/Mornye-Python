@@ -1775,6 +1775,26 @@ function npShowTech(res) {
   else el.textContent = detail;
 }
 
+// The star beside the title: the song playing is in Favorite Songs or not.
+function npSyncFavorite() {
+  const btn = $('np-fav');
+  if (!btn) return;
+  const path = playerQueue[playerIndex]?.path || '';
+  if (path && !lib.favoritesLoaded) { refreshPlayerFavorites(); return; }
+  const on = isPlayerFavorite(path);
+  btn.disabled = !path;
+  btn.classList.toggle('on', on);
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  const label = on ? 'Remove from Favorites' : 'Add to Favorites';
+  btn.setAttribute('aria-label', label);
+  btn.title = label;
+}
+function npToggleFavorite() {
+  const item = playerQueue[playerIndex];
+  if (!item?.path) return;
+  setPlayerFavorite([item], !isPlayerFavorite(item.path));
+}
+
 function npApplyColors(src) {
   const bg = $('np-bg');
   // The music look paints the cover itself, blurred, behind the view.
@@ -1974,6 +1994,7 @@ function fillNowPlaying(item, res) {
   npApplyColors(res.cover);
   npShowCanvas(res);
   npShowTech(res);
+  npSyncFavorite();
   $('np-seek').value = 0;
   npPaintSeek();
   $('np-cur').textContent = '0:00';

@@ -450,6 +450,44 @@ class PlayerPlaylistsMixin:
             )
         return out
 
+    # ── Favorite songs (core/player_favorites.py) ──────────────────────
+
+    def get_player_favorites(self) -> dict:
+        from ..core import player_favorites
+
+        return {
+            "status": "ok",
+            "favorites": player_favorites.list_favorites(self.owner),
+        }
+
+    def set_player_favorite(self, paths: Any, on: bool = True) -> dict:
+        """Star or unstar library files. Only files the library may play
+        are accepted; unstarring takes any path, so a favorite whose file
+        has gone can still be removed."""
+        from ..core import player_favorites
+
+        if isinstance(paths, str):
+            paths = [paths]
+        if not isinstance(paths, list) or not paths:
+            return {"status": "error", "error": "Choose a song first."}
+        wanted = [p for p in paths if isinstance(p, str) and p]
+        if on:
+            wanted = [
+                p
+                for p in wanted
+                if not player_playlists.is_remote(p) and self._is_approved_path(p)
+            ]
+            if not wanted:
+                return {
+                    "status": "error",
+                    "error": "Only songs in your library can be favorites.",
+                }
+        try:
+            favorites = player_favorites.set_favorite(self.owner, wanted, bool(on))
+        except (ValueError, OSError) as exc:
+            return {"status": "error", "error": str(exc)}
+        return {"status": "ok", "favorites": favorites}
+
     def get_player_playlists(self) -> dict:
         return {
             "status": "ok",

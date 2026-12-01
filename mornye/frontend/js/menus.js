@@ -316,8 +316,12 @@ function trackMenuItems(track, ctx = {}) {
     { label: 'Play Next', disabled: !playable, action: () => queueLibraryTracks([t], true) },
     { label: 'Add to Queue', disabled: !playable, action: () => queueLibraryTracks([t], false) },
     { label: 'Add to Playlist', submenu: () => playlistPickerItems([t]) },
-    '-',
   ];
+  if (playable) {
+    const fav = isPlayerFavorite(t.path);
+    items.push({ label: fav ? 'Remove from Favorites' : 'Add to Favorites', action: () => setPlayerFavorite([t], !fav) });
+  }
+  items.push('-');
   if (t.album) items.push({ label: 'Go to Album', action: () => goToLibraryAlbum(t) });
   const names = (t.artist_names && t.artist_names.length ? t.artist_names : artistNames(t.artist || '')).slice(0, 3);
   for (const name of names) items.push({ label: names.length > 1 ? `Go to ${name}` : 'Go to Artist', action: () => npGoArtist(name) });

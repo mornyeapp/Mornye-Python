@@ -367,6 +367,8 @@ def test_playlist_methods_are_available_over_both_api_surfaces() -> None:
         "set_player_playlist_source",
         "link_player_playlist_tracks",
         "download_player_playlist_tracks",
+        "get_player_favorites",
+        "set_player_favorite",
     )
     assert all(name in ALLOWED_METHODS for name in methods)
     assert all(hasattr(MornyeAPI, name) for name in methods)
@@ -880,3 +882,33 @@ def test_download_without_any_link_says_so(tmp_path: Path) -> None:
 
     assert result["status"] == "error"
     assert not jobs
+
+
+def test_favorites_are_newest_first_and_owner_scoped(
+    tmp_path: Path, monkeypatch
+) -> None:
+    api = _PlaylistApi(tmp_path)
+    one = _track(tmp_path / "one.flac")["path"]
+    two = _track(tmp_path / "two.flac")["path"]
+    clock = iter(range(100, 10_000, 100))
+    monkeypatch.setattr("mornye.core.player_favorites.time.time", lambda: next(clock))
+
+    assert api.set_player_favorite([one])["status"] == "ok"
+    result = api.set_player_favorite(two, True)
+
+    assert [f["path"] for f in result["favorites"]] == [two, one]
+    other = _PlaylistApi(tmp_path)
+    other.owner = "bob"
+    assert other.get_player_favorites()["favorites"] == []
+
+    after = api.set_player_favorite([two], False)
+    assert [f["path"] for f in after["favorites"]] == [one]
+
+
+def test_only_library_files_can_be_favorites(tmp_path: Path) -> None:
+    api = _PlaylistApi(tmp_path / "library")
+    outside = _track(tmp_path / "elsewhere" / "song.flac")["path"]
+
+    assert api.set_player_favorite([outside])["status"] == "error"
+    assert api.set_player_favorite(["remote:isrc:AA0000000001"])["status"] == "error"
+    assert api.get_player_favorites()["favorites"] == []

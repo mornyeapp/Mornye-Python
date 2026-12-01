@@ -500,6 +500,18 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
         """,
         "CREATE INDEX IF NOT EXISTS idx_listening_sessions ON listening_sessions(owner, at)",
     ),
+    # v18 — the Player's favorite songs (core/player_favorites.py): the
+    # star in Now Playing and the "Favorite Songs" page. Keyed by the file.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS player_favorites (
+            owner    TEXT NOT NULL DEFAULT '',
+            path     TEXT NOT NULL,
+            added_at REAL NOT NULL,
+            PRIMARY KEY (owner, path)
+        )
+        """,
+    ),
 )
 
 

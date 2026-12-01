@@ -1014,7 +1014,17 @@
   border: 0; border-radius: var(--radius-1); background: transparent; color: var(--text-muted); cursor: pointer;
 }
 .pl-top-more:hover, .pl-top-more[aria-expanded="true"] { color: var(--text); background: var(--raised); }
-.np-meta { position: relative; padding-right: 44px; }
+.np-meta { position: relative; padding-right: 84px; }
+/* The star: outlined, filled once the song is a favorite. */
+.np-fav {
+  position: absolute; right: 40px; top: 50%; transform: translateY(-50%);
+  width: 34px; height: 34px; display: grid; place-items: center; padding: 0;
+  border: 0; border-radius: 50%; background: transparent; color: var(--media-ink); opacity: .8; cursor: pointer;
+}
+.np-fav:hover { opacity: 1; background: rgba(var(--media-ink-rgb), .12); }
+.np-fav:disabled { opacity: .3; cursor: default; background: transparent; }
+.np-fav.on { opacity: 1; }
+.np-fav.on svg { fill: currentColor; }
 .np-more {
   position: absolute; right: 0; top: 50%; transform: translateY(-50%);
   width: 34px; height: 34px; display: grid; place-items: center; padding: 0;

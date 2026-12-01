@@ -172,6 +172,7 @@ async function initPlayerView() {
   if (lib.started) { markPlayingRow(); return; }
   lib.started = true;
   await refreshPlayerPlaylists();
+  refreshPlayerFavorites();
   startPlaylistSync();
   // A library saved before several folders were possible is its last folder.
   if (!libFolders().length) {
@@ -625,7 +626,7 @@ function setPlayerTab(tab) {
 // playlist is a row of its own in the sidebar, the way a music app lays it
 // out, instead of tabs at the top of one Player page. The phone bar keeps a
 // single Player button and those tabs.
-const LIB_TITLES = { recent: 'Recently Added', artists: 'Artists', albums: 'Albums', songs: 'Songs', playlists: 'Playlists' };
+const LIB_TITLES = { recent: 'Recently Added', artists: 'Artists', albums: 'Albums', songs: 'Songs', favorites: 'Favorite Songs', playlists: 'Playlists' };
 const LIB_RECENT_MAX = 100;  // albums on Recently Added
 
 // Switches to the Player first; a page with unsaved changes may keep it.
@@ -739,6 +740,35 @@ function clearPlayerSearch() {
   $('player-search').value = '';
   filterPlayerLibrary();
   $('player-search').focus();
+}
+
+// ── Favorite songs ───────────────────────────────────────────────────────────
+// path → when it was starred (seconds), as the backend keeps them. The star
+// in Now Playing and a song's menu set them; "Favorite Songs" lists them.
+lib.favorites = new Map();
+lib.favoritesLoaded = false;
+async function refreshPlayerFavorites() {
+  const res = await apiSafe(window.pywebview?.api?.get_player_favorites?.());
+  if (res?.status === 'ok') applyPlayerFavorites(res.favorites);
+}
+function applyPlayerFavorites(list) {
+  lib.favorites = new Map((list || []).map(f => [f.path, f.added_at]));
+  lib.favoritesLoaded = true;
+  if (lib.tab === 'favorites' && $('view-player')?.classList.contains('active')) filterPlayerLibrary(true);
+  if (typeof npSyncFavorite === 'function') npSyncFavorite();
+}
+function isPlayerFavorite(path) {
+  return !!path && lib.favorites.has(path);
+}
+async function setPlayerFavorite(tracks, on) {
+  const paths = (tracks || []).map(t => t?.path).filter(Boolean);
+  if (!paths.length) return;
+  const res = await apiSafe(window.pywebview?.api?.set_player_favorite?.(paths, !!on));
+  if (!res || res.status !== 'ok') {
+    toastMgr.error(res?.error || 'Could not update your favorites.');
+    return;
+  }
+  applyPlayerFavorites(res.favorites);
 }
 
 async function refreshPlayerPlaylists(selectedId) {
@@ -1286,6 +1316,12 @@ function filterPlayerLibrary(keepScroll) {
       .slice(0, LIB_RECENT_MAX);
     cards = recent.map(libAlbumCardHtml);
     count = plural(recent.length, 'album');
+  } else if (tab === 'favorites') {
+    // The songs starred last come first, as a music app lists them.
+    rows = matches.filter(t => lib.favorites.has(t.path))
+      .sort((x, y) => lib.favorites.get(y.path) - lib.favorites.get(x.path));
+    const dur = rows.reduce((s, t) => s + (t.duration_s || 0), 0);
+    count = [plural(rows.length, 'track'), libDuration(dur)].filter(Boolean).join(' · ');
   } else if (tab === 'albums') {
     const albums = libAlbumsFor(matches);
     shownAlbums = albums;
@@ -1688,6 +1724,11 @@ function renderPlayerEmptyState() {
   if (lib.tab === 'playlists') {
     title.textContent = 'No playlists yet';
     copy.textContent = 'Create a playlist or import an M3U/M3U8 file above.';
+    return;
+  }
+  if (lib.tab === 'favorites' && lib.items.length && !($('player-search')?.value || '').trim()) {
+    title.textContent = 'No favorite songs yet';
+    copy.textContent = 'Tap the star while a song plays, or choose Add to Favorites from a song’s menu.';
     return;
   }
   const query = ($('player-search')?.value || '').trim();
