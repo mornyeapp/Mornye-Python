@@ -724,8 +724,13 @@ function showSingleTrackCard(t) {
 
   // Same ordering rationale as the album sheet in updateAlbumMeta(): the
   // facts you actually read first, with the copyright boilerplate last.
+  // A single named after itself (every YouTube video: core's
+  // tidy_youtube_track) would only repeat the title in big letters.
+  const albumName = t.album || t.album_name || t.release || '';
+  const sameAsTitle = String(albumName).trim().toLowerCase()
+    === String(t.title || t.name || '').trim().toLowerCase();
   renderAlbumTech([
-    ['Album', t.album || t.album_name || t.release],
+    ['Album', sameAsTitle ? '' : albumName],
     ['Released', withRelativeAge(t.release_date ? String(t.release_date).split('T')[0] : (t.year || ''))],
     ['Plays', playcountVal],
     ['Genre', t.genre],
@@ -846,7 +851,9 @@ function renderAlbumTech(rows) {
   if (!el) return;
   const clean = (rows || []).filter(r => {
     const v = r && r[1] != null ? String(r[1]).trim() : '';
-    return v && v !== '—';
+    // "Unknown" is the backend's stand-in for a field nobody filled in
+    // (a YouTube video has no album), not a fact worth a row.
+    return v && v !== '—' && v !== 'Unknown';
   });
   el.innerHTML = clean.map(([k, v]) => {
     const val = String(v);

@@ -55,6 +55,93 @@ from .runtime_features import signed_fetch, signed_session_client
 logger = logging.getLogger(__name__)
 
 
+def complete_url_track(
+    item: dict, get_track: Callable[[str], Any], ext_name: str = ""
+) -> dict:
+    """The song itself when handleUrl answered with a stand-in.
+
+    YouTube Music's handleUrl, written for the mobile app that asks again,
+    answers a video link it has not cached with
+    `{"title": "Loading...", "artist": "", "duration": 0}` and fetches the
+    rest in the background. Taken as the answer, that named the song
+    "Loading..." by "Unknown". A track with neither artist nor duration is
+    asked for again through getTrack, which waits for the data; the stand-in
+    stays only when that brings nothing better.
+    """
+    has_artist = any(item.get(key) for key in ("artists", "artist"))
+    has_duration = any(item.get(key) for key in ("duration_ms", "duration"))
+    track_id = str(item.get("id") or "").strip()
+    if has_artist or has_duration or not track_id:
+        return tidy_youtube_track(item)
+    try:
+        full = get_track(track_id)
+    except Exception as exc:
+        logger.debug("[%s] getTrack(%s) failed: %s", ext_name, track_id, exc)
+        return item
+    if isinstance(full, dict) and (full.get("name") or full.get("title")):
+        return tidy_youtube_track(full)
+    return item
+
+
+#: What a music video's title says about the upload rather than the song.
+_YT_TITLE_NOISE = re.compile(
+    r"\s*[(\[](?:official\s+)?(?:music\s+|lyrics?\s+|hd\s+|4k\s+)?"
+    r"(?:video|audio|visuali[sz]er|lyrics?)(?:\s+ufficiale|\s+oficial)?"
+    r"(?:\s+(?:hd|4k))?[)\]]"
+    r"|\s*[(\[]video\s+ufficiale[)\]]",
+    re.IGNORECASE,
+)
+_YT_TITLE_SEPARATOR = re.compile(r"\s+[-–—]\s+")
+_ARTIST_SPLIT = re.compile(r"\s*(?:,|&|\bx\b|\bfeat\.?|\bft\.?|\bwith\b)\s*", re.I)
+
+
+def _artist_names(value: Any) -> set[str]:
+    if isinstance(value, list):
+        value = ", ".join(
+            str(v.get("name") if isinstance(v, dict) else v) for v in value if v
+        )
+    return {n.casefold() for n in _ARTIST_SPLIT.split(str(value or "")) if n}
+
+
+def tidy_youtube_track(item: dict) -> dict:
+    """A YouTube video's title as the song's title.
+
+    A video found through the YouTube search, not a song of YouTube Music's
+    own catalogue, is titled the way its uploader typed it:
+    "Enzo Dong - Higuain (Official Video)". Its artist is already the
+    channel's, so the title kept the artist twice and the upload's labels,
+    on screen and in the downloaded file's tags and name. The leading
+    "Artist - " goes when every name in it is one of the track's artists;
+    anything else in the title is left as it was.
+    """
+    source = str(item.get("source") or item.get("provider_id") or "").lower()
+    if "youtube" not in source and not source.startswith("ytmusic"):
+        return item
+    key = "name" if item.get("name") else "title"
+    title = str(item.get(key) or "")
+    tidy = _YT_TITLE_NOISE.sub("", title).strip()
+    parts = _YT_TITLE_SEPARATOR.split(tidy, maxsplit=1)
+    if len(parts) == 2 and parts[1].strip():
+        credited = _artist_names(item.get("artists") or item.get("artist"))
+        named = _artist_names(parts[0])
+        if named and credited and named <= credited:
+            tidy = parts[1].strip()
+    tidy = tidy or title
+    # A video has no album: it is released as a single, named after itself,
+    # so the album tag and the album subfolder say "Higuain", not "Unknown".
+    album = item.get("album_name") or item.get("album")
+    if isinstance(album, dict):
+        album = album.get("name")
+    has_album = isinstance(album, str) and album.strip() not in ("", "Unknown")
+    if tidy == title and has_album:
+        return item
+    return {
+        **item,
+        key: tidy,
+        **({} if has_album or not tidy else {"album_name": tidy}),
+    }
+
+
 def _human_bytes(size: float) -> str:
     value = float(size)
     for unit in ("B", "KB", "MB"):
@@ -720,6 +807,7 @@ class JSExtensionProvider(BaseProvider):
                     "Extension returned no track metadata",
                     self.name,
                 )
+            item = self._complete_url_track(item)
             track = self._url_metadata_track(item)
             return track.title, [track], track.cover_url
 
@@ -771,6 +859,9 @@ class JSExtensionProvider(BaseProvider):
                     {"concerts": concerts},
                 )
         return collection_name, tracks, collection_cover
+
+    def _complete_url_track(self, item: dict) -> dict:
+        return complete_url_track(item, self.get_track, self.name)
 
     def get_track(self, track_id: str) -> dict:
         return self._call("getTrack", track_id) or {}

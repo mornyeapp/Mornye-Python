@@ -125,3 +125,151 @@ def test_extension_url_error_keeps_not_found_semantics():
 
     assert caught.value.kind is ErrorKind.TRACK_NOT_FOUND
     assert "Invalid SoundCloud URL" in str(caught.value)
+
+
+# YouTube Music's handleUrl answers a video link it has not cached yet with
+# this stand-in and fetches the song in the background.
+_PLACEHOLDER = {
+    "id": "gx7GyiDZQms",
+    "title": "Loading...",
+    "artist": "",
+    "album": "",
+    "duration": 0,
+    "thumbnail": None,
+    "source": "youtube",
+}
+
+
+class _PlaceholderProvider(_Provider):
+    def __init__(self, response: dict, full: dict | None):
+        super().__init__(response)
+        self.name = "ext:ytmusic-spotiflac"
+        self._full = full
+        self.asked: list[str] = []
+
+    def get_track(self, track_id: str) -> dict:
+        self.asked.append(track_id)
+        return self._full or {}
+
+
+def test_a_placeholder_track_is_completed_through_get_track():
+    full = _track("gx7GyiDZQms", "Get Lucky")
+    provider = _PlaceholderProvider(
+        {"type": "track", "track": dict(_PLACEHOLDER)}, full
+    )
+    name, tracks, cover = asyncio.run(_call_metadata_get_url(provider, _URL))
+
+    assert provider.asked == ["gx7GyiDZQms"]
+    assert name == "Get Lucky"
+    assert tracks[0].title == "Get Lucky"
+    assert tracks[0].artists == "Artist"
+    assert tracks[0].duration_ms == 123456
+    assert cover == "https://img.test/track.jpg"
+
+
+def test_the_placeholder_stays_when_get_track_brings_nothing():
+    provider = _PlaceholderProvider(
+        {"type": "track", "track": dict(_PLACEHOLDER)}, None
+    )
+    name, tracks, _ = asyncio.run(_call_metadata_get_url(provider, _URL))
+
+    assert name == "Loading..."
+    assert tracks[0].id == "gx7GyiDZQms"
+
+
+def test_a_complete_track_is_not_asked_for_again():
+    provider = _PlaceholderProvider(
+        {"type": "track", "track": _track()}, _track("other", "Other")
+    )
+    name, _, _ = asyncio.run(_call_metadata_get_url(provider, _URL))
+
+    assert provider.asked == []
+    assert name == "Track"
+
+
+@pytest.mark.parametrize(
+    ("title", "artists", "expected"),
+    [
+        ("Enzo Dong - Higuain", "Enzo Dong", "Higuain"),
+        ("Enzo Dong – Higuain (Official Video)", "Enzo Dong", "Higuain"),
+        (
+            "Sfera Ebbasta, Shiva - Mohammed (Video Ufficiale)",
+            "Sfera Ebbasta, Shiva",
+            "Mohammed",
+        ),
+        ("Higuain [Official Music Video]", "Enzo Dong", "Higuain"),
+        # The part before the dash is not (only) the artist: kept.
+        ("Interlude - Part 2", "Enzo Dong", "Interlude - Part 2"),
+        ("Enzo Dong & Guest - Song", "Enzo Dong", "Enzo Dong & Guest - Song"),
+        ("Get Lucky (Radio Edit)", "Daft Punk", "Get Lucky (Radio Edit)"),
+    ],
+)
+def test_a_youtube_video_title_loses_its_artist_and_upload_labels(
+    title, artists, expected
+):
+    from mornye.extensions.provider import tidy_youtube_track
+
+    item = {
+        "id": "v",
+        "name": title,
+        "artists": artists,
+        "provider_id": "ytmusic-spotiflac",
+    }
+    assert tidy_youtube_track(item)["name"] == expected
+
+
+def test_other_extensions_keep_their_titles():
+    from mornye.extensions.provider import tidy_youtube_track
+
+    item = {
+        "id": "1",
+        "name": "Artist - Song",
+        "artists": "Artist",
+        "provider_id": "tidal",
+    }
+    assert tidy_youtube_track(item) is item
+
+
+def test_a_youtube_link_resolves_to_the_song_title():
+    full = {
+        **_track("b271M6BFzro", "Enzo Dong - Higuain"),
+        "artists": "Enzo Dong",
+        "album_name": "",
+        "provider_id": "ytmusic-spotiflac",
+    }
+    provider = _PlaceholderProvider(
+        {"type": "track", "track": dict(_PLACEHOLDER)}, full
+    )
+    name, tracks, _ = asyncio.run(_call_metadata_get_url(provider, _URL))
+    assert name == "Higuain"
+    assert tracks[0].title == "Higuain"
+    assert tracks[0].artists == "Enzo Dong"
+    # No album: the video is a single named after itself.
+    assert tracks[0].album == "Higuain"
+
+
+def test_a_youtube_song_keeps_the_album_it_has():
+    from mornye.extensions.provider import tidy_youtube_track
+
+    item = {
+        "id": "v",
+        "name": "Get Lucky",
+        "artists": "Daft Punk",
+        "album_name": "Random Access Memories",
+        "provider_id": "ytmusic-spotiflac",
+    }
+    assert tidy_youtube_track(item) is item
+
+
+@pytest.mark.parametrize("album", ["", "Unknown", None])
+def test_a_youtube_song_without_an_album_is_its_own_single(album):
+    from mornye.extensions.provider import tidy_youtube_track
+
+    item = {
+        "id": "v",
+        "name": "Get Lucky",
+        "artists": "Daft Punk",
+        "album_name": album,
+        "provider_id": "ytmusic-spotiflac",
+    }
+    assert tidy_youtube_track(item)["album_name"] == "Get Lucky"
