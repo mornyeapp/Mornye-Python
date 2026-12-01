@@ -186,8 +186,8 @@ function applyFolderBrowserChoice(path) {
         return;
     }
     if (folderBrowserTarget === 'player') {
-        $('player-path-input').value = path;
-        scanPlayerLibrary();
+        if (addPlayerFolder(path)) playerFoldersChanged();
+        else toastMgr.info('That folder is already in the library.');
         return;
     }
     $('local-path-input').value = path;

@@ -310,7 +310,7 @@ function switchTab(name, btn) {
     loadExtensionStatusList();
   }
   if (name === 'general') loadStorageUsage();
-  if (name === 'player') { loadPlayerSettings(); loadLinkSettings(); loadConnectSettings(); loadIntegrationSettings(); }
+  if (name === 'player') { renderPlayerFolderSettings(); loadPlayerSettings(); loadLinkSettings(); loadConnectSettings(); loadIntegrationSettings(); }
   else stopLinkPolling();
   if (name === 'extensions') {
     loadRegistries();

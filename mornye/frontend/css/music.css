@@ -856,9 +856,6 @@ html[data-style="music"] .player-libbar .plb-icon { display: none; }
 html[data-style="music"] .player-libbar #plb-name { font-size: 13px; font-weight: 400; color: var(--text-2); }
 html[data-style="music"] .player-libbar .plb-stats { font-size: 13px; color: var(--text-muted); }
 html[data-style="music"] .player-libbar .act-btn { height: 28px; min-height: 28px; border-radius: 14px; }
-html[data-style="music"] #view-player .player-source {
-  padding: 16px 20px; border: 1px solid var(--rule); border-radius: 12px; background: var(--m-fill);
-}
 /* Play is the white pill, Shuffle a grey one, apart. */
 html[data-style="music"] .pt-group { gap: 8px; box-shadow: none; }
 html[data-style="music"] .pt-btn,

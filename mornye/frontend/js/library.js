@@ -61,6 +61,7 @@ function renderPlayerFolders() {
   box.querySelectorAll('.psrc-remove').forEach(btn => btn.addEventListener('click', () => {
     const path = btn.closest('.psrc-item').dataset.path;
     setPlayerFolders(libFolders().filter(f => f !== path));
+    playerFoldersChanged();
   }));
 }
 
@@ -72,7 +73,7 @@ function renderRecentFolders() {
   box.innerHTML = list.length ? '<span class="share-chips-label">Recent:</span>' + list.map(f =>
     `<button type="button" class="share-chip" data-path="${escHtml(f)}" title="Add ${escHtml(f)}">${escHtml(libFolderName(f))}</button>`).join('') : '';
   box.querySelectorAll('.share-chip').forEach(b => b.addEventListener('click', () => {
-    addPlayerFolder(b.dataset.path);
+    if (addPlayerFolder(b.dataset.path)) playerFoldersChanged();
   }));
 }
 
@@ -99,22 +100,72 @@ async function renderPlayerNetworkShares() {
     box.innerHTML = chips.length
       ? '<span class="share-chips-label">Network:</span>' + chips.join('')
       : '';
-    box.querySelectorAll('.share-chip').forEach(btn => btn.addEventListener('click', () => addPlayerFolder(btn.dataset.path)));
+    box.querySelectorAll('.share-chip').forEach(btn => btn.addEventListener('click', () => {
+      if (addPlayerFolder(btn.dataset.path)) playerFoldersChanged();
+    }));
   } catch (e) { /* a share can still be typed */ }
 }
 
+// True when the folder joined the library (false if empty or already in it).
 function addPlayerFolder(path) {
   path = String(path || '').trim();
-  if (!path) return false;
-  if (!libFolders().includes(path)) setPlayerFolders([...libFolders(), path]);
+  if (!path || libFolders().includes(path)) return false;
+  setPlayerFolders([...libFolders(), path]);
   renderRecentFolders();
   return true;
 }
 function addPlayerFolderFromInput() {
   const input = $('player-path-input');
-  if (!addPlayerFolder(input.value)) { toastMgr.error('Type a folder path or pick one first.'); return; }
+  const path = input.value.trim();
+  if (!path) { toastMgr.error('Type a folder path or pick one first.'); return; }
   input.value = '';
-  scanPlayerLibrary();
+  if (addPlayerFolder(path)) playerFoldersChanged();
+  else toastMgr.info('That folder is already in the library.');
+}
+
+// The folders are edited in Settings ▸ Player and saved at once (not with
+// Save Changes). A library already open scans again, once the edits settle;
+// one not opened yet scans when the Library is first shown.
+let playerFoldersTimer = 0;
+function playerFoldersChanged() {
+  clearTimeout(playerFoldersTimer);
+  if (!lib.started) return;
+  playerFoldersTimer = setTimeout(() => {
+    if (libFolders().length) { scanPlayerLibrary(); return; }
+    clearPlayerLibrary();
+  }, 600);
+}
+
+// No folders left: the Library goes back to its empty state.
+function clearPlayerLibrary() {
+  lib.items = []; lib.view = []; lib.shown = 0; lib.album = null; lib.artist = null;
+  lib.scan = null; lib.loading = false;
+  $('player-list').innerHTML = '';
+  $('player-grid').innerHTML = '';
+  $('player-toolbar').classList.add('hidden');
+  setPlayerStatus('');
+  syncPlayerLibbar();
+  renderPlayerEmptyState();
+}
+
+// The Library's Folders button and its empty state open the folder list.
+function openMusicFolderSettings() {
+  switchView('settings');
+  switchTab('player');
+  // The folders are the tab's first section: show it from the top, so the
+  // sticky tab strip does not cover its title.
+  for (let el = $('player-source'); el; el = el.parentElement) {
+    if (el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY !== 'visible') el.scrollTop = 0;
+  }
+  $('player-path-input')?.focus({ preventScroll: true });
+}
+
+// Called by switchTab('player'): the list as it is now, and a share mounted
+// since the page opened.
+function renderPlayerFolderSettings() {
+  renderPlayerFolders();
+  renderRecentFolders();
+  renderPlayerNetworkShares();
 }
 
 async function initPlayerView() {
@@ -144,7 +195,7 @@ async function scanPlayerLibrary() {
   const typed = $('player-path-input').value.trim();
   if (typed) { addPlayerFolder(typed); $('player-path-input').value = ''; }
   const folders = libFolders();
-  if (!folders.length) { toastMgr.error('Add a music folder first.'); showPlayerSource(true); return; }
+  if (!folders.length) { toastMgr.error('Add a music folder first.'); openMusicFolderSettings(); return; }
   lib.items = []; lib.view = []; lib.shown = 0; lib.scan = null; lib.loading = true;
   lib.album = null; lib.artist = null;
   $('player-list').innerHTML = '';
@@ -162,7 +213,6 @@ async function scanPlayerLibrary() {
     lib.loading = false;
     setPlayerScanBusy(false);
     setPlayerStatus(res?.error || 'Could not open that folder.');
-    showPlayerSource(true);
     renderPlayerEmptyState();
     return;
   }
@@ -171,7 +221,6 @@ async function scanPlayerLibrary() {
 }
 
 function setPlayerScanBusy(busy) {
-  $('player-scan-btn').disabled = busy;
   const rescan = $('plb-rescan');
   if (rescan) { rescan.disabled = busy; rescan.textContent = busy ? 'Scanning…' : 'Rescan'; }
   if (busy && !lib.scanning) lib.lastLink = Date.now();  // the first link waits for some rows
@@ -273,24 +322,6 @@ function setPlayerStatus(text) {
   if (el) el.textContent = text || '';
 }
 
-// The folder panel is what you need before a library is loaded; after that
-// it is one line (folder, counts, Change / Rescan) and opens on demand.
-function showPlayerSource(show) {
-  $('player-source')?.classList.toggle('hidden', !show);
-}
-function togglePlayerSource() {
-  const src = $('player-source');
-  if (!src) return;
-  const opening = src.classList.contains('hidden');
-  showPlayerSource(opening);
-  if (opening) {
-    renderPlayerFolders();
-    renderRecentFolders();
-    renderPlayerNetworkShares();  // a share mounted since the page opened
-    $('player-path-input')?.focus();
-  }
-}
-
 // An artist tag as the player shows it. Files tagged with an artist
 // separator read "Doja Cat;SZA" (";" for Navidrome, "/" from ID3v2.3, NUL
 // between multi-value frames); the player shows "Doja Cat, SZA". The tag on
@@ -364,9 +395,6 @@ window.app_library_scan_cancelled = function(p) {
   if (lib.items.length) {
     lib.folder = libFolders()[0] || '';
     lib.folders = libFolders();
-    showPlayerSource(false);
-  } else {
-    showPlayerSource(true);
   }
   filterPlayerLibrary(true);
   renderPlayerEmptyState();
@@ -390,9 +418,6 @@ window.app_library_scan_finished = function(p) {
     libFolders().forEach(libRemember);
     lib.folder = p.folder || libFolders()[0] || '';
     lib.folders = libFolders();
-    showPlayerSource(false);
-  } else {
-    showPlayerSource(true);
   }
   filterPlayerLibrary(true);
   linkPlaylistTracksToLibrary();
@@ -425,7 +450,6 @@ window.app_library_scan_error = function(p) {
   lib.loading = false;
   setPlayerScanBusy(false);
   setPlayerStatus('Scan failed: ' + (p?.error || 'unknown error'));
-  showPlayerSource(true);
   renderPlayerEmptyState();
 };
 
@@ -1574,6 +1598,8 @@ function renderPlayerEmptyState() {
 
   const title = empty.querySelector('.player-empty-title');
   const copy = empty.querySelector('.player-empty-copy');
+  const action = empty.querySelector('.player-empty-action');
+  action?.classList.add('hidden');
   if (lib.tab === 'playlists' && lib.playlist) {
     title.textContent = 'This playlist is empty';
     copy.textContent = 'Add tracks from Songs, Albums or Artists.';
@@ -1590,10 +1616,12 @@ function renderPlayerEmptyState() {
     copy.textContent = 'Try a different title, artist, or album search.';
   } else if (lib.scan !== null && !lib.items.length) {
     title.textContent = 'No audio files found';
-    copy.textContent = 'Choose a folder that contains music, then scan it again.';
+    copy.textContent = 'Choose a folder that contains music; the library is scanned again when you add it.';
+    action?.classList.remove('hidden');
   } else {
     title.textContent = 'Choose a music folder';
     copy.textContent = 'Your tracks will appear here after the library is scanned.';
+    action?.classList.remove('hidden');
   }
 }
 
