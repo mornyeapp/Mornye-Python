@@ -1087,3 +1087,111 @@ def test_without_an_album_filter_no_album_search_is_made() -> None:
     found = asyncio.run(client.search_async("record"))
     assert [c[0] for c in calls] == ["searchTracks"]
     assert found["albums"][0]["id"] == "fromtrack1"
+
+
+def _ytmusic():
+    ext = _ext_with_handler(
+        "ytmusic-spotiflac",
+        ["music.youtube.com", "api.deezer.com"],
+        {"enabled": True, "patterns": ["music.youtube.com", "youtube.com"]},
+    )
+    ext.display_name = "YouTube Music"
+    ext.manifest["searchBehavior"] = {
+        "enabled": True,
+        "filters": [
+            {"id": "tracks", "label": "Songs"},
+            {"id": "albums", "label": "Albums"},
+            {"id": "artists", "label": "Artists"},
+        ],
+    }
+    return ext
+
+
+def test_search_uses_the_filter_ids_the_extension_declares() -> None:
+    """YouTube Music calls its filters `tracks` and `albums`. Asked for
+    `songs`, it searched unfiltered and only eight songs were left out of a
+    page of videos, albums and artists; asked for `album`, never searched
+    albums at all. Its top results still come first, and its videos are
+    searched too: a song released only as a music video is in no other
+    answer."""
+    from mornye.core.errors import ErrorKind
+
+    calls = []
+
+    def song(n):
+        return {
+            "item_type": "track",
+            "id": f"vid{n:08d}",
+            "name": f"Song {n}",
+            "artists": "Enzo Dong",
+            "external_urls": f"https://music.youtube.com/watch?v=vid{n:08d}",
+        }
+
+    video = {
+        **song(99),
+        "name": "Enzo Dong - Higuain (Official Video)",
+        "provider_id": "ytmusic-spotiflac",
+    }
+
+    class _Provider:
+        def _call(self, method, *args):
+            calls.append((method, args))
+            if method == "searchTracks":
+                raise MornyeError(
+                    ErrorKind.UNAVAILABLE,
+                    "the extension does not implement searchTracks()",
+                )
+            wanted = args[1].get("filter")
+            if wanted == "albums":
+                return [
+                    {
+                        "item_type": "album",
+                        "id": "MPREb_1",
+                        "name": "Dalle vele",
+                        "artists": "Enzo Dong",
+                        "album_url": "https://music.youtube.com/browse/MPREb_1",
+                    }
+                ]
+            if wanted == "tracks":
+                return [song(n) for n in range(20)]
+            if wanted == "videos":
+                return [video]
+            # Top results: two of the songs and an artist, not the video.
+            return [
+                song(0),
+                song(1),
+                {"item_type": "artist", "id": "UC1", "name": "Enzo Dong"},
+            ]
+
+    client = ExtensionMetadataClient.for_source(
+        "ytmusic-spotiflac", _Manager(_ytmusic())
+    )
+    client._provider_factory = lambda name: _Provider()
+    found = asyncio.run(client.search_async("enzo dong", limit=50))
+
+    filters = sorted(
+        str(c[1][1].get("filter")) for c in calls if c[0] == "customSearch"
+    )
+    assert filters == ["None", "albums", "tracks", "videos"]
+    titles = [t.title for t in found["tracks"]]
+    # Top results, then songs and videos in turn: the video-only single is
+    # third, not after every song, and titled without its artist.
+    assert titles[:4] == ["Song 0", "Song 1", "Higuain", "Song 2"]
+    assert len(titles) == 21, "each track once, the video included"
+    assert [a["name"] for a in found["albums"]] == ["Dalle vele"]
+
+
+@pytest.mark.parametrize(
+    ("declared", "kind", "expected"),
+    [
+        (("track", "album"), "album", "album"),
+        (("tracks", "albums"), "album", "albums"),
+        (("songs", "albums"), "track", "songs"),
+        (("Tracks",), "track", "Tracks"),
+        (("artist",), "album", None),
+    ],
+)
+def test_search_filter_finds_the_extensions_own_id(declared, kind, expected) -> None:
+    from mornye.core.extension_metadata import search_filter
+
+    assert search_filter(_qobuz_web(filters=declared), kind) == expected
