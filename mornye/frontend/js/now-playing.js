@@ -802,10 +802,12 @@ async function loadIntegrationSettings() {
   $('discord-section')?.classList.toggle('hidden', !available);
   $('lastfm-section')?.classList.toggle('hidden', !available || !api?.get_lastfm);
   $('librefm-section')?.classList.toggle('hidden', !available || !api?.get_librefm);
+  $('listenbrainz-section')?.classList.toggle('hidden', !available || !api?.get_listenbrainz);
   if (!available) return;
   renderDiscordPresence(await linkCall('get_discord_presence'));
   renderLastFm(await linkCall('get_lastfm'));
   if (api.get_librefm) renderLibreFm(await linkCall('get_librefm'));
+  if (api.get_listenbrainz) renderListenBrainz(await linkCall('get_listenbrainz'));
   if (!g_integrationPoll) g_integrationPoll = setInterval(loadIntegrationSettings, 4000);
 }
 
@@ -907,6 +909,32 @@ async function connectLibreFm() {
 }
 function disconnectLibreFm() { return libreFmCall('disconnect_librefm'); }
 function retryLibreFm() { return libreFmCall('retry_librefm'); }
+
+// ── Services: ListenBrainz (core/listenbrainz.py) ──────────────────────────
+function renderListenBrainz(s) {
+  if (!s || s.status !== 'ok') return;
+  const box = $('listenbrainz-enabled'), token = $('listenbrainz-token'), server = $('listenbrainz-server');
+  if (box) box.checked = !!s.enabled;
+  if (token && document.activeElement !== token) {
+    token.value = '';
+    token.placeholder = s.has_token ? 'Saved — type to replace' : 'Not set';
+  }
+  if (server && document.activeElement !== server) server.value = s.server || '';
+  for (const el of [token, server]) if (el) el.disabled = !s.enabled;
+  $('listenbrainz-disconnect')?.classList.toggle('hidden', !s.connected);
+  $('listenbrainz-retry')?.classList.toggle('hidden', !s.connected || !s.pending);
+  renderServicePending('listenbrainz-pending', s.pending, 'listen');
+  renderServiceStatus('listenbrainz-status', s.connected, s.enabled, s.status_text);
+}
+const listenBrainzCall = (name, ...args) => serviceCall(name, renderListenBrainz, 'ListenBrainz did not answer.', ...args);
+function saveListenBrainz(setting, value) {
+  const changes = { enabled: null, token: null, server: null, [setting]: value };
+  // An emptied token field means "keep it": the saved one is never shown.
+  if (setting === 'token' && !String(value || '').trim()) return;
+  return listenBrainzCall('save_listenbrainz', changes.enabled, changes.token, changes.server);
+}
+function disconnectListenBrainz() { return listenBrainzCall('disconnect_listenbrainz'); }
+function retryListenBrainz() { return listenBrainzCall('retry_listenbrainz'); }
 
 async function saveDiscordPresence(setting, value) {
   const changes = { enabled: null, application_id: null, show_artwork: null, [setting]: value };

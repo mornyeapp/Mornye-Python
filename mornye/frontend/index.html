@@ -1928,6 +1928,29 @@
               </div>
             </div>
           </div>
+          <div class="s-section hidden" id="listenbrainz-section">
+            <div class="s-title">ListenBrainz</div>
+            <div class="s-row">
+              <span class="s-label">Submit listens to ListenBrainz<small>MetaBrainz's open listening history, by the same rule as a scrobble.</small></span>
+              <label class="toggle"><input type="checkbox" id="listenbrainz-enabled" data-onchange="saveListenBrainz('enabled', this.checked)"><span class="toggle-sl"></span></label>
+            </div>
+            <div class="s-row">
+              <span class="s-label">User token<small>Copy it from your <a href="#" data-onclick="openServiceUrl('https://listenbrainz.org/settings/'); return false">ListenBrainz settings</a>. It is checked before it is kept, and only ever sent to the server below.</small></span>
+              <input type="password" class="full" id="listenbrainz-token" autocomplete="off" placeholder="Not set" data-onchange="saveListenBrainz('token', this.value)">
+            </div>
+            <div class="s-row">
+              <span class="s-label">Server<small>Leave empty for ListenBrainz itself; a server of your own needs HTTPS, or a plain http:// address on your local network.</small></span>
+              <input type="text" inputmode="url" class="full" id="listenbrainz-server" autocomplete="off" spellcheck="false" placeholder="https://api.listenbrainz.org" data-onchange="saveListenBrainz('server', this.value)">
+            </div>
+            <div class="s-row">
+              <span class="s-label">Account<small id="listenbrainz-pending" class="hidden"></small></span>
+              <div class="svc-actions">
+                <span class="svc-status" id="listenbrainz-status" role="status"><span class="svc-dot"></span><span class="svc-text">Off</span></span>
+                <button class="act-btn secondary u-p-5-12 u-fs-11_5 hidden" type="button" id="listenbrainz-disconnect" data-onclick="disconnectListenBrainz()">Disconnect</button>
+                <button class="act-btn secondary u-p-5-12 u-fs-11_5 hidden" type="button" id="listenbrainz-retry" data-onclick="retryListenBrainz()">Retry now</button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="tc" id="tc-extensions" data-title="Extensions">

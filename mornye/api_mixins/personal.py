@@ -27,15 +27,16 @@ class PersonalMixin:
         entry = entry if isinstance(entry, dict) else {}
         ok = listening.record(self._personal_owner(), entry)
         # The piece sent when a song stops being the current one may make a
-        # scrobble (Last.fm, Libre.fm). Desktop only: over --web (where
-        # _ws_broadcast is set) the accounts would be the server's, not the
-        # listener's.
+        # scrobble (Last.fm, Libre.fm) or a ListenBrainz listen. Desktop only:
+        # over --web (where _ws_broadcast is set) the accounts would be the
+        # server's, not the listener's.
         if entry.get("outcome") and getattr(self, "_ws_broadcast", None) is None:
-            from ..core import scrobbler
+            from ..core import listenbrainz, scrobbler
 
             for target in (
                 scrobbler.service,
                 scrobbler.librefm_service,
+                listenbrainz.service,
             ):
                 try:
                     target().listened(entry)
