@@ -1526,23 +1526,31 @@ class MornyeAPI(
             self.log(f"Failed opening config folder: {e}", "error")
 
     def reveal_in_folder(self, path) -> dict:
-        """Shows a music file selected in the system file manager (Finder,
-        Explorer; on Linux its folder opens).
+        """Shows a music file or a folder selected in the system file manager
+        (Finder, Explorer; on Linux the folder itself, or the file's, opens).
 
         Desktop window only: it is left out of the web interface's allowed
         methods (webapp.py), where it would open a window on the server.
-        Only an existing audio file is accepted, and it is shown, never
-        opened, so nothing the path names can run.
+        Only an existing audio file or folder is accepted, and it is shown,
+        never opened, so nothing the path names can run.
         """
         from .core.playlist_sync import AUDIO_EXTENSIONS
 
         try:
             p = Path(str(path or "")).expanduser()
-            if not p.is_absolute() or not p.is_file():
+            if not p.is_absolute() or not (p.is_file() or p.is_dir()):
                 return {
                     "ok": False,
                     "error": "That file is not on this computer any more.",
                 }
+            if p.is_dir():
+                if sys.platform == "darwin":
+                    subprocess.Popen(["open", "-R", str(p)])
+                elif sys.platform == "win32":
+                    subprocess.Popen(["explorer", f"/select,{p}"])
+                else:
+                    subprocess.Popen(["xdg-open", str(p)])
+                return {"ok": True}
             if p.suffix.lower() not in AUDIO_EXTENSIONS:
                 return {"ok": False, "error": "Only music files can be shown."}
             if sys.platform == "darwin":

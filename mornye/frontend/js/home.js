@@ -308,6 +308,19 @@ function homePinMenuItem(pin) {
     : { label: 'Pin to Home', action: () => pinToHome(pin) };
 }
 
+// A pin's "…" and right click; a folder pin also shows the folder.
+function homePinMenuItems(key) {
+  const pin = (personalHome?.pins || []).find(p => homePinKey(p) === key);
+  const reveal = pin?.kind === 'folder' ? revealFolderItem(pin.id) : null;
+  return [
+    { label: 'Open', action: () => openHomePin(key) },
+    { label: 'Move to Front', action: () => moveHomePinToFront(key) },
+    ...(reveal ? [reveal] : []),
+    '-',
+    { label: 'Unpin from Home', danger: true, action: () => unpinFromHome(key) },
+  ];
+}
+
 // The parent folder of a file, in its own spelling.
 function homeFolderOf(path) {
   const cut = Math.max(String(path || '').lastIndexOf('/'), String(path || '').lastIndexOf('\\'));
@@ -360,6 +373,12 @@ async function resetEditHome() {
 }
 
 (function initPersonalHome() {
+  document.addEventListener('contextmenu', (e) => {
+    const pin = e.target instanceof Element ? e.target.closest('#recent-wrap [data-home-pin]') : null;
+    if (!pin) return;
+    e.preventDefault();
+    openActionMenu(pin, homePinMenuItems(pin.dataset.homePin), '', { x: e.clientX, y: e.clientY });
+  });
   document.addEventListener('click', (e) => {
     const t = e.target instanceof Element ? e.target : null;
     if (!t) return;
@@ -373,13 +392,7 @@ async function resetEditHome() {
     const pinMenu = t.closest('[data-home-pin-menu]');
     if (pinMenu) {
       e.stopPropagation();
-      const key = pinMenu.dataset.homePinMenu;
-      openActionMenu(pinMenu, [
-        { label: 'Open', action: () => openHomePin(key) },
-        { label: 'Move to Front', action: () => moveHomePinToFront(key) },
-        '-',
-        { label: 'Unpin from Home', danger: true, action: () => unpinFromHome(key) },
-      ]);
+      openActionMenu(pinMenu, homePinMenuItems(pinMenu.dataset.homePinMenu));
       return;
     }
     const mixMenu = t.closest('[data-home-mix-menu]');

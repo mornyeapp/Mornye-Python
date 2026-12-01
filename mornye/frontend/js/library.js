@@ -58,10 +58,14 @@ function renderPlayerFolders() {
       <button type="button" class="psrc-remove" title="Remove from the library" aria-label="Remove ${escHtml(libFolderName(f))} from the library">✕</button>
     </li>`;
   }).join('') : '<li class="psrc-empty">No folders yet — add one below.</li>';
-  box.querySelectorAll('.psrc-remove').forEach(btn => btn.addEventListener('click', () => {
-    const path = btn.closest('.psrc-item').dataset.path;
-    setPlayerFolders(libFolders().filter(f => f !== path));
-    playerFoldersChanged();
+  const remove = path => { setPlayerFolders(libFolders().filter(f => f !== path)); playerFoldersChanged(); };
+  box.querySelectorAll('.psrc-remove').forEach(btn => btn.addEventListener('click', () => remove(btn.closest('.psrc-item').dataset.path)));
+  // A right click on a folder: show it in the file manager, or remove it.
+  box.querySelectorAll('.psrc-item').forEach(row => row.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    const reveal = revealFolderItem(row.dataset.path);
+    openActionMenu(row, [...(reveal ? [reveal, '-'] : []),
+      { label: 'Remove from the Library', danger: true, action: () => remove(row.dataset.path) }], '', { x: e.clientX, y: e.clientY });
   }));
 }
 

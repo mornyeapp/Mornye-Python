@@ -277,6 +277,13 @@ async function revealLibraryFile(path) {
   if (!res?.ok) toastMgr.error(res?.error || 'Could not show the file.');
 }
 
+// "Show in Finder" for a folder on this computer (not a share's URL), or
+// nothing where the file manager cannot be reached (the web interface).
+function revealFolderItem(folder) {
+  if (!folder || /^[a-z][a-z0-9+.-]*:\/\//i.test(folder) || !window.pywebview?.api?.reveal_in_folder) return null;
+  return { label: revealLabel(), action: () => revealLibraryFile(folder) };
+}
+
 async function copyTrackText(t) {
   const text = [t.title, t.artist].filter(Boolean).join(' — ');
   try { await navigator.clipboard.writeText(text); toastMgr.success('Copied.'); }
@@ -453,6 +460,15 @@ function markPlayingRow() {
     }
     const row = e.target.closest('.pl-row');
     if (row) playFromLibrary(Number(row.dataset.i));
+  });
+  // A right click on a song opens its menu where the pointer is.
+  list.addEventListener('contextmenu', e => {
+    const row = e.target.closest('.pl-row');
+    const track = row ? lib.view[Number(row.dataset.i)] : null;
+    if (!track || isTextField(e.target)) return;
+    e.preventDefault();
+    const inPlaylist = lib.tab === 'playlists' && !!lib.playlist;
+    openActionMenu(row, trackMenuItems(track, inPlaylist ? { playlistIndex: Number(row.dataset.i) } : {}), '', { x: e.clientX, y: e.clientY });
   });
   const onGroupClick = e => {
     const songs = e.target.closest('[data-artist-songs]');
