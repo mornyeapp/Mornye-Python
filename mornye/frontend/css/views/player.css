@@ -1167,3 +1167,27 @@ html[data-style="music"] #player-bar #pl-cast-btn.on:hover { color: var(--signal
 .radio-folders { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .radio-folders li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--text-muted); }
 @media (max-width: 640px) { .radio-head { flex-direction: column; align-items: flex-start; } .radio-head-art { width: 120px; height: 120px; } }
+
+/* ── Radio, podcasts and audiobooks in the player ([data-spoken], set by
+   npApplySpokenMode in js/now-playing.js) ── No lyrics: the lyrics pane,
+   its tab, its sync controls and the bar's lyrics button go; the right side
+   shows the queue. Favourites and playlists hold songs only, so the star
+   and the queue's Save as Playlist go too. A live station has no
+   position: the seek bar, the times, shuffle and repeat go too, their space
+   kept so the controls do not jump. */
+#np-view[data-spoken] .np-lyrics-toolbar,
+#np-view[data-spoken] #np-lyrics,
+#np-view[data-spoken] #np-tab-lyrics,
+#np-view[data-spoken] .np-fav,
+#np-view[data-spoken] #np-queue-save,
+#player-bar[data-spoken] #pl-lyrics-btn { display: none !important; }
+#np-view[data-spoken="live"] .np-seek-wrap,
+#np-view[data-spoken="live"] #np-cur,
+#np-view[data-spoken="live"] #np-rem,
+#np-view[data-spoken="live"] #np-shuffle,
+#np-view[data-spoken="live"] #np-repeat,
+#player-bar[data-spoken="live"] #pl-cur,
+#player-bar[data-spoken="live"] #pl-seek,
+#player-bar[data-spoken="live"] #pl-dur,
+#player-bar[data-spoken="live"] #pl-shuffle,
+#player-bar[data-spoken="live"] #pl-repeat { visibility: hidden; pointer-events: none; }

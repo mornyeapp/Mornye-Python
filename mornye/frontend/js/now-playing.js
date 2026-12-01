@@ -1629,6 +1629,11 @@ function npOpenMenu(button) {
 }
 
 function npShow(which) {
+  // Spoken word has no lyrics: the queue stays (the lyrics button is hidden
+  // for it too, but a key or the bar's lyrics shortcut can still ask).
+  const spokenNow = !!$('np-view')?.dataset.spoken;
+  if (which === 'lyrics' && spokenNow) which = 'queue';
+  else if (!spokenNow) npSpokenQueueShown = false;
   $('np-lyrics').classList.toggle('hidden', which !== 'lyrics');
   $('np-queue').classList.toggle('hidden', which !== 'queue');
   $('np-tab-lyrics').classList.toggle('active', which === 'lyrics');
@@ -2130,7 +2135,38 @@ function npCanvasSync() {
   else video.pause();
 }
 
+// What kind of listening this is: "live" (a radio station), "podcast", "book"
+// (an audiobook) or "" (a song). Spoken word and radio have no lyrics: the
+// lyrics pane, its button and the favourite star go away and the right side
+// shows the queue; a live station has no position either, so the seek bar
+// and the times go too (css/views/player.css, [data-spoken]).
+function npSpokenMode(item) {
+  if (item?.live) return 'live';
+  if (item?.kind === 'podcast') return 'podcast';
+  if (item?.kind === 'book') return 'book';
+  return '';
+}
+
+let npSpokenQueueShown = false; // the queue took the lyrics' place for spoken word
+
+function npApplySpokenMode(item) {
+  const mode = npSpokenMode(item);
+  for (const el of [$('np-view'), $('player-bar')]) {
+    if (!el) continue;
+    if (mode) el.dataset.spoken = mode;
+    else delete el.dataset.spoken;
+  }
+  if (mode && !$('np-lyrics').classList.contains('hidden')) {
+    npShow('queue');
+    npSpokenQueueShown = true;
+  } else if (!mode && npSpokenQueueShown) {
+    npShow('lyrics');
+    npSpokenQueueShown = false;
+  }
+}
+
 function fillNowPlaying(item, res) {
+  npApplySpokenMode(item);
   setPlayerArtwork(res.cover || '');
   npResetSync();
   $('np-title').textContent = res.title || item.title;
