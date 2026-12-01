@@ -549,6 +549,13 @@ class JSExtensionProvider(BaseProvider):
             "spotify_id": metadata.id,
             "track": track_hint,
         }
+        # A track this extension's own catalog listed: ask it with its own
+        # track ID, not only by ISRC and name (Mornye mobile asks the source
+        # provider this way during fallback too).
+        own = str((metadata.extra_info or {}).get("source_extension") or "").strip()
+        if own and metadata.id and own == self.name.removeprefix("ext:"):
+            track_hint["id"] = metadata.id
+            return options
         spotify_url = self._spotify_track_url(metadata)
         if not spotify_url:
             return options
