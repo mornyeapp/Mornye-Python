@@ -1682,11 +1682,9 @@ function libPlaylistHeaderHtml(playlist) {
         <div class="pl-detail-actions">
           <button class="pt-btn primary" type="button" data-play-player-playlist="${escHtml(playlist.id)}">${LIB_PLAY_SVG}Play</button>
           <button class="pt-btn" type="button" data-shuffle-player-playlist="${escHtml(playlist.id)}">${LIB_SHUFFLE_SVG}Shuffle</button>
-          <button class="pt-btn" type="button" data-edit-player-playlist="${escHtml(playlist.id)}">Edit</button>
-          <button class="pt-btn" type="button" data-export-player-playlist="${escHtml(playlist.id)}">Export M3U8</button>
           ${missing ? `<button class="pt-btn" type="button" data-download-player-playlist="${escHtml(playlist.id)}" title="Download the songs that are not in your library">${LIB_DOWNLOAD_SVG}Download missing</button>` : ''}
-          ${playlist.source_url ? `<button class="pt-btn" type="button" data-sync-player-playlist="${escHtml(playlist.id)}" title="Add the songs added to the original playlist">Check for new songs</button>` : ''}
-          <button class="pt-btn pl-more-btn" type="button" data-group-menu="playlist" data-group-key="${escHtml(playlist.id)}" aria-haspopup="menu" aria-label="More" title="More">${LIB_MORE_SVG}</button>
+          ${libShareButton('playlist', playlist.id)}
+          <button class="pt-btn pl-more-btn" type="button" data-group-menu="playlist" data-group-key="${escHtml(playlist.id)}" aria-haspopup="menu" aria-label="More" title="More: edit, export and the playlist's other actions">${LIB_MORE_SVG}</button>
         </div>
       </div>
     </div>`;
@@ -1699,10 +1697,17 @@ function togglePlaylistMissing() {
   filterPlayerLibrary();
 }
 
+// Share on an album or a playlist page (menus.js groupShareItems).
+const LIB_SHARE_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>';
+function libShareButton(kind, key) {
+  return `<button class="pt-btn pl-share-btn" type="button" data-group-share="${kind}" data-group-key="${escHtml(key)}" aria-haspopup="menu" aria-label="Share" title="Share">${LIB_SHARE_SVG}Share</button>`;
+}
+
 function libDetailActions(kind, key) {
   return `<div class="pl-detail-actions">
     <button class="pt-btn primary" type="button" data-play-${kind}="${escHtml(key)}">${LIB_PLAY_SVG}Play</button>
     <button class="pt-btn" type="button" data-shuffle-${kind}="${escHtml(key)}">${LIB_SHUFFLE_SVG}Shuffle</button>
+    ${kind === 'album' ? libShareButton(kind, key) : ''}
     <button class="pt-btn pl-more-btn" type="button" data-group-menu="${kind}" data-group-key="${escHtml(key)}" aria-haspopup="menu" aria-label="More" title="More">${LIB_MORE_SVG}</button>
   </div>`;
 }

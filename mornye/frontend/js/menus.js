@@ -314,6 +314,56 @@ async function shareLinkItems(t) {
   return items.length ? items : [{ note: res?.error || 'This song was not found on any service.' }];
 }
 
+// Share on an album page: its name, or its link on a service it is on
+// (api album_share_links: found by title and artist).
+function albumShareItems(album) {
+  const name = [album.title, album.artist].filter(Boolean).join(' — ');
+  return [
+    { label: 'Copy Name', action: async () => { if (await copyText(name)) toastMgr.success('Copied.'); else toastMgr.error('Could not copy.'); } },
+    { label: 'Copy Link', submenu: () => albumShareLinkItems(album) },
+  ];
+}
+
+async function albumShareLinkItems(album) {
+  let res = null;
+  try { res = await window.pywebview?.api?.album_share_links?.(album.title || '', album.artist || ''); } catch (e) { res = null; }
+  const links = res?.status === 'ok' ? res.links : {};
+  const items = Object.keys(SHARE_PLATFORMS).filter(k => links[k]).map(k => ({
+    label: SHARE_PLATFORMS[k],
+    action: async () => { if (await copyText(links[k])) toastMgr.success(`${SHARE_PLATFORMS[k]} link copied.`); else toastMgr.error('Could not copy.'); },
+  }));
+  return items.length ? items : [{ note: res?.error || 'This album was not found on any service.' }];
+}
+
+// A playlist as text: its name, then one "Title — Artist" line per song.
+function playlistShareText(playlist) {
+  const lines = (playlist?.tracks || []).map(t => [t.title, t.artist].filter(Boolean).join(' — ')).filter(Boolean);
+  return [playlist?.name || 'Playlist', ...lines].join('\n');
+}
+
+// Share on a playlist page: its name, its songs as text, the link of the
+// playlist it follows, an M3U8 file.
+function playlistShareItems(playlist) {
+  const copy = (text, done) => async () => { if (await copyText(text)) toastMgr.success(done); else toastMgr.error('Could not copy.'); };
+  const items = [
+    { label: 'Copy Name', action: copy(playlist.name || '', 'Copied.') },
+    { label: 'Copy Song List', disabled: !playlist.tracks?.length, action: copy(playlistShareText(playlist), 'Song list copied.') },
+  ];
+  if (/^https:\/\//.test(playlist.source_url || '')) items.push({ label: 'Copy Original Link', action: copy(playlist.source_url, 'Link copied.') });
+  items.push('-', { label: 'Export M3U8…', action: () => exportPlayerPlaylist(playlist.id) });
+  return items;
+}
+
+// The Share button of an album or a playlist page.
+function groupShareItems(kind, key) {
+  if (kind === 'album') {
+    const album = libAll().albums.find(a => a.key === key);
+    return album ? albumShareItems(album) : [];
+  }
+  const playlist = lib.playlists.find(p => p.id === key);
+  return playlist ? playlistShareItems(playlist) : [];
+}
+
 // What a song's "…" offers. ctx: { playlistIndex } for a row of the open
 // playlist, { nowPlaying: true } in Now Playing.
 function trackMenuItems(track, ctx = {}) {
@@ -371,8 +421,14 @@ function groupMenuItems(kind, key) {
       { label: 'Add to Playlist', submenu: () => playlistPickerItems(tracks) },
       '-',
     ];
+    const playable = tracks.filter(t => !libTrackMissing(t));
+    if (playable.length) {
+      const allFav = playable.every(t => isPlayerFavorite(t.path));
+      items.splice(3, 0, { label: allFav ? 'Remove from Favorites' : 'Add to Favorites', action: () => setPlayerFavorite(playable, !allFav) });
+    }
     owners.slice(0, 3).forEach(name => items.push({ label: owners.length > 1 ? `Go to ${name}` : 'Go to Artist', action: () => npGoArtist(name) }));
     if (tracks[0] && window.pywebview?.api?.reveal_in_folder) items.push({ label: revealLabel(), action: () => revealLibraryFile(tracks[0].path) });
+    if (album) items.push({ label: 'Share', submenu: () => albumShareItems(album) });
     if (album) items.push('-', homePinMenuItem({ kind: 'album', id: album.key, title: album.title, subtitle: album.artist, cover_path: tracks[0]?.path || '' }));
     return items;
   }
@@ -386,7 +442,9 @@ function groupMenuItems(kind, key) {
       '-',
       { label: 'Edit Playlist…', action: () => openPlayerPlaylistEditor(key) },
       ...(playlist ? [homePinMenuItem({ kind: 'playlist', id: key, title: playlist.name, subtitle: 'Playlist', cover_path: tracks.find(t => !libTrackMissing(t))?.path || '' })] : []),
+      ...(playlist ? [{ label: 'Share', submenu: () => playlistShareItems(playlist) }] : []),
       { label: 'Export M3U8…', action: () => exportPlayerPlaylist(key) },
+      ...(tracks.some(libTrackMissing) && window.pywebview?.api?.download_player_playlist_tracks ? [{ label: 'Download Missing Songs', action: () => downloadPlayerPlaylistTracks(key) }] : []),
       ...(playlist?.source_url ? [{ label: 'Check for New Songs', action: () => syncFollowedPlaylists([key]) }] : []),
       '-',
       { label: 'Delete Playlist…', danger: true, action: () => deletePlayerPlaylist(key) },
@@ -473,6 +531,13 @@ function markPlayingRow() {
   const onGroupClick = e => {
     const songs = e.target.closest('[data-artist-songs]');
     if (songs) { $('player-search').value = songs.dataset.artistSongs; setPlayerTab('songs'); return; }
+    const share = e.target.closest('[data-group-share]');
+    if (share) {
+      e.preventDefault();
+      e.stopPropagation();
+      openActionMenu(share, groupShareItems(share.dataset.groupShare, share.dataset.groupKey), 'Share');
+      return;
+    }
     const menu = e.target.closest('[data-group-menu],[data-top-menu]');
     if (menu) {
       e.preventDefault();

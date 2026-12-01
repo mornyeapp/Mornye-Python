@@ -230,6 +230,7 @@ ALLOWED_METHODS: set[str] = {
     "save_lyrics_ai_config",
     "translate_lyrics",
     "track_share_links",
+    "album_share_links",
     # Listening record, personal Home and profile (api_mixins/personal.py),
     # all scoped to the caller.
     "record_listening",
