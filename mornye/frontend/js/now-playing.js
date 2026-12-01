@@ -801,9 +801,11 @@ async function loadIntegrationSettings() {
   const available = !window.__MORNYE_WEB_MODE__ && !!api?.get_discord_presence;
   $('discord-section')?.classList.toggle('hidden', !available);
   $('lastfm-section')?.classList.toggle('hidden', !available || !api?.get_lastfm);
+  $('librefm-section')?.classList.toggle('hidden', !available || !api?.get_librefm);
   if (!available) return;
   renderDiscordPresence(await linkCall('get_discord_presence'));
   renderLastFm(await linkCall('get_lastfm'));
+  if (api.get_librefm) renderLibreFm(await linkCall('get_librefm'));
   if (!g_integrationPoll) g_integrationPoll = setInterval(loadIntegrationSettings, 4000);
 }
 
@@ -864,6 +866,47 @@ async function connectLastFm() {
 
 function disconnectLastFm() { return lastFmCall('disconnect_lastfm'); }
 function retryLastFm() { return lastFmCall('retry_lastfm'); }
+
+// "3 scrobbles waiting to be sent", under a service's Account row.
+function renderServicePending(id, count, noun) {
+  const el = $(id);
+  if (!el) return;
+  el.classList.toggle('hidden', !count);
+  el.textContent = count ? `${count} ${noun}${count === 1 ? '' : 's'} waiting to be sent` : '';
+}
+
+async function serviceCall(name, render, fallback, ...args) {
+  let res = null;
+  try { res = await window.pywebview?.api?.[name]?.(...args); } catch (e) { res = { error: String(e) }; }
+  if (res?.status !== 'ok') { toastMgr.error(res?.error || fallback); return null; }
+  render(res);
+  return res;
+}
+
+// ── Services: Libre.fm (core/scrobbler.py, the Last.fm API on libre.fm) ────
+function renderLibreFm(s) {
+  if (!s || s.status !== 'ok') return;
+  const box = $('librefm-enabled');
+  if (box) box.checked = !!s.enabled;
+  const connect = $('librefm-connect');
+  if (connect) {
+    connect.classList.toggle('hidden', !!s.connected);
+    connect.disabled = !s.enabled || !!s.authorising;
+    connect.textContent = s.authorising ? 'Waiting…' : 'Connect…';
+  }
+  $('librefm-disconnect')?.classList.toggle('hidden', !s.connected);
+  $('librefm-retry')?.classList.toggle('hidden', !s.connected || !s.pending);
+  renderServicePending('librefm-pending', s.pending, 'scrobble');
+  renderServiceStatus('librefm-status', s.connected, s.enabled, s.status_text);
+}
+const libreFmCall = (name, ...args) => serviceCall(name, renderLibreFm, 'Libre.fm did not answer.', ...args);
+function saveLibreFm(enabled) { return libreFmCall('save_librefm', enabled); }
+async function connectLibreFm() {
+  const res = await libreFmCall('connect_librefm');
+  if (res) toastMgr.info?.('Approve Mornye on the Libre.fm page that just opened.');
+}
+function disconnectLibreFm() { return libreFmCall('disconnect_librefm'); }
+function retryLibreFm() { return libreFmCall('retry_librefm'); }
 
 async function saveDiscordPresence(setting, value) {
   const changes = { enabled: null, application_id: null, show_artwork: null, [setting]: value };

@@ -2,9 +2,9 @@
 
 * Discord Rich Presence: "Listening to …" on the Discord profile
   (core/discord_presence.py).
-* Last.fm: "Scrobbling now" while a song plays, and a scrobble once enough
-  of it was heard (core/scrobbler.py; the scrobble itself is sent from
-  `record_listening` in api_mixins/personal.py).
+* Last.fm and Libre.fm: "Scrobbling now" while a song plays, and a scrobble
+  once enough of it was heard (core/scrobbler.py; the scrobble itself is
+  sent from `record_listening` in api_mixins/personal.py).
 
 The page reports what plays through `set_now_playing` on every change of
 song, play/pause and seek; each service takes what it needs from it.
@@ -35,6 +35,7 @@ class IntegrationsMixin:
         info = track if isinstance(track, dict) else None
         discord_presence.service().now_playing(info)
         scrobbler.service().now_playing(info)
+        scrobbler.librefm_service().now_playing(info)
         return {"status": "ok"}
 
     # ── Discord ─────────────────────────────────────────────────────────────
@@ -116,5 +117,52 @@ class IntegrationsMixin:
         from ..core import scrobbler
 
         service = scrobbler.service()
+        service.flush()
+        return _service_response(service.status())
+
+    # ── Libre.fm ────────────────────────────────────────────────────────────
+    # The Last.fm API on libre.fm, with the Mornye app's client key: nothing
+    # to paste, only the browser approval.
+
+    def get_librefm(self) -> dict:
+        from ..core import scrobbler
+
+        return _service_response(scrobbler.librefm_service().status())
+
+    def save_librefm(self, enabled: Any = None) -> dict:
+        from ..core import scrobbler
+
+        service = scrobbler.librefm_service()
+        try:
+            service.configure(enabled=enabled)
+        except Exception as e:
+            return {"status": "error", "error": str(e)}
+        return _service_response(service.status())
+
+    def connect_librefm(self) -> dict:
+        """Opens Libre.fm's approval page in the browser."""
+        from ..core import scrobbler
+
+        service = scrobbler.librefm_service()
+        try:
+            url = service.begin_auth()
+        except Exception as e:
+            return {"status": "error", "error": str(e)}
+        opener = getattr(self, "open_url", None)
+        if callable(opener):
+            opener(url)
+        return {"url": url, **_service_response(service.status())}
+
+    def disconnect_librefm(self) -> dict:
+        from ..core import scrobbler
+
+        service = scrobbler.librefm_service()
+        service.disconnect()
+        return _service_response(service.status())
+
+    def retry_librefm(self) -> dict:
+        from ..core import scrobbler
+
+        service = scrobbler.librefm_service()
         service.flush()
         return _service_response(service.status())

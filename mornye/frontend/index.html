@@ -1912,6 +1912,22 @@
               </div>
             </div>
           </div>
+          <div class="s-section hidden" id="librefm-section">
+            <div class="s-title">Libre.fm</div>
+            <div class="s-row">
+              <span class="s-label">Scrobble to Libre.fm<small>The free, open alternative to Last.fm, by the same rule. Connect opens Libre.fm to approve Mornye: there is nothing to paste.</small></span>
+              <label class="toggle"><input type="checkbox" id="librefm-enabled" data-onchange="saveLibreFm(this.checked)"><span class="toggle-sl"></span></label>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Account<small id="librefm-pending" class="hidden"></small></span>
+              <div class="svc-actions">
+                <span class="svc-status" id="librefm-status" role="status"><span class="svc-dot"></span><span class="svc-text">Off</span></span>
+                <button class="act-btn secondary u-p-5-12 u-fs-11_5" type="button" id="librefm-connect" data-onclick="connectLibreFm()">Connect…</button>
+                <button class="act-btn secondary u-p-5-12 u-fs-11_5 hidden" type="button" id="librefm-disconnect" data-onclick="disconnectLibreFm()">Disconnect</button>
+                <button class="act-btn secondary u-p-5-12 u-fs-11_5 hidden" type="button" id="librefm-retry" data-onclick="retryLibreFm()">Retry now</button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="tc" id="tc-extensions" data-title="Extensions">
