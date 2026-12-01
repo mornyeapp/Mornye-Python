@@ -75,6 +75,12 @@
 .np-tech.is-lossless .np-mark { flex: none; }
 .np-tech .np-mark-lossless { width: 28px; height: 13px; }
 .np-tech .np-mark-atmos { width: 18px; height: 12px; }
+.np-route {
+  display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 10px;
+  font-size: 12px; color: rgba(var(--media-ink-rgb), .72); min-width: 0;
+}
+.np-route span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.np-route.hidden { display: none; }
 .np-controls { display: flex; justify-content: center; align-items: center; gap: clamp(28px, 5vw, 64px); margin-top: 6px; }
 .np-btn { border: 0; background: transparent; color: var(--media-ink); cursor: pointer; padding: 8px; line-height: 0; }
 .np-btn:hover { background: rgba(var(--media-ink-rgb), .12); }

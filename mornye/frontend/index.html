@@ -2678,6 +2678,8 @@
       <button type="button" class="np-btn" data-onclick="playerNext()" aria-label="Next"><svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor"><path d="M13 6v12l8.5-6zM4 18l8.5-6L4 6z"/></svg></button>
       <button type="button" class="np-btn np-mode" id="np-repeat" data-mode="off" data-onclick="playerCycleRepeat()" aria-label="Repeat"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg><span class="rep1">1</span></button>
     </div>
+    <!-- "Playing on": the cast receiver, or the headphones / speaker this computer plays on (js/connect.js renderPlaybackRoute). -->
+    <div id="np-route" class="np-route hidden" role="status"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3z"/><path d="M3 19a2 2 0 0 0 2 2h1v-6H3z"/></svg><span id="np-route-name"></span></div>
   </div>
   <div class="np-right">
     <div class="np-lyrics-toolbar">

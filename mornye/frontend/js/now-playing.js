@@ -1530,6 +1530,7 @@ function npResetSync() {
 function openNowPlaying() {
   if (document.body.classList.contains('player-idle')) return;
   $('np-view').classList.remove('hidden');
+  if (typeof refreshPlaybackOutput === 'function') refreshPlaybackOutput();
   npStartTick();
   npCanvasSync();
   if (npLines.length) { npLayoutLyrics(); NP.focus = -2; NP.first = true; npUpdate(npLyricsTime(playerEngine.currentTime), true); }

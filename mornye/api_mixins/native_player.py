@@ -111,6 +111,27 @@ class NativePlayerMixin:
     def native_player_devices(self) -> dict:
         return self._native_call(lambda: {"devices": self._native().devices()})
 
+    def playback_output(self, engine: str = "") -> dict:
+        """The output this computer plays on, for "Playing on" in the player:
+        {"name", "kind"} or None. With the native `engine` playing on a
+        device picked in Settings, that device; otherwise the system's
+        default output. Desktop window only, like the rest of this mixin."""
+        from ..core.audio_output import describe_output, system_output
+
+        if not self._desktop():
+            return {"status": "unavailable", "error": _DESKTOP_ONLY}
+        output = system_output()
+        if engine == "native" and self._native_player is not None:
+            try:
+                chosen = load_options().audio_device
+                if chosen and chosen != "auto":
+                    output = describe_output(
+                        output, chosen, self._native_player.devices()
+                    )
+            except Exception:
+                logger.debug("native output device lookup failed", exc_info=True)
+        return {"status": "ok", "output": output}
+
     def native_player_set_options(self, options: dict) -> dict:
         """Stores the Player audio settings and applies them at once."""
         return self._native_call(

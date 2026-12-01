@@ -322,6 +322,8 @@
  "np-play-icon",
  "np-queue",
  "np-rem",
+ "np-route",
+ "np-route-name",
  "np-seek",
  "np-sync-offset",
  "np-sync-offset-value",

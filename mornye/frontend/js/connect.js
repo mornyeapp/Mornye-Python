@@ -886,7 +886,76 @@ window.app_player_playlists_changed = () => {
 // Every cast button (the player bar's, Now Playing's) lights in the signal
 // colour while the music plays elsewhere (a receiver, another Connect
 // device), as Spotify's does; its tooltip says where.
+// ── "Playing on" ──
+// The player names where the music plays: the cast receiver or Mornye Link
+// device it was sent to, else this computer's own output when it is not the
+// computer's speakers (Bluetooth headphones, an AirPlay speaker, a USB DAC,
+// a TV). The desktop asks the system (api playback_output); a browser names
+// its default output when it is allowed to read device labels.
+const playbackRoute = { cast: '', output: null, asked: 0 };
+
+function playbackRouteText(castTitle, output) {
+  if (castTitle) return castTitle;
+  const name = String(output?.name || '').trim();
+  if (!name || output?.kind === 'builtin' || output?.kind === 'virtual') return '';
+  return `Playing on ${name}`;
+}
+
+// A browser output label ("Default - AirPods Pro (Bluetooth)") as an output.
+function browserOutputOf(label) {
+  const name = String(label || '').replace(/^(Default|Communications)\s*-\s*/i, '').trim();
+  if (!name) return null;
+  const l = name.toLowerCase();
+  const kind = /bluetooth|airpods|buds|headset/.test(l) ? 'bluetooth'
+    : /airplay/.test(l) ? 'airplay'
+      : /hdmi|displayport/.test(l) ? 'hdmi'
+        : /usb/.test(l) ? 'usb'
+          : /built-in|internal|speakers? \(.*(realtek|high definition)|macbook|altoparlanti/.test(l) ? 'builtin' : 'other';
+  return { name: name.replace(/\s*\((bluetooth|built-in)\)$/i, ''), kind };
+}
+
+async function refreshPlaybackOutput() {
+  const now = Date.now();
+  if (now - playbackRoute.asked < 3000) return;
+  playbackRoute.asked = now;
+  let output = null;
+  const api = window.pywebview?.api;
+  try {
+    if (api?.playback_output) {
+      const res = await api.playback_output(playerEngine.kind || '');
+      output = res?.status === 'ok' ? res.output : null;
+    } else if (navigator.mediaDevices?.enumerateDevices) {
+      const outs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput');
+      const def = outs.find(d => d.deviceId === 'default') || outs[0];
+      output = browserOutputOf(def?.label);
+    }
+  } catch (e) { output = null; }
+  playbackRoute.output = output;
+  renderPlaybackRoute();
+}
+
+function renderPlaybackRoute() {
+  const text = playbackRouteText(playbackRoute.cast, playbackRoute.output);
+  const box = $('np-route');
+  if (!box) return;
+  box.classList.toggle('hidden', !text);
+  const name = $('np-route-name');
+  if (name) name.textContent = text;
+  box.title = text;
+}
+
+(function initPlaybackRoute() {
+  playerEngine.addEventListener('play', () => refreshPlaybackOutput());
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => { playbackRoute.asked = 0; refreshPlaybackOutput(); });
+  // Headphones connect and disconnect while a song plays.
+  setInterval(() => {
+    if (!document.hidden && playerEngine.hasSource && !$('np-view')?.classList.contains('hidden')) refreshPlaybackOutput();
+  }, 15000);
+})();
+
 function castButtonsShow(on, title) {
+  playbackRoute.cast = on && /^Playing on /.test(title || '') ? title : '';
+  renderPlaybackRoute();
   document.body.classList.toggle('plays-elsewhere', !!on);
   renderConnectPanel();
   document.querySelectorAll('.cast-btn').forEach((b) => {
