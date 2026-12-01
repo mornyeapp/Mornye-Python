@@ -1353,6 +1353,7 @@ html[data-style="music"] .pl-row-action:focus-visible,
 html[data-style="music"] .pl-row-action[aria-expanded="true"] { opacity: 1; }
 html[data-style="music"] .pl-row-action:hover { background: var(--m-fill-2); color: var(--text); }
 html[data-style="music"] .pl-row-more { color: var(--signal); }
+html[data-style="music"] .pl-row-download { opacity: 1; color: var(--signal); }
 html[data-style="music"] .pl-detail-actions .pl-more-btn {
   width: 28px; padding: 0; justify-content: center; border-radius: 50%; color: var(--signal);
 }

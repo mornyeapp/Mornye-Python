@@ -1062,6 +1062,33 @@ async function removePlayerPlaylistTrack(index) {
   }
 }
 
+// Downloads a playlist's songs that are not in the library: the ones in
+// `tracks`, or all of them. Each comes from its own link (the playlist
+// kept the Spotify one when it was imported); the next library scan then
+// points the entries at their new files.
+async function downloadPlayerPlaylistTracks(playlistId, tracks = null) {
+  const api = window.pywebview?.api;
+  if (!api?.download_player_playlist_tracks) return;
+  const playlist = lib.playlists.find(p => p.id === playlistId);
+  if (!playlist) return;
+  const chosen = (tracks || playlist.tracks).filter(libTrackMissing);
+  if (!chosen.length) { toastMgr.info('Every song here is already downloaded.'); return; }
+  const config = await chooseProviderForBatch(buildConfig());
+  if (!config) return;
+  try {
+    const res = await api.download_player_playlist_tracks(playlist.id, chosen.map(t => t.path), config);
+    if (!res || res.status !== 'ok') {
+      toastMgr.error(res?.error || 'Could not start the download.');
+      return;
+    }
+    const what = chosen.length === 1 ? `“${chosen[0].title}”` : plural(res.queued, 'song');
+    const skipped = res.skipped ? ` ${plural(res.skipped, 'song')} had no link to download from.` : '';
+    toastMgr.info(`Downloading ${what}.${skipped}`);
+  } catch (e) {
+    toastMgr.error(e?.message || 'Could not start the download.');
+  }
+}
+
 async function deletePlayerPlaylist(id) {
   const playlist = lib.playlists.find(p => p.id === id);
   if (!playlist || !window.confirm(`Delete “${playlist.name}”?`)) return;
@@ -1338,6 +1365,7 @@ const LIB_SHUFFLE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentCol
 const LIB_BACK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>';
 const LIB_MORE_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
 const LIB_NOTE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
+const LIB_DOWNLOAD_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><polyline points="7 10 12 15 17 10"/><path d="M5 20h14"/></svg>';
 let playerPlaylistEdit = null;
 
 // `photo` is an artist's name: their own photo replaces the album cover
@@ -1434,6 +1462,7 @@ function libPlaylistHeaderHtml(playlist) {
           <button class="pt-btn" type="button" data-shuffle-player-playlist="${escHtml(playlist.id)}">${LIB_SHUFFLE_SVG}Shuffle</button>
           <button class="pt-btn" type="button" data-edit-player-playlist="${escHtml(playlist.id)}">Edit</button>
           <button class="pt-btn" type="button" data-export-player-playlist="${escHtml(playlist.id)}">Export M3U8</button>
+          ${missing ? `<button class="pt-btn" type="button" data-download-player-playlist="${escHtml(playlist.id)}" title="Download the songs that are not in your library">${LIB_DOWNLOAD_SVG}Download missing</button>` : ''}
           ${playlist.source_url ? `<button class="pt-btn" type="button" data-sync-player-playlist="${escHtml(playlist.id)}" title="Add the songs added to the original playlist">Check for new songs</button>` : ''}
           <button class="pt-btn pl-more-btn" type="button" data-group-menu="playlist" data-group-key="${escHtml(playlist.id)}" aria-haspopup="menu" aria-label="More" title="More">${LIB_MORE_SVG}</button>
         </div>
@@ -1609,10 +1638,13 @@ function libRowHtml(t, i) {
   const more = `<button type="button" class="pl-row-action pl-row-more" data-track-menu="${i}" aria-haspopup="menu" aria-label="More for ${escHtml(t.title)}" title="More">${LIB_MORE_SVG}</button>`;
   const remote = libTrackMissing(t);
   const badge = remote ? '<span class="pl-not-downloaded" title="Not in your library yet: download it and it plays from here">Not downloaded</span>' : '';
+  const download = remote && lib.tab === 'playlists' && lib.playlist
+    ? `<button type="button" class="pl-row-action pl-row-download" data-download-player-track="${i}" aria-label="Download ${escHtml(t.title)}" title="Download">${LIB_DOWNLOAD_SVG}</button>`
+    : '';
   return `<div class="pl-row ${remote ? 'is-remote' : ''}" role="listitem" tabindex="0" data-activate data-i="${i}" data-p="${remote ? '' : escHtml(t.path)}" data-size="0">
     <div class="pl-num"><span class="n">${num}</span><span class="pi" aria-hidden="true">${LIB_PLAY_SVG}</span><span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></div>
     <div class="pl-thumb"><img alt="" draggable="false"></div>
-    <div class="pl-main"><div class="pl-main-info"><div class="pl-t">${escHtml(t.title)}${badge}</div>${art ? `<div class="pl-a">${escHtml(art)}</div>` : ''}</div>${rowAction}${more}</div>
+    <div class="pl-main"><div class="pl-main-info"><div class="pl-t">${escHtml(t.title)}${badge}</div>${art ? `<div class="pl-a">${escHtml(art)}</div>` : ''}</div>${download}${rowAction}${more}</div>
     <div class="pl-dur">${t.duration_s ? fmtTime(t.duration_s) : ''}</div>
     <div class="pl-fmt" title="${escHtml(libQuality(t).title)}">${libQualityHtml(t)}</div>
     <div class="pl-c-artist m-only">${escHtml(t.artist || '')}</div>

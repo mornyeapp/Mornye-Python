@@ -323,6 +323,7 @@ function trackMenuItems(track, ctx = {}) {
   for (const name of names) items.push({ label: names.length > 1 ? `Go to ${name}` : 'Go to Artist', action: () => npGoArtist(name) });
   if (ctx.playlistIndex != null) {
     const i = Number(ctx.playlistIndex);
+    if (!playable && lib.playlist) items.push('-', { label: 'Download', action: () => downloadPlayerPlaylistTracks(lib.playlist, [track]) });
     items.push('-',
       { label: 'Move Up', disabled: i === 0 || lib.playlistFiltered, action: () => reorderPlayerPlaylistTrack(i, -1) },
       { label: 'Move Down', disabled: i >= lib.view.length - 1 || lib.playlistFiltered, action: () => reorderPlayerPlaylistTrack(i, 1) },
@@ -431,6 +432,14 @@ function markPlayingRow() {
       if (track) openActionMenu(menu, trackMenuItems(track, inPlaylist ? { playlistIndex: i } : {}));
       return;
     }
+    const download = e.target.closest('[data-download-player-track]');
+    if (download) {
+      e.preventDefault();
+      e.stopPropagation();
+      const track = lib.view[Number(download.dataset.downloadPlayerTrack)];
+      if (track && lib.playlist) downloadPlayerPlaylistTracks(lib.playlist, [track]);
+      return;
+    }
     const remove = e.target.closest('[data-remove-player-track]');
     if (remove) {
       e.preventDefault();
@@ -456,13 +465,14 @@ function markPlayingRow() {
       }
       return;
     }
-    const t = e.target.closest('[data-artist-top],[data-play-album],[data-play-artist],[data-shuffle-album],[data-shuffle-artist],[data-artist-link],[data-player-playlist],[data-play-player-playlist],[data-shuffle-player-playlist],[data-edit-player-playlist],[data-delete-player-playlist],[data-export-player-playlist],[data-sync-player-playlist],.pl-card,.pl-latest');
+    const t = e.target.closest('[data-artist-top],[data-play-album],[data-play-artist],[data-shuffle-album],[data-shuffle-artist],[data-artist-link],[data-player-playlist],[data-play-player-playlist],[data-shuffle-player-playlist],[data-edit-player-playlist],[data-delete-player-playlist],[data-export-player-playlist],[data-sync-player-playlist],[data-download-player-playlist],.pl-card,.pl-latest');
     if (!t) return;
     const d = t.dataset;
     if (d.editPlayerPlaylist != null) { e.stopPropagation(); openPlayerPlaylistEditor(d.editPlayerPlaylist); return; }
     if (d.deletePlayerPlaylist != null) { e.stopPropagation(); deletePlayerPlaylist(d.deletePlayerPlaylist); return; }
     if (d.exportPlayerPlaylist != null) { e.stopPropagation(); exportPlayerPlaylist(d.exportPlayerPlaylist); return; }
     if (d.syncPlayerPlaylist != null) { e.stopPropagation(); syncFollowedPlaylists([d.syncPlayerPlaylist]); return; }
+    if (d.downloadPlayerPlaylist != null) { e.stopPropagation(); downloadPlayerPlaylistTracks(d.downloadPlayerPlaylist); return; }
     if (d.playPlayerPlaylist != null) {
       e.stopPropagation();
       const playlist = lib.playlists.find(p => p.id === d.playPlayerPlaylist);

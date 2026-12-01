@@ -280,6 +280,12 @@
 .pl-row:hover .pl-row-action, .pl-row-action:focus-visible { opacity: 1; }
 .pl-row-action:disabled { opacity: .18; cursor: default; }
 .pl-row-actions { display: inline-flex; gap: 4px; flex: 0 0 auto; }
+/* A song not in the library: its download button stays in sight. */
+.pl-row-download {
+  display: inline-flex; align-items: center; justify-content: center;
+  margin-left: auto; color: var(--signal-text); opacity: 1;
+}
+.pl-row-download svg { width: 15px; height: 15px; }
 .pl-playlist-card-actions { display: flex; gap: 6px; margin-top: 6px; }
 .pl-playlist-card-actions .act-btn { min-height: 28px; height: 28px; padding: 0 8px !important; font-size: var(--text-xs); }
 .pl-playlist-empty {

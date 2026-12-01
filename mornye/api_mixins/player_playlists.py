@@ -343,10 +343,31 @@ class _SongIndex:
         return False
 
 
+def _download_track(track: dict[str, Any]) -> dict[str, Any]:
+    """A playlist entry as the track a download job takes.
+
+    Only the link has to be right: the downloader looks the song up again
+    from it (title, album, cover, track number), so what the playlist kept
+    is only a stand-in until then.
+    """
+    return {
+        "id": "",
+        "title": track.get("title") or "",
+        "artists": track.get("artist") or "",
+        "album": track.get("album") or "",
+        "album_artist": track.get("artist") or "",
+        "isrc": track.get("isrc") or "",
+        "duration_ms": int(float(track.get("duration_s") or 0) * 1000),
+        "external_url": track.get("source_url") or "",
+    }
+
+
 class PlayerPlaylistsMixin:
     owner: str
     if TYPE_CHECKING:
         _is_approved_path: Any
+        _start_download_job: Any
+        log: Any
 
     def _playlist_cover(self, data_url: str) -> str:
         if not data_url:
@@ -928,6 +949,70 @@ class PlayerPlaylistsMixin:
                 player_playlists.list_playlists(self.owner) if changed else None
             ),
         }
+
+    def download_player_playlist_tracks(
+        self, playlist_id: str, paths: Any = None, config: dict | None = None
+    ) -> dict:
+        """Download a playlist's songs that are not in the library.
+
+        `paths` picks the entries (a missing file's path counts too); none
+        means every not-downloaded one. Each is downloaded from its own
+        track link. An entry saved without one gets it from the playlist
+        this one follows, matched like a sync matches. Once downloaded,
+        the Player's next scan points the entries at their files.
+        """
+        playlist = player_playlists.get_playlist(playlist_id, self.owner)
+        if playlist is None:
+            return {"status": "error", "error": "Playlist not found."}
+        if paths is None:
+            chosen = [t for t in playlist["tracks"] if not t["downloaded"]]
+        elif isinstance(paths, list):
+            wanted = {str(p) for p in paths}
+            chosen = [t for t in playlist["tracks"] if t["path"] in wanted]
+        else:
+            return {"status": "error", "error": "Paths must be a list."}
+        if not chosen:
+            return {"status": "error", "error": "Nothing here to download."}
+
+        unlinked = [t for t in chosen if not t["source_url"]]
+        if unlinked and playlist.get("source_url"):
+            fetched = self.fetch_player_playlist_search_import(playlist["source_url"])
+            candidates = [
+                remote
+                for remote in map(_remote_track, fetched.get("tracks") or [])
+                if remote and remote["source_url"]
+            ]
+            for track in unlinked:
+                hit = next((c for c in candidates if track in _SongIndex([c])), None)
+                if hit:
+                    track["source_url"] = hit["source_url"]
+                    track["isrc"] = track["isrc"] or hit["isrc"]
+
+        tracks = [_download_track(t) for t in chosen if t["source_url"]]
+        skipped = len(chosen) - len(tracks)
+        if not tracks:
+            return {
+                "status": "error",
+                "error": "No link to download these songs from.",
+            }
+        self._start_download_job(
+            {
+                "indices": list(range(len(tracks))),
+                "tracks": tracks,
+                # No collection: these are loose songs, each fetched from
+                # its own link, not a slice of the provider playlist.
+                "source_url": "",
+                "whole": False,
+                "config": dict(config or {}),
+                # Not the tracklist on screen: finishes as a background
+                # download, like a staged one.
+                "session": "",
+            }
+        )
+        self.log(
+            f"Downloading {len(tracks)} song(s) from '{playlist['name']}'…", "debug"
+        )
+        return {"status": "ok", "queued": len(tracks), "skipped": skipped}
 
     def import_player_playlist(
         self,

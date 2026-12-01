@@ -222,6 +222,7 @@ ALLOWED_METHODS: set[str] = {
     "sync_player_playlist",
     "set_player_playlist_source",
     "link_player_playlist_tracks",
+    "download_player_playlist_tracks",
     "get_weekly_releases",
     "get_lyrics_ai_config",
     "save_lyrics_ai_config",
