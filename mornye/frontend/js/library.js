@@ -1204,13 +1204,16 @@ function filterPlayerLibrary(keepScroll) {
     const playlist = lib.playlists.find(p => p.id === lib.playlist);
     if (!playlist) { lib.playlist = null; return filterPlayerLibrary(keepScroll); }
     header = libPlaylistHeaderHtml(playlist);
-    if (q) {
+    const missingOnly = lib.missingOnly === playlist.id;
+    if (q || missingOnly) {
       // The songs keep their number in the playlist; moving one is off
       // while the list is filtered, since its neighbours are hidden.
       lib.playlistPos = new Map(playlist.tracks.map((t, n) => [t.path, n]));
       lib.playlistFiltered = true;
-      rows = playlist.tracks.filter(t => `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(q));
-      count = `${rows.length.toLocaleString()} of ${plural(playlist.tracks.length, 'track')}`;
+      rows = playlist.tracks.filter(t => (!missingOnly || libTrackMissing(t))
+        && (!q || `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(q)));
+      count = `${rows.length.toLocaleString()} of ${plural(playlist.tracks.length, 'track')}`
+        + (missingOnly ? ' · not downloaded' : '');
     } else {
       rows = playlist.tracks;
       count = plural(rows.length, 'track');
@@ -1412,7 +1415,12 @@ function libPlaylistHeaderHtml(playlist) {
     : `<span class="pl-cover-ph">${LIB_NOTE_SVG}</span>`;
   const duration = playlist.tracks.reduce((sum, track) => sum + (track.duration_s || 0), 0);
   const missing = playlist.tracks.filter(libTrackMissing).length;
-  const meta = [plural(playlist.tracks.length, 'track'), missing ? `${missing} not downloaded` : '', libDuration(duration)].filter(Boolean);
+  const missingOnly = lib.missingOnly === playlist.id;
+  // "48 not downloaded" lists those songs; pressed again, the whole playlist.
+  const missingBtn = missing || missingOnly
+    ? `<button type="button" class="pl-missing-btn" data-onclick="togglePlaylistMissing()" aria-pressed="${missingOnly}" title="${missingOnly ? 'Show every song' : 'Show only these songs'}">${escHtml(missingOnly ? `${missing} not downloaded — show all` : `${missing} not downloaded`)}</button>`
+    : '';
+  const meta = [escHtml(plural(playlist.tracks.length, 'track')), missingBtn, escHtml(libDuration(duration))].filter(Boolean);
   return `<button type="button" class="pl-back" data-onclick="playerBack()">${LIB_BACK_SVG}Playlists</button>
     <div class="pl-detail-head">
       <div class="pl-cover ${playlist.cover ? 'has-cover' : ''} pl-detail-cover">${cover}</div>
@@ -1420,7 +1428,7 @@ function libPlaylistHeaderHtml(playlist) {
         <span class="pl-detail-kind">Playlist</span>
         <h2 class="pl-detail-title">${escHtml(playlist.name)}</h2>
         ${playlist.description ? `<div class="pl-playlist-description">${escHtml(playlist.description)}</div>` : ''}
-        <div class="pl-detail-meta">${meta.map(escHtml).join('<span aria-hidden="true"> · </span>')}</div>
+        <div class="pl-detail-meta">${meta.join('<span aria-hidden="true"> · </span>')}</div>
         <div class="pl-detail-actions">
           <button class="pt-btn primary" type="button" data-play-player-playlist="${escHtml(playlist.id)}">${LIB_PLAY_SVG}Play</button>
           <button class="pt-btn" type="button" data-shuffle-player-playlist="${escHtml(playlist.id)}">${LIB_SHUFFLE_SVG}Shuffle</button>
@@ -1431,6 +1439,13 @@ function libPlaylistHeaderHtml(playlist) {
         </div>
       </div>
     </div>`;
+}
+
+// Shows only the open playlist's songs that are not downloaded, or all of
+// them again. Kept per playlist: opening another one shows it whole.
+function togglePlaylistMissing() {
+  lib.missingOnly = lib.missingOnly === lib.playlist ? null : lib.playlist;
+  filterPlayerLibrary();
 }
 
 function libDetailActions(kind, key) {

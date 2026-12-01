@@ -1073,3 +1073,10 @@ html[data-style="music"] #player-bar #pl-cast-btn.on:hover { color: var(--signal
 }
 .np-cast:hover { background: rgba(var(--media-ink-rgb), .12); }
 .np-cast.hidden { display: none; }
+
+/* A playlist's "48 not downloaded": a link that lists those songs. */
+.pl-missing-btn {
+  padding: 0; border: 0; background: none; font: inherit; color: var(--signal-text);
+  cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px;
+}
+.pl-missing-btn:hover, .pl-missing-btn[aria-pressed="true"] { text-decoration-color: currentColor; }
