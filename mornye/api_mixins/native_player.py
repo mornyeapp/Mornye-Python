@@ -12,6 +12,7 @@ import logging
 import threading
 from typing import Any
 
+from ..core.loop_runner import run_sync
 from ..core.native_player import (
     NativePlayer,
     NativePlayerUnavailable,
@@ -32,6 +33,9 @@ class NativePlayerMixin:
 
     _native_player: NativePlayer | None = None
     _native_player_lock = threading.Lock()
+    #: A .cue track's segment file → the track's path, so events name the
+    #: song the page queued (core/cue_play.py).
+    _native_aliases: dict[str, str] = {}
 
     # Provided by MornyeAPI / LibraryToolsMixin.
     _window: Any
@@ -47,9 +51,18 @@ class NativePlayerMixin:
         with self._native_player_lock:
             if self._native_player is None:
                 self._native_player = NativePlayer(
-                    lambda event: self._push("app_native_player_event", event)
+                    lambda event: self._push(
+                        "app_native_player_event", self._native_alias(event)
+                    )
                 )
             return self._native_player
+
+    def _native_alias(self, event: dict) -> dict:
+        """`event` with a .cue track's segment named by the track's path."""
+        path = event.get("path") if isinstance(event, dict) else None
+        if isinstance(path, str) and path in self._native_aliases:
+            return {**event, "path": self._native_aliases[path]}
+        return event
 
     @staticmethod
     def _native_call(fn) -> dict:
@@ -76,7 +89,22 @@ class NativePlayerMixin:
         (core/playback.plays_on_system_engine)."""
         if not isinstance(path, str) or not self._is_approved_path(path):
             return None
+        from ..core import cue_play
         from ..core.playback import plays_on_system_engine
+
+        if cue_play.is_cue_track(path):
+            # Its own stretch of the album's file, cut now so the change to
+            # it is gapless; mpv reports it back under the track's path.
+            try:
+                segment = str(run_sync(cue_play.segment_file_async(path), timeout=900))
+            except Exception:
+                logger.debug("could not prepare %s", path, exc_info=True)
+                return None
+            aliases = self._native_aliases
+            aliases[segment] = path
+            while len(aliases) > 64:
+                aliases.pop(next(iter(aliases)))
+            return segment
 
         if plays_on_system_engine(path, load_options()):
             return None

@@ -1534,10 +1534,12 @@ class MornyeAPI(
         Only an existing audio file or folder is accepted, and it is shown,
         never opened, so nothing the path names can run.
         """
+        from .core.cue_play import source_of
         from .core.playlist_sync import AUDIO_EXTENSIONS
 
         try:
-            p = Path(str(path or "")).expanduser()
+            # A track of a .cue sheet is shown as the album file it is in.
+            p = source_of(path) or Path(str(path or "")).expanduser()
             if not p.is_absolute() or not (p.is_file() or p.is_dir()):
                 return {
                     "ok": False,

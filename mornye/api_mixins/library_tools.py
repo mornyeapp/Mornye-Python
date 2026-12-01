@@ -453,8 +453,20 @@ class LibraryToolsMixin:
             system_engine_has_dolby,
         )
 
+        from ..core import cue_play
+
         if not self._is_approved_path(path):
             return {"status": "error", "error": "Path is outside approved directories"}
+        # A track of a .cue sheet plays from its own stretch of the album's
+        # file, decoded once to a FLAC (core/cue_play.py).
+        source = cue_play.source_of(path)
+        if cue_play.is_cue_track(path):
+            if source is None or not self._is_approved_path(str(source)):
+                return {"status": "error", "error": "The .cue sheet no longer plays."}
+            try:
+                path = str(run_sync(cue_play.segment_file_async(path), timeout=900))
+            except Exception as e:
+                return {"status": "error", "error": str(e)}
         # A direct network library plays from a local copy (made once,
         # kept in the playback cache): the engines need a real file.
         path, copy_error = self._local_copy(path)
@@ -481,8 +493,10 @@ class LibraryToolsMixin:
         url = ""
         if local_url and not native:
             url = get_media_server(self._is_media_path).url_for(served)
-        motion = self._animated_cover(path)
-        canvas = self._track_canvas(path)
+        # The album's folder, not the cache, for a .cue track's extras.
+        beside = str(source) if source is not None else path
+        motion = self._animated_cover(beside)
+        canvas = None if source is not None else self._track_canvas(path)
         motion_url = canvas_url = ""
         if local_url:
             # Through the media server even with the native engine playing
@@ -502,7 +516,7 @@ class LibraryToolsMixin:
             "motion_url": motion_url,
             "canvas_path": str(canvas) if canvas else "",
             "canvas_url": canvas_url,
-            **self._now_playing(path, info),
+            **self._now_playing(path, info, cover_from=beside),
         }
 
     def _track_canvas(self, path: str) -> Path | None:
@@ -538,7 +552,7 @@ class LibraryToolsMixin:
             pass
         return None
 
-    def _now_playing(self, path: str, info: dict) -> dict:
+    def _now_playing(self, path: str, info: dict, cover_from: str = "") -> dict:
         """What the full-screen player shows: tags, cover and lyrics.
 
         Lyrics come from a ``.mlrc`` or ``.lrc`` next to the file when there is
@@ -578,6 +592,15 @@ class LibraryToolsMixin:
             if data.cover:
                 b64 = base64.b64encode(data.cover).decode("ascii")
                 out["cover"] = f"data:{data.cover_mime};base64,{b64}"
+        # A .cue track's segment carries no picture: the album file's.
+        if not out["cover"] and cover_from and cover_from != path:
+            try:
+                album = read_file_tags(cover_from)
+            except Exception:
+                album = None
+            if album is not None and album.cover:
+                b64 = base64.b64encode(album.cover).decode("ascii")
+                out["cover"] = f"data:{album.cover_mime};base64,{b64}"
         # A .mlrc (Mornye's lyrics file, with translations) before a .lrc.
         from ..core.lyric_tags import sidecar_lyrics
 
@@ -608,7 +631,7 @@ class LibraryToolsMixin:
         then "app_library_scan_synced"). A library never seen before is read
         and sent file by file, as it always was, and stored on the way.
         """
-        from ..core import db, network_library, player_library
+        from ..core import cue_play, db, network_library, player_library
         from ..core.library_scan import iter_audio_files, read_track_row
 
         def current() -> bool:
@@ -644,6 +667,8 @@ class LibraryToolsMixin:
                     (player_library.with_added(s) for s in stored.values()),
                     key=lambda r: str(r.get("path", "")).lower(),
                 )
+                # A file a .cue sheet splits shows as its tracks (core/cue_play.py).
+                rows = cue_play.expand_rows(rows)
                 for start in range(0, len(rows), 500):
                     if not current():
                         return
@@ -691,6 +716,10 @@ class LibraryToolsMixin:
             batch: list = []
             to_store = []
             done = 0
+            # Track paths of CUE sheets that changed shape since stored, and
+            # files that became their tracks: the Player drops their old rows.
+            cue_removed: list[str] = []
+            cue_sigs: dict[str, str] = {}
             for path in files:
                 done += 1
                 progress("reading", done, total)
@@ -707,17 +736,36 @@ class LibraryToolsMixin:
                     key, mtime_ns, size = str(path), st.st_mtime_ns, st.st_size
                     added = player_library.added_at(st)
                 known = stored.get(key)
+                remote = isinstance(path, network_library.RemoteFile)
                 # A row stored before it carried every field the Player
-                # reads (genre, quality, …) is read once more.
-                if known is not None and known.is_current(mtime_ns, size):
+                # reads (genre, quality, …) is read once more, and so is a
+                # file whose folder's .cue sheets changed.
+                if (
+                    known is not None
+                    and known.is_current(mtime_ns, size)
+                    and (
+                        remote
+                        or known.row.get("cue_sig", "")
+                        == cue_play.cue_signature(path, cue_sigs)
+                    )
+                ):
                     continue
-                track_row = (
-                    network_library.read_row(path)
-                    if isinstance(path, network_library.RemoteFile)
-                    else read_track_row(path)
-                )
-                row = {**track_row, "added": added}
-                batch.append(row)
+                if remote:
+                    row = {**network_library.read_row(path), "added": added}
+                else:
+                    row = cue_play.with_cue_tracks(
+                        {**read_track_row(path), "added": added}, path
+                    )
+                    new_children = set(cue_play.child_paths(row))
+                    if known is not None:
+                        cue_removed.extend(
+                            p
+                            for p in cue_play.child_paths(known.row)
+                            if p not in new_children
+                        )
+                    if new_children:
+                        cue_removed.append(key)
+                batch.extend(cue_play.expand_rows([row]))
                 to_store.append((key, mtime_ns, size, row))
                 if len(to_store) >= 200:
                     player_library.store(to_store)
@@ -751,9 +799,14 @@ class LibraryToolsMixin:
             )
             player_library.forget(gone)
             if stored:
+                removed = [
+                    *gone,
+                    *(p for g in gone for p in cue_play.child_paths(stored[g].row)),
+                    *cue_removed,
+                ]
                 self._push(
                     "app_library_scan_delta",
-                    {"scan": scan_id, "items": batch, "removed": gone},
+                    {"scan": scan_id, "items": batch, "removed": removed},
                 )
                 self._push("app_library_scan_synced", {"scan": scan_id, "total": total})
             else:
@@ -881,6 +934,11 @@ class LibraryToolsMixin:
 
         if not self._is_approved_path(path):
             return ""
+        from ..core.cue_play import source_of
+
+        source = source_of(path)
+        if source is not None:
+            return self.get_track_thumb(str(source), size)
         try:
             px = int(size or 0)
         except (TypeError, ValueError):
