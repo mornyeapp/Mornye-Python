@@ -2528,6 +2528,9 @@
           <div class="qd-speed" id="qd-speed">Idle</div>
         </div>
         <div class="qd-chevron">›</div>
+        <!-- Hides the bar until the next download starts (queue.js). -->
+        <button type="button" class="qd-close" aria-label="Hide the download bar" title="Hide"
+                data-onclick="event.stopPropagation(); dismissQueueDock()">×</button>
       </div>
 <div id="folder-browser-modal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="folder-browser-title" tabindex="-1">
     <div class="fb-card">
