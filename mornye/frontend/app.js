@@ -209,6 +209,7 @@ function switchView(name) {
   if (name === 'stats') loadStats();
   if (name === 'explore') loadExploreData();
   if (name === 'player') initPlayerView();
+  if (name === 'radio' && typeof initRadioView === 'function') initRadioView();
   if (name === 'home') { ensureHomeFeed(); renderMusicRecentSongs(); }
   if (name === 'home') renderPersonalHome();
   placeQueueDock(name === 'home' && isMusicStyle());

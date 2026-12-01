@@ -321,6 +321,30 @@ ALLOWED_METHODS: set[str] = {
     "link_set_sync",
     "link_set_profile",
     "link_set_synced_setting",
+    # The Radio tab (api_mixins/spoken.py): live radio, podcasts and
+    # audiobooks, kept per account. Feed addresses reach only the internet
+    # in multi-user mode; audiobook folders follow _is_approved_path.
+    "spoken_status",
+    "spoken_set_enabled",
+    "radio_top",
+    "radio_search",
+    "radio_click",
+    "radio_save",
+    "radio_remove",
+    "podcast_search",
+    "podcast_follow",
+    "podcast_unfollow",
+    "podcast_show",
+    "podcast_refresh",
+    "podcast_chapters",
+    "spoken_save_progress",
+    "spoken_mark_played",
+    "audiobook_set_folders",
+    "audiobook_scan",
+    "audiobook_book",
+    "audiobook_bookmark_add",
+    "audiobook_bookmark_remove",
+    "audiobook_default_folder",
     # Mornye Connect (api_mixins/connect.py): this account's playing devices.
     # Each account has its own hub, so a page sees and steers only the
     # devices of whoever is signed in.

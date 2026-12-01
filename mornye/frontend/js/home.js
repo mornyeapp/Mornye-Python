@@ -232,6 +232,16 @@ function drawHomeSection(id) {
         title: a.title, subtitle: `${a.present} of ${a.expected} songs`,
         attrs: `data-home-album="${escHtml(a.key)}" data-album-title="${escHtml(a.title)}" data-cover-path="${escHtml(a.cover_path)}"`,
       })).join('')}</div>` : '';
+  } else if (id === 'newEpisodes') {
+    // The podcasts' latest episodes (js/radio.js, core/spoken.py).
+    const episodes = data || [];
+    action = '<button type="button" class="m-home-link" data-home-open-radio title="Open the Radio tab">See all</button>';
+    html = episodes.length ? `<div class="explore-grid">${episodes.map((ep, i) => homeCard({
+      title: ep.title,
+      subtitle: ep.show || 'Podcast',
+      cover: httpUrlOrNull(ep.image || ep.show_image) || '',
+      attrs: `data-home-episode="${i}"`,
+    })).join('')}</div>` : '';
   } else if (id === 'recommended') {
     const tracks = data || [];
     action = '<button type="button" class="m-home-link" data-home-refresh-reco title="Ask for new songs">Refresh</button>';
@@ -407,6 +417,14 @@ async function resetEditHome() {
       ], mix.title);
       return;
     }
+    const episode = t.closest('[data-home-episode]');
+    if (episode) {
+      const list = (personalHome?.sections?.newEpisodes || []).map(ep => spokenEpisodeItem(ep, null));
+      const i = Number(episode.dataset.homeEpisode);
+      if (list[i]) startPlayback(list, i, false, false);
+      return;
+    }
+    if (t.closest('[data-home-open-radio]')) { openRadio('podcasts'); return; }
     const quick = t.closest('[data-home-quick]');
     if (quick) { playHomeSongs(quickPlayQueue(personalHome.sections.quickPlay, Number(quick.dataset.homeQuick)), 0, false); return; }
     const pin = t.closest('[data-home-pin]');

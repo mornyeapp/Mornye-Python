@@ -178,6 +178,12 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
   markPlayingRow();
   playerAbReset();
   if (!advanced && !remote) audio.pause();
+  // A radio station or a podcast episode streams from its own address
+  // (js/radio.js); it is not a file to prepare.
+  if (item.stream) {
+    if (!(await playSpokenStream(item))) $('pl-quality').textContent = 'Plays on this device only';
+    return;
+  }
   // A receiver is sent the file as stored (native: no local copy is made).
   const res = await apiSafe(window.pywebview?.api?.prepare_playback?.(item.path, !window.__mornyeWeb, wantNative || cast, wantNative));
   if (token !== playerToken) return; // another track was chosen meanwhile

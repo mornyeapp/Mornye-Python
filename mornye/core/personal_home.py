@@ -45,6 +45,7 @@ SECTIONS = (
     "unfinished",
     "recommended",
     "onRepeat",
+    "newEpisodes",
 )
 
 #: Sections that ship turned off; Edit Home turns them on.
@@ -60,6 +61,7 @@ SECTION_NAMES = {
     "unfinished": "Finish your collection",
     "recommended": "Recommended for you",
     "onRepeat": "On repeat",
+    "newEpisodes": "New episodes",
 }
 
 SECTION_ABOUT = {
@@ -72,6 +74,7 @@ SECTION_ABOUT = {
     "unfinished": "Playlist songs not downloaded, albums missing songs and failed downloads",
     "recommended": "Songs outside your Library, picked from what you play and add",
     "onRepeat": "Your most played songs, or Library albums while nothing is recorded",
+    "newEpisodes": "The latest episodes of the podcasts you follow (Settings > Podcasts and audiobooks)",
 }
 
 
@@ -1470,8 +1473,21 @@ def home(
         sections["unfinished"] = unfinished(owner, library)
     if shows["recommended"] and recommend:
         sections["recommended"] = recommended(owner, library, now, fetch=fetch)
+    # The podcasts' new episodes, only with podcasts turned on (core/spoken.py).
+    from . import spoken
+
+    spoken_state = spoken.load(owner)
+    if not spoken_state["enabled"]:
+        shows["newEpisodes"] = False
+    elif shows["newEpisodes"]:
+        sections["newEpisodes"] = spoken.new_episodes(
+            spoken_state, int(now.timestamp() * 1000)
+        )
+    view = layout_view(layout)
+    if not spoken_state["enabled"]:
+        view = [s for s in view if s["id"] != "newEpisodes"]
     return {
-        "layout": layout_view(layout),
+        "layout": view,
         "order": [s for s in layout_sections(layout) if shows[s]],
         "pins": load_pins(owner) if shows["pins"] else [],
         "sections": sections,

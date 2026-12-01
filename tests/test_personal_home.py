@@ -129,6 +129,7 @@ def test_layout_keeps_new_sections_after_the_one_they_follow():
         "unfinished",
         "recommended",
         "onRepeat",
+        "newEpisodes",
         "quickPlay",
         "pins",
         "topPicks",

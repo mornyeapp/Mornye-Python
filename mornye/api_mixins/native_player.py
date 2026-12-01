@@ -87,7 +87,11 @@ class NativePlayerMixin:
         that plays on the window's engine is not queued: mpv stops at the end
         of the current song and the page loads that one on the other engine
         (core/playback.plays_on_system_engine)."""
-        if not isinstance(path, str) or not self._is_approved_path(path):
+        # A radio station or podcast episode (an address, js/radio.js) plays
+        # on the window's engine, never queued in libmpv.
+        if not isinstance(path, str) or "://" in path:
+            return None
+        if not self._is_approved_path(path):
             return None
         from ..core import cue_play
         from ..core.playback import plays_on_system_engine
