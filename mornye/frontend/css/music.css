@@ -1273,6 +1273,9 @@ html[data-style="music"] #np-tech {
   color: rgba(var(--media-ink-rgb), .78);
 }
 html[data-style="music"] #np-tech:empty { display: none; }
+html[data-style="music"] #np-tech.is-lossless {
+  padding: 3px 10px; border-color: transparent; background: rgba(var(--media-ink-rgb), .14);
+}
 html[data-style="music"] #np-title { font-family: var(--font-display); }
 
 /* Transport: bare glyphs, Shuffle and Repeat on the cover's edges; a mode

@@ -1694,6 +1694,87 @@ function npTechLabel(res) {
   return label;
 }
 
+// Under the seek bar, as a music app badges a song: "Hi-Res Lossless" or
+// "Lossless" with the wave ribbon, "Dolby Atmos" with the double D. The
+// format and its numbers are in the tooltip; a lossy file keeps its plain
+// format label.
+//
+// The Lossless mark: three strands woven together, each rising from a round
+// end into an arch, falling in a long stroke that swells on its lower side,
+// turning at the bottom and rising again. Each fall passes over the strands
+// it crosses, with a thin gap cut around it. The first strand's last rise
+// and the third's first one stay hidden under the falls, as in the mark.
+// Drawn from its centre line and widths at load rather than spelled out,
+// since the outlines are a few hundred points.
+const NP_LOSSLESS_SVG = (() => {
+  const SEGS = [  // one strand's centre line, as cubic Béziers
+    [[23, 136], [23, 76], [48, 31], [78, 31]],
+    [[78, 31], [96, 31], [110, 42], [120, 58]],
+    [[120, 58], [146, 100], [176, 150], [200, 190]],
+    [[200, 190], [206, 203], [214, 212], [226, 212]],
+    [[226, 212], [248, 212], [265, 165], [270, 104]],
+  ];
+  const SHIFT = 85, GAP = 6, FALL = [1.35, 3];  // the fall, in segment units
+  const half = u => { const b = Math.exp(-(((u - 2.5) / 0.6) ** 2)); return [9.5 + 13 * b, 9.5 + b]; };
+  const bez = (s, t, d) => [0, 1].map(i => {
+    const m = 1 - t;
+    return d ? 3 * m * m * (s[1][i] - s[0][i]) + 6 * m * t * (s[2][i] - s[1][i]) + 3 * t * t * (s[3][i] - s[2][i])
+      : m * m * m * s[0][i] + 3 * m * m * t * s[1][i] + 3 * m * t * t * s[2][i] + t * t * t * s[3][i];
+  });
+  const P = q => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`;
+  // The outline of the strand between `from` and `to`, widened by `grow`;
+  // `caps` rounds the start and/or the end.
+  const outline = (from, to, grow = 0, caps = [false, false]) => {
+    const left = [], right = [], radii = [];
+    const n = Math.max(6, Math.round((to - from) * 24));
+    for (let j = 0; j <= n; j++) {
+      const u = from + (to - from) * j / n;
+      const k = Math.min(Math.floor(u), SEGS.length - 1), t = Math.min(1, u - k);
+      const p = bez(SEGS[k], t), d = bez(SEGS[k], t, true), len = Math.hypot(d[0], d[1]) || 1;
+      const nx = -d[1] / len, ny = d[0] / len;
+      const [hl, hr] = half(u).map(h => h + grow);
+      left.push([p[0] + nx * hl, p[1] + ny * hl]);
+      right.push([p[0] - nx * hr, p[1] - ny * hr]);
+      radii.push((hl + hr) / 2);
+    }
+    const r0 = radii[0].toFixed(1), r1 = radii[n].toFixed(1);
+    return 'M' + left.map(P).join('L')
+      + (caps[1] ? `A${r1} ${r1} 0 0 0 ` : 'L') + P(right[n])
+      + 'L' + right.reverse().map(P).join('L')
+      + (caps[0] ? `A${r0} ${r0} 0 0 0 ${P(left[0])}` : '') + 'Z';
+  };
+  let under = '', over = '', cut = '';
+  [[0, 4.45], [0, 5], [0.6, 5]].forEach(([start, end], i) => {
+    const at = `transform="translate(${i * SHIFT} 0)"`;
+    under += `<path ${at} d="${outline(start, FALL[0], 0, [true, false])}"/><path ${at} d="${outline(FALL[1], end, 0, [false, true])}"/>`;
+    over += `<path ${at} d="${outline(FALL[0], FALL[1])}"/>`;
+    cut += `<path ${at} d="${outline(FALL[0] + 0.1, FALL[1] - 0.05, GAP)}"/>`;
+  });
+  return '<svg class="np-mark np-mark-lossless" viewBox="12 19 436 205" fill="currentColor" aria-hidden="true">'
+    + '<mask id="np-lossless-gap" maskUnits="userSpaceOnUse" x="0" y="0" width="460" height="240">'
+    + `<rect width="460" height="240" fill="#fff"/><g fill="#000">${cut}</g></mask>`
+    + `<g mask="url(#np-lossless-gap)">${under}</g>${over}</svg>`;
+})();
+// Two D's back to back, each a thick outline.
+const NP_ATMOS_SVG = '<svg class="np-mark np-mark-atmos" viewBox="0 0 24 16" fill="currentColor" fill-rule="evenodd" aria-hidden="true">'
+  + '<path d="M11 1H7a7 7 0 0 0 0 14h4ZM9.4 3.6H7a4.4 4.4 0 0 0 0 8.8h2.4Z"/>'
+  + '<path d="M13 1h4a7 7 0 0 1 0 14h-4ZM14.6 3.6H17a4.4 4.4 0 0 1 0 8.8h-2.4Z"/></svg>';
+const NP_TIERS = {
+  hires: { mark: NP_LOSSLESS_SVG, label: 'Hi-Res Lossless' },
+  lossless: { mark: NP_LOSSLESS_SVG, label: 'Lossless' },
+  atmos: { mark: NP_ATMOS_SVG, label: 'Dolby Atmos' },
+};
+function npShowTech(res) {
+  const el = $('np-tech');
+  const detail = npTechLabel(res);
+  const tier = NP_TIERS[res?.tier];
+  el.classList.toggle('is-lossless', !!tier);
+  el.dataset.tier = res?.tier || '';
+  el.title = tier ? detail : 'Played exactly as stored. Formats the window cannot decode are played as a lossless FLAC copy.';
+  if (tier) el.innerHTML = `${tier.mark}<span>${escHtml(tier.label)}</span>`;
+  else el.textContent = detail;
+}
+
 function npApplyColors(src) {
   const bg = $('np-bg');
   // The music look paints the cover itself, blurred, behind the view.
@@ -1892,7 +1973,7 @@ function fillNowPlaying(item, res) {
   cover.src = motion || res.cover || '';
   npApplyColors(res.cover);
   npShowCanvas(res);
-  $('np-tech').textContent = npTechLabel(res);
+  npShowTech(res);
   $('np-seek').value = 0;
   npPaintSeek();
   $('np-cur').textContent = '0:00';

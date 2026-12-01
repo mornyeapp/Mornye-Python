@@ -32,6 +32,9 @@ def probe_audio(path: str | Path) -> dict[str, object]:
         meta = getattr(audio, "info", None)
         if meta is not None:
             info["codec"] = type(audio).__name__
+            # The stream inside the container: "alac" or "mp4a.40.2" in an
+            # M4A, which the suffix alone cannot tell apart.
+            info["codec_name"] = str(getattr(meta, "codec", "") or "")
             info["sample_rate"] = int(getattr(meta, "sample_rate", 0) or 0)
             info["bit_depth"] = int(getattr(meta, "bits_per_sample", 0) or 0)
             info["channels"] = int(getattr(meta, "channels", 0) or 0)
@@ -61,7 +64,8 @@ def _fill_from_ffprobe(path: Path, info: dict[str, object]) -> None:
                 "-select_streams",
                 "a:0",
                 "-show_entries",
-                "stream=sample_rate,bit_rate,channels,bits_per_raw_sample:format=bit_rate,duration",
+                "stream=codec_name,sample_rate,bit_rate,channels,bits_per_raw_sample"
+                ":format=bit_rate,duration",
                 "-of",
                 "json",
                 str(path),
@@ -83,6 +87,8 @@ def _fill_from_ffprobe(path: Path, info: dict[str, object]) -> None:
         except ValueError:
             return 0
 
+    if not info.get("codec_name"):
+        info["codec_name"] = str(stream.get("codec_name") or "")
     if not info.get("sample_rate"):
         info["sample_rate"] = num(stream.get("sample_rate"))
     if not info.get("channels"):

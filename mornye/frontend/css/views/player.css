@@ -70,6 +70,11 @@
 .np-left:has(.np-seek.dragging) .np-times > span:not(.np-tech) { color: var(--media-ink); }
 @media (prefers-reduced-motion: reduce) { .np-seek { transition: none; } }
 .np-tech { font-size: 12px; font-weight: 600; letter-spacing: .02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 10px; }
+/* "Hi-Res Lossless" / "Lossless": the wave mark, then the words. */
+.np-tech.is-lossless { display: inline-flex; align-items: center; gap: 6px; }
+.np-tech.is-lossless .np-mark { flex: none; }
+.np-tech .np-mark-lossless { width: 28px; height: 13px; }
+.np-tech .np-mark-atmos { width: 18px; height: 12px; }
 .np-controls { display: flex; justify-content: center; align-items: center; gap: clamp(28px, 5vw, 64px); margin-top: 6px; }
 .np-btn { border: 0; background: transparent; color: var(--media-ink); cursor: pointer; padding: 8px; line-height: 0; }
 .np-btn:hover { background: rgba(var(--media-ink-rgb), .12); }

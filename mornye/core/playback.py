@@ -116,6 +116,40 @@ async def playable_file_async(path: str | Path) -> tuple[Path, str]:
     return dest, "flac-copy"
 
 
+_LOSSLESS_SUFFIXES = {"flac", "wav", "aif", "aiff", "ape", "wv", "tak", "alac"}
+_DSD_SUFFIXES = {"dsf", "dff"}
+#: The codecs Dolby Atmos music arrives in (E-AC-3 JOC from Apple Music and
+#: Tidal, AC-4 from Amazon, TrueHD on a disc rip), by codec or suffix. Plain
+#: AC-3 cannot carry Atmos and is left out.
+_ATMOS_CODECS = {"eac3", "ec3", "ac4", "truehd", "mlp"}
+_ATMOS_SUFFIXES = {"ec3", "eac3", "ac4", "thd"}
+
+
+def quality_tier(info: dict[str, Any], suffix: str) -> str:
+    """The badge a music app gives a song: "atmos", "hires", "lossless" or
+    "" (lossy).
+
+    Dolby Atmos is the Dolby stream a music service sends for it. Lossless
+    is CD quality up to 24-bit / 48 kHz; Hi-Res Lossless is 24-bit above
+    48 kHz (and DSD). An M4A is lossless only when it holds ALAC: the same
+    suffix carries AAC.
+    """
+    fmt = suffix.lstrip(".").lower()
+    codec = str(info.get("codec_name") or "").lower()
+    if fmt in _ATMOS_SUFFIXES or codec.replace("-", "") in _ATMOS_CODECS:
+        return "atmos"
+    if fmt in _DSD_SUFFIXES:
+        return "hires"
+    lossless = fmt in _LOSSLESS_SUFFIXES or (
+        fmt in {"m4a", "mp4"} and codec.startswith("alac")
+    )
+    if not lossless:
+        return ""
+    depth = int(info.get("bit_depth") or 0)
+    rate = int(info.get("sample_rate") or 0)
+    return "hires" if depth >= 24 and rate > 48000 else "lossless"
+
+
 def quality_label(info: dict[str, Any], mode: str, suffix: str) -> str:
     """What the listener is hearing, e.g. ``FLAC 24-bit / 96 kHz``, with a note
     when the stream is a lossless copy of a format the engine cannot play."""

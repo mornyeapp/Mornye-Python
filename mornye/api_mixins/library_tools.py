@@ -435,7 +435,7 @@ class LibraryToolsMixin:
         """
         from ..core.audio_analysis import probe_audio
         from ..core.media_server import get_media_server
-        from ..core.playback import playable_file_async, quality_label
+        from ..core.playback import playable_file_async, quality_label, quality_tier
 
         if not self._is_approved_path(path):
             return {"status": "error", "error": "Path is outside approved directories"}
@@ -471,6 +471,7 @@ class LibraryToolsMixin:
             "url": url,
             "mode": mode,
             "quality": label,
+            "tier": quality_tier(info, Path(path).suffix),
             "motion_path": str(motion) if motion else "",
             "motion_url": motion_url,
             "canvas_path": str(canvas) if canvas else "",
