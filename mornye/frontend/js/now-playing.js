@@ -1708,7 +1708,7 @@ function npShowInLibrary() {
 }
 
 function npGoArtist(name) {
-  const key = String(name || '').trim().toLowerCase();
+  const key = String(name || '').trim() ? libArtistKey(name) : '';
   if (!key) return;
   npShowInLibrary();
   if (libAll().artists.some(a => a.key === key)) {

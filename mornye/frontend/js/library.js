@@ -476,22 +476,30 @@ function libAlbums(items) {
 // album artists first, then the track's own artists ("Doja Cat", "SZA").
 // A shared credit ("50 Cent;Olivia") gives each of them a page, and the
 // album shows on both; the album itself stays one album.
+// One artist however their name is spelled across the Library's tags:
+// case, accents, "&" or "and", a leading "The", punctuation and spacing
+// (Mornye mobile 5.5.0, library_artist_name.dart).
+function libArtistKey(name) {
+  const folded = String(name || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/&|\+/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/^the /, '');
+  return folded || String(name || '').trim().toLowerCase();
+}
 function libCredited(t) {
   const seen = new Set();
   const out = [];
   for (const name of [...(t.album_artist_names || []), ...(t.artist_names || [])]) {
-    const key = name.toLowerCase();
+    const key = libArtistKey(name);
     if (!seen.has(key)) { seen.add(key); out.push(name); }
   }
   if (!out.length) out.push(libArtistOf(t));
   return out;
 }
-function libCredits(t, key) { return libCredited(t).some(n => n.toLowerCase() === key); }
+function libCredits(t, key) { return libCredited(t).some(n => libArtistKey(n) === key); }
 // The album's own artists, lower-cased (not the guests on it).
 function libAlbumOwners(album) {
   const t = album.tracks[0] || {};
   const names = t.album_artist_names && t.album_artist_names.length ? t.album_artist_names : [libArtistOf(t)];
-  return names.map(n => n.toLowerCase());
+  return names.map(libArtistKey);
 }
 // Whether `key` is one of the album's own artists, rather than a guest on it.
 function libAlbumIsBy(album, key) {
@@ -542,7 +550,7 @@ function libArtists(items) {
   const map = new Map();
   for (const t of items) {
     for (const name of libCredited(t)) {
-      const key = name.toLowerCase();
+      const key = libArtistKey(name);
       let a = map.get(key);
       if (!a) { a = { key, name, albums: new Set(), tracks: [], duration: 0 }; map.set(key, a); }
       a.tracks.push(t);
@@ -1420,7 +1428,7 @@ function libAlbumHeaderHtml(a) {
         <span class="pl-detail-kind">Album</span>
         <h2 class="pl-detail-title">${escHtml(a.title)}</h2>
         <div class="pl-detail-artists">${libAlbumArtistNames(a).map(n =>
-          `<button type="button" class="pl-detail-artist" data-artist-link="${escHtml(n.toLowerCase())}">${escHtml(n)}</button>`).join(', ')}</div>
+          `<button type="button" class="pl-detail-artist" data-artist-link="${escHtml(libArtistKey(n))}">${escHtml(n)}</button>`).join(', ')}</div>
         <div class="pl-detail-meta">${meta.map(escHtml).join('<span aria-hidden="true"> · </span>')}</div>
         ${libDetailActions('album', a.key)}
       </div>

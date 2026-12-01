@@ -19,3 +19,13 @@ test('library search finds the text first, then songs despite typos', () => {
   assert.deepEqual(libSearch(songs, 'jdu'), []);
   assert.deepEqual(libSearch(songs, 'zzzzzz'), []);
 });
+
+test('equivalent artist names share one key', () => {
+  const { libArtistKey } = pick(['libArtistKey']);
+  assert.equal(libArtistKey('The Beatles'), libArtistKey('beatles'));
+  assert.equal(libArtistKey('Simon & Garfunkel'), libArtistKey('Simon and Garfunkel'));
+  assert.equal(libArtistKey('Beyoncé'), libArtistKey('Beyonce'));
+  assert.equal(libArtistKey('AC/DC'), libArtistKey('AC DC'));
+  assert.notEqual(libArtistKey('Queen'), libArtistKey('Queens'));
+  assert.equal(libArtistKey('!!!'), '!!!');
+});

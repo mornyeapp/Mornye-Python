@@ -268,7 +268,7 @@ async function openHomePin(key) {
   if (pin.kind === 'playlist') return openLibraryPlaylist(pin.id);
   if (pin.kind === 'artist') {
     if (!enterLibrary()) return;
-    const go = () => { const a = libAll().artists.find(x => x.key === pin.id || x.name.toLowerCase() === pin.id); if (a) openPlayerArtist(a.key); return !!a; };
+    const go = () => { const a = libAll().artists.find(x => x.key === pin.id || x.name.toLowerCase() === pin.id || x.key === libArtistKey(pin.id)); if (a) openPlayerArtist(a.key); return !!a; };
     if (!go()) setTimeout(() => { if (!go()) { $('player-search').value = pin.title; setPlayerTab('songs'); } }, 700);
     return;
   }
