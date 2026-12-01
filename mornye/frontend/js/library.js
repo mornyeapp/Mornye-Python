@@ -1083,12 +1083,56 @@ async function exportPlayerPlaylist(id) {
   }
 }
 
+// Edit distance of two words, two swapped letters counting as one typo,
+// or max + 1 once it is past `max`.
+function libTypoDistance(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let before = null;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (before && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        row[j] = Math.min(row[j], before[j - 2] + 1);
+      }
+      if (row[j] < best) best = row[j];
+    }
+    if (best > max) return max + 1;
+    before = prev;
+    prev = row;
+  }
+  return prev[b.length];
+}
+
+// The Library's songs a search finds. What contains the text comes first;
+// only when nothing does are songs and artists found despite typos: each
+// word of the search within one edit of a word of the song (two for a word
+// of eight letters or more), a word under four letters exactly
+// (Mornye mobile 5.5.0, library_search_typos.dart).
+function libSearch(items, q) {
+  const hay = t => `${t.title} ${t.artist} ${t.album} ${t.album_artist || ''}`.toLowerCase();
+  const exact = items.filter(t => hay(t).includes(q));
+  if (exact.length) return exact;
+  const terms = q.split(/\s+/).filter(Boolean);
+  if (!terms.some(w => w.length >= 4)) return exact;
+  return items.filter(t => {
+    const text = hay(t);
+    const words = text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    return terms.every(term => {
+      if (text.includes(term)) return true;
+      if (term.length < 4) return false;
+      const max = term.length >= 8 ? 2 : 1;
+      return words.some(w => libTypoDistance(w, term, max) <= max);
+    });
+  });
+}
+
 function filterPlayerLibrary(keepScroll) {
   const q = ($('player-search').value || '').trim().toLowerCase();
   $('player-search-clear').classList.toggle('hidden', !q);
-  const matches = q
-    ? lib.items.filter(t => `${t.title} ${t.artist} ${t.album} ${t.album_artist || ''}`.toLowerCase().includes(q))
-    : lib.items;
+  const matches = q ? libSearch(lib.items, q) : lib.items;
   const { albums: allAlbums, artists: allArtists } = libAll();
   const tab = lib.tab || 'songs';
 
