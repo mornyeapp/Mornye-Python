@@ -564,8 +564,10 @@ function onCheckChange() {
     selectBtn.style.display = checked > 0 ? 'flex' : 'none';
   }
   const qualityBtn = $('check-quality-btn');
-  // Stays while running, so it can still be stopped.
-  if (qualityBtn) qualityBtn.style.display = checked > 0 || qualityRun ? 'flex' : 'none';
+  // Stays while running, so it can still be stopped. Not for a YouTube list,
+  // which downloads through YouTube only.
+  const offerQuality = (checked > 0 && !isYouTubeLink(currentUrl)) || qualityRun;
+  if (qualityBtn) qualityBtn.style.display = offerQuality ? 'flex' : 'none';
 }
 // 1. Handling Ricerche Recenti nel LocalStorage
 function loadRecentSearches() {

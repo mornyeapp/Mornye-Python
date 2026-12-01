@@ -1295,6 +1295,21 @@ function downloadSelected() {
 
 let providerPickerResolve = null;
 
+// Same hosts as core/source_services.py: youtube.com, its subdomains
+// (music., www., m.) and youtu.be.
+function isYouTubeLink(url) {
+  try {
+    const host = new URL(String(url || '').trim()).hostname.toLowerCase();
+    return ['youtube.com', 'youtu.be'].some(d => host === d || host.endsWith('.' + d));
+  } catch (e) {
+    return false;
+  }
+}
+
+function youTubeOnlyConfig(config) {
+  return { ...config, services: ['youtube'], preferred_service: 'youtube', fallback_services: false };
+}
+
 function chooseProviderForBatch(config) {
   const activeServices = (config.services || []).filter(Boolean);
   if (!config.ask_provider_before_download) return Promise.resolve(config);
@@ -1422,7 +1437,11 @@ async function startDownloadQueue() {
     return false;
   }
 
-  let config = await chooseProviderForBatch(buildConfig());
+  // A song found through the YouTube search downloads through YouTube only
+  // (core/source_services.py enforces it): no picker offering the others.
+  let config = isYouTubeLink(waiting[0].source)
+    ? youTubeOnlyConfig(buildConfig())
+    : await chooseProviderForBatch(buildConfig());
   if (!config) return false;
 
   console.log('[startDownloadQueue] Proceeding with download for:', waiting.length, 'items');

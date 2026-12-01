@@ -744,6 +744,9 @@ function showSingleTrackCard(t) {
   const previewUrl = t.preview_url || t.previewUrl || '';
   const extUrl     = t.external_url || t.externalUrl || t.link || '';
   const trackId    = t.id || '';
+  // A YouTube song downloads through YouTube only (core/source_services.py):
+  // what Qobuz and TIDAL hold of it is beside the point.
+  const fromYouTube = isYouTubeLink(currentUrl);
   $('album-actions').innerHTML = `
   <button class="act-btn primary" data-tip="Download" data-onclick="downloadSingle(0)">
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -752,9 +755,10 @@ function showSingleTrackCard(t) {
   <button class="act-btn secondary ta-preview" data-tip="Play Preview" data-preview-index="0" data-track-id="${trackId}" data-onclick="playPreview(0)">
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
   </button>
+  ${fromYouTube ? '' : `
   <button class="act-btn secondary ta-quality" data-tip="Check Quality" aria-label="Check Qobuz and TIDAL quality" data-track-index="0" data-onclick="checkTrackQuality(0)">
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4"/><path d="M8 6v12"/><path d="M12 3v18"/><path d="M16 7v10"/><path d="M20 10v4"/></svg>
-  </button>
+  </button>`}
   <button class="act-btn secondary ta-lyrics" data-tip="Save Lyrics (.lrc)" data-track-index="0" data-onclick="downloadLyrics(0)">
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
   </button>
@@ -762,7 +766,7 @@ function showSingleTrackCard(t) {
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
   </button>
   ${extUrl ? `
-  <button class="act-btn secondary" data-tip="Open in Spotify" data-onclick="openExternal(0)">
+  <button class="act-btn secondary" data-tip="Open in ${escHtml(externalSiteName(extUrl))}" data-onclick="openExternal(0)">
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
   </button>` : ''}
   ${CLI_BUTTON_HTML}
@@ -817,6 +821,18 @@ function closeAlbumCard() {
   $('album-cover').querySelector('.cover-duration')?.remove();
   document.getElementById('artist-tabs-section')?.remove();
   loadHistoryAndProfiles();
+}
+
+// The site an external link opens, for its button's tooltip: the links are
+// no longer all Spotify's.
+function externalSiteName(url) {
+  if (isYouTubeLink(url)) return 'YouTube';
+  let host = '';
+  try { host = new URL(String(url || '')).hostname.toLowerCase(); } catch (e) { return 'Spotify'; }
+  const sites = [['tidal.com', 'TIDAL'], ['music.apple.com', 'Apple Music'], ['qobuz.com', 'Qobuz'],
+    ['deezer.com', 'Deezer'], ['soundcloud.com', 'SoundCloud'], ['amazon.', 'Amazon Music']];
+  const hit = sites.find(([d]) => host === d || host.endsWith('.' + d) || (d.endsWith('.') && host.includes(d)));
+  return hit ? hit[1] : 'Spotify';
 }
 
 // ── Album card: the technical sheet ─────────────────────────────────────────
@@ -1607,7 +1623,7 @@ function renderTracks(tracks, page = 1) {
 
       const extUrl  = t.external_url || t.externalUrl || t.link || t.url || '';
       const linkBtn = extUrl
-        ? `<button class="ta-btn ta-link" data-tip="Open in Spotify" data-onclick="openExternal(${globalIndex})">
+        ? `<button class="ta-btn ta-link" data-tip="Open in ${escHtml(externalSiteName(extUrl))}" data-onclick="openExternal(${globalIndex})">
              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
            </button>`
         : `<button class="ta-btn" data-tip="No link" disabled style="opacity:.3;">
@@ -1635,9 +1651,10 @@ function renderTracks(tracks, page = 1) {
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
           </button>
           ${previewBtn}
+          ${isYouTubeLink(currentUrl) ? '' : `
           <button class="ta-btn ta-quality" data-tip="Check Quality" aria-label="Check Qobuz and TIDAL quality" data-onclick="checkTrackQuality(${globalIndex})">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4"/><path d="M8 6v12"/><path d="M12 3v18"/><path d="M16 7v10"/><path d="M20 10v4"/></svg>
-          </button>
+          </button>`}
           <button class="ta-btn ta-cover" data-tip="Save Cover (.jpg)" data-onclick="downloadCover(${globalIndex})">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
           </button>

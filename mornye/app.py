@@ -2748,11 +2748,24 @@ class MornyeAPI(
             loop_val = config.get("loop", None)
             loop_minutes = int(loop_val) if loop_val else None
 
+            source = self.current_url if source_url is None else source_url
+            # A song found through the YouTube search downloads through
+            # YouTube only: no other service, preference or fallback. Its
+            # audio is lossy whatever is asked for, so a strict Lossless
+            # setting would turn down the only file it can give.
+            from .core.source_services import services_for_source
+
+            forced_services = services_for_source(source)
+            if forced_services is not None:
+                services = forced_services
+                preferred_service = forced_services[0]
+                fallback_services = False
+                allow_fallback = True
+
             if not services:
                 self.log("Error: select at least one service.", "error")
                 return
 
-            source = self.current_url if source_url is None else source_url
             collection_url = (source or "").strip()
             # A track list loaded from a CSV has no collection URL to stand
             # for it (see api_mixins/csv_import.py), so the whole-collection
