@@ -667,6 +667,179 @@ function syncLibraryNav() {
   if (title) title.textContent = LIB_TITLES[tab] || 'Player';
 }
 
+// ── Edit Library ──
+// The Library's sections, in the sidebar and as the page's tabs: each can be
+// hidden, and the rest put in any order. Saved on this device.
+const LIB_SECTIONS_KEY = 'mornye-library-sections';
+const LIB_SECTIONS = [
+  { id: 'recent', title: 'Recently Added', about: 'The albums added last' },
+  { id: 'artists', title: 'Artists', about: 'Every artist, with their albums' },
+  { id: 'albums', title: 'Albums', about: 'Every album' },
+  { id: 'songs', title: 'Songs', about: 'Every song' },
+  { id: 'favorites', title: 'Favorite Songs', about: 'The songs you starred' },
+  { id: 'playlists', title: 'Playlists', about: 'Your playlists' },
+];
+
+// The saved sections, known ones only, each once; sections added since are
+// appended, shown. At least one stays shown.
+function librarySectionsLayout(saved) {
+  const known = new Map(LIB_SECTIONS.map(s => [s.id, s]));
+  const out = [];
+  for (const s of Array.isArray(saved) ? saved : []) {
+    const id = typeof s === 'string' ? s : s?.id;
+    if (!known.has(id) || out.some(o => o.id === id)) continue;
+    out.push({ ...known.get(id), shown: s?.shown !== false });
+  }
+  for (const s of LIB_SECTIONS) if (!out.some(o => o.id === s.id)) out.push({ ...s, shown: true });
+  if (!out.some(s => s.shown)) out[0].shown = true;
+  return out;
+}
+
+function librarySections() {
+  try { return librarySectionsLayout(JSON.parse(localStorage.getItem(LIB_SECTIONS_KEY) || '[]')); }
+  catch (e) { return librarySectionsLayout([]); }
+}
+
+// True when the layout is the usual one (every section shown, in order).
+function librarySectionsAreDefault(layout) {
+  return layout.every((s, i) => s.shown && s.id === LIB_SECTIONS[i]?.id);
+}
+
+// The page's tabs in the markup's order, kept while the layout is the usual one.
+let libTabsDefault = null;
+
+// Puts the sidebar rows and the page's tabs in the saved order, hiding the
+// ones turned off. Playlists keep their own group in the sidebar.
+function applyLibrarySections() {
+  const layout = librarySections();
+  const hidden = new Set(layout.filter(s => !s.shown).map(s => s.id));
+  const anchor = $('nav-player');
+  let after = anchor;
+  for (const s of layout) {
+    const btn = $('nav-lib-' + s.id);
+    if (!btn) continue;
+    btn.classList.toggle('lib-hidden', hidden.has(s.id));
+    if (s.id !== 'playlists' && after?.parentNode) { after.after(btn); after = btn; }
+  }
+  for (const el of [document.querySelector('#sidebar .sb-group.sb-lib-group:not(#sb-library-group)'), $('sb-playlists'), $('nav-lib-new')]) {
+    el?.classList.toggle('lib-hidden', hidden.has('playlists'));
+  }
+  const tabs = document.querySelector('.player-tabs');
+  if (tabs) {
+    libTabsDefault ||= [...tabs.querySelectorAll('.seg-tab')].map(t => t.dataset.tab);
+    if (librarySectionsAreDefault(layout)) {
+      for (const id of libTabsDefault) {
+        const tab = tabs.querySelector(`.seg-tab[data-tab="${id}"]`);
+        if (tab) { tab.classList.remove('lib-hidden'); tabs.appendChild(tab); }
+      }
+      return;
+    }
+    for (const s of layout) {
+      const tab = tabs.querySelector(`.seg-tab[data-tab="${s.id}"]`);
+      if (!tab) continue;
+      tab.classList.toggle('lib-hidden', hidden.has(s.id));
+      tabs.appendChild(tab);
+    }
+  }
+}
+
+let libraryEditDraft = [];
+
+function openEditLibrary() {
+  libraryEditDraft = librarySections();
+  renderEditLibrary();
+  $('library-edit-modal')?.classList.remove('hidden');
+}
+
+function closeEditLibrary() { $('library-edit-modal')?.classList.add('hidden'); }
+
+function renderEditLibrary() {
+  const list = $('library-edit-list');
+  if (!list) return;
+  list.innerHTML = libraryEditDraft.map((s, i) => `
+    <li class="home-edit-row" draggable="true" data-library-edit-row="${i}">
+      <label class="home-edit-check"><input type="checkbox" data-library-edit-toggle="${i}" ${s.shown ? 'checked' : ''}>
+        <span><span class="home-edit-name">${escHtml(s.title)}</span><span class="home-edit-about">${escHtml(s.about)}</span></span></label>
+      <span class="home-edit-moves">
+        <button type="button" class="btn ghost" data-library-edit-move="${i}" data-delta="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move ${escHtml(s.title)} up">↑</button>
+        <button type="button" class="btn ghost" data-library-edit-move="${i}" data-delta="1" ${i === libraryEditDraft.length - 1 ? 'disabled' : ''} aria-label="Move ${escHtml(s.title)} down">↓</button>
+        <span class="library-edit-grip" aria-hidden="true">⠿</span>
+      </span>
+    </li>`).join('');
+}
+
+// Moves the section at `from` to stand where `to` is.
+function moveLibrarySection(list, from, to) {
+  const out = list.slice();
+  if (from === to || from < 0 || to < 0 || from >= out.length || to >= out.length) return out;
+  const [item] = out.splice(from, 1);
+  out.splice(to, 0, item);
+  return out;
+}
+
+function saveEditLibrary() {
+  const layout = librarySectionsLayout(libraryEditDraft);
+  try {
+    if (librarySectionsAreDefault(layout)) localStorage.removeItem(LIB_SECTIONS_KEY);
+    else localStorage.setItem(LIB_SECTIONS_KEY, JSON.stringify(layout.map(s => ({ id: s.id, shown: s.shown }))));
+  } catch (e) {}
+  closeEditLibrary();
+  applyLibrarySections();
+}
+
+function resetEditLibrary() {
+  libraryEditDraft = librarySectionsLayout([]);
+  renderEditLibrary();
+}
+
+(function initEditLibrary() {
+  const list = $('library-edit-list');
+  if (list) {
+    let dragFrom = -1;
+    list.addEventListener('change', e => {
+      const box = e.target.closest('[data-library-edit-toggle]');
+      if (!box) return;
+      libraryEditDraft[Number(box.dataset.libraryEditToggle)].shown = box.checked;
+      if (!libraryEditDraft.some(s => s.shown)) { box.checked = true; libraryEditDraft[Number(box.dataset.libraryEditToggle)].shown = true; toastMgr.info('Keep at least one section.'); }
+    });
+    list.addEventListener('click', e => {
+      const move = e.target.closest('[data-library-edit-move]');
+      if (!move) return;
+      const i = Number(move.dataset.libraryEditMove);
+      libraryEditDraft = moveLibrarySection(libraryEditDraft, i, i + Number(move.dataset.delta));
+      renderEditLibrary();
+    });
+    list.addEventListener('dragstart', e => {
+      const row = e.target.closest('[data-library-edit-row]');
+      if (!row) return;
+      dragFrom = Number(row.dataset.libraryEditRow);
+      row.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      try { e.dataTransfer.setData('text/plain', String(dragFrom)); } catch (err) {}
+    });
+    list.addEventListener('dragover', e => {
+      const row = e.target.closest('[data-library-edit-row]');
+      if (!row || dragFrom < 0) return;
+      e.preventDefault();
+      list.querySelectorAll('.drop-before').forEach(r => r.classList.remove('drop-before'));
+      row.classList.add('drop-before');
+    });
+    list.addEventListener('drop', e => {
+      const row = e.target.closest('[data-library-edit-row]');
+      if (!row || dragFrom < 0) return;
+      e.preventDefault();
+      libraryEditDraft = moveLibrarySection(libraryEditDraft, dragFrom, Number(row.dataset.libraryEditRow));
+      dragFrom = -1;
+      renderEditLibrary();
+    });
+    list.addEventListener('dragend', () => {
+      dragFrom = -1;
+      list.querySelectorAll('.dragging,.drop-before').forEach(r => r.classList.remove('dragging', 'drop-before'));
+    });
+  }
+  applyLibrarySections();
+})();
+
 function renderSidebarPlaylists() {
   const box = $('sb-playlist-list');
   if (!box) return;

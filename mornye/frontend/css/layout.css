@@ -334,6 +334,17 @@ body.sidebar-collapsed .nav-ring { display: none; }
   text-align: left; cursor: pointer;
 }
 .sb-group-label:hover { color: var(--text); }
+.sb-group-static, .sb-group-static:hover { cursor: default; color: inherit; }
+/* Edit Library's pencil shows when the pointer is over the heading. */
+.sb-lib-edit {
+  display: flex; align-items: center; justify-content: center; width: 22px; height: 22px;
+  margin: -4px 0; padding: 0; border: 0; border-radius: 6px; background: transparent;
+  color: var(--text-muted); cursor: pointer; opacity: 0; transition: opacity var(--motion) var(--ease);
+}
+.sb-lib-edit svg { width: 13px; height: 13px; }
+#sb-library-group:hover .sb-lib-edit, .sb-lib-edit:focus-visible { opacity: 1; }
+.sb-lib-edit:hover { color: var(--text); }
+.nav-btn.lib-hidden, .seg-tab.lib-hidden, .sb-group.lib-hidden, .sb-playlists.lib-hidden { display: none !important; }
 .sb-group-label:focus-visible, .sb-group-add:focus-visible { outline: 2px solid var(--signal-strong); outline-offset: 1px; }
 
 @media (max-width: 700px) {

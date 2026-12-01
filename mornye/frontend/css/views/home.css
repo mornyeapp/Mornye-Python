@@ -2267,6 +2267,17 @@ html[data-style="music"] .m-unfinished-row:hover { color: var(--signal); }
   background: var(--scrim);
 }
 #home-edit-modal.hidden { display: none; }
+#library-edit-modal {
+  position: fixed; inset: 0; z-index: var(--z-modal); display: flex;
+  align-items: center; justify-content: center; padding: var(--space-5);
+  background: var(--scrim);
+}
+#library-edit-modal.hidden { display: none; }
+.library-edit-hint { margin: var(--space-2) 0 0; font-size: 12px; color: var(--text-2); }
+#library-edit-list .home-edit-row { cursor: grab; }
+#library-edit-list .home-edit-row.dragging { opacity: .45; }
+#library-edit-list .home-edit-row.drop-before { box-shadow: inset 0 2px 0 var(--signal); }
+.library-edit-grip { flex: none; color: var(--text-muted); cursor: grab; user-select: none; }
 .home-edit {
   width: min(560px, 100%); max-height: 90vh; overflow: auto; padding: var(--space-5);
   background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius-2, 12px); color: var(--text);
