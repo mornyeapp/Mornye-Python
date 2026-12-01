@@ -2023,6 +2023,31 @@ async def _download_one_pass_async(
             )
             logger.debug("[%s] ✗ %s", provider.name, result.error)
 
+    return _all_failed(errors, attempts_made)
+
+
+def _provider_label(name: str) -> str:
+    """A provider's name as a person reads it: the extension without "ext:"."""
+    return name.removeprefix("ext:")
+
+
+def _all_failed(errors: dict[str, str], attempts_made: int) -> DownloadResult:
+    """The failure of a track no provider delivered.
+
+    "On any service" is only true when more than one was asked: with Auto
+    Fallback off, a preferred provider alone, or every other one paused, the
+    one provider that was really asked is named (Mornye mobile 5.5.0).
+    """
+    logger.info("[downloader] providers tried: %d", len(errors))
+    if len(errors) == 1:
+        ((name, error),) = errors.items()
+        if _definitive_failure(error):
+            return DownloadResult.fail(
+                name, f"Not found on {_provider_label(name)}: {error}"
+            )
+        return DownloadResult.fail(
+            name, f"Download failed on {_provider_label(name)}: {error}"
+        )
     attempts_str = f"{attempts_made} attempt(s)"
     summary = "; ".join(f"{k}: {v}" for k, v in errors.items())
     return DownloadResult.fail(
