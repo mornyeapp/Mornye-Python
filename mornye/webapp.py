@@ -233,6 +233,7 @@ ALLOWED_METHODS: set[str] = {
     "clear_listening_record",
     "get_personal_home",
     "get_home_recommendations",
+    "find_missing_album_songs",
     "save_home_layout",
     "reset_home_layout",
     "pin_to_home",

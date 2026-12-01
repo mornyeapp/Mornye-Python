@@ -223,6 +223,9 @@ function drawHomeSection(id) {
     }
   } else if (id === 'unfinished') {
     const rows = data?.rows || [];
+    if ((data?.albums || []).length && window.pywebview?.api?.find_missing_album_songs) {
+      action = '<button type="button" class="m-home-link" data-home-fill-albums title="Find and download the songs these albums are missing">Download missing songs</button>';
+    }
     html = rows.length ? `<ul class="m-unfinished">${rows.map(r => `
       <li><button type="button" class="m-unfinished-row" data-home-unfinished="${escHtml(r.id)}">${escHtml(r.text)}<span aria-hidden="true">›</span></button></li>`).join('')}</ul>
       <div id="m-unfinished-albums" class="explore-grid hidden">${(data.albums || []).map(a => homeCard({
@@ -411,6 +414,8 @@ async function resetEditHome() {
       return;
     }
     if (t.closest('[data-home-refresh-reco]')) { loadHomeRecommendations(true); return; }
+    const fill = t.closest('[data-home-fill-albums]');
+    if (fill) { downloadMissingAlbumSongs(fill); return; }
     const row = t.closest('[data-home-unfinished]');
     if (row) {
       const which = row.dataset.homeUnfinished;
@@ -420,6 +425,51 @@ async function resetEditHome() {
     }
   });
 })();
+
+// What the lookup of the incomplete albums found, in words.
+function missingSongsSummary(res) {
+  const songs = Number(res?.songs) || 0, albums = Number(res?.albums) || 0;
+  const lost = (res?.not_found || []).length;
+  const parts = [];
+  if (songs) parts.push(`Found ${songs} missing ${songs === 1 ? 'song' : 'songs'} in ${albums} ${albums === 1 ? 'album' : 'albums'}.`);
+  else parts.push('No missing songs were found.');
+  if (lost) parts.push(`${lost} ${lost === 1 ? 'album was' : 'albums were'} not found in the catalogue, or only as another edition.`);
+  return parts.join(' ');
+}
+
+// "Finish your collection": looks every incomplete album up, says what it
+// found, and queues the missing songs only once the listener agrees — as
+// an album page's Download All would (Mornye mobile 5.5.0).
+async function downloadMissingAlbumSongs(btn) {
+  if (btn?.disabled) return;
+  const label = btn?.textContent;
+  if (btn) { btn.disabled = true; btn.textContent = 'Looking up albums…'; }
+  let res = null;
+  try { res = await window.pywebview.api.find_missing_album_songs(); } catch (e) { res = { status: 'error', error: String(e) }; }
+  if (btn) { btn.disabled = false; btn.textContent = label; }
+  if (!res || res.status !== 'ok') { toastMgr.error(res?.error || 'Could not look the albums up.'); return; }
+  const tracks = res.tracks || [];
+  if (!tracks.length || res.list_id == null) { toastMgr.info(missingSongsSummary(res)); return; }
+  const ok = await askConfirm(missingSongsSummary(res), { title: 'Download missing songs', ok: `Download ${tracks.length}` });
+  if (!ok) return;
+  let added = 0;
+  tracks.forEach((tr, index) => {
+    const id = tr.id || tr.url || `${res.list_id}:${index}`;
+    if (queue.some(q => q.spotify_id === id && !['error', 'skipped'].includes(q.status))) return;
+    queue.push({
+      id, spotify_id: id, source: tr.url || '', list: res.list_id, index,
+      title: tr.title, artist: tr.artist, album: tr.album || '',
+      status: 'waiting', progress: 0, file_path: '', file_size_mb: 0,
+    });
+    added++;
+  });
+  if (!added) { showToast('Those songs are already in the Queue', 'info'); return; }
+  renderQueue();
+  const emptyMsg = $('queue-empty');
+  if (emptyMsg) emptyMsg.style.display = 'none';
+  startDownloadQueue();
+  $('queue-drawer')?.classList.add('open');
+}
 
 function loadAccentFromStorage() {
   const stored = (() => {

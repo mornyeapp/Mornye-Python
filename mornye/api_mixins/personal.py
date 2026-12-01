@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 class PersonalMixin:
     if TYPE_CHECKING:
         log: Any
+        _remember_tracklist: Any
 
     def _personal_owner(self) -> str:
         return getattr(self, "owner", "") or ""
@@ -81,6 +82,53 @@ class PersonalMixin:
             return {"status": "ok", "tracks": tracks}
         except Exception as e:
             return {"status": "error", "error": str(e), "tracks": []}
+
+    def find_missing_album_songs(self) -> dict:
+        """The songs every incomplete album on Home is missing, looked up in
+        the catalogue (core/album_completion.py) and kept as one tracklist:
+        nothing is queued here. The page queues `tracks` under `list_id`,
+        as an album page's Download All does."""
+        from ..core import album_completion, personal_home
+        from ..core.loop_runner import run_sync
+        from ..core.metadata_fallback import get_url_with_fallback
+        from ..core.tracklist import metadata_client_for
+        from .search import search_metadata_async
+
+        async def search(query: str) -> list[dict]:
+            found = await search_metadata_async(query, limit=10)
+            return list(found.get("albums") or [])
+
+        async def fetch(url: str) -> list:
+            result = await get_url_with_fallback(url, lambda: metadata_client_for(url))
+            return list(result[1]) if result and len(result) > 1 else []
+
+        try:
+            plans = run_sync(
+                album_completion.plan_missing_songs_async(
+                    personal_home.library_songs(), search, fetch
+                ),
+                timeout=600,
+            )
+        except Exception as e:
+            self.log(f"[home] could not look the incomplete albums up: {e}", "error")
+            return {"status": "error", "error": str(e)}
+        tracks = [t for p in plans if p.found for t in p.missing]
+        list_id = self._remember_tracklist(tracks, "", "") if tracks else None
+        return {
+            "status": "ok",
+            **album_completion.summary(plans),
+            "list_id": list_id,
+            "tracks": [
+                {
+                    "id": getattr(t, "id", "") or "",
+                    "title": getattr(t, "title", "") or "",
+                    "artist": getattr(t, "artists", "") or "",
+                    "album": getattr(t, "album", "") or "",
+                    "url": getattr(t, "external_url", "") or "",
+                }
+                for t in tracks
+            ],
+        }
 
     def save_home_layout(
         self, order: list | None = None, visible: dict | None = None

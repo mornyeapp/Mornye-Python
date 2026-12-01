@@ -67,6 +67,14 @@ def _num(value: str) -> int:
     return int(head) if head.isdigit() else 0
 
 
+def _total(number: str, total: str) -> int:
+    """A count tag (TRACKTOTAL), or the "/n" of a "3/12" track number."""
+    text = (total or "").strip()
+    if not text and "/" in (number or ""):
+        text = number.split("/", 1)[1].strip()
+    return int(text) if text.isdigit() else 0
+
+
 def read_track_row(path: Path) -> dict[str, Any]:
     """The row the Player shows for `path`. Never raises: an unreadable file
     still gets a row, named after the file."""
@@ -83,6 +91,12 @@ def read_track_row(path: Path) -> dict[str, Any]:
         "album_artist": tags.get("ALBUMARTIST", ""),
         "track": _num(tags.get("TRACKNUMBER", "")),
         "disc": _num(tags.get("DISCNUMBER", "")),
+        # The album's song count, so Home can tell an album missing songs
+        # from another edition of it (core/album_completion.py).
+        "track_total": _total(
+            tags.get("TRACKNUMBER", ""),
+            tags.get("TRACKTOTAL") or tags.get("TOTALTRACKS") or "",
+        ),
         "year": (tags.get("DATE") or tags.get("YEAR") or "")[:4],
         # Not shown by the Player; read for the Stats page, which counts the
         # library's files from before Mornye too (core/stats.py).
