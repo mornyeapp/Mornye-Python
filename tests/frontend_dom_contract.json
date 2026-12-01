@@ -306,6 +306,7 @@
  "np-explicit",
  "np-fav",
  "np-lyrics",
+ "np-moving-bg-enabled",
  "np-opt-audio_device",
  "np-opt-engine",
  "np-opt-eq_preset",

@@ -490,6 +490,7 @@ playerEngine.addEventListener('output', playerShowQuality);
 playerEngine.addEventListener('play', () => npCanvasSync());
 playerEngine.addEventListener('pause', () => npCanvasSync());
 { const box = $('np-canvas-enabled'); if (box) box.checked = canvasEnabled(); }
+applyMovingBackground();
 playerEngine.addEventListener('warning', (d) => { if (d?.message) toastMgr.warning(d.message); });
 
 (function initPlayer() {
@@ -1843,9 +1844,52 @@ function npApplyColors(src) {
       const n = d.length / 4;
       const tone = (f) => `rgb(${Math.round(r / n * f)}, ${Math.round(g / n * f)}, ${Math.round(b / n * f)})`;
       bg.style.setProperty('--np-bg', `linear-gradient(135deg, ${tone(0.62)}, ${tone(0.32)})`);
+      const [c1, c2, c3, c4] = npCoverPalette(d, 8);
+      bg.style.setProperty('--np-c1', c1);
+      bg.style.setProperty('--np-c2', c2);
+      bg.style.setProperty('--np-c3', c3);
+      bg.style.setProperty('--np-c4', c4);
     } catch (e) { /* the default tint stays */ }
   };
   img.src = src;
+}
+
+// The four colours of the moving background: the average of each quarter of
+// the cover (rgba pixels, size × size), brightened a little when very dark so
+// a black cover still drifts in something visible.
+function npCoverPalette(data, size) {
+  const half = size / 2;
+  const out = [];
+  for (const [qx, qy] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let y = qy * half; y < (qy + 1) * half; y++) {
+      for (let x = qx * half; x < (qx + 1) * half; x++) {
+        const k = (y * size + x) * 4;
+        r += data[k]; g += data[k + 1]; b += data[k + 2]; n++;
+      }
+    }
+    r /= n; g /= n; b /= n;
+    const lift = Math.max(r, g, b) < 48 ? 48 - Math.max(r, g, b) : 0;
+    out.push(`rgb(${Math.round(r + lift)}, ${Math.round(g + lift)}, ${Math.round(b + lift)})`);
+  }
+  return out;
+}
+
+// Moving background: the cover's colours drift slowly behind the player.
+// Off by default; Settings ▸ Player ▸ Now Playing, saved on this device.
+const NP_MOVING_BG_KEY = 'mornye-np-moving-bg';
+function movingBackgroundEnabled() {
+  try { return localStorage.getItem(NP_MOVING_BG_KEY) === 'on'; } catch (e) { return false; }
+}
+function setMovingBackground(on) {
+  try { localStorage.setItem(NP_MOVING_BG_KEY, on ? 'on' : 'off'); } catch (e) {}
+  applyMovingBackground();
+}
+function applyMovingBackground() {
+  const on = movingBackgroundEnabled();
+  $('np-view')?.classList.toggle('np-moving-bg', on);
+  const box = $('np-moving-bg-enabled');
+  if (box) box.checked = on;
 }
 
 // A line in the player too long for its box scrolls slowly to its end and

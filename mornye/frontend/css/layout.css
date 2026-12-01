@@ -661,6 +661,27 @@ body {
   position: absolute; inset: 0; z-index: 0; transition: background 0.8s ease;
   background: var(--np-bg, linear-gradient(135deg, var(--media-tint-from), var(--media-tint-to)));
 }
+/* Moving background (Settings ▸ Player): four soft blobs of the cover's
+   colours drift and turn slowly over the tint. */
+#np-bg::before {
+  content: ""; position: absolute; inset: -25%; opacity: 0; pointer-events: none;
+  transition: opacity 1.2s ease;
+  background:
+    radial-gradient(40% 40% at 25% 30%, var(--np-c1, transparent), transparent 70%),
+    radial-gradient(45% 45% at 75% 25%, var(--np-c2, transparent), transparent 70%),
+    radial-gradient(45% 45% at 70% 75%, var(--np-c3, transparent), transparent 70%),
+    radial-gradient(40% 40% at 25% 75%, var(--np-c4, transparent), transparent 70%);
+  filter: blur(40px);
+}
+#np-view.np-moving-bg > #np-bg::before { opacity: .85; animation: np-drift 38s ease-in-out infinite alternate; }
+@keyframes np-drift {
+  0%   { transform: translate(-6%, -4%) rotate(0deg) scale(1); }
+  50%  { transform: translate(5%, 3%) rotate(120deg) scale(1.12); }
+  100% { transform: translate(-3%, 6%) rotate(240deg) scale(1.04); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #np-view.np-moving-bg > #np-bg::before { animation: none; }
+}
 #np-view > * { position: relative; z-index: 1; }
 #np-view > #np-bg { position: absolute; }
 #np-view > #np-bg { inset: 0; z-index: 0; }
