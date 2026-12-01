@@ -29,3 +29,17 @@ test('equivalent artist names share one key', () => {
   assert.notEqual(libArtistKey('Queen'), libArtistKey('Queens'));
   assert.equal(libArtistKey('!!!'), '!!!');
 });
+
+test('the Quality cell names the codec and how good the audio is', () => {
+  const { libQuality } = pick(['libQuality']);
+  const alac = libQuality({ format: 'M4A', codec: 'ALAC', lossless: true, bit_depth: 24, sample_rate: 96000, bitrate: 2900 });
+  assert.equal(alac.codec, 'ALAC');
+  assert.equal(alac.detail, '24/96');
+  assert.equal(alac.title, 'ALAC · 24-bit · 96 kHz · 2900 kbps');
+  assert.equal(libQuality({ codec: 'FLAC', lossless: true, bit_depth: 16, sample_rate: 44100 }).detail, '16/44.1');
+  assert.equal(libQuality({ codec: 'AAC', lossless: false, sample_rate: 44100, bitrate: 256 }).detail, '256 kbps');
+  // A row stored before quality was read shows its format alone.
+  const old = libQuality({ format: 'M4A' });
+  assert.deepEqual([old.codec, old.detail, old.title], ['M4A', '', 'M4A']);
+  assert.equal(libQuality({}).codec, '');
+});

@@ -680,12 +680,9 @@ class LibraryToolsMixin:
                     key, mtime_ns, size = str(path), st.st_mtime_ns, st.st_size
                     added = player_library.added_at(st)
                 known = stored.get(key)
-                # A row stored before it carried a genre is read once more.
-                if (
-                    known is not None
-                    and known.matches(mtime_ns, size)
-                    and "genre" in known.row
-                ):
+                # A row stored before it carried every field the Player
+                # reads (genre, quality, …) is read once more.
+                if known is not None and known.is_current(mtime_ns, size):
                     continue
                 track_row = (
                     network_library.read_row(path)

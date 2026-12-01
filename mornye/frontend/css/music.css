@@ -884,8 +884,8 @@ html[data-style="music"] .pl-thumb { width: 36px; height: 36px; border-radius: 4
 html[data-style="music"] .pl-t { font-size: 14px; }
 html[data-style="music"] .pl-a { font-size: 13px; color: var(--text-2); }
 html[data-style="music"] .pl-dur { font-size: 13px; color: var(--text-2); }
-html[data-style="music"] .pl-fmt {
-  justify-self: center; padding: 1px 5px; border: 1px solid var(--rule); border-radius: 4px;
+html[data-style="music"] .pl-codec {
+  padding: 1px 5px; border: 1px solid var(--rule); border-radius: 4px;
   font-size: 11px; font-weight: 600; letter-spacing: normal; color: var(--text-muted);
 }
 /* Albums & playlists: covers with rounded corners and nothing around. */
@@ -1487,7 +1487,7 @@ html[data-style="music"] #view-player.is-songs #player-colhead { order: 6; }
 html[data-style="music"] #view-player.is-songs #player-scroll { order: 7; flex: 0 0 100%; min-height: 0; overflow: visible; margin: 0; padding: 0; }
 /* The table. */
 html[data-style="music"] #view-player.is-songs :is(.pl-row, .pt-colhead) {
-  grid-template-columns: 36px minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, 1.3fr) 60px 50px 28px 28px;
+  grid-template-columns: 36px minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, 1.3fr) 118px 50px 28px 28px;
   gap: 0 14px; padding: 4px 12px;
 }
 html[data-style="music"] #view-player.is-songs .pt-colhead {

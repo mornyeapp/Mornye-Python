@@ -174,7 +174,7 @@
 #view-player #player-body { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
 .player-list { display: flex; flex-direction: column; min-height: 0; }
 .pl-row {
-  display: grid; grid-template-columns: 36px 44px 1fr 56px 56px; align-items: center; gap: 12px;
+  display: grid; grid-template-columns: 36px 44px 1fr 56px 112px; align-items: center; gap: 12px;
   cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 56px;
 }
 .pl-num { position: relative; text-align: center; }
@@ -192,7 +192,10 @@
 .pl-t { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-dur { text-align: right; }
-.pl-fmt { text-align: center; padding: 1px 4px; }
+/* Quality: the codec as a small badge, its bit depth/rate or bitrate after. */
+.pl-fmt { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pl-codec { padding: 1px 4px; flex: 0 0 auto; }
+.pl-q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: var(--text-xs); }
 .pl-more { text-align: center; color: var(--text-muted); font-size: 12px; padding: 14px; }
 
 @media (max-width: 700px) {
@@ -379,11 +382,11 @@
 #view-player .pt-sort select { background: transparent; box-shadow: none; }
 .player-count { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .pt-colhead {
-  display: grid; grid-template-columns: 36px 44px 1fr 56px 56px; gap: 12px; padding: 8px 10px;
+  display: grid; grid-template-columns: 36px 44px 1fr 56px 112px; gap: 12px; padding: 8px 10px;
 }
 .pt-colhead .c-num { text-align: center; }
 .pt-colhead .c-dur { text-align: right; }
-.pt-colhead .c-fmt { text-align: center; }
+.pt-colhead .c-fmt { text-align: left; }
 
 @media (max-width: 700px) {
   .pt-colhead { grid-template-columns: 30px 40px 1fr 48px; }
@@ -461,7 +464,7 @@
 .pl-thumb { width: 32px; height: 32px; border-radius: 0; background: var(--raised); }
 .pl-t { font-size: var(--text-md); }
 .pl-a, .pl-dur { font-family: var(--font); font-size: var(--text-xs); color: var(--text-muted); }
-.pl-fmt {
+.pl-codec {
   border: 1px solid var(--rule-strong);
   border-radius: var(--radius-1);
   color: var(--text-2);
@@ -731,7 +734,7 @@
 .pl-num .eq i:nth-child(3) { height: 5px; }
 .pl-row .pl-main { min-width: 0; }
 .pl-row .pl-a { margin-top: 2px; }
-.player-list.album-tracks .pl-row { grid-template-columns: 36px minmax(0, 1fr) 56px 56px; }
+.player-list.album-tracks .pl-row { grid-template-columns: 36px minmax(0, 1fr) 56px 112px; }
 .player-list.album-tracks .pl-thumb { display: none; }
 
 /* Cover art, shared by cards, headers and the placeholder. */

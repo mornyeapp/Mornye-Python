@@ -1555,6 +1555,30 @@ function libArtistHeaderHtml(a, albums) {
     ${latestHtml || topHtml ? `<div class="pl-artist-cols">${latestHtml}${topHtml}</div>` : ''}`;
 }
 
+// A row's Quality cell: what is inside the file (ALAC, not M4A) and how
+// good it is — bit depth/sample rate for lossless audio ("24/96"), the
+// bitrate for lossy ("256 kbps"). Rows read before quality was kept, and
+// songs not downloaded, show the format alone.
+function libQuality(t) {
+  const codec = t.codec || t.format || '';
+  const khz = t.sample_rate ? +(t.sample_rate / 1000).toFixed(1) : 0;
+  let detail = '';
+  if (t.lossless && khz) detail = t.bit_depth ? `${t.bit_depth}/${khz}` : `${khz} kHz`;
+  else if (!t.lossless && t.bitrate) detail = `${t.bitrate} kbps`;
+  const parts = [codec];
+  if (t.lossless && t.bit_depth) parts.push(`${t.bit_depth}-bit`);
+  if (khz) parts.push(`${khz} kHz`);
+  if (t.bitrate) parts.push(`${t.bitrate} kbps`);
+  return { codec, detail, title: codec ? parts.join(' · ') : '' };
+}
+
+function libQualityHtml(t) {
+  const q = libQuality(t);
+  if (!q.codec) return '';
+  return `<span class="pl-codec">${escHtml(q.codec)}</span>`
+    + (q.detail ? `<span class="pl-q">${escHtml(q.detail)}</span>` : '');
+}
+
 function libRowHtml(t, i) {
   const inAlbum = !!lib.album;
   const art = inAlbum ? (t.artist && t.artist !== libArtistOf(t) ? t.artist : '') : [t.artist, t.album].filter(Boolean).join(' — ');
@@ -1575,7 +1599,7 @@ function libRowHtml(t, i) {
     <div class="pl-thumb"><img alt="" draggable="false"></div>
     <div class="pl-main"><div class="pl-main-info"><div class="pl-t">${escHtml(t.title)}${badge}</div>${art ? `<div class="pl-a">${escHtml(art)}</div>` : ''}</div>${rowAction}${more}</div>
     <div class="pl-dur">${t.duration_s ? fmtTime(t.duration_s) : ''}</div>
-    <div class="pl-fmt">${escHtml(t.format)}</div>
+    <div class="pl-fmt" title="${escHtml(libQuality(t).title)}">${libQualityHtml(t)}</div>
     <div class="pl-c-artist m-only">${escHtml(t.artist || '')}</div>
     <div class="pl-c-album m-only">${escHtml(t.album || '')}</div>
   </div>`;

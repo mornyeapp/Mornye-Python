@@ -139,6 +139,7 @@ def test_listing_and_rows_come_from_the_server(share) -> None:
         "smb://nas.local/Music/Albums/Artist/01 Song #1.flac"
     ]
     row = nl.read_row(files[0])
+    assert isinstance(row.pop("bitrate"), int)  # from the file's size and length
     assert row == {
         "path": "smb://nas.local/Music/Albums/Artist/01 Song #1.flac",
         "title": "Song",
@@ -152,6 +153,10 @@ def test_listing_and_rows_come_from_the_server(share) -> None:
         "isrc": "",
         "duration_s": 3.0,
         "format": "FLAC",
+        "codec": "FLAC",
+        "lossless": True,
+        "bit_depth": 16,
+        "sample_rate": 44100,
     }
     # The saved destination's own account.
     assert client.sessions[0] == ("nas.local", "me", "pw")
