@@ -1895,7 +1895,7 @@
               <label class="toggle"><input type="checkbox" id="lastfm-enabled" data-onchange="saveLastFm('enabled', this.checked)"><span class="toggle-sl"></span></label>
             </div>
             <div class="s-row">
-              <span class="s-label">API key<small><a href="#" data-onclick="openServiceUrl('https://www.last.fm/api/account/create'); return false">Create an API account</a> on Last.fm (any name will do) and paste its API key and shared secret.</small></span>
+              <span class="s-label"><span id="lastfm-key-label">API key</span><small id="lastfm-key-hint"><a href="#" data-onclick="openServiceUrl('https://www.last.fm/api/account/create'); return false">Create an API account</a> on Last.fm (any name will do) and paste its API key and shared secret.</small></span>
               <input type="text" class="full" id="lastfm-key" autocomplete="off" spellcheck="false" data-onchange="saveLastFm('api_key', this.value)">
             </div>
             <div class="s-row">

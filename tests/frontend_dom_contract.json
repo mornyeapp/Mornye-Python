@@ -183,6 +183,8 @@
  "lastfm-disconnect",
  "lastfm-enabled",
  "lastfm-key",
+ "lastfm-key-hint",
+ "lastfm-key-label",
  "lastfm-pending",
  "lastfm-retry",
  "lastfm-secret",

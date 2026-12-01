@@ -35,3 +35,6 @@ htmlcov/
 tests/visual/out/
 /graphify-out
 /mornye/graphify-out
+
+# The release build's Last.fm key (packaging/write_lastfm_keys.py).
+mornye/_lastfm_build.py

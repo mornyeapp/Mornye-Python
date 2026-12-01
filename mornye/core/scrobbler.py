@@ -9,9 +9,19 @@ thirty seconds: Last.fm's own rule. The page measures the time heard
 
 Signing in: Last.fm has no device flow. A request token is approved on
 last.fm in the browser while Mornye asks every few seconds, and is then
-exchanged for a session key, which does not expire. The API key and shared
-secret are the user's own (last.fm/api/account/create) and, with the
-session key, are kept in their own 0600 file, never in gui-settings.json.
+exchanged for a session key, which does not expire.
+
+The API key and shared secret are those of the Mornye app (mornyeapp/Mornye):
+one Last.fm application for every Mornye. A release build gets them from the
+same repository secrets the app's builds read, LASTFM_API_KEY and
+LASTFM_API_SECRET; packaging/write_lastfm_keys.py writes them into
+``mornye/_lastfm_build.py``, never committed. Connect then opens the
+approval page at once. A user may still paste their own
+(last.fm/api/account/create), which then wins; a source checkout without the
+generated module needs them, or ``MORNYE_LASTFM_API_KEY`` and
+``MORNYE_LASTFM_SECRET`` in the environment (Docker). The user's own key and
+secret and the session key are kept in their own 0600 file, never in
+gui-settings.json.
 
 Anything that fails to send waits in ``scrobble-queue.json`` and is tried
 again: a flat network should not lose an evening of listening.
@@ -22,6 +32,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import threading
 import time
 from dataclasses import asdict, dataclass
@@ -101,6 +112,23 @@ def save_config(cfg: LastFmConfig) -> None:
     write_json_atomic(_config_file(), asdict(cfg), private=True)
 
 
+def built_in_credentials() -> tuple[str, str]:
+    """The Mornye app's (API key, shared secret): from the environment, else
+    from the module a release build generates. ("", "") when neither is
+    there, and the user's own are needed."""
+    key = os.environ.get("MORNYE_LASTFM_API_KEY", "").strip()
+    secret = os.environ.get("MORNYE_LASTFM_SECRET", "").strip()
+    if key and secret:
+        return key, secret
+    try:
+        from .. import _lastfm_build  # type: ignore[attr-defined]
+    except ImportError:
+        return "", ""
+    key = str(getattr(_lastfm_build, "API_KEY", "") or "").strip()
+    secret = str(getattr(_lastfm_build, "SECRET", "") or "").strip()
+    return (key, secret) if key and secret else ("", "")
+
+
 # ── The protocol ────────────────────────────────────────────────────────────
 
 
@@ -161,6 +189,15 @@ class LastFm:
         self._sending = False
         self._retry: threading.Timer | None = None
         self._now_playing_sent = ""
+        self._built_in = built_in_credentials()
+
+    def _credentials(self) -> tuple[str, str]:
+        """The (API key, secret) calls are made with: the user's own when
+        both are set, else the Mornye app's. Called under the lock."""
+        cfg = self._config
+        if cfg.api_key and cfg.secret:
+            return cfg.api_key, cfg.secret
+        return self._built_in
 
     # HTTP
 
@@ -168,7 +205,7 @@ class LastFm:
         """One signed call; the decoded answer, or None when Last.fm could
         not be reached."""
         with self._lock:
-            secret = self._config.secret
+            secret = self._credentials()[1]
         body = {k: v for k, v in params.items() if v != ""}
         body["api_sig"] = sign(body, secret)
         body["format"] = "json"
@@ -194,9 +231,10 @@ class LastFm:
         """A call made on behalf of the signed-in user."""
         with self._lock:
             cfg = self._config
-            if not (cfg.api_key and cfg.secret and cfg.session):
+            key, secret = self._credentials()
+            if not (key and secret and cfg.session):
                 return None
-            params = {**params, "api_key": cfg.api_key, "sk": cfg.session}
+            params = {**params, "api_key": key, "sk": cfg.session}
         return self._post(params)
 
     # What the API sees
@@ -205,7 +243,8 @@ class LastFm:
     def connected(self) -> bool:
         with self._lock:
             cfg = self._config
-            return bool(cfg.enabled and cfg.session and cfg.api_key and cfg.secret)
+            key, secret = self._credentials()
+            return bool(cfg.enabled and cfg.session and key and secret)
 
     def status(self) -> dict:
         with self._lock:
@@ -218,7 +257,7 @@ class LastFm:
                 text = f"Connected as {cfg.user or 'Last.fm'}"
             elif self._auth_error:
                 text = self._auth_error
-            elif not (cfg.api_key and cfg.secret):
+            elif not all(self._credentials()):
                 text = "Needs an API key and shared secret"
             else:
                 text = "Not connected"
@@ -226,6 +265,9 @@ class LastFm:
                 "enabled": cfg.enabled,
                 "api_key": cfg.api_key,
                 "has_secret": bool(cfg.secret),
+                # The Mornye app's key is there: the user's is optional.
+                "built_in": all(self._built_in),
+                "can_connect": all(self._credentials()),
                 "connected": self.connected,
                 "user": cfg.user if cfg.session else "",
                 "authorising": self._authorising,
@@ -269,10 +311,9 @@ class LastFm:
         user approves it; a thread then waits for the approval. Raises
         ValueError with a message for the user when it cannot start."""
         with self._lock:
-            cfg = self._config
-            if not (cfg.api_key and cfg.secret):
+            key, secret = self._credentials()
+            if not (key and secret):
                 raise ValueError("Needs an API key and shared secret")
-            key = cfg.api_key
         answer = self._post({"method": "auth.getToken", "api_key": key})
         token = str((answer or {}).get("token") or "")
         if not token:

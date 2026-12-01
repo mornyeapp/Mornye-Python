@@ -18,6 +18,8 @@ def _isolated_files(monkeypatch, tmp_path):
     monkeypatch.setattr(sc, "_config_file", lambda: tmp_path / "lastfm.json")
     monkeypatch.setattr(sc, "_queue_file", lambda: tmp_path / "scrobble-queue.json")
     monkeypatch.setattr(sc, "AUTH_POLL_SECONDS", 0.0)
+    # A release build's key must not leak into tests that need none.
+    monkeypatch.setattr(sc, "built_in_credentials", lambda: ("", ""))
 
 
 class FakeLastFm:
@@ -260,3 +262,51 @@ def test_web_mode_listening_never_scrobbles(monkeypatch) -> None:
     web._ws_broadcast = lambda *a: None
     web.record_listening(entry)
     assert len(seen) == 1
+
+
+def test_with_the_mornye_key_connect_needs_nothing_pasted(monkeypatch) -> None:
+    """A release build carries the Mornye app's key: Connect opens the
+    approval page straight away, and calls are signed with its secret."""
+    monkeypatch.setattr(
+        sc, "built_in_credentials", lambda: ("mornyekey", "mornyesecret")
+    )
+    sc.save_config(sc.LastFmConfig(enabled=True))
+    api = FakeLastFm()
+    lastfm = sc.LastFm(http=api)
+    status = lastfm.status()
+    assert (status["built_in"], status["can_connect"], status["api_key"]) == (
+        True,
+        True,
+        "",
+    )
+    assert status["status_text"] == "Not connected"
+
+    url = lastfm.begin_auth()
+
+    assert "api_key=mornyekey" in url
+    assert _wait(lambda: lastfm.connected)
+    token_call = api.calls[0]
+    params = {k: v for k, v in token_call.items() if k not in ("api_sig", "format")}
+    assert token_call["api_sig"] == sc.sign(params, "mornyesecret")
+
+
+def test_the_users_own_key_wins_over_the_mornye_one(monkeypatch) -> None:
+    monkeypatch.setattr(
+        sc, "built_in_credentials", lambda: ("mornyekey", "mornyesecret")
+    )
+    api = FakeLastFm()
+    lastfm = _connected(api)  # the user's "key" / "secret"
+    lastfm.now_playing({"title": "Song", "artist": "Artist", "playing": True})
+    assert _wait(lambda: api.calls)
+    assert api.calls[0]["api_key"] == "key"
+    # Clearing the key goes back to the Mornye app's, signed out.
+    lastfm.configure(api_key="")
+    status = lastfm.status()
+    assert (status["connected"], status["can_connect"]) == (False, True)
+
+
+def test_the_mornye_key_can_come_from_the_environment(monkeypatch) -> None:
+    monkeypatch.undo()
+    monkeypatch.setenv("MORNYE_LASTFM_API_KEY", "envkey")
+    monkeypatch.setenv("MORNYE_LASTFM_SECRET", "envsecret")
+    assert sc.built_in_credentials() == ("envkey", "envsecret")

@@ -818,10 +818,18 @@ function renderLastFm(s) {
     secret.placeholder = s.has_secret ? 'Saved — type to replace' : 'Not set';
   }
   for (const el of [key, secret]) if (el) el.disabled = !s.enabled;
+  // With the Mornye app's key in the build, the user's is optional: Connect
+  // works with nothing pasted, and clearing the key field goes back to it.
+  const label = $('lastfm-key-label'), hint = $('lastfm-key-hint');
+  if (label) label.textContent = s.built_in ? 'Your own API key' : 'API key';
+  if (hint && s.built_in) {
+    hint.textContent = 'Optional: Mornye connects with its own. Paste a key and shared secret from your own Last.fm API account to use it instead; clear the key to go back.';
+  }
+  if (key) key.placeholder = s.built_in ? 'Mornye\'s own' : '';
   const connect = $('lastfm-connect');
   if (connect) {
     connect.classList.toggle('hidden', !!s.connected);
-    connect.disabled = !s.enabled || !s.api_key || !s.has_secret || !!s.authorising;
+    connect.disabled = !s.enabled || !(s.can_connect ?? (s.api_key && s.has_secret)) || !!s.authorising;
     connect.textContent = s.authorising ? 'Waiting…' : 'Connect…';
   }
   $('lastfm-disconnect')?.classList.toggle('hidden', !s.connected);
