@@ -497,6 +497,10 @@ playerEngine.addEventListener('warning', (d) => { if (d?.message) toastMgr.warni
   audio.addEventListener('play', () => { icon.innerHTML = PAUSE; });
   audio.addEventListener('pause', () => { icon.innerHTML = PLAY; });
   audio.addEventListener('error', (d) => {
+    if (d?.castRefused && playerCast && castSkipRefused()) {
+      toastMgr.warning(`${d.message}. Playing the next song.`);
+      return;
+    }
     if (!audio.hasSource && !d?.message) return;
     $('pl-quality').textContent = d?.message ? 'Cannot play this file' : 'This window cannot decode the file';
     if (d?.message) toastMgr.error(d.message);

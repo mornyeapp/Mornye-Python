@@ -45,6 +45,12 @@ function playerCastEngine(api, clock = () => performance.now()) {
     return r;
   });
   const fail = (e) => { emit('error', { message: e.message || String(e) }); };
+  // A song the receiver refused (a failed load, or a failed status): the
+  // player skips it as an unplayable file instead of stopping the queue.
+  const refused = (e) => {
+    paused = true; ticking(false); emit('pause');
+    emit('error', { message: e.message || String(e), castRefused: true });
+  };
   const position = () => {
     if (paused || !src) return time;
     const t = time + (clock() - at) / 1000;
@@ -68,7 +74,7 @@ function playerCastEngine(api, clock = () => performance.now()) {
       paused = false;
       call('cast_load', path, meta, meta.start || 0, true)
         .then((r) => { token = r.cast?.token ?? null; })
-        .catch((e) => { paused = true; ticking(false); emit('pause'); fail(e); });
+        .catch(refused);
       ticking(true);
       if (wasPaused) emit('play');
     },
@@ -114,9 +120,10 @@ function playerCastEngine(api, clock = () => performance.now()) {
       if (s.lost) { ticking(false); stopCasting({ lost: true }); return; }
       if (!s.ours || !src) return;
       if (Number.isFinite(s.duration) && s.duration !== duration) { duration = s.duration; emit('loadedmetadata'); }
-      if (s.failed) { paused = true; ticking(false); emit('pause'); fail(new Error(`${snap.deviceName || 'The device'} could not play this song`)); return; }
+      if (s.failed) { refused(new Error(`${snap.deviceName || 'The device'} could not play this song`)); return; }
       if (s.finished && !ended) { ended = true; paused = true; settle(duration || s.time); ticking(false); emit('pause'); emit('ended'); return; }
       if (s.playing) {
+        castRefusedRun = 0;
         settle(s.time);
         if (paused) { paused = false; ticking(true); emit('play'); }
       } else if (s.paused && !paused && clock() > guardUntil) {
@@ -130,6 +137,23 @@ function playerCastEngine(api, clock = () => performance.now()) {
     dispose() { ticking(false); clearTimeout(volumeTimer); },
   };
   return engine;
+}
+
+// Songs refused in a row while casting; one the receiver plays resets it.
+var castRefusedRun = 0;
+const CAST_REFUSED_LIMIT = 10;
+
+// While casting, a song the receiver refuses is skipped like an unplayable
+// file (Mornye mobile's CastSongRefused): the next one plays, at most ten in
+// a row and once over the queue, so a receiver that refuses everything does
+// not skip around forever with Repeat all.
+function castSkipRefused() {
+  castRefusedRun += 1;
+  const limit = Math.min(CAST_REFUSED_LIMIT, Math.max(1, playerOrder.length));
+  if (castRefusedRun >= limit) { castRefusedRun = 0; return false; }
+  if (playerPos + 1 >= playerOrder.length && playerRepeat !== 'all') return false;
+  setTimeout(() => playerNext(true), 0);
+  return true;
 }
 
 window.app_cast_status = (snap) => playerCast?.receive(snap);
