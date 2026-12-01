@@ -317,6 +317,10 @@ ALLOWED_METHODS: set[str] = {
     "link_find_computers",
     "link_pair_computer",
     "link_remove_computer",
+    "link_sync_status",
+    "link_set_sync",
+    "link_set_profile",
+    "link_set_synced_setting",
     # Mornye Connect (api_mixins/connect.py): this account's playing devices.
     # Each account has its own hub, so a page sees and steers only the
     # devices of whoever is signed in.
@@ -368,6 +372,10 @@ LINK_ADMIN_METHODS = {
     "link_find_computers",
     "link_pair_computer",
     "link_remove_computer",
+    "link_sync_status",
+    "link_set_sync",
+    "link_set_profile",
+    "link_set_synced_setting",
 }
 
 #: The server speaker plays out loud where the server stands, from any file

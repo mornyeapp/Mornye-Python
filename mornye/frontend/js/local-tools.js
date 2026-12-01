@@ -1216,6 +1216,12 @@ async function ensureTranslationLanguages() {
   sel.innerHTML = aiConfig.languages.map(l => `<option value="${escHtml(l.code)}">${escHtml(l.name)}</option>`).join('');
   const prefer = (navigator.language || 'en').slice(0, 2);
   if ([...sel.options].some(o => o.value === prefer)) sel.value = prefer;
+  // The language synced with the phone (Settings → Mornye Link → Sync settings).
+  if (typeof loadLinkSync === 'function') await loadLinkSync();
+  // Picked here, it goes to the phone too while settings sync is on.
+  sel.addEventListener('change', () => {
+    if (linkSync?.syncSettings) linkCall('link_set_synced_setting', 'lyricsTranslationLanguage', sel.value);
+  });
 }
 
 // The lyrics in the editor, looked up again from the lyrics services. Only

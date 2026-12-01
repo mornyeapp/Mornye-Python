@@ -93,6 +93,8 @@ class LinkConnect:
         self._beat: threading.Timer | None = None
         self._handoff_id = ""
         self._handoff_target = ""
+        #: Profile and settings sync (link_preferences.py), set by the server.
+        self.preferences: Any = None
         from .link_playlists import PAGE_EVENT, LinkPlaylists
 
         self.playlists = LinkPlaylists(
@@ -300,6 +302,8 @@ class LinkConnect:
         """One ``/mornye/v1/<op>``; raises CommandError with a Link code."""
         if self.playlists.handles(op):
             return self.playlists.op(op, method, args, device_id)
+        if self.preferences is not None and self.preferences.handles(op):
+            return self.preferences.op(op, method, args, device_id)
         handlers: dict[tuple[str, str], Callable[[dict[str, Any], str], Any]] = {
             ("state", "GET"): self._state,
             ("devices", "GET"): lambda a, d: self.devices_json(d),

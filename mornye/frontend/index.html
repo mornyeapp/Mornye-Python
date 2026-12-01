@@ -1838,6 +1838,32 @@
               </label>
             </div>
             <div id="link-devices" class="link-devices hidden"></div>
+            <!-- Profile and settings sync with the phone app (core/connect/link_preferences.py),
+                 both off until turned on. Drawn by renderLinkSync() in js/now-playing.js. -->
+            <div class="s-row" id="link-sync-profile-row">
+              <span class="s-label">Sync profile<small>Your profile's name and picture are the same here and in the Mornye app on your phone, when the phone syncs its profile too.</small></span>
+              <label class="toggle">
+                <input type="checkbox" id="link-sync-profile" data-onchange="toggleLinkSync('profile', this.checked)">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+            <div class="s-row hidden" id="link-profile-row">
+              <span class="s-label">Your profile<small>A picture is saved as a 512-pixel PNG.</small></span>
+              <div class="link-profile">
+                <span class="link-profile-photo" id="link-profile-photo" aria-hidden="true"></span>
+                <input type="text" id="link-profile-name" maxlength="50" placeholder="Your name" aria-label="Your name" data-onchange="saveLinkProfileName(this.value)">
+                <button class="act-btn secondary" type="button" data-onclick="pickLinkProfilePhoto()">Picture…</button>
+                <button class="act-btn secondary hidden" type="button" id="link-profile-remove" data-onclick="removeLinkProfilePhoto()">Remove</button>
+                <input type="file" id="link-profile-file" accept="image/*" class="hidden" data-onchange="setLinkProfilePhoto(this)">
+              </div>
+            </div>
+            <div class="s-row" id="link-sync-settings-row">
+              <span class="s-label">Sync settings<small>The app language, lyrics translation and pronunciation, skip intervals and autoplay travel between this computer and your phone. This computer keeps them for your other phones and uses the lyrics translation language.</small></span>
+              <label class="toggle">
+                <input type="checkbox" id="link-sync-settings" data-onchange="toggleLinkSync('app', this.checked)">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
             <div id="link-error" class="link-error hidden" role="status"></div>
             <!-- Other computers running Mornye (core/connect/link_peers.py):
                  this one pairs with their PIN, then each shows in the other's

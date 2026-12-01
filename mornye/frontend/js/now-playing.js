@@ -1014,11 +1014,87 @@ async function connectToggleSpeaker(on) {
   loadConnectSettings();
 }
 
+// ── Settings → Mornye Link → Sync profile / Sync settings ──
+// core/connect/link_preferences.py: the phone's profile and app settings,
+// exchanged while each switch is on (both off until turned on).
+let linkSync = null;
+
+async function loadLinkSync() {
+  const status = await linkCall('link_sync_status');
+  if (status) renderLinkSync(status);
+  return status;
+}
+
+function renderLinkSync(s) {
+  linkSync = s;
+  const box = $('link-sync-profile');
+  if (!box) return;
+  box.checked = !!s.syncProfile;
+  $('link-sync-settings').checked = !!s.syncSettings;
+  $('link-profile-row').classList.toggle('hidden', !s.syncProfile);
+  const name = $('link-profile-name');
+  if (document.activeElement !== name) name.value = s.profile?.name || '';
+  const photo = $('link-profile-photo');
+  const url = /^data:image\/png;base64,/.test(s.profile?.photo || '') ? s.profile.photo : '';
+  photo.style.backgroundImage = url ? `url("${url}")` : '';
+  photo.textContent = url ? '' : (s.profile?.name || '?').trim().charAt(0).toUpperCase();
+  $('link-profile-remove').classList.toggle('hidden', !url);
+  applyLinkSyncedSettings(s);
+}
+
+// The synced settings this app has a place for: the lyrics translation
+// language preselects the tag editor's "Translate to".
+function applyLinkSyncedSettings(s) {
+  if (!s?.syncSettings) return;
+  const lang = s.settings?.lyricsTranslationLanguage;
+  const sel = $('tagedit-lang');
+  if (lang && sel && [...sel.options].some(o => o.value === lang)) sel.value = lang;
+}
+
+async function toggleLinkSync(group, on) {
+  const status = await linkCall('link_set_sync', group, !!on);
+  if (status) renderLinkSync(status);
+  else loadLinkSync();
+}
+
+async function saveLinkProfileName(value) {
+  const status = await linkCall('link_set_profile', String(value || '').trim(), '', false);
+  if (status) { renderLinkSync(status); toastMgr.success('Profile saved.'); }
+}
+
+function pickLinkProfilePhoto() { $('link-profile-file')?.click(); }
+
+// A chosen picture, cropped square and saved as a 512-pixel PNG.
+async function setLinkProfilePhoto(input) {
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const side = Math.min(bitmap.width, bitmap.height);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = Math.min(512, side);
+    canvas.getContext('2d').drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
+    const status = await linkCall('link_set_profile', null, canvas.toDataURL('image/png'), false);
+    if (status) renderLinkSync(status);
+    else toastMgr.error('Could not save the picture.');
+  } catch (e) { toastMgr.error('That picture could not be read.'); }
+}
+
+async function removeLinkProfilePhoto() {
+  const status = await linkCall('link_set_profile', null, '', true);
+  if (status) renderLinkSync(status);
+}
+
+// A phone's profile or settings arrived (link_preferences.py PAGE_EVENT).
+window.app_link_preferences_changed = () => { loadLinkSync(); };
+
 async function loadLinkSettings() {
   const status = await linkCall('link_status');
   $('link-section')?.classList.toggle('hidden', !status);
   if (!status) return;
   renderLink(status);
+  loadLinkSync();
   loadLinkComputers();
   if (!g_linkPoll) {
     g_linkPoll = setInterval(async () => {

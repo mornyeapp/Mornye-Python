@@ -1053,3 +1053,11 @@ input[type="password"].full { width: 100%; }
 .svc-status.on .svc-dot { background: var(--ok); }
 .svc-actions { display: inline-flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; }
 .link-device-actions { flex: none; display: flex; gap: var(--space-2); }
+
+/* Mornye Link → Your profile: the picture, the name and its buttons. */
+.link-profile { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.link-profile input[type="text"] { width: 160px; }
+.link-profile-photo {
+  width: 36px; height: 36px; flex: none; border-radius: 50%; background: var(--rule) center / cover no-repeat;
+  display: inline-flex; align-items: center; justify-content: center; color: var(--text-muted); font-weight: 600;
+}
