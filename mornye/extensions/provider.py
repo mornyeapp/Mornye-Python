@@ -1344,6 +1344,9 @@ class JSExtensionProvider(BaseProvider):
                             codec or "audio",
                         )
 
+            if Path(actual_path).suffix.lower() in _VIDEO_CONTAINERS:
+                actual_path = await _drop_video_async(actual_path, self.name)
+
             fmt = _ext_to_fmt(Path(actual_path).suffix)
 
             # A strict run (quality fallback off) that got less than it asked
@@ -2094,6 +2097,122 @@ async def _remux_to_flac_async(
     except Exception as exc:
         logger.warning("FLAC remux error: %s", exc)
         return False
+
+
+#: Containers that can carry a picture track as well as the sound.
+_VIDEO_CONTAINERS = (".m4a", ".mp4", ".webm", ".mkv")
+
+#: Where an audio stream goes once the picture is taken out: (extension,
+#: ffmpeg muxer), by codec. A codec missing here is left alone.
+_AUDIO_ONLY_CONTAINER = {
+    "aac": (".m4a", "mp4"),
+    "alac": (".m4a", "mp4"),
+    "flac": (".m4a", "mp4"),
+    "ac3": (".m4a", "mp4"),
+    "eac3": (".m4a", "mp4"),
+    "opus": (".opus", "ogg"),
+    "vorbis": (".ogg", "ogg"),
+    "mp3": (".mp3", "mp3"),
+}
+
+
+async def _drop_video_async(path: str, provider_name: str = "") -> str:
+    """The download without its moving picture, by stream copy.
+
+    YouTube Music falls back to format 18 when no audio-only format can be
+    had — always the case for a song that exists only as a music video —
+    and that format is the 360p video with its sound. Saved as it came, the
+    "song" was the whole clip: H.264 frames beside the AAC, three times the
+    size, opened as a film. The audio is copied out untouched; a cover
+    (an attached picture) is not a video and does not trigger this, and the
+    tagger embeds the cover again anyway. Returns the path to use, the
+    original one whenever nothing was done or something failed.
+    """
+    import json
+    import os
+
+    try:
+        probe = await asyncio.create_subprocess_exec(
+            "ffprobe",
+            "-v",
+            "quiet",
+            "-show_entries",
+            "stream=codec_type,codec_name:stream_disposition=attached_pic",
+            "-of",
+            "json",
+            path,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, _ = await probe.communicate()
+        streams = json.loads(stdout.decode() or "{}").get("streams") or []
+    except Exception as exc:
+        logger.debug("[%s] ffprobe on %s failed: %s", provider_name, path, exc)
+        return path
+
+    moving = [
+        s
+        for s in streams
+        if s.get("codec_type") == "video"
+        and not (s.get("disposition") or {}).get("attached_pic")
+    ]
+    audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    if not moving or audio is None:
+        return path
+    target = _AUDIO_ONLY_CONTAINER.get(str(audio.get("codec_name") or "").lower())
+    if target is None:
+        return path
+
+    suffix, muxer = target
+    source = Path(path)
+    final = source.with_suffix(suffix)
+    temp = source.with_name(f"{source.stem}.audio-only{suffix}")
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            path,
+            "-map",
+            "0:a:0",
+            "-c",
+            "copy",
+            "-map_metadata",
+            "0",
+            "-f",
+            muxer,
+            str(temp),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _, stderr = await proc.communicate()
+        if proc.returncode != 0 or not temp.is_file() or temp.stat().st_size == 0:
+            logger.warning(
+                "[%s] Could not take the video out of %s: %s",
+                provider_name,
+                source.name,
+                stderr.decode(errors="ignore")[-300:].strip(),
+            )
+            with contextlib.suppress(OSError):
+                temp.unlink()
+            return path
+        os.replace(temp, final)
+        if final != source:
+            with contextlib.suppress(OSError):
+                source.unlink()
+    except Exception as exc:
+        logger.warning("[%s] Video removal failed: %s", provider_name, exc)
+        with contextlib.suppress(OSError):
+            temp.unlink()
+        return path
+    logger.info(
+        "[%s] The download was a video: kept its %s audio only.",
+        provider_name,
+        audio.get("codec_name"),
+    )
+    return str(final)
 
 
 def make_extension_provider(
