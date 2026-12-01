@@ -124,6 +124,24 @@ function presenceSync() {
   }, 400);
 }
 
+// Whether the Player settings put libmpv in charge (and it is there).
+function playerNativePreferred() {
+  const status = playerNativeStatus;
+  return !!playerNative && !!status?.available && (status?.options?.engine || 'auto') !== 'browser';
+}
+
+// libmpv plays every song, except a Dolby Atmos one the backend sends to the
+// window's engine (WKWebView keeps the Atmos, libmpv drops it): it answers
+// `engine: 'browser'` for those. True when libmpv plays this one.
+function playerUseEngineFor(res) {
+  const target = res.engine === 'browser' ? playerBrowser : playerNative;
+  if (playerEngine.active !== target) {
+    playerEngine.use(target);
+    playerMediaSessionActive(target === playerBrowser);
+  }
+  return target === playerNative;
+}
+
 async function loadPlayerTrack(index, { advanced = false } = {}) {
   const item = playerQueue[index];
   if (!item) return;
@@ -133,9 +151,12 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
   else playerPos = playerOrder.indexOf(index);
   const token = ++playerToken;
   const audio = playerEngine;
-  const native = audio.kind === 'native';
   const remote = audio.kind === 'remote';
   const cast = audio.kind === 'cast' || remote;
+  // The settings' engine: native even while the window's engine plays a
+  // Dolby Atmos song for it (see playerUseEngineFor below).
+  const wantNative = !cast && (audio.kind === 'native' || playerNativePreferred());
+  let native = audio.kind === 'native';
   // Another device plays: a song picked here (Next, Previous, a row) is a
   // jump there, sent first; the file here, if any, only shows its cover,
   // quality and lyrics. A load that only follows what that device moved on
@@ -158,13 +179,14 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
   playerAbReset();
   if (!advanced && !remote) audio.pause();
   // A receiver is sent the file as stored (native: no local copy is made).
-  const res = await apiSafe(window.pywebview?.api?.prepare_playback?.(item.path, !window.__mornyeWeb, native || cast));
+  const res = await apiSafe(window.pywebview?.api?.prepare_playback?.(item.path, !window.__mornyeWeb, wantNative || cast, wantNative));
   if (token !== playerToken) return; // another track was chosen meanwhile
   if (!res || res.status !== 'ok') {
     $('pl-quality').textContent = 'Cannot play this file';
     toastMgr.error(res?.error || 'Could not play the file.');
     return;
   }
+  if (wantNative && !advanced) native = playerUseEngineFor(res);
   if (!advanced && remote) {
     // The jump went out above: this only shows the file.
     playerRemote.silent = true;

@@ -435,3 +435,34 @@ test('native engine: a late update from the last file does not move the next one
   eng.receive({ type: 'timeupdate', time: 22.5 }); // later on: a real position
   assert.equal(eng.currentTime, 22.5);
 });
+
+test('a Dolby Atmos song moves to the window engine and the next song back to libmpv', () => {
+  const browser = fakeEngine('browser');
+  const native = fakeEngine('native');
+  const sessions = [];
+  const g = pick(['createPlayerEngine'], { console: quiet });
+  const playerEngine = g.createPlayerEngine(native);
+  const f2 = pick(['playerUseEngineFor', 'playerNativePreferred'], {
+    playerEngine, playerBrowser: browser, playerNative: native,
+    playerNativeStatus: { available: true, options: { engine: 'auto' } },
+    playerMediaSessionActive: (on) => sessions.push(on),
+  });
+  assert.equal(f2.playerNativePreferred(), true);
+  native.hasSource = true;
+
+  assert.equal(f2.playerUseEngineFor({ engine: 'browser' }), false);
+  assert.equal(playerEngine.kind, 'browser');
+  assert.equal(native.cleared, 1, 'libmpv stops when the window engine takes over');
+
+  assert.equal(f2.playerUseEngineFor({ engine: 'native' }), true);
+  assert.equal(playerEngine.kind, 'native');
+  assert.equal(f2.playerUseEngineFor({ engine: 'native' }), true);
+  assert.deepEqual(sessions, [true, false], 'the Media Session follows the engine, once per swap');
+});
+
+test('the window engine is the choice when the settings say so', () => {
+  const f2 = pick(['playerNativePreferred'], {
+    playerNative: {}, playerNativeStatus: { available: true, options: { engine: 'browser' } },
+  });
+  assert.equal(f2.playerNativePreferred(), false);
+});

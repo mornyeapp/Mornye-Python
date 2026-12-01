@@ -69,18 +69,26 @@ class NativePlayerMixin:
             return {"status": "ok", "available": False, "reason": _DESKTOP_ONLY}
         return self._native_call(lambda: self._native().status())
 
+    def _native_next(self, path: Any) -> str | None:
+        """`path` as the file libmpv queues next, or None. A Dolby Atmos song
+        that plays on the window's engine is not queued: mpv stops at the end
+        of the current song and the page loads that one on the other engine
+        (core/playback.plays_on_system_engine)."""
+        if not isinstance(path, str) or not self._is_approved_path(path):
+            return None
+        from ..core.playback import plays_on_system_engine
+
+        if plays_on_system_engine(path, load_options()):
+            return None
+        return path
+
     def native_player_load(self, path: str, next_path: str | None = None) -> dict:
         """Plays `path` now, with `next_path` queued for a gapless change."""
 
         def run():
             if not isinstance(path, str) or not self._is_approved_path(path):
                 raise ValueError("Path is outside approved directories")
-            nxt = (
-                next_path
-                if isinstance(next_path, str) and self._is_approved_path(next_path)
-                else None
-            )
-            self._native().load(path, nxt)
+            self._native().load(path, self._native_next(next_path))
 
         return self._native_call(run)
 
@@ -88,10 +96,7 @@ class NativePlayerMixin:
         """Replaces the file queued after the current one (None: nothing)."""
 
         def run():
-            nxt = (
-                path if isinstance(path, str) and self._is_approved_path(path) else None
-            )
-            self._native().set_next(nxt)
+            self._native().set_next(self._native_next(path))
 
         return self._native_call(run)
 

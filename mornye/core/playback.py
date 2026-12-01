@@ -5,6 +5,13 @@ The rule is *never lower the quality*. A file the browser engine can decode
 cannot (ALAC, AIFF, WavPack, TTA, APE, WMA…) is decoded once and re-encoded as
 **FLAC**, which is lossless: same sample rate, same bit depth, same samples. The
 copy is cached, so the second play is instant. Nothing is ever turned into MP3.
+
+Dolby Digital Plus (E-AC-3, the codec of Dolby Atmos music) is the exception
+where decoding loses something: the Atmos objects. Where the engine is the
+system's own (WKWebView on macOS, AVFoundation underneath) it plays E-AC-3 in
+an MP4 as it is and renders the Atmos, so an MP4 is served untouched and a
+raw ``.ec3`` stream is only re-wrapped into an M4A, the audio copied. Any
+other engine gets the FLAC copy (16-bit: the source is lossy).
 """
 
 from __future__ import annotations
@@ -12,9 +19,11 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import sys
 from pathlib import Path
 from typing import Any
 
+from .dolby_file import ATMOS_CODECS, EAC3, dolby_codec
 from .errors import ErrorKind, MornyeError
 from .paths import cache_path
 from .transcode import (
@@ -35,8 +44,14 @@ DIRECT_SUFFIXES = frozenset(
 )
 #: MPEG-4 audio: plain AAC plays everywhere, ALAC only in some engines.
 MP4_SUFFIXES = frozenset({".m4a", ".mp4", ".m4b"})
+#: Raw E-AC-3 streams: re-wrapped into an M4A for an engine that has Dolby.
+_RAW_EAC3_SUFFIXES = frozenset({".ec3", ".eac3"})
 
 _CACHE_KEEP = 24  # decoded copies kept on disk
+_COPY_SUFFIXES = (".flac", ".m4a")
+#: Apple's FLAC decoder rejects blocks longer than this, and ffmpeg keeps a
+#: decoder's frame length (TTA's is 50155 samples) unless told otherwise.
+_FLAC_FRAME_SIZE = "4096"
 
 
 def _mp4_is_alac(path: Path) -> bool:
@@ -49,14 +64,33 @@ def _mp4_is_alac(path: Path) -> bool:
         return False
 
 
-def needs_lossless_copy(path: Path) -> bool:
-    """True when the engine cannot play `path` as it is."""
+def system_engine_has_dolby() -> bool:
+    """Whether the desktop window's engine decodes Dolby itself and keeps
+    Atmos: WKWebView on macOS. WebView2 and WebKitGTK are not counted on."""
+    return sys.platform == "darwin"
+
+
+def needs_lossless_copy(path: Path, *, dolby: bool = False) -> bool:
+    """True when the engine cannot play `path` as it is.
+
+    `dolby`: the engine decodes E-AC-3 and AC-4 itself (see
+    :func:`system_engine_has_dolby`).
+    """
     suffix = path.suffix.lower()
     if suffix in DIRECT_SUFFIXES:
         return False
     if suffix in MP4_SUFFIXES:
-        return _mp4_is_alac(path)
+        if _mp4_is_alac(path):
+            return True
+        codec = dolby_codec(path)
+        # AC-4 has no decoder in ffmpeg: the original is the only chance.
+        return codec == EAC3 and not dolby
     return True
+
+
+def _copy_kind(path: Path, dolby: bool) -> str:
+    """ "m4a" when `path` is re-wrapped with its audio copied, else "flac"."""
+    return "m4a" if dolby and path.suffix.lower() in _RAW_EAC3_SUFFIXES else "flac"
 
 
 def _cache_dir() -> Path:
@@ -65,14 +99,17 @@ def _cache_dir() -> Path:
     return directory
 
 
-def _copy_path(src: Path) -> Path:
+def _copy_path(src: Path, kind: str = "flac") -> Path:
     stat = src.stat()
     key = f"{src}|{stat.st_mtime_ns}|{stat.st_size}".encode()
-    return _cache_dir() / f"{hashlib.sha1(key).hexdigest()[:24]}.flac"  # noqa: S324
+    return _cache_dir() / f"{hashlib.sha1(key).hexdigest()[:24]}.{kind}"  # noqa: S324
 
 
 def _trim_cache() -> None:
-    copies = sorted(_cache_dir().glob("*.flac"), key=lambda p: p.stat().st_mtime)
+    copies = sorted(
+        (p for p in _cache_dir().iterdir() if p.suffix in _COPY_SUFFIXES),
+        key=lambda p: p.stat().st_mtime,
+    )
     for old in copies[: max(0, len(copies) - _CACHE_KEEP)]:
         try:
             old.unlink()
@@ -80,40 +117,111 @@ def _trim_cache() -> None:
             logger.debug("[playback] could not remove %s", old)
 
 
-async def playable_file_async(path: str | Path) -> tuple[Path, str]:
-    """(file to stream, "original" | "flac-copy") for `path`."""
-    src = Path(path)
-    if not await asyncio.to_thread(src.is_file):
-        raise MornyeError(ErrorKind.FILE_IO, f"File not found: {src}")
-    if not await asyncio.to_thread(needs_lossless_copy, src):
-        return src, "original"
-
-    dest = await asyncio.to_thread(_copy_path, src)
-    if await asyncio.to_thread(lambda: dest.is_file() and dest.stat().st_size > 0):
-        dest.touch()
-        return dest, "flac-copy"
-
-    await asyncio.to_thread(ensure_ffmpeg_available, "flac")
-    bit_depth, _lossless = await asyncio.to_thread(_probe_source, src)
-    sample_rate = await asyncio.to_thread(_probe_sample_rate, src)
-    tmp = dest.with_name(f".{dest.stem}.part.flac")
+def _flac_copy_command(
+    src: Path, dest: Path, bit_depth: int, lossless: bool, sample_rate: int
+) -> list[str]:
     # The same encoder settings as a lossless FLAC conversion (rate and depth
     # carried over untouched), with the cheapest compression: this copy is for
     # listening, so decode speed matters and size does not.
     cmd = _encode_command(
-        format_spec("flac"), src, tmp, "", bit_depth, sample_rate=sample_rate
+        format_spec("flac"), src, dest, "", bit_depth, sample_rate=sample_rate
     )
     cmd[cmd.index("-compression_level") + 1] = "1"
-    rc, stderr = await _run_ffmpeg(*cmd)
+    extra = ["-frame_size", _FLAC_FRAME_SIZE]
+    if not lossless and "-sample_fmt" not in cmd:
+        # A lossy decoder hands out float samples, which FLAC would store
+        # as 32-bit integers: 16 bits hold everything the codec kept.
+        extra += ["-sample_fmt", "s16"]
+    at = cmd.index("-f")
+    return cmd[:at] + extra + cmd[at:]
+
+
+def _m4a_copy_command(src: Path, dest: Path) -> list[str]:
+    return [
+        "-y", "-hide_banner", "-loglevel", "error",
+        "-i", str(src),
+        "-map", "0:a:0", "-vn",
+        "-map_metadata", "0",
+        "-c:a", "copy",
+        "-f", "mp4", str(dest),
+    ]  # fmt: skip
+
+
+async def playable_file_async(
+    path: str | Path, *, dolby: bool = False
+) -> tuple[Path, str]:
+    """(file to stream, "original" | "flac-copy" | "m4a-copy") for `path`.
+
+    `dolby`: the engine decodes Dolby itself (see :func:`needs_lossless_copy`).
+    """
+    src = Path(path)
+    if not await asyncio.to_thread(src.is_file):
+        raise MornyeError(ErrorKind.FILE_IO, f"File not found: {src}")
+    if not await asyncio.to_thread(needs_lossless_copy, src, dolby=dolby):
+        return src, "original"
+
+    kind = _copy_kind(src, dolby)
+    if kind == "m4a":
+        copy = await _cached_copy(src, "m4a", lambda tmp: _m4a_copy_command(src, tmp))
+        if copy is not None:
+            return copy, "m4a-copy"
+        logger.info("[playback] %s could not be re-wrapped; decoding it", src.name)
+
+    await asyncio.to_thread(ensure_ffmpeg_available, "flac")
+    bit_depth, lossless = await asyncio.to_thread(_probe_source, src)
+    sample_rate = await asyncio.to_thread(_probe_sample_rate, src)
+    copy = await _cached_copy(
+        src,
+        "flac",
+        lambda tmp: _flac_copy_command(src, tmp, bit_depth, lossless, sample_rate),
+        raise_on_error=True,
+    )
+    assert copy is not None
+    return copy, "flac-copy"
+
+
+async def _cached_copy(
+    src: Path, kind: str, command: Any, *, raise_on_error: bool = False
+) -> Path | None:
+    """The cached `kind` copy of `src`, made with `command(tmp)` when missing."""
+    dest = await asyncio.to_thread(_copy_path, src, kind)
+    if await asyncio.to_thread(lambda: dest.is_file() and dest.stat().st_size > 0):
+        dest.touch()
+        return dest
+    tmp = dest.with_name(f".{dest.stem}.part.{kind}")
+    rc, stderr = await _run_ffmpeg(*command(tmp))
     if rc != 0 or not tmp.is_file() or tmp.stat().st_size == 0:
         tmp.unlink(missing_ok=True)
-        raise MornyeError(
-            ErrorKind.FILE_IO,
-            f"ffmpeg could not decode {src.name} for playback: {stderr}",
-        )
+        if raise_on_error:
+            raise MornyeError(
+                ErrorKind.FILE_IO,
+                f"ffmpeg could not decode {src.name} for playback: {stderr}",
+            )
+        return None
     tmp.replace(dest)
     await asyncio.to_thread(_trim_cache)
-    return dest, "flac-copy"
+    return dest
+
+
+def plays_on_system_engine(path: str | Path, options: Any) -> bool:
+    """Whether a Dolby Atmos song should leave libmpv for the window's engine.
+
+    libmpv decodes E-AC-3 and AC-4 to plain channels and drops the Atmos
+    objects (and has no AC-4 decoder at all); WKWebView hands them to
+    AVFoundation, which keeps them. Only with the engine on "auto" and
+    libmpv doing nothing the window cannot: no chosen device, no exclusive
+    mode, no E-AC-3 bitstream to a receiver.
+    """
+    if not system_engine_has_dolby() or getattr(options, "engine", "") != "auto":
+        return False
+    if getattr(options, "exclusive", False):
+        return False
+    if (getattr(options, "audio_device", "auto") or "auto") != "auto":
+        return False
+    codec = dolby_codec(path)
+    if codec not in ATMOS_CODECS:
+        return False
+    return not (codec == EAC3 and EAC3 in (getattr(options, "spdif", None) or []))
 
 
 _LOSSLESS_SUFFIXES = {"flac", "wav", "aif", "aiff", "ape", "wv", "tak", "alac"}

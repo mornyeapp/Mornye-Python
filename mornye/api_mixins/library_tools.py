@@ -419,7 +419,11 @@ class LibraryToolsMixin:
         return self._is_approved_path(str(candidate))
 
     def prepare_playback(
-        self, path: str, local_url: bool = True, native: bool = False
+        self,
+        path: str,
+        local_url: bool = True,
+        native: bool = False,
+        system_dolby: bool = False,
     ) -> dict:
         """Gets `path` ready to play without lowering its quality.
 
@@ -432,10 +436,22 @@ class LibraryToolsMixin:
         `native`: the desktop's native engine (libmpv) plays the file, which
         decodes everything ffmpeg does, so no copy is made and no URL is
         needed; only the label and the Now Playing data are prepared.
+
+        `system_dolby`: with `native`, a Dolby Atmos song (E-AC-3, AC-4) may
+        play on the window's engine instead, which keeps the Atmos (see
+        core/playback.plays_on_system_engine); ``engine`` in the answer then
+        says ``"browser"`` and a URL is prepared as for that engine.
         """
         from ..core.audio_analysis import probe_audio
         from ..core.media_server import get_media_server
-        from ..core.playback import playable_file_async, quality_label, quality_tier
+        from ..core.native_player import load_options
+        from ..core.playback import (
+            playable_file_async,
+            plays_on_system_engine,
+            quality_label,
+            quality_tier,
+            system_engine_has_dolby,
+        )
 
         if not self._is_approved_path(path):
             return {"status": "error", "error": "Path is outside approved directories"}
@@ -444,11 +460,20 @@ class LibraryToolsMixin:
         path, copy_error = self._local_copy(path)
         if copy_error:
             return {"status": "error", "error": copy_error}
+        engine = "native" if native else "browser"
         try:
+            if native and system_dolby and local_url:
+                if plays_on_system_engine(path, load_options()):
+                    native, engine = False, "browser"
             if native:
                 served, mode = Path(path), "original"
             else:
-                served, mode = run_sync(playable_file_async(path), timeout=900)
+                # Only the desktop window's engine is known; a listener's
+                # browser in --web gets the copy every engine plays.
+                dolby = local_url and system_engine_has_dolby()
+                served, mode = run_sync(
+                    playable_file_async(path, dolby=dolby), timeout=900
+                )
             info = probe_audio(path)
             label = quality_label(info, mode, Path(path).suffix)
         except Exception as e:
@@ -470,6 +495,7 @@ class LibraryToolsMixin:
             "path": str(served),
             "url": url,
             "mode": mode,
+            "engine": engine,
             "quality": label,
             "tier": quality_tier(info, Path(path).suffix),
             "motion_path": str(motion) if motion else "",
