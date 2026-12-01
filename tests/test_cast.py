@@ -285,7 +285,22 @@ def test_renderers_get_head_ranges_and_dlna_headers(served):
     assert headers["Content-Range"] == "bytes 10-19/1024"
     assert headers["transferMode.dlna.org"] == "Interactive"
     assert _request(url, headers={"TimeSeekRange.dlna.org": "npt=10-"})[0] == 406
+    code, _, body = _request(url, headers={"TimeSeekRange.dlna.org": "npt=0.000-"})
+    assert code == 200 and len(body) == 1024
     assert _request(url, "OPTIONS")[0] == 204
+    assert headers["Content-Type"] == "audio/flac"
+    server.sink = "http-get:*:audio/x-flac:*"
+    assert _request(url, "HEAD")[1]["Content-Type"] == "audio/x-flac"
+
+
+def test_only_a_time_range_from_the_start_is_taken():
+    assert media_server.time_range_from_start("npt=0-")
+    assert media_server.time_range_from_start(" NPT=0.000- ")
+    assert media_server.time_range_from_start("npt=00:00:00.000-")
+    assert not media_server.time_range_from_start("npt=10.0-")
+    assert not media_server.time_range_from_start("npt=0-30")
+    assert not media_server.time_range_from_start("npt=-")
+    assert not media_server.time_range_from_start("bytes=0-")
 
 
 def test_the_local_server_stays_loopback_without_dlna_headers(tmp_path):
