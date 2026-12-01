@@ -960,3 +960,130 @@ def test_search_falls_back_to_custom_search_and_keeps_the_extensions_links() -> 
     assert found["albums"][0]["external_url"] == (
         "https://music.amazon.com/albums/B09FDD5QBC"
     )
+
+
+# ---------------------------------------------------------------------------
+# Qobuz search (#307)
+# ---------------------------------------------------------------------------
+
+QOBUZ = next(s for s in SITES if s.key == "qobuz")
+
+
+def _qobuz_web(filters=("track", "album", "artist")):
+    ext = _ext("qobuz-web", ["play.qobuz.com", "open.qobuz.com"], display="Qobuz")
+    ext.manifest["searchBehavior"] = {
+        "enabled": True,
+        "filters": [{"id": f, "label": f} for f in filters],
+    }
+    return ext
+
+
+def test_a_qobuz_track_links_its_album_by_the_bare_id() -> None:
+    track = to_track(
+        {
+            "id": "qobuz:123456",
+            "name": "Song",
+            "artists": "Artist",
+            "album_id": "qobuz:fg34wxbgi8fx0",
+            "album_name": "Record",
+        },
+        QOBUZ,
+    )
+    assert track.album_id == "fg34wxbgi8fx0"
+    assert track.album_url == "https://play.qobuz.com/album/fg34wxbgi8fx0"
+    link = parse_catalogue_url(track.album_url)
+    assert (link.kind, link.item_id) == ("album", "fg34wxbgi8fx0")
+
+
+def test_qobuz_album_links_with_letters_in_the_id_parse() -> None:
+    link = parse_catalogue_url(
+        "https://www.qobuz.com/it-it/album/the-record-artist/fg34wxbgi8fx0"
+    )
+    assert (link.kind, link.item_id) == ("album", "fg34wxbgi8fx0")
+    assert (
+        parse_catalogue_url("https://play.qobuz.com/album/qobuz:fg34wxbgi8fx0") is None
+    )
+
+
+def _qobuz_client(responses: dict, ext=None):
+    calls = []
+
+    class _Provider:
+        def _call(self, method, *args):
+            calls.append((method, args))
+            answer = responses[method]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+    client = ExtensionMetadataClient.for_source(
+        "qobuz-web", _Manager(ext or _qobuz_web())
+    )
+    client._provider_factory = lambda name: _Provider()
+    client.match_isrcs = False
+    return client, calls
+
+
+_QOBUZ_TRACK = {
+    "id": "qobuz:123456",
+    "name": "Song",
+    "artists": "Artist",
+    "album_id": "qobuz:fromtrack1",
+    "album_name": "From Track",
+}
+
+
+def test_qobuz_search_asks_the_extension_for_albums() -> None:
+    client, calls = _qobuz_client(
+        {
+            "searchTracks": [_QOBUZ_TRACK],
+            "customSearch": [
+                {
+                    "id": "qobuz:fg34wxbgi8fx0",
+                    "name": "Record",
+                    "artists": "Artist",
+                    "cover_url": "https://static.qobuz.com/cover.jpg",
+                    "item_type": "album",
+                },
+                {"id": "qobuz:99", "name": "Someone", "item_type": "artist"},
+            ],
+        }
+    )
+    found = asyncio.run(client.search_async("record", limit=5))
+
+    assert ("customSearch", ("record", {"filter": "album", "limit": 5})) in calls
+    assert found["albums"] == [
+        {
+            "id": "fg34wxbgi8fx0",
+            "name": "Record",
+            "artists": "Artist",
+            "cover_url": "https://static.qobuz.com/cover.jpg",
+            "external_url": "https://play.qobuz.com/album/fg34wxbgi8fx0",
+        }
+    ]
+    link = parse_catalogue_url(found["albums"][0]["external_url"])
+    assert link.item_id == "fg34wxbgi8fx0"
+
+
+def test_qobuz_search_falls_back_to_the_tracks_albums() -> None:
+    from mornye.core.errors import ErrorKind
+
+    client, _calls = _qobuz_client(
+        {
+            "searchTracks": [_QOBUZ_TRACK],
+            "customSearch": MornyeError(ErrorKind.UNAVAILABLE, "search failed"),
+        }
+    )
+    found = asyncio.run(client.search_async("record"))
+    assert [(a["id"], a["external_url"]) for a in found["albums"]] == [
+        ("fromtrack1", "https://play.qobuz.com/album/fromtrack1")
+    ]
+
+
+def test_without_an_album_filter_no_album_search_is_made() -> None:
+    client, calls = _qobuz_client(
+        {"searchTracks": [_QOBUZ_TRACK]}, ext=_qobuz_web(filters=("track",))
+    )
+    found = asyncio.run(client.search_async("record"))
+    assert [c[0] for c in calls] == ["searchTracks"]
+    assert found["albums"][0]["id"] == "fromtrack1"
