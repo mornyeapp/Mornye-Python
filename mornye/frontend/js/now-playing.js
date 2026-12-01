@@ -2031,7 +2031,23 @@ function npArtistLinks(names, fallback) {
     data-onclick="event.stopPropagation(); npGoArtist(this.dataset.artistName)">${escHtml(name)}</button>`).join(', ');
 }
 
+// The line under a station, an episode or a book (country and genres, the
+// show, the author) as plain text: none of it is an artist or an album of
+// the Library, and a comma in it is not a list of names.
+function npSpokenCredits(item, res) {
+  const text = [res.artist || item.artist, res.album || item.album]
+    .map(s => String(s || '').trim()).filter(Boolean)
+    .filter((s, i, all) => all.indexOf(s) === i);
+  return text.map(s => `<span class="np-plain">${escHtml(s)}</span>`).join('<span class="np-sep" aria-hidden="true"></span>');
+}
+
 function npFillCredits(item, res) {
+  if (npSpokenMode(item)) {
+    NP.albumKey = ''; NP.albumName = '';
+    $('np-artist').innerHTML = npSpokenCredits(item, res);
+    marqueeFit($('np-artist'));
+    return;
+  }
   const libItem = lib.items.find(t => t.path === item.path);
   const names = artistNames(res.artist).length ? artistNames(res.artist) : (libItem?.artist_names || []);
   const album = (res.album || item.album || '').trim();
@@ -2549,7 +2565,7 @@ function npRenderQueue() {
     const i = playerOrder[n], q = playerQueue[i];
     if (!q) continue;
     rows.push(`<div class="np-queue-row${n === playerPos ? ' active' : ''}" role="button" tabindex="0" data-activate data-onclick="loadPlayerTrack(${i})">
-       <span class="t">${escHtml(q.title)}</span><span class="a">${npArtistLinks(lib.items.find(t => t.path === q.path)?.artist_names, q.artist)}</span></div>`);
+       <span class="t">${escHtml(q.title)}</span><span class="a">${npSpokenMode(q) ? escHtml(q.artist || '') : npArtistLinks(lib.items.find(t => t.path === q.path)?.artist_names, q.artist)}</span></div>`);
   }
   $('np-queue').innerHTML = rows.join('');
 }
