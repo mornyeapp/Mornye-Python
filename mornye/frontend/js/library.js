@@ -1438,7 +1438,8 @@ function filterPlayerLibrary(keepScroll) {
   // New playlist / Import belong to the list of playlists, not every page.
   $('player-playlist-tools')?.classList.toggle('hidden', !(tab === 'playlists' && !lib.playlist));
 
-  const list = $('player-list'), grid = $('player-grid'), detail = $('player-detail');
+  const list = $('player-list'), grid = $('player-grid'), detail = $('player-detail'), after = $('player-after');
+  let footer = '';
   let rows = null, cards = null, header = '', count = '', recent = null, shownAlbums = null, shownArtists = null;
 
   if (tab === 'playlists' && lib.playlist) {
@@ -1469,6 +1470,7 @@ function filterPlayerLibrary(keepScroll) {
     if (!album) { lib.album = null; return filterPlayerLibrary(keepScroll); }
     rows = album.tracks;
     header = libAlbumHeaderHtml(album);
+    footer = libAlbumShelvesHtml(album, allAlbums);
     count = '';
   } else if (tab === 'artists' && lib.artist) {
     const artist = allArtists.find(a => a.key === lib.artist);
@@ -1530,6 +1532,11 @@ function filterPlayerLibrary(keepScroll) {
   // The music look lets an artist's photo run to the top of the page.
   $('view-player').classList.toggle('is-artist-page', tab === 'artists' && !!lib.artist);
   if (header) libObserve(detail);
+  if (after) {
+    after.innerHTML = footer;
+    after.classList.toggle('hidden', !footer);
+    if (footer) libObserve(after);
+  }
 
   if (cards) {
     lib.view = [];
@@ -1758,6 +1765,44 @@ function libSimilarArtists(key, allArtists) {
     }
   }
   return allArtists.filter(a => score.has(a.key)).sort((x, y) => score.get(y.key) - score.get(x.key)).slice(0, 12);
+}
+
+// The most common genre of an album's songs ('' when none is tagged).
+function libAlbumGenre(album) {
+  const count = new Map();
+  for (const t of album.tracks) {
+    for (const g of String(t.genre || '').split(/[;,/]/)) {
+      const k = g.trim().toLowerCase();
+      if (k) count.set(k, (count.get(k) || 0) + 1);
+    }
+  }
+  let best = '', n = 0;
+  for (const [k, c] of count) if (c > n) { best = k; n = c; }
+  return best;
+}
+
+// What shows under an album's songs, all from the Library: the artist's
+// other albums (newest first), the playlists holding any of its songs, and
+// other artists' albums in its genre.
+function libAlbumRelated(album, allAlbums, playlists, max = 12) {
+  const owners = libAlbumOwners(album);
+  const newest = list => list.slice().sort((x, y) => String(y.year || '').localeCompare(String(x.year || '')));
+  const moreBy = newest(allAlbums.filter(a => a.key !== album.key && owners.some(k => libAlbumIsBy(a, k)))).slice(0, max);
+  const paths = new Set(album.tracks.map(t => t.path).filter(Boolean));
+  const featured = (playlists || []).filter(p => (p.tracks || []).some(t => paths.has(t.path))).slice(0, max);
+  const genre = libAlbumGenre(album);
+  const similar = !genre ? [] : allAlbums.filter(a => a.key !== album.key
+    && !libAlbumOwners(a).some(k => owners.includes(k))
+    && libAlbumGenre(a) === genre).slice(0, max);
+  return { moreBy, featured, similar };
+}
+
+function libAlbumShelvesHtml(album, allAlbums) {
+  const { moreBy, featured, similar } = libAlbumRelated(album, allAlbums, lib.playlists);
+  const artist = libAlbumArtistNames(album)[0] || album.artist || '';
+  return libShelfHtml(`More by ${artist}`, moreBy.map(libAlbumCardHtml))
+    + libShelfHtml('Featured on your playlists', featured.map(libPlaylistCardHtml))
+    + libShelfHtml('You might also like', similar.map(libAlbumCardHtml));
 }
 
 // A titled row of cards that scrolls sideways.

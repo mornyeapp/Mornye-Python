@@ -590,6 +590,7 @@ function markPlayingRow() {
   };
   $('player-grid')?.addEventListener('click', onGroupClick);
   $('player-detail')?.addEventListener('click', onGroupClick);
+  $('player-after')?.addEventListener('click', onGroupClick);
   // Scrolling the music folds the page title's subtitle and the library bar
   // away, so the list gets their room; back at the top they return. Only
   // when there is enough to scroll: a list that barely overflows would

@@ -1035,6 +1035,11 @@
 .pl-sec-link:hover { color: var(--signal-text); }
 
 /* An artist's shelves: one row of cards each, scrolling sideways. */
+.player-after.hidden { display: none; }
+.player-after { flex: none; padding-bottom: var(--space-5); }
+/* With shelves under the songs the page scrolls as a whole: the song list
+   keeps its full height instead of shrinking under them. */
+.player-scroll:has(> .player-after:not(.hidden)) > .player-list { flex-shrink: 0; }
 .pl-shelf { display: grid; gap: var(--space-3); min-width: 0; padding-top: var(--space-5); }
 .pl-shelf-row {
   display: grid; grid-auto-flow: column; grid-auto-columns: minmax(150px, 180px); gap: var(--space-4);
