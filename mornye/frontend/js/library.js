@@ -218,6 +218,13 @@ async function scanPlayerLibrary() {
   }
   lib.lastScan = Math.max(lib.lastScan, res.scan);
   if (lib.scan === null) lib.scan = res.scan;
+  // Folders that could not be read were skipped; the rest is scanning.
+  lib.skippedFolders = (res.skipped || []).map(s => s.folder);
+  if (res.skipped?.length) {
+    toastMgr.warning(res.skipped.map(s => s.error).join('\n'), {
+      title: res.skipped.length === 1 ? 'Skipped a music folder' : `Skipped ${res.skipped.length} music folders`,
+    });
+  }
 }
 
 function setPlayerScanBusy(busy) {
@@ -1434,6 +1441,8 @@ function libTrackMissing(t) {
   if (lib.scanning || lib.loading || lib.partial || !lib.items.length) return false;
   const path = String(t.path || '');
   if (!libFolders().some(f => libPathUnder(path, f))) return false;
+  // A folder the scan skipped (unplugged, offline) did not lose its songs.
+  if ((lib.skippedFolders || []).some(f => libPathUnder(path, f))) return false;
   return !libPathSet().has(path);
 }
 

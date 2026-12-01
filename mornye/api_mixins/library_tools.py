@@ -769,25 +769,27 @@ class LibraryToolsMixin:
         (core/network_library.py)."""
         raw = [path] if isinstance(path, str) else list(path or [])
         roots: list[str] = []
+        # A folder that cannot be read (a drive not plugged in, a share
+        # offline, a path that is gone) is skipped with a warning rather
+        # than stopping the whole scan. Its stored rows stay: the scan only
+        # reads and forgets rows under the folders it does walk.
+        skipped: list[dict[str, str]] = []
         for item in raw:
             local, error = self._library_root(str(item))
+            if not error and not _is_direct(local):
+                if not self._is_approved_path(local):
+                    error = f"{item} is outside approved directories"
+                elif not Path(local).is_dir():
+                    error = f"{item} is not a folder"
             if error:
-                return {"status": "error", "error": error}
-            if _is_direct(local):
-                if local not in roots:
-                    roots.append(local)
+                skipped.append({"folder": str(item), "error": error})
+                self.log(f"[player] skipping {item}: {error}", "debug")
                 continue
-            if not self._is_approved_path(local):
-                return {
-                    "status": "error",
-                    "error": f"{item} is outside approved directories",
-                }
-            if not Path(local).is_dir():
-                return {"status": "error", "error": f"{item} is not a folder"}
             if local not in roots:
                 roots.append(local)
         if not roots:
-            return {"status": "error", "error": "Add a music folder first"}
+            error = skipped[0]["error"] if skipped else "Add a music folder first"
+            return {"status": "error", "error": error, "skipped": skipped}
         self._library_scan_id += 1
         scan_id = self._library_scan_id
         threading.Thread(
@@ -795,7 +797,12 @@ class LibraryToolsMixin:
             args=(scan_id, roots),
             daemon=True,
         ).start()
-        return {"status": "started", "scan": scan_id, "folders": roots}
+        return {
+            "status": "started",
+            "scan": scan_id,
+            "folders": roots,
+            "skipped": skipped,
+        }
 
     def _library_root(self, item: str) -> tuple[str, str]:
         """(folder to scan, error) for one library folder as typed.
