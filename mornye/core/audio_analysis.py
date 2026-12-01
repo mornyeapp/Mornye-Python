@@ -46,7 +46,37 @@ def probe_audio(path: str | Path) -> dict[str, object]:
         not info.get("bitrate") and not info.get("bit_depth")
     ):
         _fill_from_ffprobe(p, info)
+    if is_lossy(info):
+        # mutagen gives an AAC stream the 16 bits it decodes to; a lossy
+        # file has a bitrate, not a bit depth, and "16-bit / 44.1 kHz" read
+        # as CD quality in Now Playing.
+        info["bit_depth"] = 0
     return info
+
+
+#: Compressed codecs, by mutagen's or ffprobe's name: no bit depth to speak
+#: of. "mp4a" is AAC in an M4A (mp4a.40.2), not ALAC.
+_LOSSY_CODECS = ("mp4a", "aac", "mp3", "opus", "vorbis", "ac3", "eac3", "ec-3", "ac4")
+_LOSSY_FORMATS = {"MP3", "OPUS", "OGG", "AAC", "WEBM"}
+
+
+def is_lossy(info: dict[str, object]) -> bool:
+    codec = str(info.get("codec_name") or "").lower()
+    if codec:
+        return codec.startswith(_LOSSY_CODECS)
+    return str(info.get("format") or "").upper() in _LOSSY_FORMATS
+
+
+def lossy_codec_label(info: dict[str, object]) -> str:
+    """The name a listener knows a lossy stream by: AAC, not M4A."""
+    codec = str(info.get("codec_name") or "").lower()
+    if codec.startswith(("mp4a", "aac")):
+        return "AAC"
+    if codec.startswith(("eac3", "ec-3")):
+        return "E-AC-3"
+    if codec:
+        return codec.upper()
+    return str(info.get("format") or "")
 
 
 def _fill_from_ffprobe(path: Path, info: dict[str, object]) -> None:

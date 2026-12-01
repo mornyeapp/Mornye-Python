@@ -157,6 +157,13 @@ def quality_label(info: dict[str, Any], mode: str, suffix: str) -> str:
     depth = int(info.get("bit_depth") or 0)
     bitrate = int(info.get("bitrate") or 0)
     fmt = suffix.lstrip(".").upper()
+    from .audio_analysis import is_lossy, lossy_codec_label
+
+    if is_lossy({"format": fmt, **info}):
+        # "AAC 128 kbps": a lossy stream is told by its bitrate. Its sample
+        # rate beside a format name read as a CD-quality spec.
+        name = lossy_codec_label({"format": fmt, **info}) or fmt
+        return f"{name} {round(bitrate / 1000)} kbps" if bitrate else name
     parts = [fmt]
     if depth and rate:
         khz = rate / 1000

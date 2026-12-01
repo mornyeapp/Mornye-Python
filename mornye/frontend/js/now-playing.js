@@ -1685,6 +1685,13 @@ function npSplitTimedPhrases(words) {
 
 function npTechLabel(res) {
   const i = res.info || {};
+  // Lossy (no badge tier, no bit depth: core/audio_analysis.is_lossy): its
+  // codec and bitrate, "AAC · 128 kbps". Its 44.1 kHz read as CD quality.
+  if (!res.tier && !i.bit_depth) {
+    const codec = String(i.codec_name || '').toLowerCase();
+    const name = /^(mp4a|aac)/.test(codec) ? 'AAC' : (i.format || codec).toUpperCase();
+    return [name, i.bitrate ? `${Math.round(i.bitrate / 1000)} kbps` : ''].filter(Boolean).join(' · ');
+  }
   const parts = [(i.format || '').toUpperCase()];
   if (i.bit_depth) parts.push(`${i.bit_depth}-bit`);
   if (i.sample_rate) parts.push(`${i.sample_rate / 1000} kHz`);
