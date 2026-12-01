@@ -8,9 +8,12 @@ ID, then ``SET_ACTIVITY`` commands, each framed as a little-endian opcode and
 length in front of a JSON body. No Discord SDK and no network: when Discord
 is not running there is nobody on the other end, and this tries again later.
 
-The application ID is what Discord shows as the name: one made at
-discord.com/developers and called "Mornye" reads "Listening to Mornye". It
-is pasted in Settings › Player rather than built in.
+The application ID is what Discord shows as the name. Mornye uses the Mornye
+app's own (MORNYE_APPLICATION_ID, the one its desktop builds hand to the same
+IPC channel), so "Listening to Mornye" needs nothing pasted: on a computer,
+as in the app, there is no account to link — that OAuth screen is the
+phone's, where no Discord client listens locally. An ID pasted in Settings ›
+Player (an application of one's own) still wins.
 
 The page tells this what plays (`now_playing`); a single worker thread owns
 the connection, so a command and its reply are never interleaved with
@@ -62,15 +65,27 @@ OP_HANDSHAKE, OP_FRAME, OP_CLOSE, OP_PING, OP_PONG = 0, 1, 2, 3, 4
 # ── Settings ────────────────────────────────────────────────────────────────
 
 
+#: The Mornye app's Discord application (mornyeapp/Mornye,
+#: rust_backend/crates/desktop/src/discord.rs). Public: it only names the
+#: activity, and grants nothing.
+MORNYE_APPLICATION_ID = "1549854098801692862"
+
+
 @dataclass
 class DiscordConfig:
     enabled: bool = False
+    #: The user's own application, "" for Mornye's.
     application_id: str = ""
     show_artwork: bool = True
 
     @property
+    def client_id(self) -> str:
+        """The application the handshake names: the user's, else Mornye's."""
+        return self.application_id or MORNYE_APPLICATION_ID
+
+    @property
     def valid_id(self) -> bool:
-        return bool(self.application_id) and self.application_id.isdigit()
+        return self.client_id.isdigit()
 
 
 def _config_file():
@@ -659,7 +674,7 @@ class DiscordPresence:
                     continue
                 candidate = self._ipc_factory()
                 try:
-                    user = candidate.open(cfg.application_id)
+                    user = candidate.open(cfg.client_id)
                 except DiscordClosed as e:
                     message = e.message or "Discord refused the connection"
                     self._set_status("failed", error=message)
