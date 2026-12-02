@@ -225,6 +225,25 @@ To build from source instead:
 docker build -t mornye .
 ```
 
+### Updating
+
+Inside a container Mornye cannot update itself: the image is the program, and anything changed inside the container is lost the next time it is recreated. From the host, in the folder of your `docker-compose.yml`:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+(with `build: .` instead of `image:`, `git pull && docker compose up -d --build`).
+
+**"Update now" from Mornye.** With the `watchtower` service of [`docker-compose.portainer.yml`](../../docker-compose.portainer.yml), set in the stack's `.env`:
+
+```bash
+WATCHTOWER_HTTP_API_UPDATE=true
+WATCHTOWER_TOKEN=<a long random string>   # e.g. openssl rand -hex 32
+```
+
+Mornye's update badge (or **Check for updates** on the version number) then asks Watchtower, through its HTTP API inside the compose network, to pull the new image and recreate the Mornye container; the page reloads by itself when Mornye is back. Mornye never gets the Docker socket: only Watchtower has it, and the request can only update Mornye's own image. Watchtower keeps its hourly checks too. `MORNYE_WATCHTOWER_URL` overrides the address (default `http://watchtower:8080`).
+
 ### Using `docker run`
 
 Everything above applies unchanged — `--user` for `user:`, `-e` for `environment:`, `-v` for `volumes:`.
