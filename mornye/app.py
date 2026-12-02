@@ -22,6 +22,7 @@ from typing import Any, cast
 
 import webview
 
+from .api_mixins.backup import BackupMixin
 from .api_mixins.covers_lyrics import CoversLyricsMixin
 from .api_mixins.csv_import import CsvImportMixin
 from .api_mixins.dedup import DedupMixin
@@ -289,6 +290,7 @@ class MornyeAPI(
     StorageMixin,
     IntegrationsMixin,
     SpokenMixin,
+    BackupMixin,
 ):
     """pywebview/`--web` bridge — every method here (plus the two mixins
     above) becomes a callable the frontend invokes as `pywebview.api.<name>`

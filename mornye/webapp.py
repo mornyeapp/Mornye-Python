@@ -220,6 +220,9 @@ ALLOWED_METHODS: set[str] = {
     "preview_smart_playlist",
     "set_player_playlist_smart",
     "refresh_smart_playlist",
+    "export_backup",
+    "preview_backup",
+    "restore_backup",
     "fetch_player_playlist_import",
     "fetch_player_playlist_search_import",
     "preview_player_playlist_import",
@@ -416,6 +419,14 @@ LINK_ADMIN_METHODS = {
 #: it can read (core/connect/speaker.py): turning it on is the admin's call.
 CONNECT_ADMIN_METHODS = {
     "connect_speaker_set",
+}
+
+#: A backup carries Settings, which every account shares, and restoring one
+#: rewrites them: the admin's call in multi-user mode.
+BACKUP_ADMIN_METHODS = {
+    "export_backup",
+    "preview_backup",
+    "restore_backup",
 }
 
 STORAGE_ADMIN_METHODS = {
@@ -1099,6 +1110,7 @@ def _register_method_dispatch(
             | LINK_ADMIN_METHODS
             | STORAGE_ADMIN_METHODS
             | CONNECT_ADMIN_METHODS
+            | BACKUP_ADMIN_METHODS
         ):
             from .core.web_users import is_admin
 

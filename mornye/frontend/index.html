@@ -1174,6 +1174,20 @@
               </div>
             </div>
           </div>
+          <!-- Backup (api_mixins/backup.py): everything that makes Mornye
+               yours in one file, restored after a preview. -->
+          <div class="s-section" id="backup-section">
+            <div class="s-title">Backup &amp; Restore</div>
+            <div class="s-row">
+              <span class="s-label">Back up<small>Saves your settings, download profiles, playlists, favorite songs, podcasts and radio stations, audio options and this window&rsquo;s preferences to one file. API keys and passwords are left out.</small></span>
+              <button type="button" class="act-btn secondary" id="backup-export-btn" data-onclick="exportBackup()">Back Up&hellip;</button>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Restore<small>Shows what a backup holds and what it would change before anything is restored.</small></span>
+              <button type="button" class="act-btn secondary" data-onclick="pickBackupFile()">Restore&hellip;</button>
+              <input type="file" id="backup-file" accept=".json,application/json" class="hidden" data-onchange="previewBackupFile(this)">
+            </div>
+          </div>
         </div>
 
         <div class="tc" id="tc-sources" data-title="Sources">
@@ -2505,6 +2519,28 @@
         <div class="u-gap-10 u-wrap-wrap" style="display:flex;">
           <button class="act-btn secondary" type="button" data-onclick="closeReorganize()">Close</button>
           <button class="act-btn primary" type="button" data-onclick="applyReorganize()" id="reorg-apply-btn" disabled>Move files</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="backup-modal" class="api-modal hidden" role="dialog" aria-modal="true" aria-labelledby="backup-title">
+    <div class="api-modal-backdrop" data-onclick="closeBackupRestore()"></div>
+    <div class="api-modal-card u-maxw-700">
+      <div class="api-modal-header">
+        <div id="backup-title" class="s-title">Restore a backup</div>
+        <button class="close-btn" type="button" data-onclick="closeBackupRestore()" aria-label="Close">✕</button>
+      </div>
+      <div class="api-modal-body">
+        <div class="u-fs-12 u-c-muted u-mb-10 u-wb-break-all" id="backup-meta"></div>
+        <div class="u-fs-12_5 u-c-muted u-mb-10">Choose what to restore. Anything you have that the backup does not hold stays as it is.</div>
+        <div id="backup-sections" class="backup-sections"></div>
+      </div>
+      <div class="api-modal-actions">
+        <span class="u-fs-11_5 u-c-muted">Mornye reloads once the restore is done.</span>
+        <div class="backup-buttons">
+          <button class="act-btn secondary" type="button" data-onclick="closeBackupRestore()">Cancel</button>
+          <button class="act-btn primary" type="button" data-onclick="applyBackupRestore()" id="backup-restore-btn" disabled>Restore</button>
         </div>
       </div>
     </div>

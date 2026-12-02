@@ -987,3 +987,120 @@ function stopCurrentPreview() {
 // ── Pagination state ──────────────────────────────────────────────────────────
 let currentPage = 1;
 const TRACKS_PER_PAGE = 50;
+
+// ── Backup & Restore (api_mixins/backup.py) ─────────────────────────────────
+// A backup is one JSON file. Restoring shows each part of it with what it
+// would change here, and restores only the parts left ticked.
+let backupRestoreText = '';
+
+function backupDeviceSettings() {
+  const out = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key) out[key] = localStorage.getItem(key) ?? '';
+    }
+  } catch {}
+  return out;
+}
+
+async function exportBackup() {
+  const btn = $('backup-export-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await apiSafe(window.pywebview?.api?.export_backup?.(backupDeviceSettings()));
+    if (!res || res.status !== 'ok') {
+      toastMgr.error(res?.error || 'Could not make the backup.');
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([res.text], { type: 'application/json;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = res.name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toastMgr.success('Backup saved.');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function pickBackupFile() {
+  const input = $('backup-file');
+  if (!input) return;
+  input.value = '';
+  input.click();
+}
+
+async function previewBackupFile(input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  let text = '';
+  try {
+    text = await file.text();
+  } catch {
+    toastMgr.error('The file could not be read.');
+    return;
+  }
+  const res = await apiSafe(window.pywebview?.api?.preview_backup?.(text));
+  if (!res || res.status !== 'ok') {
+    toastMgr.error(res?.error || 'This file is not a Mornye backup.');
+    return;
+  }
+  backupRestoreText = text;
+  const made = res.created_ms ? new Date(res.created_ms).toLocaleString() : '';
+  $('backup-meta').textContent = [file.name, made && `made ${made}`,
+    res.app_version && `Mornye ${res.app_version}`].filter(Boolean).join(' · ');
+  $('backup-sections').innerHTML = (res.sections || []).map(part => {
+    const empty = !part.count;
+    const items = (part.items || []).length
+      ? `<span class="backup-part-items">${part.items.map(escHtml).join(', ')}${part.count > part.items.length && part.id !== 'settings' ? '…' : ''}</span>`
+      : '';
+    return `<label class="backup-part${empty ? ' empty' : ''}">
+      <input type="checkbox" data-backup-part="${escHtml(part.id)}" ${empty ? 'disabled' : 'checked'} data-onchange="updateBackupRestoreButton()">
+      <span class="backup-part-name">${escHtml(part.label)}</span>
+      <span class="backup-part-detail">${escHtml(part.summary)} · ${escHtml(part.changes)}</span>
+      ${items}
+    </label>`;
+  }).join('');
+  updateBackupRestoreButton();
+  $('backup-modal').classList.remove('hidden');
+}
+
+function chosenBackupParts() {
+  return [...document.querySelectorAll('#backup-sections [data-backup-part]')]
+    .filter(box => box.checked && !box.disabled)
+    .map(box => box.dataset.backupPart);
+}
+
+function updateBackupRestoreButton() {
+  const btn = $('backup-restore-btn');
+  if (btn) btn.disabled = !chosenBackupParts().length;
+}
+
+function closeBackupRestore() {
+  backupRestoreText = '';
+  $('backup-modal')?.classList.add('hidden');
+}
+
+async function applyBackupRestore() {
+  const parts = chosenBackupParts();
+  if (!parts.length || !backupRestoreText) return;
+  const ok = await askConfirm('The chosen parts of the backup replace what you have now.',
+    { title: 'Restore this backup?', ok: 'Restore', cancel: 'Cancel', danger: true });
+  if (!ok) return;
+  const btn = $('backup-restore-btn');
+  if (btn) btn.disabled = true;
+  const res = await apiSafe(window.pywebview?.api?.restore_backup?.(backupRestoreText, parts));
+  if (!res || res.status !== 'ok') {
+    toastMgr.error(res?.error || 'The backup could not be restored.');
+    updateBackupRestoreButton();
+    return;
+  }
+  try {
+    for (const [key, value] of Object.entries(res.device || {})) localStorage.setItem(key, value);
+  } catch {}
+  closeBackupRestore();
+  toastMgr.success('Backup restored. Reloading…');
+  setTimeout(() => window.location.reload(), 900);
+}
