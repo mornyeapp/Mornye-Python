@@ -30,6 +30,31 @@ test('equivalent artist names share one key', () => {
   assert.equal(libArtistKey('!!!'), '!!!');
 });
 
+test('artist search prefers an exact name over co-credited or similarly named artists', () => {
+  const { libArtistSearch, libArtists } = pick([
+    'libArtistKey', 'libTypoDistance', 'libArtistSearch',
+    'libArtistOf', 'libAlbumKey', 'libCredited', 'libArtists',
+  ]);
+  const artists = libArtists([
+    {
+      title: 'How Much (feat. Usher)',
+      artist: 'Alicia Keys',
+      artist_names: ['Alicia Keys', 'Usher'],
+      album_artist_names: ['Alicia Keys'],
+      album: 'The Diary of Alicia Keys',
+    },
+    { title: 'Queen Latifah', artist: 'Queen Latifah', album: 'Album' },
+    { title: 'Queens of the Stone Age', artist: 'Queens of the Stone Age', album: 'Album' },
+    { title: 'Hey Jude', artist: 'The Beatles', album: 'Album' },
+  ]);
+  const names = results => [...results].map(a => a.name);
+
+  assert.deepEqual(names(libArtistSearch(artists, 'usher')), ['Usher']);
+  assert.deepEqual(names(libArtistSearch(artists, 'queen latifah')), ['Queen Latifah']);
+  assert.deepEqual(names(libArtistSearch(artists, 'que')), ['Queen Latifah', 'Queens of the Stone Age']);
+  assert.deepEqual(names(libArtistSearch(artists, 'beatels')), ['The Beatles']);
+});
+
 test('the Quality cell names the codec and how good the audio is', () => {
   const { libQuality } = pick(['libQuality']);
   const alac = libQuality({ format: 'M4A', codec: 'ALAC', lossless: true, bit_depth: 24, sample_rate: 96000, bitrate: 2900 });
