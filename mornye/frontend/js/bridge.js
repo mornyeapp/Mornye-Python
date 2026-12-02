@@ -260,6 +260,7 @@ window.app_download_finished = (success = true, indices = null) => {
 // would close the wrong rows.
 window.app_background_download_finished = (success = true, count = 0) => {
   loadFailedTracks();
+  restoreDownloadQueue(success);
   logMessage(
     success
       ? `Background download finished (${count} track(s)).`
@@ -270,6 +271,7 @@ window.app_background_download_finished = (success = true, count = 0) => {
 window.loadHistoryAndProfiles = async () => {
   if (!window.pywebview?.api) return;
   loadFailedTracks();
+  restoreDownloadQueue();
   try {
     const hist     = await window.pywebview.api.get_history();
     renderRecent(hist);

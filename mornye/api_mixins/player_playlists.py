@@ -20,6 +20,7 @@ import httpx
 from ..core import player_playlists, smart_playlists
 from ..core.errors import MornyeError
 from ..core.m3u_source import read_m3u_text
+from ..core.playlist_sync import bare_title
 from ..core.tagger import SUPPORTED_SUFFIXES
 
 _MAX_COVER_BYTES = 5_000_000
@@ -221,16 +222,16 @@ def _remote_track(item: dict[str, Any]) -> dict[str, Any] | None:
     return track
 
 
-_FEATURING = re.compile(r"\s*[\(\[](?:feat|ft|with)\.?\s[^\)\]]*[\)\]]", re.IGNORECASE)
 _ARTIST_SPLIT = re.compile(
     r"\s*(?:,|&|;|/|\bfeat\.?|\bft\.?|\bx\b|\band\b)\s*", re.IGNORECASE
 )
 
 
 def _norm_title(text: str) -> str:
-    text = _FEATURING.sub("", text or "")
-    text = re.sub(r"[^\w\s]", " ", text.casefold())
-    return " ".join(text.split())
+    # Accents, a guest credit in or out of brackets and a remaster suffix
+    # all leave the song the same: "Halo - 2011 Remaster" on disk is the
+    # "Halo" a playlist lists (core/playlist_sync.bare_title).
+    return bare_title(text)
 
 
 def _artist_names(text: str) -> set[str]:

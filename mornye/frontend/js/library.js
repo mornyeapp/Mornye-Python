@@ -673,7 +673,25 @@ function libAll() {
 }
 // The albums of `items`: the cached ones for the whole library.
 function libAlbumsFor(items) { return items === lib.items ? libAll().albums : libAlbums(items); }
-function libArtistsFor(items) { return items === lib.items ? libAll().artists : libArtists(items); }
+function libArtistSearch(artists, query) {
+  const key = libArtistKey(query);
+  if (!key) return artists;
+  const exact = artists.filter(a => libArtistKey(a.name) === key);
+  if (exact.length) return exact;
+  const partial = artists.filter(a => libArtistKey(a.name).includes(key));
+  if (partial.length) return partial;
+  const terms = key.split(/\s+/).filter(Boolean);
+  if (!terms.some(term => term.length >= 4)) return [];
+  return artists.filter(a => {
+    const words = libArtistKey(a.name).split(/\s+/);
+    return terms.every(term => {
+      if (words.includes(term)) return true;
+      if (term.length < 4) return false;
+      const max = term.length >= 8 ? 2 : 1;
+      return words.some(word => libTypoDistance(word, term, max) <= max);
+    });
+  });
+}
 // Each artist's first own album, in album order: the cover of their card.
 // One pass, where each card used to search every album.
 function libArtistCover(key) {
@@ -1566,9 +1584,9 @@ function libSearch(items, q) {
 function filterPlayerLibrary(keepScroll) {
   const q = ($('player-search').value || '').trim().toLowerCase();
   $('player-search-clear').classList.toggle('hidden', !q);
-  const matches = q ? libSearch(lib.items, q) : lib.items;
   const { albums: allAlbums, artists: allArtists } = libAll();
   const tab = lib.tab || 'songs';
+  const matches = q && tab !== 'artists' ? libSearch(lib.items, q) : lib.items;
 
   // Library bar and tab counts describe the whole library, not the search.
   const total = lib.items.reduce((s, t) => s + (t.duration_s || 0), 0);
@@ -1590,7 +1608,9 @@ function filterPlayerLibrary(keepScroll) {
   // Inside a playlist the search looks through its songs only.
   const inPlaylistDetail = tab === 'playlists' && !!lib.playlist;
   $('player-search-wrap').classList.toggle('hidden', tab === 'playlists' && !inPlaylistDetail);
-  $('player-search').placeholder = inPlaylistDetail ? 'Search in this playlist' : 'Search title, artist or album';
+  $('player-search').placeholder = tab === 'artists'
+    ? 'Search artists'
+    : inPlaylistDetail ? 'Search in this playlist' : 'Search title, artist or album';
   lib.playlistFiltered = false;
   // New playlist / Import belong to the list of playlists, not every page.
   $('player-playlist-tools')?.classList.toggle('hidden', !(tab === 'playlists' && !lib.playlist));
@@ -1674,7 +1694,7 @@ function filterPlayerLibrary(keepScroll) {
     cards = albums.map(libAlbumCardHtml);
     count = plural(albums.length, 'album');
   } else if (tab === 'artists') {
-    const artists = libArtistsFor(matches);
+    const artists = libArtistSearch(allArtists, q);
     shownArtists = artists;
     cards = artists.map(libArtistCardHtml);
     count = plural(artists.length, 'artist');

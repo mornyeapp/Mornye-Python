@@ -17,11 +17,13 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import unicodedata
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .isrc_utils import normalize_isrc
+from .library_dedup import normalize_artist, normalize_title
 from .models import build_filename
 from .tagger import read_embedded_tags
 from .transcode import extension_for
@@ -53,6 +55,13 @@ M3U_FORMATS: tuple[str, ...] = ("m3u8", "m3u")
 
 _UNSAFE_RE = re.compile(r'[<>:"/\\|?*]')
 _NON_WORD_RE = re.compile(r"\W+", re.UNICODE)
+# A guest credit written into the title: "Song (feat. X)", "Song [ft X]",
+# "Song - feat. X", "Song feat. X". The guests are already in ARTIST.
+_TITLE_FEAT_RE = re.compile(
+    r"\s*(?:[(\[]\s*(?:feat|ft|featuring|with)\b\.?[^)\]]*[)\]]"
+    r"|(?:\s-\s*|\s)(?:feat|ft|featuring)\b\.?.*$)",
+    re.IGNORECASE,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -230,6 +239,9 @@ def index_audio_files(output_dir: Path | str, *, use_cache: bool = True) -> Audi
     filename_index: dict[str, list[Path]] = {}
     isrc_index: dict[str, list[Path]] = {}
     identity_index: dict[str, list[Path]] = {}
+    # Lead artist + bare title, no album: the loose fallback of
+    # find_existing_track() — see _recording_key().
+    recording_index: dict[str, list[Path]] = {}
     # Folded ALBUM tag → files, so an album download can tell the standard
     # edition of a recording from the deluxe one that shares its ISRC.
     album_index: dict[str, list[Path]] = {}
@@ -266,6 +278,7 @@ def index_audio_files(output_dir: Path | str, *, use_cache: bool = True) -> Audi
                     )
             add(isrc_index, isrc, path)
             add(identity_index, _identity_key(title, artist, album), path)
+            add(recording_index, _recording_key(title, artist), path)
             add(album_index, _fold(album), path)
 
     if cache:
@@ -274,6 +287,7 @@ def index_audio_files(output_dir: Path | str, *, use_cache: bool = True) -> Audi
         **filename_index,
         "__isrc__": isrc_index,
         "__identity__": identity_index,
+        "__recording__": recording_index,
         "__album__": album_index,
     }
 
@@ -282,6 +296,37 @@ def _identity_key(title: str, artist: str, album: str = "") -> str:
     if not title or not artist:
         return ""
     return f"{_fold(artist)}|{_fold(title)}|{_fold(album)}"
+
+
+def _strip_accents(value: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", value or "")
+    return "".join(c for c in decomposed if not unicodedata.combining(c))
+
+
+def bare_title(title: str) -> str:
+    """A title folded down to the song: no accents, no guest credit, no
+    remaster or album-version suffix. See _recording_key()."""
+    text = _TITLE_FEAT_RE.sub("", _strip_accents(title or "")).strip()
+    return normalize_title(text)
+
+
+def _recording_key(title: str, artist: str) -> str:
+    """Identity of a recording that survives how a listing spells it.
+
+    A playlist names a song the way its service catalogues it, and the file
+    on disk may have been tagged by another release of it: the album
+    differs ("Song - Single", the deluxe edition, a compilation), guests
+    sit in the title or in the artist ("Song (feat. X)", "A & B", "A, B"),
+    a remaster suffix comes and goes and accents get lost. Only the lead
+    artist and the title stripped of all that are kept. Versions that
+    change the audio ("Live", "Remix", "Acoustic") stay in the title, so
+    they still don't match the studio take.
+    """
+    folded_title = bare_title(title)
+    folded_artist = normalize_artist(_strip_accents(artist or ""))
+    if not folded_title or not folded_artist:
+        return ""
+    return f"{folded_artist}|{folded_title}"
 
 
 def _is_usable(path: Path) -> bool:
@@ -394,6 +439,19 @@ def find_existing_track(
             buckets = identity_index.get(
                 _identity_key(track.title, artist, track.album), ()
             )
+            if buckets:
+                break
+    recording_index = index.get("__recording__", {})
+    if not buckets and not same_album and isinstance(recording_index, dict):
+        # Last resort before the filename: the same song tagged from another
+        # release of it. Not for an album download, which asks for one
+        # edition in particular (see same_album above).
+        for artist in dict.fromkeys((track.first_artist, track.artists)):
+            buckets = [
+                p
+                for p in recording_index.get(_recording_key(track.title, artist), ())
+                if _is_usable(p)
+            ]
             if buckets:
                 break
     if not buckets:

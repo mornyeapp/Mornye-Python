@@ -804,6 +804,14 @@ def parse_args(profile_defaults: dict | None = None) -> argparse.Namespace:
         help="Launch graphical user interface (GUI)",
     )
     parser.add_argument(
+        "--self-update",
+        action="store_true",
+        default=False,
+        help="Update Mornye to the latest release, the way it was installed "
+        "(pip, pipx, uv, the .dmg app, the Windows installer, the AppImage "
+        "or a single-file build)",
+    )
+    parser.add_argument(
         "--web",
         action="store_true",
         default=False,
@@ -3177,6 +3185,9 @@ async def amain() -> None:
         except Exception:
             pass
 
+    if "--self-update" in sys.argv:
+        sys.exit(_cli_self_update())
+
     if "--gui" in sys.argv:
         _cli_gui()
         return
@@ -3605,6 +3616,36 @@ async def amain() -> None:
 
     if args.watch:
         await watch_forever(_run_once, args.watch)
+
+
+def _cli_self_update() -> int:
+    """`mornye --self-update`: updates this copy, the way it was installed."""
+    from . import __version__
+    from .core import self_update
+
+    info = self_update.current_install()
+    print(f"Mornye {__version__} — installed as: {info.label}")
+    if not info.auto:
+        print(info.hint)
+        return 1
+    try:
+        release = self_update.latest_release()
+    except Exception as exc:
+        print(f"Could not reach GitHub: {exc}")
+        return 1
+    if not self_update.is_newer(release.version, __version__):
+        print(f"Already up to date (latest release: {release.version}).")
+        return 0
+    print(f"Updating to {release.version}…")
+
+    def progress(stage: str, percent: int, message: str) -> None:
+        line = f"{message} {percent}%" if percent >= 0 else message
+        print(f"\r{line:<60}", end="" if stage == "download" else "\n", flush=True)
+
+    result = self_update.apply_update(info, release, progress, relaunch=False)
+    print()
+    print(result.message)
+    return 0 if result.ok else 1
 
 
 def main() -> None:
