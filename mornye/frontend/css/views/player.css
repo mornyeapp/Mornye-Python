@@ -402,6 +402,16 @@
   display: grid; grid-template-columns: 36px 44px 1fr 56px 112px; gap: 12px; padding: 8px 10px;
 }
 .pt-colhead .c-num { text-align: center; }
+/* Each heading sorts the songs; the sorted one carries an arrow. */
+.pt-colhead .c-sort {
+  all: unset; box-sizing: border-box; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: inherit; color: inherit; cursor: pointer; border-radius: 4px;
+}
+.pt-colhead .c-sort:hover { color: var(--text); }
+.pt-colhead .c-sort:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.pt-colhead .c-sort.is-sorted { color: var(--text); }
+.pt-colhead .c-sort.is-sorted::after { content: ' ▲'; font-size: 9px; vertical-align: 1px; }
+.pt-colhead .c-sort.is-sorted.is-reversed::after { content: ' ▼'; }
 .pt-colhead .c-dur { text-align: right; }
 .pt-colhead .c-fmt { text-align: left; }
 

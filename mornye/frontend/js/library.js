@@ -476,9 +476,118 @@ function libSortKey(key) {
     // Newest release first, then album: each album kept together.
     case 'release': return (a, b) => String(b.year || '').localeCompare(String(a.year || '')) || text(a.album).localeCompare(text(b.album)) || text(libArtistOf(a)).localeCompare(text(libArtistOf(b))) || libTrackOrder(a, b);
     case 'duration': return (a, b) => b.duration_s - a.duration_s;
+    // Newest file first.
+    case 'added': return (a, b) => (b.added || 0) - (a.added || 0) || libTrackOrder(a, b);
+    // Best first: lossless over lossy, then bit depth, sample rate and bitrate.
+    case 'quality': return (a, b) => (!!b.lossless - !!a.lossless) || (b.bit_depth || 0) - (a.bit_depth || 0)
+      || (b.sample_rate || 0) - (a.sample_rate || 0) || (b.bitrate || 0) - (a.bitrate || 0);
     default: return null;
   }
 }
+
+// ── Songs as a table ────────────────────────────────────────────────────────
+// The header sorts (a second click reverses), and its ⋯ or right click picks
+// the columns. Title is always shown; the choice and the sort are kept.
+const LIB_SONG_COLS = [
+  { id: 'artist', label: 'Artist', width: 'minmax(0, 1.3fr)' },
+  { id: 'album', label: 'Album', width: 'minmax(0, 1.3fr)' },
+  { id: 'year', label: 'Year', width: '48px' },
+  { id: 'added', label: 'Date Added', width: '96px' },
+  { id: 'fmt', label: 'Quality', width: '118px' },
+  { id: 'dur', label: 'Time', width: '50px' },
+];
+const LIB_SONG_COLS_DEFAULT = ['artist', 'album', 'fmt', 'dur'];
+const LIB_SONG_TABLE_KEY = 'mornye.songTable';
+const libSongTable = (() => {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(LIB_SONG_TABLE_KEY) || '{}') || {}; } catch (e) {}
+  const known = new Set(LIB_SONG_COLS.map(c => c.id));
+  const cols = Array.isArray(saved.cols) ? saved.cols.filter(c => known.has(c)) : LIB_SONG_COLS_DEFAULT.slice();
+  return { cols, dir: saved.dir === -1 ? -1 : 1, sort: typeof saved.sort === 'string' ? saved.sort : '' };
+})();
+function libSaveSongTable() {
+  try { localStorage.setItem(LIB_SONG_TABLE_KEY, JSON.stringify(libSongTable)); } catch (e) {}
+}
+function libSongComparator() {
+  const key = $('player-sort').value;
+  const cmp = libSortKey(key);
+  if (!cmp) return null;
+  return libSongTable.dir === -1 ? (a, b) => cmp(b, a) : cmp;
+}
+function applySongColumns() {
+  const view = $('view-player');
+  if (!view) return;
+  const shown = new Set(libSongTable.cols);
+  view.dataset.songCols = LIB_SONG_COLS.filter(c => shown.has(c.id)).map(c => c.id).join(' ');
+  const widths = LIB_SONG_COLS.filter(c => shown.has(c.id)).map(c => c.width).join(' ');
+  view.style.setProperty('--song-grid', `36px minmax(0, 2fr) ${widths} 28px 28px`);
+  const key = $('player-sort').value;
+  $('player-colhead')?.querySelectorAll('[data-song-sort]').forEach(b => {
+    const on = b.dataset.songSort === key;
+    // Release, Date Added, Quality and Time start newest, best or longest first.
+    const down = on && (libSongTable.dir === -1) !== ['release', 'added', 'quality', 'duration'].includes(key);
+    b.classList.toggle('is-sorted', on);
+    b.classList.toggle('is-reversed', down);
+    if (on) b.setAttribute('aria-sort', down ? 'descending' : 'ascending');
+    else b.removeAttribute('aria-sort');
+  });
+}
+function sortSongsBy(key) {
+  const select = $('player-sort');
+  if (select.value === key) libSongTable.dir = -libSongTable.dir;
+  else { select.value = key; libSongTable.dir = 1; }
+  libSongTable.sort = key;
+  libSaveSongTable();
+  applySongColumns();
+  filterPlayerLibrary();
+}
+function openSongColumnsMenu(anchor, at = null) {
+  const items = LIB_SONG_COLS.map(c => ({
+    label: `${libSongTable.cols.includes(c.id) ? '✓ ' : '\u2003'}${c.label}`,
+    action: () => {
+      const i = libSongTable.cols.indexOf(c.id);
+      if (i >= 0) libSongTable.cols.splice(i, 1); else libSongTable.cols.push(c.id);
+      libSaveSongTable();
+      applySongColumns();
+    },
+  }));
+  items.push('-', { label: 'Default Columns', action: () => { libSongTable.cols = LIB_SONG_COLS_DEFAULT.slice(); libSaveSongTable(); applySongColumns(); } });
+  openActionMenu(anchor, items, 'Columns', at);
+}
+(function initSongTable() {
+  const head = $('player-colhead');
+  if (!head) return;
+  // The sort picked from the header last time (an option the menu has).
+  const select = $('player-sort');
+  if (libSongTable.sort && [...select.options].some(o => o.value === libSongTable.sort)) select.value = libSongTable.sort;
+  else if (libSongTable.sort && !select.querySelector(`option[value="${libSongTable.sort}"]`)) {
+    // Date Added and Quality sort from the header only.
+    const extra = { added: 'Date Added', quality: 'Quality' }[libSongTable.sort];
+    if (extra) { select.add(new Option(extra, libSongTable.sort)); select.value = libSongTable.sort; }
+  }
+  select.addEventListener('change', () => {
+    libSongTable.sort = select.value;
+    libSongTable.dir = 1;
+    libSaveSongTable();
+    applySongColumns();
+  }, true);
+  head.addEventListener('click', e => {
+    const pick = e.target.closest('#player-colpick');
+    if (pick) { openSongColumnsMenu(pick); return; }
+    const b = e.target.closest('[data-song-sort]');
+    if (!b) return;
+    const key = b.dataset.songSort;
+    if (!select.querySelector(`option[value="${key}"]`)) {
+      select.add(new Option({ added: 'Date Added', quality: 'Quality' }[key] || key, key));
+    }
+    sortSongsBy(key);
+  });
+  head.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    openSongColumnsMenu(head, { x: e.clientX, y: e.clientY });
+  });
+  applySongColumns();
+})();
 
 // ── Library grouping: albums and artists ────────────────────────────────────
 // An album is (album artist, album title): two "Greatest Hits" by different
@@ -1513,7 +1622,7 @@ function filterPlayerLibrary(keepScroll) {
     count = plural(artists.length, 'artist');
   } else {
     rows = matches.slice();
-    const cmp = libSortKey($('player-sort').value);
+    const cmp = libSongComparator();
     if (cmp) rows.sort(cmp);
     const dur = rows.reduce((s, t) => s + (t.duration_s || 0), 0);
     count = [plural(rows.length, 'track'), libDuration(dur)].filter(Boolean).join(' · ');
@@ -1921,7 +2030,14 @@ function libRowHtml(t, i) {
     <div class="pl-fmt" title="${escHtml(libQuality(t).title)}">${libQualityHtml(t)}</div>
     <div class="pl-c-artist m-only">${escHtml(t.artist || '')}</div>
     <div class="pl-c-album m-only">${escHtml(t.album || '')}</div>
+    <div class="pl-c-year m-only">${escHtml(String(t.year || '').slice(0, 4))}</div>
+    <div class="pl-c-added m-only">${t.added ? escHtml(libAddedDate(t.added)) : ''}</div>
   </div>`;
+}
+
+const libAddedFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+function libAddedDate(seconds) {
+  try { return libAddedFmt.format(new Date(seconds * 1000)); } catch (e) { return ''; }
 }
 
 function renderPlayerRows() {

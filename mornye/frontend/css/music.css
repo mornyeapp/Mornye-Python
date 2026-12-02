@@ -1491,7 +1491,7 @@ html[data-style="music"] #view-player.is-songs #player-colhead { order: 6; }
 html[data-style="music"] #view-player.is-songs #player-scroll { order: 7; flex: 0 0 100%; min-height: 0; overflow: visible; margin: 0; padding: 0; }
 /* The table. */
 html[data-style="music"] #view-player.is-songs :is(.pl-row, .pt-colhead) {
-  grid-template-columns: 36px minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, 1.3fr) 118px 50px 28px 28px;
+  grid-template-columns: var(--song-grid, 36px minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, 1.3fr) 118px 50px 28px 28px);
   gap: 0 14px; padding: 4px 12px;
 }
 html[data-style="music"] #view-player.is-songs .pt-colhead {
@@ -1500,22 +1500,35 @@ html[data-style="music"] #view-player.is-songs .pt-colhead {
 }
 html[data-style="music"] #view-player.is-songs :is(.pl-num, .pt-colhead .c-num, .pl-a) { display: none; }
 html[data-style="music"] #view-player.is-songs .pl-main { display: contents; }
-html[data-style="music"] #view-player.is-songs :is(.pl-c-artist, .pl-c-album, .c-artist, .c-album) {
+html[data-style="music"] #view-player.is-songs :is(.pl-c-artist, .pl-c-album, .pl-c-year, .pl-c-added, .c-artist, .c-album, .c-year, .c-added) {
   display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-html[data-style="music"] #view-player.is-songs :is(.pl-c-artist, .pl-c-album) { font-size: 14px; color: var(--text-2); }
+html[data-style="music"] #view-player.is-songs :is(.pl-c-artist, .pl-c-album, .pl-c-year, .pl-c-added) { font-size: 14px; color: var(--text-2); }
+html[data-style="music"] #view-player.is-songs :is(.pl-c-year, .pl-c-added) { font-variant-numeric: tabular-nums; }
 html[data-style="music"] #view-player.is-songs :is(.pl-thumb, .c-art) { order: 1; }
 html[data-style="music"] #view-player.is-songs :is(.pl-main-info, .c-title) { order: 2; min-width: 0; margin-right: 0; overflow: hidden; }
 html[data-style="music"] #view-player.is-songs :is(.pl-c-artist, .c-artist) { order: 3; }
 html[data-style="music"] #view-player.is-songs :is(.pl-c-album, .c-album) { order: 4; }
-html[data-style="music"] #view-player.is-songs :is(.pl-fmt, .c-fmt) { order: 5; justify-self: start; text-align: left; }
-html[data-style="music"] #view-player.is-songs :is(.pl-dur, .c-dur) { order: 6; text-align: right; }
-html[data-style="music"] #view-player.is-songs .pl-row-action { order: 7; justify-self: center; width: 28px; height: 28px; }
-html[data-style="music"] #view-player.is-songs .pl-row-more { order: 8; opacity: 1; color: var(--text-2); }
+html[data-style="music"] #view-player.is-songs :is(.pl-c-year, .c-year) { order: 5; }
+html[data-style="music"] #view-player.is-songs :is(.pl-c-added, .c-added) { order: 6; }
+html[data-style="music"] #view-player.is-songs :is(.pl-fmt, .c-fmt) { order: 7; justify-self: start; text-align: left; }
+html[data-style="music"] #view-player.is-songs :is(.pl-dur, .c-dur) { order: 8; text-align: right; }
+html[data-style="music"] #view-player.is-songs :is(.pl-row-action, .c-gap) { order: 9; justify-self: center; width: 28px; height: 28px; }
+html[data-style="music"] #view-player.is-songs :is(.pl-row-more, .c-cols) { order: 10; opacity: 1; color: var(--text-2); }
+html[data-style="music"] #view-player.is-songs .pt-colhead :is(.c-gap, .c-cols) { display: inline-flex; align-items: center; justify-content: center; }
+html[data-style="music"] #view-player.is-songs .c-cols { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; }
+html[data-style="music"] #view-player.is-songs .c-cols:hover { background: var(--m-fill-2); color: var(--text); }
+/* Columns left out of the table (js/library.js applySongColumns). */
+html[data-style="music"] #view-player.is-songs:not([data-song-cols~="artist"]) :is(.pl-c-artist, .c-artist),
+html[data-style="music"] #view-player.is-songs:not([data-song-cols~="album"]) :is(.pl-c-album, .c-album),
+html[data-style="music"] #view-player.is-songs:not([data-song-cols~="year"]) :is(.pl-c-year, .c-year),
+html[data-style="music"] #view-player.is-songs:not([data-song-cols~="added"]) :is(.pl-c-added, .c-added),
+html[data-style="music"] #view-player.is-songs:not([data-song-cols~="fmt"]) :is(.pl-fmt, .c-fmt),
+html[data-style="music"] #view-player.is-songs:not([data-song-cols~="dur"]) :is(.pl-dur, .c-dur) { display: none; }
 html[data-style="music"] #view-player.is-songs .pl-row-more:hover { color: var(--text); }
 @media (max-width: 900px) {
   html[data-style="music"] #view-player.is-songs :is(.pl-row, .pt-colhead) { grid-template-columns: 36px minmax(0, 1fr) 50px 28px 28px; }
-  html[data-style="music"] #view-player.is-songs :is(.pl-c-artist, .pl-c-album, .c-artist, .c-album, .pl-fmt, .c-fmt) { display: none; }
+  html[data-style="music"] #view-player.is-songs :is(.pl-c-artist, .pl-c-album, .pl-c-year, .pl-c-added, .c-artist, .c-album, .c-year, .c-added, .pl-fmt, .c-fmt) { display: none; }
   html[data-style="music"] #view-player.is-songs .pl-a { display: block; }
 }
 @media (max-width: 700px) {

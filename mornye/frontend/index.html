@@ -555,8 +555,10 @@
             </label>
             <span id="player-count" class="player-count"></span>
           </div>
-          <div class="pt-colhead" id="player-colhead" aria-hidden="true">
-            <span class="c-num">#</span><span class="c-art"></span><span class="c-title">Title</span><span class="m-only c-artist">Artist</span><span class="m-only c-album">Album</span><span class="c-dur">Time</span><span class="c-fmt">Quality</span>
+          <!-- Songs: a header to sort by (click again to reverse) and, on its
+               right click or the ⋯ at its end, the columns to show (js/library.js). -->
+          <div class="pt-colhead" id="player-colhead">
+            <span class="c-num" aria-hidden="true">#</span><span class="c-art" aria-hidden="true"></span><button type="button" class="c-sort c-title" data-song-sort="title">Title</button><button type="button" class="c-sort m-only c-artist" data-song-sort="artist">Artist</button><button type="button" class="c-sort m-only c-album" data-song-sort="album">Album</button><button type="button" class="c-sort m-only c-year" data-song-sort="release">Year</button><button type="button" class="c-sort m-only c-added" data-song-sort="added">Date Added</button><button type="button" class="c-sort c-dur" data-song-sort="duration">Time</button><button type="button" class="c-sort c-fmt" data-song-sort="quality">Quality</button><span class="m-only c-gap" aria-hidden="true"></span><button type="button" class="m-only c-cols" id="player-colpick" aria-haspopup="menu" aria-label="Columns" title="Columns"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
           </div>
         </div>
         <div class="player-scroll" id="player-scroll">
