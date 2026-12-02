@@ -457,8 +457,7 @@ def test_playlist_local_match_normalizes_isrc_and_checks_album(monkeypatch, tmp_
     # the song already downloaded; a different title is not.
     no_isrc_match = same_recording.model_copy(update={"isrc": ""})
     assert (
-        playlist_sync.find_existing_track(index, no_isrc_match, "missing")
-        == track_path
+        playlist_sync.find_existing_track(index, no_isrc_match, "missing") == track_path
     )
     other_song = no_isrc_match.model_copy(update={"title": "Other Song"})
     assert playlist_sync.find_existing_track(index, other_song, "missing") is None
