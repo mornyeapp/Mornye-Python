@@ -15,6 +15,26 @@ TestClient = fastapi_testclient.TestClient
 WebSocketDisconnect = pytest.importorskip("starlette.websockets").WebSocketDisconnect
 
 
+def test_link_account_owner_selects_existing_account(monkeypatch):
+    monkeypatch.setattr("mornye.core.web_users.list_users", lambda: [
+        {"username": "admin", "role": "admin"},
+        {"username": "listener", "role": "user"},
+    ])
+    assert webapp.link_connect_owner("listener", set()) == "listener"
+
+
+def test_link_account_owner_warns_once_and_falls_back_to_first_admin(monkeypatch, caplog):
+    monkeypatch.setattr("mornye.core.web_users.list_users", lambda: [
+        {"username": "admin-one", "role": "admin"},
+        {"username": "admin-two", "role": "admin"},
+    ])
+    warned = set()
+    with caplog.at_level("WARNING"):
+        assert webapp.link_connect_owner("missing", warned) == "admin-one"
+        assert webapp.link_connect_owner("missing", warned) == "admin-one"
+    assert caplog.text.count("MORNYE_LINK_ACCOUNT=missing") == 1
+
+
 @pytest.fixture(autouse=True)
 def _isolated_users_file(tmp_path, monkeypatch):
     from mornye.core import web_users

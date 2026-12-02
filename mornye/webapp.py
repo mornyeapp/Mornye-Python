@@ -104,6 +104,25 @@ def _token_matches(candidate: str | None, expected: str) -> bool:
     return secrets.compare_digest(candidate, expected)
 
 
+def link_connect_owner(account: str | None, warned: set[str]) -> str | None:
+    """Choose Link's account in multi-user mode and warn once on fallback."""
+    from .core.web_users import list_users
+
+    users = list_users()
+    if account:
+        if any(user["username"] == account for user in users):
+            return account
+        if account not in warned:
+            warned.add(account)
+            logger.warning(
+                "MORNYE_LINK_ACCOUNT=%s is not an account here; "
+                "Mornye Link uses the first admin's.",
+                account,
+            )
+    admins = [user["username"] for user in users if user.get("role") == "admin"]
+    return admins[0] if admins else None
+
+
 #: Seconds a Connect device outlives its tab's last /ws socket.
 CONNECT_GRACE_S = 10.0
 
@@ -1608,24 +1627,10 @@ def create_app(token: str | None = None, multiuser: bool = False) -> FastAPI:
         link_account = link_env().account
         warned: set[str] = set()
 
-        def link_connect_owner() -> str | None:
-            from .core.web_users import list_users
+        def link_owner() -> str | None:
+            return link_connect_owner(link_account, warned)
 
-            users = list_users()
-            if link_account:
-                if any(u["username"] == link_account for u in users):
-                    return link_account
-                if link_account not in warned:
-                    warned.add(link_account)
-                    logger.warning(
-                        "MORNYE_LINK_ACCOUNT=%s is not an account here; "
-                        "Mornye Link uses the first admin's.",
-                        link_account,
-                    )
-            admins = [u["username"] for u in users if u.get("role") == "admin"]
-            return admins[0] if admins else None
-
-        get_link_server().connect_owner = link_connect_owner
+        get_link_server().connect_owner = link_owner
 
     def api_for(request: Request) -> MornyeAPI:
         """The Api instance a request should act on.
