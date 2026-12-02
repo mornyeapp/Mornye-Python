@@ -568,9 +568,14 @@ def parse_podcast_chapters(answer: Any) -> list[dict[str, Any]]:
     for c in (answer or {}).get("chapters") or [] if isinstance(answer, dict) else []:
         if not isinstance(c, dict) or c.get("toc") is False:
             continue
+        raw_start = c.get("startTime")
+        if raw_start is None or isinstance(raw_start, bool):
+            continue
         try:
-            start = float(c.get("startTime"))
+            start = float(raw_start)
         except (TypeError, ValueError):
+            continue
+        if not math.isfinite(start):
             continue
         out.append({"start": max(0.0, start), "title": str(c.get("title") or "")})
     return sorted(out, key=lambda c: c["start"])

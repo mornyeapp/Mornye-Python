@@ -95,7 +95,9 @@ def dlna_headers(mime: str, asked_mode: str | None) -> dict[str, str]:
 def time_range_from_start(header: str | None) -> bool:
     """A DLNA time range from the very start with no end: ``npt=0-``, also
     written ``npt=0.000-`` or ``npt=00:00:00.000-``."""
-    return bool(header) and bool(_NPT_FROM_START_RE.match(header.strip()))
+    if not header:
+        return False
+    return bool(_NPT_FROM_START_RE.match(header.strip()))
 
 
 def parse_range(header: str | None, size: int) -> tuple[int, int] | None:

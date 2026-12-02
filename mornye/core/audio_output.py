@@ -193,6 +193,8 @@ def _windows_output() -> AudioOutput | None:  # pragma: no cover - Windows only
     GetDefaultAudioEndpoint(eRender, eMultimedia) -> OpenPropertyStore ->
     GetValue(PKEY_Device_FriendlyName) and PKEY_AudioEndpoint_FormFactor.
     """
+    if sys.platform != "win32":  # also tells type checkers the COM names exist
+        return None
     import uuid
     from ctypes import wintypes
 

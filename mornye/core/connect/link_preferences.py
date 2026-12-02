@@ -41,7 +41,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 from .model import CommandError
 
@@ -95,7 +95,7 @@ def now_ms() -> int:
     return int(time.time() * 1000)
 
 
-def _number(value: Any) -> bool:
+def _number(value: Any) -> TypeGuard[int | float]:
     return (
         not isinstance(value, bool)
         and isinstance(value, (int, float))
@@ -158,7 +158,9 @@ def parse_item(raw: Any, fallback_origin: str | None = None) -> dict[str, Any] |
     if not origin or not _number(updated) or updated < 0:
         return None
     deleted = raw.get("deleted") is True
-    data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
+    data = raw.get("data")
+    if not isinstance(data, dict):
+        data = {}
     kind, key = raw.get("kind"), raw.get("key")
     out: dict[str, Any] | None = None
     if kind == "profile" and key == "name":
@@ -297,7 +299,9 @@ class LinkPreferences:
         """What this computer holds now, by item id → data."""
         local = self._state[group]["local"]
         if group == "profile":
-            held = {_NAME_ID: {"value": str(local.get("name") or "")}}
+            held: dict[str, dict[str, Any]] = {
+                _NAME_ID: {"value": str(local.get("name") or "")}
+            }
             photo = self.photo_bytes()
             if photo is not None:
                 held[_PHOTO_ID] = {"sha256": _sha(photo), "size": len(photo)}
