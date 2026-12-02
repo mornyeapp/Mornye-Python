@@ -58,8 +58,17 @@ def probe_audio(path: str | Path) -> dict[str, object]:
 #: of. "mp4a" is AAC in an M4A (mp4a.40.2), not ALAC. mutagen spells the
 #: Dolby ones with a hyphen ("ac-3", "ec-3", "ac-4"), ffprobe without.
 _LOSSY_CODECS = (
-    "mp4a", "aac", "mp3", "opus", "vorbis",
-    "ac3", "ac-3", "eac3", "ec-3", "ac4", "ac-4",
+    "mp4a",
+    "aac",
+    "mp3",
+    "opus",
+    "vorbis",
+    "ac3",
+    "ac-3",
+    "eac3",
+    "ec-3",
+    "ac4",
+    "ac-4",
 )
 _LOSSY_FORMATS = {"MP3", "OPUS", "OGG", "AAC", "WEBM"}
 

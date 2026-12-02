@@ -8,7 +8,9 @@ from mornye.core.connect.router import LinkHostRouter
 
 def test_router_dispatches_exact_and_namespace_routes():
     router = LinkHostRouter()
-    router.register("state", "GET", lambda op, method, args, device: [op, method, device])
+    router.register(
+        "state", "GET", lambda op, method, args, device: [op, method, device]
+    )
     router.register_prefix(
         "collections",
         lambda op, method, args, device: {"op": op, "method": method},
@@ -19,7 +21,10 @@ def test_router_dispatches_exact_and_namespace_routes():
         "op": "collections",
         "method": "GET",
     }
-    assert router.dispatch("collections/changed", "POST", {}, "phone")["op"] == "collections/changed"
+    assert (
+        router.dispatch("collections/changed", "POST", {}, "phone")["op"]
+        == "collections/changed"
+    )
 
 
 def test_router_rejects_duplicate_registration():

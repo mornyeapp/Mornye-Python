@@ -29,7 +29,9 @@ class LinkHostRouter:
         self._routes: dict[tuple[str, str], Handler] = {}
         self._prefixes: list[tuple[str, Handler]] = []
 
-    def register(self, op: str, methods: str | tuple[str, ...], handler: Handler) -> None:
+    def register(
+        self, op: str, methods: str | tuple[str, ...], handler: Handler
+    ) -> None:
         if isinstance(methods, str):
             methods = (methods,)
         for method in methods:
@@ -53,7 +55,11 @@ class LinkHostRouter:
         handler = self._routes.get((op, method))
         if handler is None:
             handler = next(
-                (fn for prefix, fn in self._prefixes if op == prefix or op.startswith(prefix + "/")),
+                (
+                    fn
+                    for prefix, fn in self._prefixes
+                    if op == prefix or op.startswith(prefix + "/")
+                ),
                 None,
             )
         if handler is None:
@@ -70,7 +76,9 @@ class LinkHostRouter:
             raise
         except Exception as exc:
             logger.warning("[link] %s %s handler failed", method, op, exc_info=True)
-            raise CommandError("unavailable", "Something went wrong on this computer") from exc
+            raise CommandError(
+                "unavailable", "Something went wrong on this computer"
+            ) from exc
 
 
 __all__ = ["Handler", "LinkHostRouter"]

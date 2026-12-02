@@ -225,9 +225,11 @@ class LinkTransfers:
                 outgoing.update(
                     state=message["state"],
                     index=index,
-                    received=max(0, message.get("received", 0))
-                    if isinstance(message.get("received", 0), int)
-                    else 0,
+                    received=(
+                        max(0, message.get("received", 0))
+                        if isinstance(message.get("received", 0), int)
+                        else 0
+                    ),
                     skipped=message.get("skipped", []),
                     failed=message.get("failed", []),
                     reason=message.get("reason"),

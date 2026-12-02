@@ -402,9 +402,11 @@ class LinkLibraryJobs:
                 str(path),
                 edits,
                 lyrics=lyrics if isinstance(lyrics, str) else None,
-                cover_data_url=options.get("cover", "")
-                if isinstance(options.get("cover", ""), str)
-                else "",
+                cover_data_url=(
+                    options.get("cover", "")
+                    if isinstance(options.get("cover", ""), str)
+                    else ""
+                ),
                 remove_cover=options.get("removeCover") is True,
             )
             return {} if result.get("status") == "ok" else {"error": "metadata_failed"}
@@ -572,8 +574,7 @@ class LinkLibraryJobs:
             else:
                 raw_fields = options.get("fields", [])
                 if not isinstance(raw_fields, list) or any(
-                    not isinstance(field, str)
-                    or field not in RE_ENRICH_FIELDS
+                    not isinstance(field, str) or field not in RE_ENRICH_FIELDS
                     for field in raw_fields
                 ):
                     return {"error": "invalid_fields"}
@@ -597,8 +598,7 @@ class LinkLibraryJobs:
             proposed = {
                 field: self._candidate_value(metadata, field)
                 for field in selected
-                if field in RE_ENRICH_TAGS
-                and self._candidate_value(metadata, field)
+                if field in RE_ENRICH_TAGS and self._candidate_value(metadata, field)
             }
             cover_url = str(getattr(metadata, "cover_url_hd", "") or "")
             if "cover" in selected and cover_url:
@@ -735,17 +735,14 @@ class LinkLibraryJobs:
                         ),
                         "",
                     )
-                    is_webp = (
-                        payload.startswith(b"RIFF") and payload[8:12] == b"WEBP"
-                    )
+                    is_webp = payload.startswith(b"RIFF") and payload[8:12] == b"WEBP"
                     if not image_type and is_webp:
                         image_type = "image/webp"
                     if image_type != content_type:
                         return ""
-                    return (
-                        f"data:{image_type};base64,"
-                        + base64.b64encode(payload).decode("ascii")
-                    )
+                    return f"data:{image_type};base64," + base64.b64encode(
+                        payload
+                    ).decode("ascii")
 
             return run_sync(fetch(), timeout=30)
         except Exception:

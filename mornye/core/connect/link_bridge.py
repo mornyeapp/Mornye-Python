@@ -217,16 +217,23 @@ class LinkConnect:
             lambda _op, _method, args, device: self._subsonic_scrobble(args, device),
         )
         for operation, method in {
-            "star": "POST", "unstar": "POST",
-            "getStarred": "GET", "getStarred2": "GET",
-            "getPlaylists": "GET", "getPlaylist": "GET",
-            "createPlaylist": "POST", "updatePlaylist": "POST",
+            "star": "POST",
+            "unstar": "POST",
+            "getStarred": "GET",
+            "getStarred2": "GET",
+            "getPlaylists": "GET",
+            "getPlaylist": "GET",
+            "createPlaylist": "POST",
+            "updatePlaylist": "POST",
             "deletePlaylist": "POST",
         }.items():
             op = f"subsonic/{operation}"
             self.router.register(
-                op, method,
-                lambda route, _method, args, device: self.subsonic.op(route, args, device),
+                op,
+                method,
+                lambda route, _method, args, device: self.subsonic.op(
+                    route, args, device
+                ),
             )
         self.router.register(
             "history/artwork",

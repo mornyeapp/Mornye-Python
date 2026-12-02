@@ -421,9 +421,11 @@ class LinkServer:
                 "[link] %s is listening on port %d (%s %s)%s",
                 self.name,
                 self.port,
-                "plain HTTP behind trusted proxy"
-                if self.plain_http
-                else "TLS certificate",
+                (
+                    "plain HTTP behind trusted proxy"
+                    if self.plain_http
+                    else "TLS certificate"
+                ),
                 self.status()["shortFingerprint"],
                 f"; public address {self.public_url}" if self.public_url else "",
             )

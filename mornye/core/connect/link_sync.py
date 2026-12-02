@@ -65,9 +65,11 @@ def _valid(change: Mapping[str, Any]) -> dict[str, Any] | None:
         "updated_ms": int(updated),
         "deleted": deleted,
         "origin": origin.strip(),
-        "data": None
-        if deleted
-        else json.dumps(data, ensure_ascii=False, separators=(",", ":")),
+        "data": (
+            None
+            if deleted
+            else json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        ),
     }
 
 
@@ -120,9 +122,11 @@ class LinkSyncStore:
             applied_updated = (
                 updated_ms
                 if updated_ms is not None
-                else state["apply_updated_ms"]
-                if state["apply_updated_ms"] is not None
-                else max(now, int(prior[0]) + 1 if prior is not None else now)
+                else (
+                    state["apply_updated_ms"]
+                    if state["apply_updated_ms"] is not None
+                    else max(now, int(prior[0]) + 1 if prior is not None else now)
+                )
             )
             conn.execute("UPDATE link_sync_state SET seq = ? WHERE id = 1", (seq,))
             conn.execute(
@@ -140,9 +144,11 @@ class LinkSyncStore:
                     int(applied_updated),
                     int(deleted),
                     str(applied_origin),
-                    None
-                    if deleted
-                    else json.dumps(data, ensure_ascii=False, separators=(",", ":")),
+                    (
+                        None
+                        if deleted
+                        else json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+                    ),
                     owner,
                 ),
             )

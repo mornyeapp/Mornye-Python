@@ -184,16 +184,32 @@ def test_link_subsonic_stars_use_player_favorites_and_collections_journal(bridge
     from pathlib import Path
     from mornye.core import player_favorites
 
-    fixture = json.loads((Path(__file__).parent / "link_conformance/fixtures/subsonic_forward.json").read_text())
+    fixture = json.loads(
+        (
+            Path(__file__).parent / "link_conformance/fixtures/subsonic_forward.json"
+        ).read_text()
+    )
     song = next(iter(bridge._catalog().index.songs.values()))
-    info = {**fixture["star"]["songs"][0], "id": song.id, "title": song.title,
-            "artist": song.artist, "durationMs": int(song.duration * 1000)}
-    bridge.op("subsonic/star", "POST", {"songs": [info], "albums": [], "artists": []}, "p1")
+    info = {
+        **fixture["star"]["songs"][0],
+        "id": song.id,
+        "title": song.title,
+        "artist": song.artist,
+        "durationMs": int(song.duration * 1000),
+    }
+    bridge.op(
+        "subsonic/star", "POST", {"songs": [info], "albums": [], "artists": []}, "p1"
+    )
     assert [row["path"] for row in player_favorites.list_favorites("")] == [song.path]
     assert bridge.op("subsonic/getStarred", "GET", {}, "p1")["songIds"] == [song.id]
     assert bridge.op("subsonic/getStarred2", "GET", {}, "p1")["songIds"] == [song.id]
-    assert bridge.collections.op("GET", {"device": "p1"}, "p1")["changes"][0]["kind"] == "loved"
-    bridge.op("subsonic/unstar", "POST", {"songs": [info], "albums": [], "artists": []}, "p1")
+    assert (
+        bridge.collections.op("GET", {"device": "p1"}, "p1")["changes"][0]["kind"]
+        == "loved"
+    )
+    bridge.op(
+        "subsonic/unstar", "POST", {"songs": [info], "albums": [], "artists": []}, "p1"
+    )
     assert player_favorites.list_favorites("") == []
 
 
@@ -203,20 +219,52 @@ def test_link_subsonic_playlists_share_player_store_and_publish_changes(bridge):
     from mornye.core import player_playlists
 
     bridge.phones.append("p1")
-    fixture = json.loads((Path(__file__).parent / "link_conformance/fixtures/subsonic_forward.json").read_text())
+    fixture = json.loads(
+        (
+            Path(__file__).parent / "link_conformance/fixtures/subsonic_forward.json"
+        ).read_text()
+    )
     song = next(iter(bridge._catalog().index.songs.values()))
-    info = {**fixture["createPlaylist"]["songs"][0], "id": song.id, "title": song.title,
-            "artist": song.artist, "durationMs": int(song.duration * 1000)}
-    created = bridge.op("subsonic/createPlaylist", "POST", {
-        **fixture["createPlaylist"], "name": "From Link", "comment": "shared", "songs": [info],
-    }, "p1")["playlist"]
+    info = {
+        **fixture["createPlaylist"]["songs"][0],
+        "id": song.id,
+        "title": song.title,
+        "artist": song.artist,
+        "durationMs": int(song.duration * 1000),
+    }
+    created = bridge.op(
+        "subsonic/createPlaylist",
+        "POST",
+        {
+            **fixture["createPlaylist"],
+            "name": "From Link",
+            "comment": "shared",
+            "songs": [info],
+        },
+        "p1",
+    )["playlist"]
     assert created["name"] == "From Link" and created["songIds"] == [song.id]
     assert player_playlists.get_playlist(created["id"], "") is not None
-    assert bridge.op("subsonic/getPlaylists", "GET", {}, "p1")["playlists"][0]["id"] == created["id"]
-    bridge.op("subsonic/updatePlaylist", "POST", {
-        **fixture["updatePlaylist"], "playlistId": created["id"], "name": "Renamed",
-    }, "p1")
-    assert bridge.op("subsonic/getPlaylist", "GET", {"id": created["id"]}, "p1")["playlist"]["songIds"] == []
+    assert (
+        bridge.op("subsonic/getPlaylists", "GET", {}, "p1")["playlists"][0]["id"]
+        == created["id"]
+    )
+    bridge.op(
+        "subsonic/updatePlaylist",
+        "POST",
+        {
+            **fixture["updatePlaylist"],
+            "playlistId": created["id"],
+            "name": "Renamed",
+        },
+        "p1",
+    )
+    assert (
+        bridge.op("subsonic/getPlaylist", "GET", {"id": created["id"]}, "p1")[
+            "playlist"
+        ]["songIds"]
+        == []
+    )
     assert any(frame["type"] == "collections.changed" for _, frame in bridge.frames)
     bridge.op("subsonic/deletePlaylist", "POST", {"id": created["id"]}, "p1")
     assert player_playlists.get_playlist(created["id"], "") is None
@@ -226,12 +274,20 @@ def test_subsonic_forward_payloads_match_upstream_json_fixture():
     import json
     from pathlib import Path
 
-    fixture = json.loads((Path(__file__).parent / "link_conformance/fixtures/subsonic_forward.json").read_text())
+    fixture = json.loads(
+        (
+            Path(__file__).parent / "link_conformance/fixtures/subsonic_forward.json"
+        ).read_text()
+    )
     assert set(fixture["star"]) == {"songs", "albums", "artists"}
     assert set(fixture["getStarred"]) == {"songIds", "albumIds", "artistIds"}
     assert set(fixture["createPlaylist"]) == {"name", "comment", "songs"}
     assert set(fixture["updatePlaylist"]) == {
-        "playlistId", "name", "comment", "songsToAdd", "songIndexesToRemove"
+        "playlistId",
+        "name",
+        "comment",
+        "songsToAdd",
+        "songIndexesToRemove",
     }
 
 
@@ -239,13 +295,25 @@ def test_together_align_routes_future_cue_through_connect_hub(bridge):
     _page_plays()
     bridge.op("together/start", "POST", {"session": "session", "role": "leader"}, "p1")
     state = bridge.op("state", "GET", {}, "p1")
-    result = bridge.op("together/align", "POST", {
-        "session": "session",
-        "rejoin": {"track": state["track"], "positionMs": 25_000,
-                   "atMs": now_ms() + 5_000, "playing": True},
-    }, "p1")
+    result = bridge.op(
+        "together/align",
+        "POST",
+        {
+            "session": "session",
+            "rejoin": {
+                "track": state["track"],
+                "positionMs": 25_000,
+                "atMs": now_ms() + 5_000,
+                "playing": True,
+            },
+        },
+        "p1",
+    )
     assert result == {"found": True}
-    assert _page_commands(bridge)[:2] == [("pause", {}), ("seek", {"positionMs": 25_000})]
+    assert _page_commands(bridge)[:2] == [
+        ("pause", {}),
+        ("seek", {"positionMs": 25_000}),
+    ]
     bridge.op("together/stop", "POST", {"session": "session"}, "p1")
 
 

@@ -12,6 +12,7 @@ from .router import LinkHostRouter
 
 logger = logging.getLogger(__name__)
 
+
 def _same_track(left: TrackRef | None, right: TrackRef | None) -> bool:
     if left is None or right is None:
         return left is right
@@ -94,7 +95,11 @@ class LinkTogether:
             "playing": bool(current and current.playing),
             "ready": bool(current and current.track),
             "positionMs": current.positionMs if current else 0,
-            **({"durationMs": current.durationMs} if current and current.durationMs is not None else {}),
+            **(
+                {"durationMs": current.durationMs}
+                if current and current.durationMs is not None
+                else {}
+            ),
             "repeat": current.repeat if current else "none",
             "silent": self._silent,
             "busy": now_ms() < self._busy_until_ms,
@@ -154,7 +159,11 @@ class LinkTogether:
             TrackRef.from_json(before.get("track")),
             TrackRef.from_json(after.get("track")),
         ):
-            if before.get("playing") and not after.get("playing") and after.get("ready"):
+            if (
+                before.get("playing")
+                and not after.get("playing")
+                and after.get("ready")
+            ):
                 return "pause"
             if not before.get("playing") and after.get("playing"):
                 return "play"
@@ -180,7 +189,10 @@ class LinkTogether:
         return session
 
     def _check(self, request) -> None:
-        if request.args.get("session") != self._session or request.device_id != self._device_id:
+        if (
+            request.args.get("session") != self._session
+            or request.device_id != self._device_id
+        ):
             raise CommandError("invalid", "Not playing together now")
 
     def _time(self, _request):
@@ -407,9 +419,7 @@ class LinkTogetherCue:
             return None
         lead = raw.get("leadMs", 0)
         lead = (
-            lead
-            if isinstance(lead, (int, float)) and not isinstance(lead, bool)
-            else 0
+            lead if isinstance(lead, (int, float)) and not isinstance(lead, bool) else 0
         )
         return cls(
             track,

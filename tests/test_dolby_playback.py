@@ -227,4 +227,6 @@ def test_dolby_codecs_are_lossy_by_either_spelling(codec, label):
     assert is_lossy(info)
     assert lossy_codec_label(info) == label
     # Plain AC-3 cannot carry Atmos: no badge.
-    assert (quality_tier(info, ".m4a") == "atmos") is (codec != "ac-3" and codec != "ac3")
+    assert (quality_tier(info, ".m4a") == "atmos") is (
+        codec != "ac-3" and codec != "ac3"
+    )

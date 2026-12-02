@@ -356,27 +356,48 @@ class LinkPhoneLibrary:
         url = song.get("coverUrl", "") if song else ""
         return self._download_catalog_cover(phone_key, file_id, url)
 
-    def _download_catalog_cover(self, phone_key: str, file_id: str, url: str) -> Path | None:
+    def _download_catalog_cover(
+        self, phone_key: str, file_id: str, url: str
+    ) -> Path | None:
         """Fetch and cache a catalog cover only from a public HTTP(S) host."""
         try:
             parsed = urlsplit(url)
             host = parsed.hostname or ""
-            if parsed.scheme not in {"http", "https"} or not host or parsed.username or parsed.password:
+            if (
+                parsed.scheme not in {"http", "https"}
+                or not host
+                or parsed.username
+                or parsed.password
+            ):
                 return None
             try:
                 literal = ipaddress.ip_address(host)
             except ValueError:
                 literal = None
             if literal is not None and (
-                literal.is_private or literal.is_loopback or literal.is_link_local
-                or literal.is_reserved or literal.is_multicast or literal.is_unspecified
+                literal.is_private
+                or literal.is_loopback
+                or literal.is_link_local
+                or literal.is_reserved
+                or literal.is_multicast
+                or literal.is_unspecified
             ):
                 return None
-            addresses = {entry[4][0] for entry in socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)}
+            addresses = {
+                entry[4][0]
+                for entry in socket.getaddrinfo(
+                    host,
+                    parsed.port or (443 if parsed.scheme == "https" else 80),
+                    type=socket.SOCK_STREAM,
+                )
+            }
             if not addresses or any(
                 (address := ipaddress.ip_address(value)).is_private
-                or address.is_loopback or address.is_link_local or address.is_reserved
-                or address.is_multicast or address.is_unspecified
+                or address.is_loopback
+                or address.is_link_local
+                or address.is_reserved
+                or address.is_multicast
+                or address.is_unspecified
                 for value in addresses
             ):
                 return None
@@ -389,12 +410,22 @@ class LinkPhoneLibrary:
                 cached = folder / f"{stem}{suffix}"
                 if cached.is_file():
                     return cached
-            with httpx.Client(timeout=httpx.Timeout(12, connect=5), follow_redirects=False) as client:
+            with httpx.Client(
+                timeout=httpx.Timeout(12, connect=5), follow_redirects=False
+            ) as client:
                 with client.stream("GET", url) as response:
                     if not response.is_success:
                         return None
-                    mime = response.headers.get("content-type", "").split(";", 1)[0].lower()
-                    suffix = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}.get(mime)
+                    mime = (
+                        response.headers.get("content-type", "")
+                        .split(";", 1)[0]
+                        .lower()
+                    )
+                    suffix = {
+                        "image/jpeg": ".jpg",
+                        "image/png": ".png",
+                        "image/webp": ".webp",
+                    }.get(mime)
                     if not suffix:
                         return None
                     body = bytearray()
@@ -402,9 +433,11 @@ class LinkPhoneLibrary:
                         body.extend(chunk)
                         if len(body) > _MAX_COVER_URL:
                             return None
-            signatures = {".jpg": body.startswith(b"\xff\xd8\xff"),
-                          ".png": body.startswith(b"\x89PNG\r\n\x1a\n"),
-                          ".webp": body.startswith(b"RIFF") and body[8:12] == b"WEBP"}
+            signatures = {
+                ".jpg": body.startswith(b"\xff\xd8\xff"),
+                ".png": body.startswith(b"\x89PNG\r\n\x1a\n"),
+                ".webp": body.startswith(b"RIFF") and body[8:12] == b"WEBP",
+            }
             if not body or not signatures[suffix]:
                 return None
             target = folder / f"{stem}{suffix}"

@@ -1538,7 +1538,9 @@ class MornyeAPI(
             return {"status": "unsupported"}
         dialog_type = getattr(webview, "FileDialog", None)
         save_type = (
-            dialog_type.SAVE if dialog_type is not None else getattr(webview, "SAVE_DIALOG", None)
+            dialog_type.SAVE
+            if dialog_type is not None
+            else getattr(webview, "SAVE_DIALOG", None)
         )
         if save_type is None:
             return {"status": "unsupported"}

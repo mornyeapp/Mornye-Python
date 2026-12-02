@@ -16,18 +16,26 @@ WebSocketDisconnect = pytest.importorskip("starlette.websockets").WebSocketDisco
 
 
 def test_link_account_owner_selects_existing_account(monkeypatch):
-    monkeypatch.setattr("mornye.core.web_users.list_users", lambda: [
-        {"username": "admin", "role": "admin"},
-        {"username": "listener", "role": "user"},
-    ])
+    monkeypatch.setattr(
+        "mornye.core.web_users.list_users",
+        lambda: [
+            {"username": "admin", "role": "admin"},
+            {"username": "listener", "role": "user"},
+        ],
+    )
     assert webapp.link_connect_owner("listener", set()) == "listener"
 
 
-def test_link_account_owner_warns_once_and_falls_back_to_first_admin(monkeypatch, caplog):
-    monkeypatch.setattr("mornye.core.web_users.list_users", lambda: [
-        {"username": "admin-one", "role": "admin"},
-        {"username": "admin-two", "role": "admin"},
-    ])
+def test_link_account_owner_warns_once_and_falls_back_to_first_admin(
+    monkeypatch, caplog
+):
+    monkeypatch.setattr(
+        "mornye.core.web_users.list_users",
+        lambda: [
+            {"username": "admin-one", "role": "admin"},
+            {"username": "admin-two", "role": "admin"},
+        ],
+    )
     warned = set()
     with caplog.at_level("WARNING"):
         assert webapp.link_connect_owner("missing", warned) == "admin-one"
