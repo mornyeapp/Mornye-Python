@@ -131,16 +131,19 @@
 .np-queue { padding-top: 30vh; padding-bottom: 30vh; }
 .np-lyrics::-webkit-scrollbar, .np-queue::-webkit-scrollbar { display: none; }
 /* One row of lyrics. Defocus (--b) is set per row by the engine; the sung row
-   is sharp, the rest are blurred by their distance from it. */
+   is sharp, the rest are blurred by their distance from it. --np-lyrics-size
+   is Settings › Player › Lyrics text size (js/now-playing.js). */
 .np-line {
-  font-size: clamp(26px, 2.4vw, 34px); font-weight: 700; line-height: 1.2; padding: 9px 0; cursor: pointer;
+  font-size: calc(clamp(26px, 2.4vw, 34px) * var(--np-lyrics-size, 1)); font-weight: 700; line-height: 1.2; padding: 9px 0; cursor: pointer;
   color: var(--media-ink); filter: blur(var(--b, 0px)); will-change: transform, filter;
   transition: filter .42s cubic-bezier(.65, 0, .35, 1);
 }
 .np-line.gap { display: flex; align-items: center; gap: 8px; height: 24px; padding: 18px 0; cursor: default; }
 .np-line.gap .gd { width: 10px; height: 10px; border-radius: 50%; background: var(--media-ink); opacity: 0; transition: opacity .12s linear; }
 .np-line.gap.active .gd { opacity: .25; }
-.np-lyrics.plain .np-line { filter: none; cursor: default; font-size: clamp(18px, 1.8vw, 26px); font-weight: 600; }
+.np-lyrics.plain .np-line { filter: none; cursor: default; font-size: calc(clamp(18px, 1.8vw, 26px) * var(--np-lyrics-size, 1)); font-weight: 600; }
+/* Increased contrast: every row sharp and fully lit, as in the mobile app. */
+@media (prefers-contrast: more) { .np-line { filter: none; } }
 .np-empty { color: rgba(var(--media-ink-rgb), .6); font-size: 18px; padding-top: 18vh; }
 .np-queue-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 8px 8px; font-size: 13px; font-weight: 600; color: rgba(var(--media-ink-rgb), .6); text-transform: uppercase; letter-spacing: .04em; }
 .np-queue-save { border: 1px solid rgba(var(--media-ink-rgb), .3); border-radius: 999px; background: none; color: rgba(var(--media-ink-rgb), .9); font: inherit; font-size: 12px; text-transform: none; letter-spacing: 0; padding: 5px 12px; cursor: pointer; }

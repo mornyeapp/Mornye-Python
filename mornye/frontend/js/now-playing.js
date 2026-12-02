@@ -2392,9 +2392,47 @@ function setPlayerArtwork(src) {
 const NP = { set: new Set(), focus: -2, first: true, lastTime: 0, userScrolling: false, userTimer: 0,
   motion: new Map(), motionRaf: 0 };
 
-// The mobile app's defocus (2.4 / 3.6 / 4.8) scaled down: the same values
-// look much heavier at desktop size, so this keeps the depth without the smear.
-const NP_BLUR = 0.5;
+// Lyrics blur and text size (Settings › Player), as in the mobile app: the
+// blur is a strength from off to 150% of the mobile defocus (2.4 / 3.6 /
+// 4.8 px by distance from the sung line), the size 80% to 140%. Both kept
+// on this device.
+const NP_LYRICS_BLUR_KEY = 'mornye-np-lyrics-blur';
+const NP_LYRICS_SIZE_KEY = 'mornye-np-lyrics-size';
+function npStoredPercent(key, min, max, step) {
+  let v = 100;
+  try { const s = localStorage.getItem(key); if (s !== null && s !== '' && Number.isFinite(Number(s))) v = Number(s); } catch (e) {}
+  return Math.min(max, Math.max(min, Math.round(v / step) * step));
+}
+let NP_BLUR = npStoredPercent(NP_LYRICS_BLUR_KEY, 0, 150, 10) / 100;
+function npShowPercent(id, v, off) {
+  const input = $(id);
+  if (input) { input.value = v; if (typeof amPaint === 'function') amPaint(input); }
+  const label = $(id + '-value');
+  if (label) label.textContent = off && v === 0 ? off : `${v}%`;
+}
+function setLyricsBlur(value) {
+  try { localStorage.setItem(NP_LYRICS_BLUR_KEY, String(value)); } catch (e) {}
+  applyLyricsBlur();
+  npUpdate(NP.lastTime, true);
+}
+function applyLyricsBlur() {
+  const v = npStoredPercent(NP_LYRICS_BLUR_KEY, 0, 150, 10);
+  NP_BLUR = v / 100;
+  npShowPercent('np-lyrics-blur', v, 'Off');
+}
+function setLyricsSize(value) {
+  try { localStorage.setItem(NP_LYRICS_SIZE_KEY, String(value)); } catch (e) {}
+  applyLyricsSize();
+  // Rows change height: the sung one goes back to its place.
+  if (NP.focus >= 0 && !NP.userScrolling) npScrollToFocus(NP.focus, 'instant');
+}
+function applyLyricsSize() {
+  const v = npStoredPercent(NP_LYRICS_SIZE_KEY, 80, 140, 5);
+  document.documentElement.style.setProperty('--np-lyrics-size', String(v / 100));
+  npShowPercent('np-lyrics-size', v);
+}
+applyLyricsBlur();
+applyLyricsSize();
 const NP_SCROLL_S = 0.55, NP_TOTAL_S = 0.8;
 const npCrit = s => 1 - (1 + 14 * s) * Math.exp(-14 * s);              // stiffness 196, ratio 1
 const npScrollCurve = u => npCrit(u * NP_SCROLL_S) / npCrit(NP_SCROLL_S);

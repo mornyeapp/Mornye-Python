@@ -1114,6 +1114,20 @@
                 <span class="volume-value" id="np-cover-size-value">100%</span>
               </div>
             </div>
+            <div class="s-row">
+              <span class="s-label">Lyrics blur<small>How strongly the lines around the one being sung are blurred, as in the mobile app. Saved on this device.</small></span>
+              <div class="volume-control">
+                <input type="range" class="am-range" id="np-lyrics-blur" min="0" max="150" step="10" value="100" data-oninput="setLyricsBlur(this.value)" aria-label="Lyrics blur">
+                <span class="volume-value" id="np-lyrics-blur-value">100%</span>
+              </div>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Lyrics text size<small>How large synced and plain lyrics are in Now Playing. Saved on this device.</small></span>
+              <div class="volume-control">
+                <input type="range" class="am-range" id="np-lyrics-size" min="80" max="140" step="5" value="100" data-oninput="setLyricsSize(this.value)" aria-label="Lyrics text size">
+                <span class="volume-value" id="np-lyrics-size-value">100%</span>
+              </div>
+            </div>
           </div>
           <div class="s-section">
             <div class="s-title">Sounds</div>
