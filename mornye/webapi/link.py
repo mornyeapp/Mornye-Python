@@ -355,6 +355,44 @@ def build_link_app(server: LinkServer) -> FastAPI:
             logger.warning("[link] %s %s failed", method, op, exc_info=True)
             return _error(503, "unavailable", "Something went wrong on this computer")
 
+    # -- `mornye link ...` from a terminal on this machine ---------------------
+    # Not part of the phone's protocol: the token is in control.json, which
+    # only this user can read (link_server.CONTROL_FILE).
+
+    @app.api_route("/mornye/local/{action:path}", methods=["GET", "POST"])
+    async def local(request: Request, action: str) -> JSONResponse:
+        from ..link_server import CONTROL_HEADER
+
+        if not server.control_allowed(
+            request.headers.get(CONTROL_HEADER), _peer(request)
+        ):
+            return _error(401, "unauthorized")
+        body = await _json_body(request) if request.method == "POST" else {}
+        if body is None:
+            return _error(400, "invalid", "The body must be a JSON object")
+        if (request.method, action) == ("GET", "status"):
+            return JSONResponse(server.status())
+        if (request.method, action) == ("POST", "pair"):
+            return JSONResponse(await run_in_threadpool(server.begin_pairing))
+        if (request.method, action) == ("POST", "pair/end"):
+            return JSONResponse(server.end_pairing())
+        if (request.method, action) == ("POST", "revoke"):
+            device_id = str(body.get("deviceId") or "")
+            if not any(d.deviceId == device_id for d in server.store.devices()):
+                return _error(404, "not_found", "No paired device has that id")
+            return JSONResponse(await run_in_threadpool(server.revoke, device_id))
+        if (request.method, action) == ("POST", "answer"):
+            request_id = str(body.get("requestId") or "")
+            waiting = server.pair_requests.pending()
+            if not any(r.get("id") == request_id for r in waiting):
+                return _error(404, "not_found", "No device is waiting with that id")
+            return JSONResponse(
+                await run_in_threadpool(
+                    server.answer_request, request_id, bool(body.get("allow"))
+                )
+            )
+        return _error(404, "not_found")
+
     @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
     async def not_found(path: str) -> JSONResponse:
         return _error(404, "not_found")

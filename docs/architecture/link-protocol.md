@@ -237,6 +237,24 @@ After every change to the account's playlists, wherever it was made (the
 Player page, this phone, another phone, the computer following a provider
 playlist). `deleted: true` when they are gone. Reload what is shown.
 
+## `/mornye/local/*`: the terminal on the same machine (not for phones)
+
+`mornye link ...` (`tools/link_cli.py`) manages the running server through
+these routes on the Link port. They are not part of the phone's protocol and
+no `features` entry announces them. Every request carries
+`X-Mornye-Control: <token>`, and comes from loopback (or from the
+`MORNYE_LINK_BIND` address). The token, port and certificate fingerprint are
+in `<data dir>/link/control.json` (mode 0600), written on every start with a
+new token and removed on stop. The client pins the certificate before it
+sends the token. A device's API key opens nothing here.
+
+| Route | Answer |
+| --- | --- |
+| `GET status` | The Link page's status object |
+| `POST pair` / `POST pair/end` | Opens / closes the PIN window; the status |
+| `POST revoke {"deviceId"}` | Unpairs; 404 for an unknown id |
+| `POST answer {"requestId","allow"}` | Answers a `pair/request`; 404 when none waits with that id |
+
 ## Another computer as a Link client (no flag)
 
 A computer running Mornye can pair with another one exactly as the phone

@@ -647,7 +647,9 @@ class PairRequests:
             if len(pending) >= MAX_PENDING_REQUESTS:
                 raise PairError("rate_limited")
             req = PairRequest(
-                id=secrets.token_urlsafe(18),
+                # Hex: typed after `mornye link allow`, where a leading "-"
+                # would read as an option.
+                id=secrets.token_hex(12),
                 deviceId=device_id,
                 name=name,
                 platform=platform,

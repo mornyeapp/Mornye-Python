@@ -3655,6 +3655,13 @@ def main() -> None:
             with contextlib.suppress(Exception):
                 stream.reconfigure(encoding="utf-8", errors="replace")
 
+    # `mornye link ...` talks to the running server (tools/link_cli.py): no
+    # banner, update check or extension bootstrap, so scripts can read it.
+    if sys.argv[1:2] == ["link"]:
+        from .tools.link_cli import run as link_cli
+
+        sys.exit(link_cli(sys.argv[2:]))
+
     with contextlib.suppress(KeyboardInterrupt):
         asyncio.run(amain())
 

@@ -68,6 +68,13 @@ CLOSE_REPLACED = 4409
 #: ``welcome``. docs/architecture/link-protocol.md describes each one.
 FEATURES: tuple[str, ...] = ("connect.devices", "playlists", "pair.request")
 
+#: How `mornye link ...` reaches the running server (tools/link_cli.py):
+#: the port, the certificate's fingerprint and a token that changes on every
+#: start, readable by this user only. Removed when the server stops.
+CONTROL_FILE = "control.json"
+#: The header that carries the token on ``/mornye/local/*``.
+CONTROL_HEADER = "x-mornye-control"
+
 
 def host_platform() -> str:
     if sys.platform == "darwin":
@@ -144,9 +151,16 @@ def _bind(port: int, only: str | None) -> socket.socket:
     return _listen(socket.AF_INET, "0.0.0.0", port, False)
 
 
-def bind_listener(persisted: int, only: str | None = None) -> socket.socket:
-    """The port policy: persisted, 47710..47729, then any free port."""
-    candidates = list(dict.fromkeys(p for p in (persisted, *PORT_RANGE) if p)) + [0]
+def bind_listener(
+    persisted: int, only: str | None = None, fixed: int = 0
+) -> socket.socket:
+    """The port policy: persisted, 47710..47729, then any free port; only
+    ``fixed`` when one is set (MORNYE_LINK_PORT), since a container publishes
+    that one and any other would be unreachable."""
+    if fixed:
+        candidates = [fixed]
+    else:
+        candidates = [*dict.fromkeys(p for p in (persisted, *PORT_RANGE) if p), 0]
     last: OSError | None = None
     for port in candidates:
         try:
@@ -193,6 +207,8 @@ class LinkServer:
         pair_interval_s: float = 1.0,
         bind: str | None = None,
         advertise: bool = True,
+        name: str | None = None,
+        port: int = 0,
     ) -> None:
         self.dir = directory or link.link_dir()
         self.store = link.LinkStore(self.dir)
@@ -202,7 +218,9 @@ class LinkServer:
         self.roots: Callable[[], list[str]] = roots or (lambda: [])
         self.bind = bind
         self.advertise = advertise
-        self.name = computer_name()
+        #: MORNYE_LINK_PORT: this port or none (see bind_listener).
+        self.fixed_port = port
+        self.name = name or computer_name()
         self.platform = host_platform()
         self.app_version = _app_version()
         self.identity: link.Identity | None = None
@@ -218,6 +236,7 @@ class LinkServer:
         self._server: Any = None
         self._zeroconf: Any = None
         self._started = threading.Event()
+        self.control_token = ""
         #: The account whose Connect devices a phone sees: the desktop app's
         #: (None); webapp.py points it at an admin in multi-user mode.
         self.connect_owner: Callable[[], str | None] = lambda: None
@@ -306,6 +325,13 @@ class LinkServer:
             }
         )
 
+    def _reachable_addresses(self) -> list[str]:
+        """Where a phone can reach the server: only the bound address when
+        there is one (MORNYE_LINK_BIND), else every LAN address."""
+        if self.bind and self.bind not in ("0.0.0.0", "::"):
+            return [f"[{self.bind}]" if ":" in self.bind else self.bind]
+        return lan_addresses()
+
     def running(self) -> bool:
         return bool(self._thread and self._thread.is_alive() and self.port)
 
@@ -321,7 +347,9 @@ class LinkServer:
             "name": self.name,
             "port": self.port,
             "addresses": (
-                [f"{ip}:{self.port}" for ip in lan_addresses()] if running else []
+                [f"{ip}:{self.port}" for ip in self._reachable_addresses()]
+                if running
+                else []
             ),
             "fingerprint": fp,
             # As the phone shows it next to the PIN.
@@ -346,7 +374,7 @@ class LinkServer:
             self.error = ""
             try:
                 self.identity = link.load_or_create_identity(self.dir)
-                sock = bind_listener(self.store.port, self.bind)
+                sock = bind_listener(self.store.port, self.bind, self.fixed_port)
             except Exception as exc:
                 self.error = str(exc)
                 logger.warning("[link] not started: %s", exc)
@@ -362,6 +390,13 @@ class LinkServer:
             if not self.running():
                 self.port = 0
                 return self.status()
+            self._write_control()
+            logger.info(
+                "[link] %s is listening on port %d (certificate %s)",
+                self.name,
+                self.port,
+                self.status()["shortFingerprint"],
+            )
             if self.advertise:
                 # mDNS probes the name for a couple of seconds first; the
                 # settings page polls, so the switch need not wait for it.
@@ -440,6 +475,7 @@ class LinkServer:
             self._thread = None
             self._server = None
             self.port = 0
+            self._remove_control()
             with self._clients_lock:
                 self.clients.clear()
 
@@ -454,7 +490,16 @@ class LinkServer:
         if not self.running():
             self.start()
         if self.running():
-            self.pairing.begin()
+            window = self.pairing.begin()
+            # A server with no screen shows it in its log (docker logs,
+            # journalctl): the PIN alone pairs nothing without the network.
+            minutes = max(1, round(self.pairing.ttl_s / 60))
+            logger.info(
+                "[link] Pairing open for %d min: PIN %s, certificate %s",
+                minutes,
+                window["pin"],
+                self.status()["shortFingerprint"],
+            )
         return self.status()
 
     def end_pairing(self) -> dict[str, Any]:
@@ -465,9 +510,17 @@ class LinkServer:
 
     def request_received(self, req: link.PairRequest) -> None:
         """A device asks to connect: every page of the account that owns the
-        Connect devices is asked to allow it (``app_link_pair_request``)."""
+        Connect devices is asked to allow it (``app_link_pair_request``), and
+        the log says how to from a terminal."""
         from .core.connect.hub import get_connect_hub
 
+        logger.info(
+            "[link] %s (%s) at %s asks to connect: mornye link allow %s",
+            req.name,
+            req.platform,
+            req.address,
+            req.id,
+        )
         try:
             get_connect_hub(self.connect_owner()).emit(
                 "app_link_pair_request", req.public()
@@ -491,6 +544,51 @@ class LinkServer:
         if self.store.revoke(device_id):
             self.disconnect(device_id, CLOSE_UNAUTHORIZED, "revoked")
         return self.status()
+
+    # -- `mornye link ...` from a terminal (tools/link_cli.py) ---------------
+
+    def control_host(self) -> str:
+        """Where a terminal on this machine reaches the server."""
+        if self.bind and self.bind not in ("0.0.0.0", "::"):
+            return self.bind
+        return "127.0.0.1"
+
+    def _write_control(self) -> None:
+        import json
+        import secrets
+
+        self.control_token = secrets.token_urlsafe(32)
+        body = {
+            "host": self.control_host(),
+            "port": self.port,
+            "fingerprint": self.fingerprint,
+            "token": self.control_token,
+        }
+        try:
+            link.write_private(self.dir / CONTROL_FILE, json.dumps(body).encode())
+        except OSError as exc:
+            logger.warning("[link] `mornye link` will not reach this server: %s", exc)
+
+    def _remove_control(self) -> None:
+        self.control_token = ""
+        with contextlib.suppress(OSError):
+            (self.dir / CONTROL_FILE).unlink()
+
+    def control_allowed(self, token: str | None, peer: str) -> bool:
+        """A request from this machine with the token of this run."""
+        import hmac
+        import ipaddress
+
+        if not self.control_token or not token:
+            return False
+        address = peer.removeprefix("::ffff:")
+        try:
+            local = ipaddress.ip_address(address).is_loopback
+        except ValueError:
+            local = False
+        if not local and address != self.control_host():
+            return False
+        return hmac.compare_digest(token.encode(), self.control_token.encode())
 
     # -- WebSocket clients --------------------------------------------------
 
@@ -566,11 +664,20 @@ _SERVER_LOCK = threading.Lock()
 
 def get_link_server(roots: Callable[[], list[str]] | None = None) -> LinkServer:
     """The process's Link server; `roots` (the library folders) is taken
-    from the first caller that gives one."""
+    from the first caller that gives one. MORNYE_LINK_NAME, _PORT and _BIND
+    (core/link_env.py) apply to it."""
     global _SERVER
     with _SERVER_LOCK:
         if _SERVER is None:
-            _SERVER = LinkServer(roots=roots)
+            from .core.link_env import link_env
+
+            env = link_env()
+            _SERVER = LinkServer(
+                roots=roots,
+                bind=env.bind or None,
+                name=env.name or None,
+                port=env.port,
+            )
         elif roots is not None:
             _SERVER.roots = roots
         return _SERVER

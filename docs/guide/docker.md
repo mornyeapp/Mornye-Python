@@ -169,6 +169,8 @@ Everything is optional except `MORNYE_REGISTRIES`. An empty value is the same as
 | --- | --- | --- |
 | `MORNYE_WEB_TOKEN` | none | Shared secret for the web GUI (same as `--web-token`) |
 | `MORNYE_CONNECT_SERVER_SPEAKER` | off | `1` lets Mornye Connect play through the server's own audio output (needs libmpv) — see [The Player](player.md#mornye-link-and-mornye-connect) |
+| `MORNYE_LINK` | the page's switch | `1` starts Mornye Link for the phone app with the container. Set `MORNYE_LINK_PORT` (e.g. `47710`) and publish it as `47710:47710/tcp`; the phone will not find the container by itself unless it uses `network_mode: host`, so add it by the server's address. Pair with `docker exec <container> mornye link pair` — see [Mornye Link on a server](player.md#mornye-link-on-a-server-with-no-screen) |
+| `MORNYE_LINK_NAME`, `MORNYE_LINK_PORT`, `MORNYE_LINK_BIND`, `MORNYE_LINK_ACCOUNT` | none | Name, fixed port, address and (multi-user) account of Mornye Link |
 | `MORNYE_NOTIFY_URL`, `MORNYE_NOTIFY_TOKEN` | none | Fallbacks for `--notify-url` / `--notify-token` — see [Automation](automation.md) |
 | `MORNYE_LIBRARY_USER`, `MORNYE_LIBRARY_TOKEN` | none | Music-server credentials for `--library-rescan` — see [Automation](automation.md) |
 | `MORNYE_PROGRESS_BARS` | auto | `0` = plain log lines, `1` = animated bars — see [Logs](#logs-in-headless-environments) |

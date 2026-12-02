@@ -42,9 +42,17 @@ class LinkMixin:
         since a first start creates the certificate."""
 
         def run() -> None:
+            from ..core.link_env import link_env
+
             try:
                 server = self._link()
-                if server.store.enabled and not server.running():
+                # MORNYE_LINK=1/0 decides over the saved switch (link_env.py);
+                # 1 also turns the switch on, so the page shows it on.
+                wanted = link_env().enabled
+                if wanted:
+                    server.store.set_enabled(True)
+                should_start = server.store.enabled if wanted is None else wanted
+                if should_start and not server.running():
                     status = server.start()
                     if status.get("error"):
                         self.log(

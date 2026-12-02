@@ -1593,13 +1593,29 @@ def create_app(token: str | None = None, multiuser: bool = False) -> FastAPI:
 
     if multiuser:
         # Mornye Link is one per process, and a paired phone sees the whole
-        # library: its Connect devices are an admin's (the first one's).
+        # library: its Connect devices are MORNYE_LINK_ACCOUNT's, else the
+        # first admin's.
+        from .core.link_env import link_env
         from .link_server import get_link_server
+
+        link_account = link_env().account
+        warned: set[str] = set()
 
         def link_connect_owner() -> str | None:
             from .core.web_users import list_users
 
-            admins = [u["username"] for u in list_users() if u.get("role") == "admin"]
+            users = list_users()
+            if link_account:
+                if any(u["username"] == link_account for u in users):
+                    return link_account
+                if link_account not in warned:
+                    warned.add(link_account)
+                    logger.warning(
+                        "MORNYE_LINK_ACCOUNT=%s is not an account here; "
+                        "Mornye Link uses the first admin's.",
+                        link_account,
+                    )
+            admins = [u["username"] for u in users if u.get("role") == "admin"]
             return admins[0] if admins else None
 
         get_link_server().connect_owner = link_connect_owner
