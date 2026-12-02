@@ -12,9 +12,10 @@ from mornye.core.playback import quality_tier
     [
         ({"bit_depth": 24, "sample_rate": 96000}, ".flac", "hires"),
         ({"bit_depth": 24, "sample_rate": 192000}, ".wav", "hires"),
-        ({"bit_depth": 24, "sample_rate": 48000}, ".flac", "lossless"),
+        ({"bit_depth": 24, "sample_rate": 44100}, ".flac", "hires"),
+        ({"bit_depth": 24, "sample_rate": 48000}, ".flac", "hires"),
         ({"bit_depth": 16, "sample_rate": 44100}, ".flac", "lossless"),
-        ({"bit_depth": 16, "sample_rate": 96000}, ".flac", "lossless"),
+        ({"bit_depth": 16, "sample_rate": 96000}, ".flac", "hires"),
         (
             {"bit_depth": 24, "sample_rate": 96000, "codec_name": "alac"},
             ".m4a",

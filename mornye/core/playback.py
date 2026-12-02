@@ -238,9 +238,9 @@ def quality_tier(info: dict[str, Any], suffix: str) -> str:
     "" (lossy).
 
     Dolby Atmos is the Dolby stream a music service sends for it. Lossless
-    is CD quality up to 24-bit / 48 kHz; Hi-Res Lossless is 24-bit above
-    48 kHz (and DSD). An M4A is lossless only when it holds ALAC: the same
-    suffix carries AAC.
+    is CD quality up to 16-bit / 48 kHz; Hi-Res Lossless exceeds either
+    limit (and includes DSD). An M4A is lossless only when it holds ALAC:
+    the same suffix carries AAC.
     """
     fmt = suffix.lstrip(".").lower()
     codec = str(info.get("codec_name") or "").lower()
@@ -255,7 +255,7 @@ def quality_tier(info: dict[str, Any], suffix: str) -> str:
         return ""
     depth = int(info.get("bit_depth") or 0)
     rate = int(info.get("sample_rate") or 0)
-    return "hires" if depth >= 24 and rate > 48000 else "lossless"
+    return "hires" if depth > 16 or rate > 48000 else "lossless"
 
 
 def quality_label(info: dict[str, Any], mode: str, suffix: str) -> str:
