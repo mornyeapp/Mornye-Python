@@ -1,0 +1,338 @@
+# Piano: Mornye Link alla pari con l'app, poi l'hub senza schermo (issue #1030)
+
+Riferimento upstream: `mornyeapp/Mornye` al commit `4907776` (1 dicembre 2026).
+L'host Link lì è in due pezzi: il crate Rust `rust_backend/crates/link` (TLS,
+abbinamento, socket, `/rest`, upload) e la parte Dart in `lib/services/link/`
+(circa 29k righe), a cui Rust inoltra ogni op che non conosce. Qui il ruolo di
+entrambi lo fa `link_server.py`, con `webapi/link.py` e `core/connect/link_*.py`.
+
+## Stato dei lavori (aggiornato al 2 dicembre 2026)
+
+Per riprendere in un'altra sessione: leggere questa sezione, poi `git status`
+e `git log` sul branch `2.3.1`.
+
+### Fatto: fasi 9.1 e 9.2 (non ancora committate)
+
+Il lavoro è nel working tree, senza commit. Proposta: un commit
+`feat(link): Run Mornye Link on a server with no screen` (senza riga
+co-autore) e uno a parte `docs: add Mornye Link parity plan` per questo file.
+
+**9.1, Link configurato dall'ambiente**: `mornye/core/link_env.py` (`link_env()`
+→ `LinkEnv`).
+
+| Variabile | Effetto | Dove si applica |
+|---|---|---|
+| `MORNYE_LINK` | `1` avvia Link e accende l'interruttore salvato; `0` non lo avvia (senza toccare il salvato); vuota: decide l'interruttore | `api_mixins/link.py` `_link_autostart` |
+| `MORNYE_LINK_NAME` | nome mostrato al telefono (max 80 caratteri) | `link_server.get_link_server` → `LinkServer(name=)` |
+| `MORNYE_LINK_PORT` | unica porta: se è occupata, errore, nessun ripiego | `LinkServer(port=)` → `bind_listener(fixed=)` |
+| `MORNYE_LINK_BIND` | un solo indirizzo IP (aggiunta rispetto al piano) | `LinkServer(bind=)`; `status()["addresses"]` mostra solo quello |
+| `MORNYE_LINK_ACCOUNT` | in `--web-multiuser`, l'account dei telefoni; se non esiste, avviso una volta e si usa il primo admin | `webapp.py` `link_connect_owner` |
+
+Valori non validi: avviso nel log e variabile ignorata. Nessun file di
+configurazione dedicato: le chiavi arrivano da `.env`, `env_file` di Docker
+o `EnvironmentFile` di systemd (deciso così, non c'è un file di config di
+`--web` da leggere).
+
+**9.2, abbinamento senza schermo**:
+
+- PIN nel log (INFO) a ogni apertura della finestra (`LinkServer.begin_pairing`),
+  con il codice del certificato; all'avvio una riga con nome, porta e
+  certificato; ogni `pair/request` scrive nel log `mornye link allow <id>`.
+- CLI `mornye link status|pair [--cancel]|devices|revoke <id o nome>|allow <id>|deny <id>`,
+  con `--json` prima del comando: `mornye/tools/link_cli.py`. Instradato in
+  `launcher.main()` quando `argv[1] == "link"`, prima di banner, controllo
+  aggiornamenti ed estensioni. Codici di uscita: 0 ok, 1 errore, 2 Link non
+  attivo, 3 non trovato.
+- Canale verso il processo in esecuzione: route `/mornye/local/{status,pair,pair/end,revoke,answer}`
+  sulla porta Link (`webapi/link.py`), con header `X-Mornye-Control`, accettate
+  solo da loopback o dall'indirizzo di `MORNYE_LINK_BIND`
+  (`LinkServer.control_allowed`). Token, host, porta e fingerprint in
+  `<data>/link/control.json` (0600), riscritto con un token nuovo a ogni avvio e
+  cancellato da `stop()`. Il CLI verifica il fingerprint del certificato prima
+  di mandare il token. Documentato in `docs/architecture/link-protocol.md`.
+- `devices` con Link spento legge `devices.json` così com'è (mai le chiavi).
+- Dopo un kill, `control.json` resta sul disco: il CLI risponde "not answering…
+  Is Mornye still running?" (uscita 2). Accettato così.
+
+**Altre modifiche fatte lungo la strada**:
+
+- `core/link.py`: l'id di `PairRequest` è ora `secrets.token_hex(12)`. Prima era
+  `token_urlsafe` e poteva cominciare con `-`, che argparse leggeva come
+  un'opzione.
+
+**Documentazione**: `docs/guide/player.md` (sezione "Mornye Link on a server
+with no screen"), `docs/guide/docker.md` (righe `MORNYE_LINK*` fra le variabili),
+`.env.example`, `CHANGELOG.md` (Unreleased › Added), `link-protocol.md`.
+
+**Verifica**: `tests/test_link_headless.py` (25 test) passa. Passano anche
+`tests/test_link*.py` e `tests/test_web*.py` (292) dopo l'ultima correzione. La
+suite completa (3507 passati, 380 saltati) è stata lanciata prima delle ultime
+tre piccole correzioni (id esadecimali, indirizzi con bind, `devices` senza
+`devices.json`): da rilanciare prima del commit. Prova dal vivo fatta:
+`mornye --web` con `MORNYE_LINK=1`, porta e nome fissi, poi `mornye link pair`,
+`status`, `devices`, `revoke`, `pair --cancel` da un altro terminale.
+
+### Non fatto, da tenere presente
+
+- I file compose (`docker-compose.example.yml`, `docker-compose.portainer.yml`)
+  non hanno ancora la porta Link né `MORNYE_LINK`: è la fase 9.4.
+- La guida completa "Mornye Link su un server" (backup di `server.json`,
+  `devices.json` e del certificato) è la fase 9.6.
+- `MORNYE_LINK_ACCOUNT` non ha un test (è una closure dentro `create_app`).
+
+### Prossimo passo
+
+Commit di 9.1–9.2, poi la **fase 0** (router delle op, indice del catalogo,
+motore di sync con trigger SQLite, client Link finto per i test, script di
+deriva), poi la **fase 1** (raccolte).
+
+## Dove siamo oggi
+
+| Area | Upstream | Mornye-Python |
+|---|---|---|
+| Abbinamento col PIN, mDNS, certificato fisso, `ws` | sì | sì |
+| `/rest` OpenSubsonic con le chiavi dei dispositivi | sì | sì |
+| Comandi del player: `state`, `command`, `handoff/play\|append`, `queue/add`, `player/details`, `resolve`, `PUT files/` | sì | sì |
+| Profilo e impostazioni dell'app (`preferences/profile`, `preferences/app`) | sì | sì |
+| `handoff/current` | sì | da verificare |
+| Raccolte: `collections` + `collections.changed` (loved, wishlist, playlist, playlistTrack, favoriteArtist) | sì | **no** (abbiamo solo l'estensione nostra `playlists`) |
+| Cronologia: `history`, `history/artwork` | sì | **no** |
+| Impostazioni audio: `POST preferences` (preset EQ, normalizzazione, AutoMix, offset dei testi per brano) | sì | **no** |
+| Download: `downloads`, `downloads.subscribe/changed/delta`; `open` | sì (feature `downloads`, `open`) | **no** |
+| Lavori sui file: `library/jobs`, `library.job` | sì (feature `library.jobs`) | **no** |
+| Trasferimenti: `transfers/offer`, `transfers.status/cancel` | sì | **no** |
+| Libreria del telefono sul computer: `phone/catalog`, `phone/covers`, `files.request/sending/failed/lyrics/delete` | sì | **no** |
+| Play together: `together/start\|align\|stop\|time`, `together.state/action` | sì | **no** |
+| Op Subsonic inoltrate: `getPlayQueue`, `savePlayQueue`, `star`, `getStarred`, `scrobble`, playlist | sì | in parte (via `/rest`, non via lo store di sync) |
+| `lyrics.translation(.request)` sul socket | sì | **no** |
+| Abbinamento senza PIN, `connect.devices`, più computer abbinati fra loro | no | **sì** (estensioni nostre) |
+| Funzionamento senza interfaccia, Docker, più account, casse del server, cast | no | **sì** |
+
+Nota sulla negoziazione: l'app considera un host che **non** manda `features` come
+uno che le ha tutte (`downloads`, `open`, `library.jobs`). Noi mandiamo
+sempre la lista, quindi oggi l'app non ci chiede quelle tre cose. Ogni fase
+che ne completa una la aggiunge a `FEATURES` in `link_server.py`; mai prima.
+
+## Principi
+
+1. **Il formato upstream è il contratto.** Si porta il formato JSON, non il
+   codice Dart. Ogni fase parte leggendo il modulo upstream indicato e ne
+   trasforma gli esempi in test di conformità (`tests/link_conformance/`),
+   con fixture JSON copiate dai test Dart (`test/link_*_test.dart`).
+2. **Il server è un hub: conserva anche quello che non usa.** Le voci
+   sincronizzate (preset EQ di una piattaforma diversa, impostazioni AutoMix,
+   offset dei testi) vengono tenute e girate agli altri telefoni anche se il
+   player di Mornye-Python non le applica. È già così per `preferences/app`.
+3. **Un solo store per dato.** Le raccolte via Link, `/rest` (star, playlist)
+   e l'estensione `playlists` leggono e scrivono le stesse tabelle, così un
+   cambiamento da qualunque parte arriva a tutti.
+4. **Un account.** Link resta uno per processo e in multi-utente lavora
+   sull'account del primo admin, come oggi (`connect_owner`).
+5. Una fase = un commit (o una serie) con test, voce nel CHANGELOG e
+   aggiornamento di `docs/architecture/link-protocol.md` e della guida.
+
+## Fase 0: fondamenta (prima di tutto il resto)
+
+- **Router delle op.** Oggi `/mornye/v1/{op}` passa da `link_bridge.py`.
+  Serve una tabella `op → handler` con registrazione per modulo (come
+  `LinkHostRouter` upstream), errori fuori protocollo trasformati in
+  `unavailable`, e `_method` per le op GET/POST.
+- **Indice del catalogo.** Gli id `l:<id libreria>` / `d:<id cronologia>` e la
+  risoluzione `TrackRef → song id` (`songIdForRef`, `songIdForTrack`) servono
+  a raccolte, cronologia, trasferimenti e lavori. Verificare cosa copre già
+  `catalog.song_for_ref` e completare l'ordine di risoluzione upstream
+  (`link_track_refs.dart`, `link_catalog_index.dart`).
+- **Motore di sync generico.** Raccolte e cronologia usano lo stesso schema:
+  id di sync casuale per database, contatore di sequenza, una riga di
+  cambiamento per chiave, tombstone, `origin`/`updatedMs` dell'autore
+  conservati, flag "sto applicando cambiamenti altrui". Upstream lo fa con
+  trigger SQLite (`link_collection_sync_schema.dart`): stessa scelta qui, così
+  ogni scrittore (pagina, Subsonic, backup) viene tracciato.
+- **Banco di prova.** Un client Link finto in Python (abbinamento, `ws`,
+  chiamate firmate) per i test end-to-end, riusabile in tutte le fasi.
+- **Controllo della deriva.** Uno script che confronta `link_protocol.dart` e
+  i file `sync/*_protocol.dart` col commit di riferimento e segnala cosa è
+  cambiato upstream.
+
+## Fase 1: raccolte (`collections`)
+
+Upstream: `sync/link_sync_protocol.dart`, `link_sync_handlers.dart`,
+`link_collection_sync_store.dart`, `link_collection_sync_schema.dart`.
+
+- `GET collections?since&device&limit` paginato (`cursor`, `latest`, `more`),
+  `POST collections` con `{"device","changes"}`, frame `collections.changed`.
+- Tipi: `loved` (→ `player_favorites`), `playlist` e `playlistTrack` (→
+  le playlist del Player), `wishlist` e `favoriteArtist` (tabelle nuove se
+  non esistono: verificare `personal_home.py`).
+- `coverUrl`: tenere solo URL web, come upstream.
+- Le op Subsonic `star`/`unstar`/`getStarred`/playlist scrivono nello stesso
+  store, così un telefono vede i cambiamenti fatti da Symfonium e viceversa.
+- L'estensione `playlists` resta per i client nostri, ma sopra lo stesso store.
+- Test: due client finti che si sincronizzano solo passando dal server, con
+  tombstone, conflitti a parità di `updatedMs` e reset del server
+  (`since > latest`).
+
+## Fase 2: cronologia di ascolto (`history`)
+
+Upstream: `sync/link_history_sync_schema.dart`, `link_history_sync_store.dart`,
+`link_history_artwork.dart`.
+
+- Tabella `listening` per giorno e brano; `listening_sync` con i totali di
+  ogni autore per (origin, giorno, chiave del brano dell'autore) e
+  `local_key`; `listening_sync_state`.
+- Seed dei totali esistenti (`core/listening.py`, `listener_profile.py`) al
+  primo avvio, così il primo sync unisce le statistiche dei due lati.
+- `history/artwork` per le copertine dei brani che il server non ha.
+- La Home e il profilo d'ascolto del web contano anche gli ascolti dei telefoni.
+
+## Fase 3: impostazioni audio (`POST preferences`)
+
+Upstream: `sync/link_sound_sync_protocol.dart`, `link_sound_sync_store.dart`,
+`link_sound_sync_handlers.dart`.
+
+- Voci: `eqPreset` (preset dell'utente, `EqualizerSettings`), `setting`
+  (normalizzazione, forma delle transizioni AutoMix), `songLyricOffset`
+  (`"title|artist"`, da -2000 a 2000 ms).
+- Una sola risposta lascia i due lati uguali; ultimo che scrive vince, con
+  tombstone.
+- Conversione dei preset nel modello EQ di `native_player` solo se le bande
+  coincidono; altrimenti la voce si conserva e si gira, senza applicarla.
+- Gli offset per brano possono servire anche ai testi del Player web (nuovo).
+
+## Fase 4: download e link condivisi (`downloads`, `open`)
+
+Upstream: `desktop/link_downloads.dart`, `features/link_downloads.dart`.
+
+- `GET downloads` (ultimi N elementi della coda), `POST downloads`
+  (accodare tracce, servizio facoltativo), `downloads.subscribe` →
+  snapshot completo poi `downloads.delta`; `downloads.changed` per i client
+  vecchi.
+- `open`: risolvere un link condiviso con le estensioni (`link_resolver.py`)
+  e restituire tracce e playlist.
+- Collegato a `application/queue_service.py`. I file finiscono nella cartella
+  di download dell'account Link.
+- Solo alla fine: `downloads` e `open` in `FEATURES`.
+
+## Fase 5: trasferimenti e aggiornamento metadati
+
+Upstream: `link_transfers.dart`, `desktop/link_desktop_transfers.dart`,
+`desktop/link_arriving_files.dart`, `desktop/link_transfer_songs.dart`,
+`features/link_metadata_update.dart`.
+
+- Telefono → server: `transfers/offer` (`{"transferId","songs"}`, risposta
+  `{"accepted"}`), poi i file con `PUT files/`, stato con `transfers.status`,
+  stop con `transfers.cancel`. **I file finiscono nella libreria del server**
+  (richiesta della issue), con tag e copertine, e il catalogo manda
+  `catalog.changed`.
+- Server → telefono: `transfers.offer` dalla pagina web (anche a blocchi, con
+  il limite di brani per offerta upstream).
+- Pagina "Trasferimenti" nel web.
+- Aggiornamento metadati: i brani salvati da un dispositivo ricevono le
+  modifiche ai tag fatte dopo.
+
+## Fase 6: lavori sui file (`library/jobs`)
+
+Upstream: `link_library_jobs.dart`, `desktop/link_library_jobs_host.dart`,
+`desktop/link_library_executor.dart`.
+
+- Il telefono chiede modifiche ai file del server (tag e altro: definire
+  l'elenco esatto leggendo l'executor) e segue l'avanzamento con `library.job`.
+- Collegato a `edit_history.py` / `local_processor.py`, con annullamento dove
+  c'è già.
+- Solo alla fine: `library.jobs` in `FEATURES`.
+
+## Fase 7: resto del player
+
+- `subsonic/getPlayQueue`, `subsonic/savePlayQueue` inoltrati, condivisi con
+  la coda di `/rest`.
+- `handoff/current` (verificare cosa c'è già).
+- `lyrics.translation` e `lyrics.translation.request` con `lyrics_translate.py`.
+- Play together (`together/*`, `link_together_*.dart`): il server con le sue
+  casse (HeadlessPlayer) o con un cast può seguire il telefono. È la parte più
+  delicata (allineamento degli orologi, `link_clock_offset.dart`), per questo
+  è in fondo.
+
+## Fase 8: libreria del telefono sul server (facoltativa per l'hub)
+
+Upstream: `desktop/link_phone_catalogs.dart`, `link_phone_sources.dart`,
+`link_phone_playback.dart`.
+
+- `phone/catalog` e `phone/covers`: catalogo in `catalog.ndjson` per
+  telefono, mostrato nella Libreria web come sorgente.
+- Ascolto su richiesta con `files.request` → `files.sending`/`files.failed`,
+  testi con `files.lyrics.request`, cancellazione con `files.delete.request`.
+- Su un server sempre acceso serve meno che su un desktop. Si fa per ultima,
+  solo se le fasi 1–6 sono stabili.
+
+## Fase 9: quello che chiede la issue
+
+Ogni punto della issue e dove si fa:
+
+| Richiesta della issue | Dove |
+|---|---|
+| Gira come servizio o in Docker (amd64 + arm64), configurato da file o env | 9.1, 9.4 (servizio systemd e Docker ci sono già) |
+| Libreria da una o più cartelle del server, nuove scansioni e controllo dei file | 9.3 |
+| Hub di sync per raccolte, cronologia e impostazioni audio, anche con i telefoni non online insieme | fasi 1, 2, 3 |
+| Download e trasferimenti dal telefono che finiscono nella libreria del server | fasi 4 e 5 |
+| Abbinamento senza schermo: PIN nel log o pagina web minima, elenco e revoca dei dispositivi | 9.2 (la pagina web con elenco e revoca c'è già) |
+| Accesso da fuori casa dietro reverse proxy o tunnel, con TLS standard | 9.5 (serve una modifica all'app) |
+
+Molto viene già dalle fasi 1–5. In più:
+
+1. **Configurazione da env o file** (fatto, più `MORNYE_LINK_BIND`): `MORNYE_LINK=1`, `MORNYE_LINK_NAME`,
+   `MORNYE_LINK_PORT`, `MORNYE_LINK_ACCOUNT`, invece di dover accendere Link
+   dalla pagina web. Le stesse chiavi si leggono anche dal file di
+   configurazione già usato da `--web` (verificare quale in
+   `core/env_settings.py`). Documentate in `.env.example` e nella guida Docker.
+2. **Abbinamento senza schermo** (fatto, più `allow`/`deny` e `status`): PIN stampato nel log all'apertura della
+   finestra di abbinamento, e comandi CLI (`mornye link pair`, `mornye link
+   devices`, `mornye link revoke <id>`) che parlano al processo in esecuzione.
+   La pagina web resta la via principale.
+3. **Più cartelle della libreria e controllo dei file**: più radici
+   (`roots` del `LinkServer`), osservazione con `watchdog` (`library_notify.py`)
+   e nuova scansione → `catalog.changed`, con un intervallo minimo tra le
+   scansioni per i NAS lenti.
+4. **Immagine Docker pubblicata per amd64 e arm64** (oggi la CI costruisce gli
+   eseguibili arm64, non un'immagine multi-architettura): buildx in
+   `build-release.yml`, push su GHCR, compose d'esempio con la porta Link
+   (47710/tcp) e la nota su mDNS (`network_mode: host`, o indirizzo a mano).
+5. **Dietro reverse proxy / tunnel**: lato server si può fare (Link in HTTP
+   dietro un proxy fidato, `X-Forwarded-*`, URL pubblico in `info`), ma **il
+   telefono oggi accetta solo il certificato fisso**. Serve una modifica
+   all'app: proporla upstream come estensione del protocollo (per esempio
+   `info.tls = "public"` con validazione standard) e implementarla qui solo
+   quando l'app la accetta. Fino ad allora: VPN.
+6. **Documentazione**: una guida "Mornye Link su un server" (Docker, porte,
+   abbinamento, backup di `server.json`/`devices.json` e del certificato).
+
+## Ordine e dimensioni (stima)
+
+| Fase | Cosa sblocca | Dimensione |
+|---|---|---|
+| 0 Fondamenta | tutto il resto | M |
+| 1 Raccolte | hub di sync (issue) | L |
+| 2 Cronologia | hub di sync (issue) | M |
+| 3 Impostazioni audio | hub di sync (issue) | M |
+| 9.1–9.2 Env e abbinamento senza schermo | uso su NAS reale | S |
+| 4 Download e `open` | parità | M |
+| 5 Trasferimenti | richiesta della issue | L |
+| 9.3–9.4, 9.6 Cartelle, Docker, guida | richiesta della issue | M |
+| 6 Lavori sui file | parità | M |
+| 7 Resto del player, Play together | parità | L |
+| 8 Libreria del telefono | parità (facoltativa) | L |
+| 9.5 Reverse proxy | dipende dall'app upstream | S qui + PR upstream |
+
+Le fasi 9.1–9.2 sono piccole e indipendenti: si possono fare subito, prima
+della fase 1, per avere presto un server provabile.
+
+## Rischi
+
+- **Protocollo beta**: upstream può cambiare formato. Lo script di deriva
+  (fase 0) e i test di conformità servono a vederlo presto.
+- **Funzioni non nostre**: `pair.request` e `connect.devices` non esistono
+  nell'app. Restano estensioni per i client Mornye-Python finché upstream non
+  le adotta. Proporle upstream con `docs/architecture/link-protocol.md`.
+- **Modelli diversi** (EQ, chiavi dei brani, percorsi): si conservano le voci
+  dell'autore e si converte solo quando è senza perdita.
+- **Concorrenza**: sync, `/rest` e pagine scrivono sugli stessi DB; servono
+  transazioni e il flag "sto applicando" come nei trigger upstream.
