@@ -163,7 +163,7 @@ def inspect_file(path: str | Path) -> AudioQuality:
     quality.bits_per_sample = int(getattr(info, "bits_per_sample", 0) or 0)
     quality.length_s = float(getattr(info, "length", 0.0) or 0.0)
 
-    quality.lossless = _is_lossless(suffix, quality.codec)
+    quality.lossless = is_lossless(suffix, quality.codec)
 
     if not quality.lossless:
         # mutagen reports bits_per_sample=16 for AAC, which is a property of
@@ -175,7 +175,7 @@ def inspect_file(path: str | Path) -> AudioQuality:
     return quality
 
 
-def _is_lossless(suffix: str, codec: str) -> bool:
+def is_lossless(suffix: str, codec: str) -> bool:
     """Whether this container/codec pair preserves the original samples.
 
     The container alone is not the answer: `.m4a` holds both AAC (lossy) and

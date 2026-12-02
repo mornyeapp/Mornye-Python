@@ -7,6 +7,20 @@
 // from a lossless FLAC copy made by the backend (see core/playback.py).
 let playerQueue = [];
 let playerIndex = -1;       // index into playerQueue of the track that is loaded
+// Detailed logging: with Settings › General › Log Level on Verbose (DEBUG),
+// the Logs view names every pause and play with what caused it, each media
+// button pressed and what a cast receiver did. A cause is noted just before
+// the command (playerBecause) and read when the engine reports the change.
+let playerWhy = null;
+function playerDetailed() { return document.getElementById('config-loglevel')?.value === 'DEBUG'; }
+function playerLog(msg) { if (playerDetailed()) logMessage(`[player] ${msg}`, 'debug'); }
+function playerBecause(reason) { playerWhy = { reason, at: performance.now() }; }
+function playerTakeReason() {
+  const why = playerWhy;
+  playerWhy = null;
+  return why && performance.now() - why.at < 4000 ? why.reason : '';
+}
+
 let playerOrder = [];       // indices into playerQueue, in the order they play
 let playerPos = -1;         // where playerIndex sits in playerOrder
 let playerShuffle = false;

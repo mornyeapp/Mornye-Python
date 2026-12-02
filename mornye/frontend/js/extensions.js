@@ -82,6 +82,7 @@ async function addRegistryLink() {
 async function removeRegistryLink(encodedUrl) {
   const url = decodeURIComponent(encodedUrl);
   if (!window.pywebview?.api?.remove_registry) return;
+  if (!(await askConfirm(`${url} — Extensions already installed stay; the store stops listing what it offers.`, { title: 'Remove this registry?', ok: 'Remove', danger: true }))) return;
   try {
     const result = await window.pywebview.api.remove_registry(url);
     if (result?.ok) {
@@ -172,6 +173,7 @@ async function addDirectoryLink() {
 async function removeDirectoryLink(encodedUrl) {
   const url = decodeURIComponent(encodedUrl);
   if (!window.pywebview?.api?.remove_registry_directory) return;
+  if (!(await askConfirm(`${url} — The registries it lists are no longer offered from it.`, { title: 'Remove this directory?', ok: 'Remove', danger: true }))) return;
   try {
     const result = await window.pywebview.api.remove_registry_directory(url);
     if (result?.ok) {
@@ -333,6 +335,8 @@ async function addTrustedKeyLink() {
 async function removeTrustedKeyLink(encodedName) {
   const name = decodeURIComponent(encodedName);
   if (!window.pywebview?.api?.remove_trusted_key) return;
+  if (!(await askConfirm(`Extensions signed with “${name}” are no longer trusted until the key is added again.`,
+    { title: 'Remove this trusted key?', ok: 'Remove', danger: true }))) return;
   try {
     const result = await window.pywebview.api.remove_trusted_key(name);
     if (result?.ok) {

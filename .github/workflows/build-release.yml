@@ -189,6 +189,17 @@ jobs:
       with:
         python-version: '3.12'
 
+    # The Mornye app's Last.fm key, from the same secrets its own builds
+    # read (mornyeapp/Mornye), so Connect opens the approval page with
+    # nothing to paste. Before the install: the module must be in the tree
+    # pip and PyInstaller read.
+    - name: Add the Mornye app's Last.fm key
+      shell: bash
+      env:
+        LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+        LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
+      run: python packaging/write_lastfm_keys.py
+
     - name: Install dependencies (x86_64 / macOS / Linux)
       if: matrix.arch == 'x86_64'
       shell: bash
@@ -323,6 +334,17 @@ jobs:
           libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libnss3 libxcomposite1 \
           libxdamage1 libxrandr2 libxtst6 libasound2
 
+    # The Mornye app's Last.fm key, from the same secrets its own builds
+    # read (mornyeapp/Mornye), so Connect opens the approval page with
+    # nothing to paste. Before the install: the module must be in the tree
+    # pip and PyInstaller read.
+    - name: Add the Mornye app's Last.fm key
+      shell: bash
+      env:
+        LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+        LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
+      run: python packaging/write_lastfm_keys.py
+
     - name: Install dependencies
       shell: bash
       run: |
@@ -408,11 +430,23 @@ jobs:
         APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 \
           "$RUNNER_TEMP/appimagetool" build/AppDir "dist/${{ matrix.artifact_name }}"
 
+    # The same build as a Flatpak bundle, with ffmpeg and libmpv built in
+    # (packaging/linux/flatpak/app.mornye.Mornye.yml): installed with
+    # `flatpak install`, it opens from the application menu.
+    - name: Package Flatpak (Linux)
+      if: runner.os == 'Linux'
+      run: |
+        sudo apt-get install -y --no-install-recommends flatpak flatpak-builder
+        bash packaging/linux/package_flatpak.sh dist/Mornye \
+          "${{ needs.lint-and-bump.outputs.release_tag }}" dist/Mornye-Linux-x86_64.flatpak
+
     - name: Upload build artifact
       uses: actions/upload-artifact@v4
       with:
         name: bin-desktop-${{ runner.os }}
-        path: dist/${{ matrix.artifact_name }}
+        path: |
+          dist/${{ matrix.artifact_name }}
+          dist/Mornye-Linux-x86_64.flatpak
         retention-days: 7
 
   release:
@@ -531,6 +565,12 @@ jobs:
             ./Mornye-Linux-x86_64.AppImage
             ```
             *(AppImages need FUSE 2: `sudo apt install libfuse2` on Ubuntu/Debian if it does not start.)*
+
+            Or install the Flatpak, which then opens from the application menu:
+            ```bash
+            flatpak install --user Mornye-Linux-x86_64.flatpak
+            flatpak run app.mornye.Mornye
+            ```
             </details>
 
             <details>

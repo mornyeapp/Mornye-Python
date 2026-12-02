@@ -14,6 +14,9 @@ from mornye.core.progress import ProgressManager
 def _fresh_pair_cache(monkeypatch):
     monkeypatch.setattr(musicbrainz, "_isrc_pair_cache", {})
     monkeypatch.setattr(musicbrainz, "should_skip_mb", lambda: False)
+    monkeypatch.setattr(musicbrainz, "mb_skip_remaining", lambda: 0.0)
+    # No waiting unless a test asks for it.
+    monkeypatch.setattr(musicbrainz, "_ISRC_PAIR_WAIT_S", 0.0)
 
 
 def _answer(monkeypatch, recordings=None, exc=None):
@@ -70,13 +73,62 @@ def test_an_unreachable_musicbrainz_is_unknown_not_a_match(monkeypatch) -> None:
     )
 
 
-def test_a_paused_musicbrainz_is_not_asked(monkeypatch) -> None:
+def test_a_pause_longer_than_the_wait_is_not_asked(monkeypatch) -> None:
     calls = _answer(monkeypatch, [{"isrcs": ["AAA111", "BBB222"]}])
-    monkeypatch.setattr(musicbrainz, "should_skip_mb", lambda: True)
+    monkeypatch.setattr(musicbrainz, "mb_skip_remaining", lambda: 60.0)
+    monkeypatch.setattr(musicbrainz, "_ISRC_PAIR_WAIT_S", 45.0)
     assert (
         asyncio.run(musicbrainz.isrcs_share_recording_async("AAA111", "BBB222")) is None
     )
     assert calls == []
+
+
+def _no_sleep(monkeypatch) -> list[float]:
+    slept: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr(musicbrainz.asyncio, "sleep", fake_sleep)
+    return slept
+
+
+def test_a_short_pause_is_waited_out_before_the_file_is_judged(monkeypatch) -> None:
+    # The tag lookup's 503 a moment earlier paused MusicBrainz, and the
+    # reissue check behind a downloaded 24-bit file used to give up at once.
+    calls = _answer(monkeypatch, [{"isrcs": ["ITQ002400396", "ITQ002400822"]}])
+    pauses = iter([12.0, 0.0])
+    monkeypatch.setattr(musicbrainz, "mb_skip_remaining", lambda: next(pauses))
+    monkeypatch.setattr(musicbrainz, "_ISRC_PAIR_WAIT_S", 45.0)
+    slept = _no_sleep(monkeypatch)
+
+    shared = asyncio.run(
+        musicbrainz.isrcs_share_recording_async("ITQ002400396", "ITQ002400822")
+    )
+
+    assert shared is True
+    assert slept == [12.0]
+    assert calls == ["isrc:ITQ002400396"]
+
+
+def test_a_503_is_tried_again(monkeypatch) -> None:
+    answers = [RuntimeError("HTTP 503"), {"recordings": [{"isrcs": ["A1", "B2"]}]}]
+    calls = []
+
+    async def fake_query(query: str) -> dict:
+        calls.append(query)
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(musicbrainz, "_query_recordings_async", fake_query)
+    monkeypatch.setattr(musicbrainz, "_ISRC_PAIR_WAIT_S", 45.0)
+    slept = _no_sleep(monkeypatch)
+
+    assert asyncio.run(musicbrainz.isrcs_share_recording_async("A1", "B2")) is True
+    assert len(calls) == 2
+    assert slept == [musicbrainz._MB_THROTTLE_COOLDOWN]
 
 
 def test_a_bar_whose_total_was_overestimated_is_released_on_return(

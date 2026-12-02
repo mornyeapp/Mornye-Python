@@ -366,6 +366,9 @@ def test_playlist_methods_are_available_over_both_api_surfaces() -> None:
         "sync_player_playlist",
         "set_player_playlist_source",
         "link_player_playlist_tracks",
+        "download_player_playlist_tracks",
+        "get_player_favorites",
+        "set_player_favorite",
     )
     assert all(name in ALLOWED_METHODS for name in methods)
     assert all(hasattr(MornyeAPI, name) for name in methods)
@@ -813,3 +816,99 @@ def _remote_track_for_test(item: dict) -> dict:
     from mornye.api_mixins.player_playlists import _remote_track
 
     return _remote_track(item)
+
+
+def _recording_api(tmp_path: Path) -> tuple[_PlaylistApi, list[dict]]:
+    api = _PlaylistApi(tmp_path)
+    jobs: list[dict] = []
+    api._start_download_job = jobs.append  # type: ignore[attr-defined]
+    api.log = lambda *_args, **_kwargs: None  # type: ignore[attr-defined]
+    return api, jobs
+
+
+def test_download_queues_the_missing_songs_from_their_own_links(
+    tmp_path: Path,
+) -> None:
+    api, jobs = _recording_api(tmp_path)
+    present = _track(tmp_path / "one.flac", "One")
+    created = api.import_player_playlist_collection(
+        "Mix",
+        "",
+        "",
+        [_provider("One", "Artist"), _provider("Two", "Artist", isrc="aa0000000002")],
+        [present],
+    )["playlist"]
+
+    result = api.download_player_playlist_tracks(created["id"], None, {"q": 1})
+
+    assert result == {"status": "ok", "queued": 1, "skipped": 0}
+    (job,) = jobs
+    assert job["indices"] == [0]
+    assert job["config"] == {"q": 1}
+    assert job["whole"] is False
+    (track,) = job["tracks"]
+    assert track["title"] == "Two"
+    assert track["isrc"] == "AA0000000002"
+    assert track["external_url"] == "https://open.spotify.com/track/Two"
+    assert track["duration_ms"] == 180_000
+
+
+def test_download_finds_a_missing_link_in_the_followed_playlist(
+    tmp_path: Path, monkeypatch
+) -> None:
+    api, jobs = _recording_api(tmp_path)
+    bare = {**_provider("Two", "Artist"), "external_url": ""}
+    created = api.import_player_playlist_collection(
+        "Mix", "", "", [bare], [], "", "https://open.spotify.com/playlist/mix"
+    )["playlist"]
+    _follow_source(monkeypatch, api, [[_provider("Two", "Artist")]])
+
+    result = api.download_player_playlist_tracks(
+        created["id"], [created["tracks"][0]["path"]]
+    )
+
+    assert result["status"] == "ok", result
+    assert jobs[0]["tracks"][0]["external_url"] == "https://open.spotify.com/track/Two"
+
+
+def test_download_without_any_link_says_so(tmp_path: Path) -> None:
+    api, jobs = _recording_api(tmp_path)
+    bare = {**_provider("Two", "Artist"), "external_url": ""}
+    created = api.import_player_playlist_collection("Mix", "", "", [bare], [])[
+        "playlist"
+    ]
+
+    result = api.download_player_playlist_tracks(created["id"])
+
+    assert result["status"] == "error"
+    assert not jobs
+
+
+def test_favorites_are_newest_first_and_owner_scoped(
+    tmp_path: Path, monkeypatch
+) -> None:
+    api = _PlaylistApi(tmp_path)
+    one = _track(tmp_path / "one.flac")["path"]
+    two = _track(tmp_path / "two.flac")["path"]
+    clock = iter(range(100, 10_000, 100))
+    monkeypatch.setattr("mornye.core.player_favorites.time.time", lambda: next(clock))
+
+    assert api.set_player_favorite([one])["status"] == "ok"
+    result = api.set_player_favorite(two, True)
+
+    assert [f["path"] for f in result["favorites"]] == [two, one]
+    other = _PlaylistApi(tmp_path)
+    other.owner = "bob"
+    assert other.get_player_favorites()["favorites"] == []
+
+    after = api.set_player_favorite([two], False)
+    assert [f["path"] for f in after["favorites"]] == [one]
+
+
+def test_only_library_files_can_be_favorites(tmp_path: Path) -> None:
+    api = _PlaylistApi(tmp_path / "library")
+    outside = _track(tmp_path / "elsewhere" / "song.flac")["path"]
+
+    assert api.set_player_favorite([outside])["status"] == "error"
+    assert api.set_player_favorite(["remote:isrc:AA0000000001"])["status"] == "error"
+    assert api.get_player_favorites()["favorites"] == []

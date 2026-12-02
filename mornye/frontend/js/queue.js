@@ -493,6 +493,7 @@ function renderQueueNow() {
   // shrinks to one line so "Downloading now" sits near the top.
   $('view-queue')?.classList.toggle('has-live', queue.length > 0);
   if (queue.length === 0) {
+    queueDockDismissed = false;
     queueStats = { downloaded:'0.00 MB', speed:'0.0 MB/s', eta:'' };
     if (dock) dock.classList.remove('visible');
     document.body.classList.remove('has-dock');
@@ -522,9 +523,10 @@ function renderQueueNow() {
   }
 
   empty.style.display = 'none';
-  if (dock) dock.classList.add('visible');
+  // Closed with its ×: out of sight until the next download starts.
+  if (dock) dock.classList.toggle('visible', !queueDockDismissed);
   // Drives the bottom padding of #content (css/layout.css) under the bar.
-  document.body.classList.add('has-dock');
+  document.body.classList.toggle('has-dock', !queueDockDismissed);
 
   // Filtering happens here, not over the rendered nodes: the counts above
   // must keep describing the whole queue (that is what makes them useful as
@@ -630,6 +632,16 @@ function renderQueueNow() {
 
   updateQueueDuration();
   syncTrackRowsWithQueue();
+}
+
+// The bottom bar's ×. It only hides the bar: the queue, and what is still
+// downloading, carry on and stay on the Queue page. The next download
+// brings the bar back (startDownloadQueue).
+let queueDockDismissed = false;
+
+function dismissQueueDock() {
+  queueDockDismissed = true;
+  renderQueue();
 }
 
 // The queue is a page now (Queue in the sidebar): the bottom bar and every
@@ -1295,6 +1307,21 @@ function downloadSelected() {
 
 let providerPickerResolve = null;
 
+// Same hosts as core/source_services.py: youtube.com, its subdomains
+// (music., www., m.) and youtu.be.
+function isYouTubeLink(url) {
+  try {
+    const host = new URL(String(url || '').trim()).hostname.toLowerCase();
+    return ['youtube.com', 'youtu.be'].some(d => host === d || host.endsWith('.' + d));
+  } catch (e) {
+    return false;
+  }
+}
+
+function youTubeOnlyConfig(config) {
+  return { ...config, services: ['youtube'], preferred_service: 'youtube', fallback_services: false };
+}
+
 function chooseProviderForBatch(config) {
   const activeServices = (config.services || []).filter(Boolean);
   if (!config.ask_provider_before_download) return Promise.resolve(config);
@@ -1422,10 +1449,15 @@ async function startDownloadQueue() {
     return false;
   }
 
-  let config = await chooseProviderForBatch(buildConfig());
+  // A song found through the YouTube search downloads through YouTube only
+  // (core/source_services.py enforces it): no picker offering the others.
+  let config = isYouTubeLink(waiting[0].source)
+    ? youTubeOnlyConfig(buildConfig())
+    : await chooseProviderForBatch(buildConfig());
   if (!config) return false;
 
   console.log('[startDownloadQueue] Proceeding with download for:', waiting.length, 'items');
+  queueDockDismissed = false;
 
 
 

@@ -564,8 +564,10 @@ function onCheckChange() {
     selectBtn.style.display = checked > 0 ? 'flex' : 'none';
   }
   const qualityBtn = $('check-quality-btn');
-  // Stays while running, so it can still be stopped.
-  if (qualityBtn) qualityBtn.style.display = checked > 0 || qualityRun ? 'flex' : 'none';
+  // Stays while running, so it can still be stopped. Not for a YouTube list,
+  // which downloads through YouTube only.
+  const offerQuality = (checked > 0 && !isYouTubeLink(currentUrl)) || qualityRun;
+  if (qualityBtn) qualityBtn.style.display = offerQuality ? 'flex' : 'none';
 }
 // 1. Handling Ricerche Recenti nel LocalStorage
 function loadRecentSearches() {
@@ -720,6 +722,83 @@ function syncSearchSourceVisibility() {
   sel.classList.toggle('hidden', !show);
 }
 
+// ── Metadata priority ───────────────────────────────────────────────────────
+// Settings › Metadata Priority: Spotify and the catalogue extensions in the
+// order they are asked. Search starts on the first one, and Home's
+// recommendations come from the first one that has a feed, until a source is
+// picked by hand there; reordering the list makes both follow it again.
+const METADATA_PRIORITY_KEY = 'mornye.metadataPriority';
+function metadataPriority() {
+  try {
+    const list = JSON.parse(localStorage.getItem(METADATA_PRIORITY_KEY) || '[]');
+    return Array.isArray(list) ? list.filter(x => typeof x === 'string') : [];
+  } catch (e) { return []; }
+}
+// `list` in priority order; ones the saved order does not name keep their
+// own order after the named ones.
+function byMetadataPriority(list, idOf = s => s.id) {
+  const order = metadataPriority();
+  const rank = id => { const i = order.indexOf(id); return i < 0 ? order.length : i; };
+  return list.map((s, i) => [s, i])
+    .sort((a, b) => rank(idOf(a[0])) - rank(idOf(b[0])) || a[1] - b[1])
+    .map(x => x[0]);
+}
+
+function renderMetadataPriority(sources) {
+  const el = $('metadata-priority-list');
+  if (!el || !Array.isArray(sources)) return;
+  el.innerHTML = byMetadataPriority(sources).map((s, i) => `
+    <div class="sort-item" data-value="${escHtml(s.id)}">
+      <span class="priority-num">${i + 1}</span>
+      <span class="drag-h" aria-hidden="true">⠿</span>
+      <span class="svc-name">${escHtml(s.label)}</span>
+      <span class="mp-moves">
+        <button type="button" class="mp-move" data-mp-move="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move ${escHtml(s.label)} up" title="Move up">↑</button>
+        <button type="button" class="mp-move" data-mp-move="1" ${i === sources.length - 1 ? 'disabled' : ''} aria-label="Move ${escHtml(s.label)} down" title="Move down">↓</button>
+      </span>
+    </div>`).join('');
+  if (!el.dataset.sortable) {
+    el.dataset.sortable = '1';
+    el.addEventListener('dragend', () => saveMetadataPriority());
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-mp-move]');
+      if (!b) return;
+      const item = b.closest('.sort-item');
+      const sibling = Number(b.dataset.mpMove) < 0 ? item.previousElementSibling : item.nextElementSibling;
+      if (!sibling) return;
+      if (Number(b.dataset.mpMove) < 0) el.insertBefore(item, sibling); else el.insertBefore(sibling, item);
+      saveMetadataPriority();
+      el.querySelector(`.sort-item[data-value="${CSS.escape(item.dataset.value)}"] [data-mp-move="${b.dataset.mpMove}"]:not(:disabled)`)?.focus();
+    });
+  }
+  // The list's own drag handlers once; the rows of each render after that.
+  if (el._apply) el._apply(); else el._apply = makeSortable(el);
+}
+
+function saveMetadataPriority() {
+  const el = $('metadata-priority-list');
+  const order = [...el.querySelectorAll('.sort-item')].map(i => i.dataset.value);
+  if (JSON.stringify(order) === JSON.stringify(metadataPriority())) { renumberMetadataPriority(); return; }
+  try {
+    localStorage.setItem(METADATA_PRIORITY_KEY, JSON.stringify(order));
+    // Search and Home follow the new order again, over a source picked by hand.
+    localStorage.removeItem('searchSource');
+    localStorage.removeItem(EXPLORE_SOURCE_KEY);
+  } catch (e) { /* private mode */ }
+  renumberMetadataPriority();
+  loadSearchSources();
+  if (typeof loadExploreData === 'function' && $('explore-sections')?.childElementCount) loadExploreData({ quiet: true });
+}
+
+function renumberMetadataPriority() {
+  const items = [...$('metadata-priority-list').querySelectorAll('.sort-item')];
+  items.forEach((item, i) => {
+    item.querySelector('.priority-num').textContent = i + 1;
+    item.querySelector('[data-mp-move="-1"]').disabled = i === 0;
+    item.querySelector('[data-mp-move="1"]').disabled = i === items.length - 1;
+  });
+}
+
 async function loadSearchSources() {
   const sel = $('searchSource');
   if (!sel || !window.pywebview?.api?.get_metadata_sources) return;
@@ -730,8 +809,10 @@ async function loadSearchSources() {
     return;
   }
   if (!Array.isArray(sources) || !sources.length) return;
-  let saved = 'spotify';
-  try { saved = localStorage.getItem('searchSource') || 'spotify'; } catch (e) {}
+  renderMetadataPriority(sources);
+  sources = byMetadataPriority(sources);
+  let saved = sources[0].id;
+  try { saved = localStorage.getItem('searchSource') || saved; } catch (e) {}
   sel.innerHTML = '';
   sources.forEach(s => {
     const opt = document.createElement('option');
@@ -739,7 +820,7 @@ async function loadSearchSources() {
     opt.textContent = s.label;
     sel.appendChild(opt);
   });
-  sel.value = sources.some(s => s.id === saved) ? saved : 'spotify';
+  sel.value = sources.some(s => s.id === saved) ? saved : sources[0].id;
   syncSearchSourceVisibility();
   if ($('searchMode')?.value === 'search') updateSearchMode();
 }

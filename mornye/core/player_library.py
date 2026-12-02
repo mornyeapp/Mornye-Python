@@ -27,6 +27,9 @@ from . import db
 
 logger = logging.getLogger(__name__)
 
+#: Fields added to the rows over time; see Stored.is_current.
+ROW_KEYS = ("genre", "isrc", "codec", "lossless", "bit_depth", "sample_rate", "bitrate")
+
 
 @dataclass(frozen=True)
 class Stored:
@@ -37,6 +40,12 @@ class Stored:
     def matches(self, mtime_ns: int, size: int) -> bool:
         """Whether the file is still the one this row was read from."""
         return self.mtime_ns == mtime_ns and self.size == size
+
+    def is_current(self, mtime_ns: int, size: int) -> bool:
+        """Whether this row can be shown as it is: the file is unchanged and
+        the row has every field the Player reads now. A row stored before
+        a field was added (genre, ISRC, quality) is read once more."""
+        return self.matches(mtime_ns, size) and all(key in self.row for key in ROW_KEYS)
 
 
 def added_at(st: os.stat_result) -> int:
@@ -132,12 +141,7 @@ def sync(roots: Iterable[str]) -> dict[str, int]:
         except OSError:
             continue
         known = stored.get(str(path))
-        if (
-            known is not None
-            and known.matches(st.st_mtime_ns, st.st_size)
-            and "genre" in known.row
-            and "isrc" in known.row
-        ):
+        if known is not None and known.is_current(st.st_mtime_ns, st.st_size):
             continue
         batch.append((str(path), st.st_mtime_ns, st.st_size, read_track_row(path)))
         read += 1

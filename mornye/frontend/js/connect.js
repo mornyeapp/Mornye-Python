@@ -45,6 +45,12 @@ function playerCastEngine(api, clock = () => performance.now()) {
     return r;
   });
   const fail = (e) => { emit('error', { message: e.message || String(e) }); };
+  // A song the receiver refused (a failed load, or a failed status): the
+  // player skips it as an unplayable file instead of stopping the queue.
+  const refused = (e) => {
+    paused = true; ticking(false); emit('pause');
+    emit('error', { message: e.message || String(e), castRefused: true });
+  };
   const position = () => {
     if (paused || !src) return time;
     const t = time + (clock() - at) / 1000;
@@ -68,7 +74,7 @@ function playerCastEngine(api, clock = () => performance.now()) {
       paused = false;
       call('cast_load', path, meta, meta.start || 0, true)
         .then((r) => { token = r.cast?.token ?? null; })
-        .catch((e) => { paused = true; ticking(false); emit('pause'); fail(e); });
+        .catch(refused);
       ticking(true);
       if (wasPaused) emit('play');
     },
@@ -114,13 +120,15 @@ function playerCastEngine(api, clock = () => performance.now()) {
       if (s.lost) { ticking(false); stopCasting({ lost: true }); return; }
       if (!s.ours || !src) return;
       if (Number.isFinite(s.duration) && s.duration !== duration) { duration = s.duration; emit('loadedmetadata'); }
-      if (s.failed) { paused = true; ticking(false); emit('pause'); fail(new Error(`${snap.deviceName || 'The device'} could not play this song`)); return; }
+      if (s.failed) { refused(new Error(`${snap.deviceName || 'The device'} could not play this song`)); return; }
       if (s.finished && !ended) { ended = true; paused = true; settle(duration || s.time); ticking(false); emit('pause'); emit('ended'); return; }
       if (s.playing) {
+        castRefusedRun = 0;
         settle(s.time);
         if (paused) { paused = false; ticking(true); emit('play'); }
       } else if (s.paused && !paused && clock() > guardUntil) {
         // Paused on the receiver itself (its remote, its own buttons).
+        playerBecause(`${snap.deviceName || 'the receiver'} paused on its own`);
         settle(s.time); paused = true; ticking(false); emit('pause');
       } else if (!s.buffering && paused) {
         settle(s.time);
@@ -132,7 +140,36 @@ function playerCastEngine(api, clock = () => performance.now()) {
   return engine;
 }
 
-window.app_cast_status = (snap) => playerCast?.receive(snap);
+// Songs refused in a row while casting; one the receiver plays resets it.
+var castRefusedRun = 0;
+const CAST_REFUSED_LIMIT = 10;
+
+// While casting, a song the receiver refuses is skipped like an unplayable
+// file (Mornye mobile's CastSongRefused): the next one plays, at most ten in
+// a row and once over the queue, so a receiver that refuses everything does
+// not skip around forever with Repeat all.
+function castSkipRefused() {
+  castRefusedRun += 1;
+  const limit = Math.min(CAST_REFUSED_LIMIT, Math.max(1, playerOrder.length));
+  if (castRefusedRun >= limit) { castRefusedRun = 0; return false; }
+  if (playerPos + 1 >= playerOrder.length && playerRepeat !== 'all') return false;
+  setTimeout(() => playerNext(true), 0);
+  return true;
+}
+
+// What a cast receiver reports, each change once, for Detailed logging.
+let castLastReport = '';
+function castLogStatus(snap) {
+  if (!playerDetailed() || !snap) return;
+  const state = !snap.connected ? 'disconnected'
+    : snap.failed ? 'could not play the song'
+    : snap.finished ? 'finished the song'
+    : ({ 1: 'idle', 2: 'playing', 3: 'paused', 4: 'buffering', 5: 'loading' })[snap.state] || `state ${snap.state}`;
+  if (state === castLastReport) return;
+  castLastReport = state;
+  playerLog(`${snap.deviceName || 'Cast receiver'}: ${state}`);
+}
+window.app_cast_status = (snap) => { castLogStatus(snap); playerCast?.receive(snap); };
 window.app_cast_devices = (list) => {
   castDevices = Array.isArray(list) ? list : [];
   // Redrawn only while the picker is still the open menu.
@@ -270,7 +307,7 @@ async function startCasting(device) {
   if (playerIndex >= 0) {
     castStartAt = at;
     await loadPlayerTrack(playerIndex);
-    if (!wasPlaying) playerEngine.pause();
+    if (!wasPlaying) { playerBecause('casting started while the music was paused'); playerEngine.pause(); }
   }
 }
 
@@ -295,7 +332,7 @@ async function stopCasting({ lost = false } = {}) {
   if (playerIndex >= 0) {
     await loadPlayerTrack(playerIndex);
     if (at > 1) playerEngine.currentTime = at;
-    if (!wasPlaying) playerEngine.pause();
+    if (!wasPlaying) { playerBecause(`casting to ${name} stopped while the music was paused`); playerEngine.pause(); }
   }
 }
 
@@ -585,6 +622,7 @@ async function connectLeaveRemote({ lost = false, keep = true } = {}) {
   if (keep && playerIndex >= 0 && playerQueue[playerIndex]?.path) {
     await loadPlayerTrack(playerIndex);
     if (at > 1) playerEngine.currentTime = at;
+    playerBecause(lost ? 'the device that was playing is gone' : 'playback came back to this computer');
     playerEngine.pause();
   } else if (keep) {
     playerIndex = -1;
@@ -670,6 +708,8 @@ async function connectSendRemote(action, args) {
 async function connectRun(action, args = {}) {
   const audio = playerEngine;
   if (audio.kind === 'remote' && action !== 'play_queue') return;
+  playerLog(`Connect: another device asked for ${action}`);
+  playerBecause(`Connect: another device asked for ${action}`);
   switch (action) {
     case 'play':
       if (audio.hasSource) { try { await audio.play(); } catch (e) { connectAutoplayBlocked(); } }
@@ -761,7 +801,7 @@ async function connectPlayQueue(args) {
   await loadPlayerTrack(first);
   const position = startAt === wanted ? (Number(args.positionMs) || 0) / 1000 : 0;
   if (position > 0) playerEngine.currentTime = position;
-  if (args.playing === false) playerEngine.pause();
+  if (args.playing === false) { playerBecause('another device sent its queue, paused'); playerEngine.pause(); }
   else if (playerEngine.paused) connectAutoplayBlocked();
   connectSchedule(true);
 }
@@ -862,7 +902,76 @@ window.app_player_playlists_changed = () => {
 // Every cast button (the player bar's, Now Playing's) lights in the signal
 // colour while the music plays elsewhere (a receiver, another Connect
 // device), as Spotify's does; its tooltip says where.
+// ── "Playing on" ──
+// The player names where the music plays: the cast receiver or Mornye Link
+// device it was sent to, else this computer's own output when it is not the
+// computer's speakers (Bluetooth headphones, an AirPlay speaker, a USB DAC,
+// a TV). The desktop asks the system (api playback_output); a browser names
+// its default output when it is allowed to read device labels.
+const playbackRoute = { cast: '', output: null, asked: 0 };
+
+function playbackRouteText(castTitle, output) {
+  if (castTitle) return castTitle;
+  const name = String(output?.name || '').trim();
+  if (!name || output?.kind === 'builtin' || output?.kind === 'virtual') return '';
+  return `Playing on ${name}`;
+}
+
+// A browser output label ("Default - AirPods Pro (Bluetooth)") as an output.
+function browserOutputOf(label) {
+  const name = String(label || '').replace(/^(Default|Communications)\s*-\s*/i, '').trim();
+  if (!name) return null;
+  const l = name.toLowerCase();
+  const kind = /bluetooth|airpods|buds|headset/.test(l) ? 'bluetooth'
+    : /airplay/.test(l) ? 'airplay'
+      : /hdmi|displayport/.test(l) ? 'hdmi'
+        : /usb/.test(l) ? 'usb'
+          : /built-in|internal|speakers? \(.*(realtek|high definition)|macbook|altoparlanti/.test(l) ? 'builtin' : 'other';
+  return { name: name.replace(/\s*\((bluetooth|built-in)\)$/i, ''), kind };
+}
+
+async function refreshPlaybackOutput() {
+  const now = Date.now();
+  if (now - playbackRoute.asked < 3000) return;
+  playbackRoute.asked = now;
+  let output = null;
+  const api = window.pywebview?.api;
+  try {
+    if (api?.playback_output) {
+      const res = await api.playback_output(playerEngine.kind || '');
+      output = res?.status === 'ok' ? res.output : null;
+    } else if (navigator.mediaDevices?.enumerateDevices) {
+      const outs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput');
+      const def = outs.find(d => d.deviceId === 'default') || outs[0];
+      output = browserOutputOf(def?.label);
+    }
+  } catch (e) { output = null; }
+  playbackRoute.output = output;
+  renderPlaybackRoute();
+}
+
+function renderPlaybackRoute() {
+  const text = playbackRouteText(playbackRoute.cast, playbackRoute.output);
+  const box = $('np-route');
+  if (!box) return;
+  box.classList.toggle('hidden', !text);
+  const name = $('np-route-name');
+  if (name) name.textContent = text;
+  box.title = text;
+}
+
+(function initPlaybackRoute() {
+  playerEngine.addEventListener('play', () => refreshPlaybackOutput());
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => { playbackRoute.asked = 0; refreshPlaybackOutput(); });
+  // Headphones connect and disconnect while a song plays.
+  setInterval(() => {
+    if (!document.hidden && playerEngine.hasSource && !$('np-view')?.classList.contains('hidden')) refreshPlaybackOutput();
+  }, 15000);
+})();
+
 function castButtonsShow(on, title) {
+  playbackRoute.cast = on && /^Playing on /.test(title || '') ? title : '';
+  renderPlaybackRoute();
   document.body.classList.toggle('plays-elsewhere', !!on);
   renderConnectPanel();
   document.querySelectorAll('.cast-btn').forEach((b) => {

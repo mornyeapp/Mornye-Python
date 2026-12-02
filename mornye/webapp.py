@@ -190,6 +190,8 @@ ALLOWED_METHODS: set[str] = {
     "read_file_tags",
     "fetch_file_lyrics",
     "save_file_tags",
+    "get_library_edits",
+    "undo_library_edit",
     "analyze_audio_file",
     "probe_audio_quality",
     "get_cli_command",
@@ -214,6 +216,13 @@ ALLOWED_METHODS: set[str] = {
     "remove_player_playlist_track",
     "reorder_player_playlist_tracks",
     "export_player_playlist",
+    "get_smart_playlist_options",
+    "preview_smart_playlist",
+    "set_player_playlist_smart",
+    "refresh_smart_playlist",
+    "export_backup",
+    "preview_backup",
+    "restore_backup",
     "fetch_player_playlist_import",
     "fetch_player_playlist_search_import",
     "preview_player_playlist_import",
@@ -222,17 +231,22 @@ ALLOWED_METHODS: set[str] = {
     "sync_player_playlist",
     "set_player_playlist_source",
     "link_player_playlist_tracks",
+    "download_player_playlist_tracks",
+    "get_player_favorites",
+    "set_player_favorite",
     "get_weekly_releases",
     "get_lyrics_ai_config",
     "save_lyrics_ai_config",
     "translate_lyrics",
     "track_share_links",
+    "album_share_links",
     # Listening record, personal Home and profile (api_mixins/personal.py),
     # all scoped to the caller.
     "record_listening",
     "clear_listening_record",
     "get_personal_home",
     "get_home_recommendations",
+    "find_missing_album_songs",
     "save_home_layout",
     "reset_home_layout",
     "pin_to_home",
@@ -312,6 +326,38 @@ ALLOWED_METHODS: set[str] = {
     "link_find_computers",
     "link_pair_computer",
     "link_remove_computer",
+    "link_sync_status",
+    "link_set_sync",
+    "link_set_profile",
+    "link_set_synced_setting",
+    # The Radio tab (api_mixins/spoken.py): live radio, podcasts and
+    # audiobooks, kept per account. Feed addresses reach only the internet
+    # in multi-user mode; audiobook folders follow _is_approved_path.
+    "spoken_status",
+    "spoken_set_enabled",
+    "radio_top",
+    "radio_search",
+    "radio_click",
+    "radio_save",
+    "radio_remove",
+    "podcast_search",
+    "podcast_follow",
+    "podcast_unfollow",
+    "podcast_show",
+    "podcast_refresh",
+    "podcast_chapters",
+    "podcast_downloads_status",
+    "podcast_set_auto_download",
+    "podcast_set_download_limits",
+    "podcast_download_now",
+    "spoken_save_progress",
+    "spoken_mark_played",
+    "audiobook_set_folders",
+    "audiobook_scan",
+    "audiobook_book",
+    "audiobook_bookmark_add",
+    "audiobook_bookmark_remove",
+    "audiobook_default_folder",
     # Mornye Connect (api_mixins/connect.py): this account's playing devices.
     # Each account has its own hub, so a page sees and steers only the
     # devices of whoever is signed in.
@@ -363,12 +409,24 @@ LINK_ADMIN_METHODS = {
     "link_find_computers",
     "link_pair_computer",
     "link_remove_computer",
+    "link_sync_status",
+    "link_set_sync",
+    "link_set_profile",
+    "link_set_synced_setting",
 }
 
 #: The server speaker plays out loud where the server stands, from any file
 #: it can read (core/connect/speaker.py): turning it on is the admin's call.
 CONNECT_ADMIN_METHODS = {
     "connect_speaker_set",
+}
+
+#: A backup carries Settings, which every account shares, and restoring one
+#: rewrites them: the admin's call in multi-user mode.
+BACKUP_ADMIN_METHODS = {
+    "export_backup",
+    "preview_backup",
+    "restore_backup",
 }
 
 STORAGE_ADMIN_METHODS = {
@@ -429,7 +487,8 @@ EXTENSION_SETTINGS_ADMIN_METHODS = {
 #
 #   set_now_playing / get_discord_presence / save_discord_presence /
 #   get_lastfm / save_lastfm / connect_lastfm / disconnect_lastfm /
-#   retry_lastfm
+#   retry_lastfm, and the same for librefm; get_listenbrainz /
+#   save_listenbrainz / disconnect_listenbrainz / retry_listenbrainz
 #       (api_mixins/integrations.py) Discord Rich Presence talks to the
 #       Discord client of the machine running Mornye, and Last.fm signs in
 #       one account per install. Over --web both would be the server's,
@@ -1051,6 +1110,7 @@ def _register_method_dispatch(
             | LINK_ADMIN_METHODS
             | STORAGE_ADMIN_METHODS
             | CONNECT_ADMIN_METHODS
+            | BACKUP_ADMIN_METHODS
         ):
             from .core.web_users import is_admin
 

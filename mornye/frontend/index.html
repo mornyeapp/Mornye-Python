@@ -92,7 +92,12 @@
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/></svg>
       <span class="nav-label">Following</span>
     </button>
-    <div class="sb-group">Library</div>
+    <!-- Live radio, podcasts and audiobooks (js/radio.js): shown once turned on in Settings. -->
+    <button class="nav-btn hidden" id="nav-radio" data-onclick="openRadio()" title="Radio" data-label="Radio">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1a10 10 0 0 1 0-14.2"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4"/><path d="M19.1 4.9a10 10 0 0 1 0 14.2"/></svg>
+      <span class="nav-label">Radio</span>
+    </button>
+    <div class="sb-group sb-lib-group" id="sb-library-group" data-oncontextmenu="event.preventDefault(); openEditLibrary()"><span class="sb-group-label sb-group-static">Library</span><button type="button" class="sb-group-add sb-lib-edit" data-onclick="openEditLibrary()" title="Edit Library" aria-label="Edit Library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button></div>
     <!-- One row per page of the library, the way a music app lays it out;
          the phone bar has no room for them and keeps the one Player button
          (and the tabs at the top of the page). -->
@@ -115,6 +120,10 @@
     <button class="nav-btn nav-lib" id="nav-lib-songs" type="button" data-onclick="openLibrary('songs')" title="Songs" data-label="Songs">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l10-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></svg>
       <span class="nav-label">Songs</span>
+    </button>
+    <button class="nav-btn nav-lib" id="nav-lib-favorites" type="button" data-onclick="openLibrary('favorites')" title="Favorite Songs" data-label="Favorite Songs">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 14.8 8.8 21 9.6 16.5 14 17.6 20.3 12 17.3 6.4 20.3 7.5 14 3 9.6 9.2 8.8 12 3"/></svg>
+      <span class="nav-label">Favorite Songs</span>
     </button>
     <div class="sb-group sb-lib-group"><button type="button" class="sb-group-label" data-onclick="openLibrary('playlists')" title="All Playlists">Playlists</button><button type="button" class="sb-group-add m-only" data-onclick="newLibraryPlaylist()" title="New Playlist" aria-label="New Playlist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>
     <button class="nav-btn nav-lib" id="nav-lib-playlists" type="button" data-onclick="openLibrary('playlists')" title="All Playlists" data-label="All Playlists">
@@ -479,12 +488,13 @@
             </div>
           </div>
           <div class="plb-actions">
-            <button class="act-btn secondary" type="button" data-onclick="togglePlayerSource()">Folders</button>
+            <button class="act-btn secondary" type="button" data-onclick="openMusicFolderSettings()">Folders</button>
             <button class="act-btn secondary" type="button" id="plb-rescan" data-onclick="scanPlayerLibrary()">Rescan</button>
           </div>
         </div>
         <div class="player-playlist-tools hidden" id="player-playlist-tools">
           <button class="act-btn primary" type="button" data-onclick="openPlayerPlaylistEditor()">New playlist</button>
+          <button class="act-btn secondary" type="button" data-onclick="newSmartPlaylist()">New smart playlist</button>
           <button class="act-btn secondary" type="button" data-onclick="openPlayerPlaylistImport()">Import File…</button>
           <!-- One field: a link icon, the URL, and its Import button inside it. -->
           <div class="ppt-link" role="group" aria-label="Import a playlist from a link">
@@ -498,22 +508,6 @@
           <input type="file" id="player-playlist-file" accept=".m3u,.m3u8,audio/x-mpegurl,audio/mpegurl" class="hidden"
                  data-onchange="onPlayerPlaylistFileChosen(this)">
         </div>
-        <div class="s-section player-source" id="player-source">
-          <div class="psrc-head">
-            <label class="player-folder-label" for="player-path-input">Music folders</label>
-            <span class="psrc-hint">Every folder is scanned into one library. A network share works too — type <code>smb://nas/Music</code> or a WebDAV URL, or pick it below. Saved in Settings ▸ Network destinations, it opens without Finder: Mornye mounts it, or reads it directly.</span>
-          </div>
-          <ul id="player-folder-list" class="psrc-list" aria-label="Folders in the library"></ul>
-          <div class="s-row u-items-center u-gap-8">
-            <input type="text" id="player-path-input" class="full" placeholder="Add a folder: /Users/you/Music, smb://nas/Music or https://nas/dav/Music"
-                   data-onkeydown="if(event.key==='Enter') addPlayerFolderFromInput()">
-            <button class="act-btn secondary" type="button" data-onclick="openPlayerFolderBrowser()">Choose folder</button>
-            <button class="act-btn secondary" type="button" data-onclick="addPlayerFolderFromInput()">Add</button>
-            <button class="act-btn primary" type="button" data-onclick="scanPlayerLibrary()" id="player-scan-btn">Scan library</button>
-          </div>
-          <div id="player-network" class="share-chips hidden" aria-label="Mounted network shares"></div>
-          <div id="player-recent" class="share-chips hidden" aria-label="Recent folders"></div>
-        </div>
         <div class="player-empty" id="player-empty" role="status" aria-live="polite">
           <span class="player-empty-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -524,12 +518,14 @@
           </span>
           <strong class="player-empty-title">Choose a music folder</strong>
           <span class="player-empty-copy">Your tracks will appear here after the library is scanned.</span>
+          <button class="act-btn secondary player-empty-action" type="button" data-onclick="openMusicFolderSettings()">Choose music folders</button>
         </div>
         <div id="player-toolbar" class="player-toolbar hidden">
           <div class="seg-tabs player-tabs" role="tablist" aria-label="Browse the library by">
             <button type="button" class="seg-tab active" data-tab="songs" data-onclick="setPlayerTab('songs')" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg><span>Songs</span><span class="seg-count" id="ptab-count-songs">0</span></button>
             <button type="button" class="seg-tab" data-tab="albums" data-onclick="setPlayerTab('albums')" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg><span>Albums</span><span class="seg-count" id="ptab-count-albums">0</span></button>
             <button type="button" class="seg-tab" data-tab="artists" data-onclick="setPlayerTab('artists')" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span>Artists</span><span class="seg-count" id="ptab-count-artists">0</span></button>
+            <button type="button" class="seg-tab" data-tab="favorites" data-onclick="setPlayerTab('favorites')" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3 14.8 8.8 21 9.6 16.5 14 17.6 20.3 12 17.3 6.4 20.3 7.5 14 3 9.6 9.2 8.8 12 3"/></svg><span>Favorites</span></button>
             <button type="button" class="seg-tab" data-tab="playlists" data-onclick="setPlayerTab('playlists')" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15V6"/><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/></svg><span>Playlists</span><span class="seg-count" id="ptab-count-playlists">0</span></button>
           </div>
           <div class="pt-row">
@@ -554,13 +550,16 @@
                 <option value="title">Title</option>
                 <option value="artist">Artist</option>
                 <option value="album">Album</option>
+                <option value="release">Release date</option>
                 <option value="duration">Longest first</option>
               </select>
             </label>
             <span id="player-count" class="player-count"></span>
           </div>
-          <div class="pt-colhead" id="player-colhead" aria-hidden="true">
-            <span class="c-num">#</span><span class="c-art"></span><span class="c-title">Title</span><span class="m-only c-artist">Artist</span><span class="m-only c-album">Album</span><span class="c-dur">Time</span><span class="c-fmt">Format</span>
+          <!-- Songs: a header to sort by (click again to reverse) and, on its
+               right click or the ⋯ at its end, the columns to show (js/library.js). -->
+          <div class="pt-colhead" id="player-colhead">
+            <span class="c-num" aria-hidden="true">#</span><span class="c-art" aria-hidden="true"></span><button type="button" class="c-sort c-title" data-song-sort="title">Title</button><button type="button" class="c-sort m-only c-artist" data-song-sort="artist">Artist</button><button type="button" class="c-sort m-only c-album" data-song-sort="album">Album</button><button type="button" class="c-sort m-only c-year" data-song-sort="release">Year</button><button type="button" class="c-sort m-only c-added" data-song-sort="added">Date Added</button><button type="button" class="c-sort c-dur" data-song-sort="duration">Time</button><button type="button" class="c-sort c-fmt" data-song-sort="quality">Quality</button><span class="m-only c-gap" aria-hidden="true"></span><button type="button" class="m-only c-cols" id="player-colpick" aria-haspopup="menu" aria-label="Columns" title="Columns"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
           </div>
         </div>
         <div class="player-scroll" id="player-scroll">
@@ -568,13 +567,15 @@
           <div id="player-detail" class="player-detail hidden"></div>
           <div id="player-grid" class="player-grid hidden" role="list"></div>
           <div id="player-list" class="player-list" role="list"></div>
+          <!-- Under an album's songs: More by, Featured on, You might also like (js/library.js libAlbumShelvesHtml). -->
+          <div id="player-after" class="player-after hidden"></div>
         </div>
       </div>
       <div id="player-playlist-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="player-playlist-modal-title">
         <div class="modal-content player-playlist-editor">
           <div class="modal-header">
             <h2 id="player-playlist-modal-title">New playlist</h2>
-            <button type="button" class="modal-close" data-onclick="closePlayerPlaylistEditor()" aria-label="Close">×</button>
+            <button type="button" class="modal-close" data-onclick="leavePlayerPlaylistEditor()" aria-label="Close">×</button>
           </div>
           <div id="player-playlist-import-options" class="hidden">
             <label for="player-playlist-import-target">Import into</label>
@@ -592,6 +593,37 @@
                      placeholder="https://… (optional)">
               <p class="player-playlist-source-hint">Songs added to that playlist are added here too.</p>
             </div>
+            <!-- Smart playlists (core/smart_playlists.py): the songs follow rules
+                 on the library and what has been played. -->
+            <div id="player-playlist-smart-field" class="hidden">
+              <label class="smart-toggle"><input type="checkbox" id="player-playlist-smart-on" data-onchange="toggleSmartPlaylistRules(this.checked)"> Smart playlist: choose the songs by rules</label>
+              <div id="player-playlist-smart" class="smart-editor hidden">
+                <div class="smart-line" id="smart-template-line">
+                  <label for="smart-template">Start from</label>
+                  <select id="smart-template" data-onchange="applySmartTemplate(this.value)"></select>
+                </div>
+                <div class="smart-line">
+                  <span>Songs that match</span>
+                  <select id="smart-match" aria-label="Match all or any rule" data-onchange="smartRulesChanged()">
+                    <option value="all">all</option>
+                    <option value="any">any</option>
+                  </select>
+                  <span>of these rules</span>
+                </div>
+                <div id="smart-rules" class="smart-rules"></div>
+                <div class="smart-line">
+                  <button type="button" class="act-btn secondary" id="smart-add-rule" data-onclick="addSmartRule()">Add rule</button>
+                </div>
+                <div class="smart-line">
+                  <label for="smart-sort">Order</label>
+                  <select id="smart-sort" data-onchange="smartRulesChanged()"></select>
+                  <label for="smart-limit">up to</label>
+                  <input type="number" id="smart-limit" min="1" max="5000" step="1" data-oninput="smartRulesChanged()">
+                  <span>songs</span>
+                </div>
+                <p id="smart-preview" class="player-playlist-source-hint" aria-live="polite"></p>
+              </div>
+            </div>
             <div class="player-playlist-cover-edit">
               <img id="player-playlist-cover-preview" alt="Playlist cover preview" class="hidden">
               <span id="player-playlist-cover-placeholder">No cover image</span>
@@ -604,7 +636,7 @@
           <input type="file" id="player-playlist-cover-file" accept="image/jpeg,image/png,image/webp,image/gif" class="hidden"
                  data-onchange="onPlayerPlaylistCoverChosen(this)">
           <div class="modal-footer">
-            <button type="button" class="act-btn secondary" data-onclick="closePlayerPlaylistEditor()">Cancel</button>
+            <button type="button" class="act-btn secondary" data-onclick="leavePlayerPlaylistEditor()">Cancel</button>
             <button type="button" class="act-btn primary" id="player-playlist-save" data-onclick="savePlayerPlaylist()">Save playlist</button>
           </div>
         </div>
@@ -619,6 +651,10 @@
           <button class="act-btn secondary" data-onclick="startDedupScan()" id="btn-scan-dedup" title="Find files that are the same recording by acoustic fingerprint, independent of tags/ISRC">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M20 20l-2.5-2.5"/></svg>
             Find Duplicates
+          </button>
+          <button class="act-btn secondary" data-onclick="openEditHistory()" id="btn-edit-history" title="The tags and covers changed here and in the tag editor: undo any of them">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+            Edit History
           </button>
           <button class="act-btn primary" data-onclick="startLocalScan()" id="btn-scan-local">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
@@ -982,6 +1018,29 @@
         <div id="settings-no-match" class="s-no-match hidden">No settings match this search.</div>
 
         <div class="tc active" id="tc-general" data-title="General">
+          <div class="s-section" id="spoken-section">
+            <div class="s-title">Podcasts and audiobooks</div>
+            <div class="s-row">
+              <span class="s-label">Radio, podcasts and audiobooks<small>Adds the Radio tab: live stations, the podcasts you follow (their new episodes show on Home) and the audiobooks in your folders, with chapters and bookmarks.</small></span>
+              <label class="toggle"><input type="checkbox" id="spoken-enabled" data-onchange="setSpokenEnabled(this.checked)"><span class="toggle-sl"></span></label>
+            </div>
+            <!-- Auto-download (core/podcast_downloads.py): turned on per show, on its page. -->
+            <div class="s-row">
+              <span class="s-label">Auto-download: episodes per show<small>The newest episodes you have not played, kept on this computer for each show with Auto-download on.</small></span>
+              <input type="number" id="podcast-dl-keep" min="1" max="50" step="1" class="podcast-dl-num" aria-label="Episodes kept per show" data-onchange="savePodcastDownloadLimits()">
+            </div>
+            <div class="s-row">
+              <span class="s-label">Auto-download: space (GB)<small>All downloaded episodes together; the oldest are left out first.</small></span>
+              <input type="number" id="podcast-dl-space" min="0.1" max="1000" step="0.5" class="podcast-dl-num" aria-label="Space for downloaded episodes in GB" data-onchange="savePodcastDownloadLimits()">
+            </div>
+            <div class="s-row">
+              <span class="s-label">Remove played episodes<small id="podcast-dl-usage">Turn on Auto-download on a podcast&rsquo;s page to keep its new episodes here.</small></span>
+              <div class="storage-actions">
+                <button type="button" class="act-btn secondary" data-onclick="downloadPodcastsNow()">Download Now</button>
+                <label class="toggle"><input type="checkbox" id="podcast-dl-delete" data-onchange="savePodcastDownloadLimits()"><span class="toggle-sl"></span></label>
+              </div>
+            </div>
+          </div>
           <div class="s-section">
             <div class="s-title">Appearance</div>
             <div class="s-row">
@@ -1113,6 +1172,20 @@
                 <button type="button" class="act-btn secondary" data-onclick="loadStorageUsage()">Refresh</button>
                 <button type="button" class="act-btn secondary" id="storage-clear-all" data-onclick="clearStorage('all')">Clear All Caches</button>
               </div>
+            </div>
+          </div>
+          <!-- Backup (api_mixins/backup.py): everything that makes Mornye
+               yours in one file, restored after a preview. -->
+          <div class="s-section" id="backup-section">
+            <div class="s-title">Backup &amp; Restore</div>
+            <div class="s-row">
+              <span class="s-label">Back up<small>Saves your settings, download profiles, playlists, favorite songs, podcasts and radio stations, audio options and this window&rsquo;s preferences to one file. API keys and passwords are left out.</small></span>
+              <button type="button" class="act-btn secondary" id="backup-export-btn" data-onclick="exportBackup()">Back Up&hellip;</button>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Restore<small>Shows what a backup holds and what it would change before anything is restored.</small></span>
+              <button type="button" class="act-btn secondary" data-onclick="pickBackupFile()">Restore&hellip;</button>
+              <input type="file" id="backup-file" accept=".json,application/json" class="hidden" data-onchange="previewBackupFile(this)">
             </div>
           </div>
         </div>
@@ -1574,6 +1647,13 @@
             </div>
           </div>
           <div class="s-section">
+            <div class="s-title">Metadata Priority</div>
+            <div class="s-row">
+              <span class="s-label">Where songs, albums and artists are looked up first<small>Search starts on the first one and Home's recommendations come from the first one that has a feed. Drag to reorder. Saved on this device.</small></span>
+            </div>
+            <div id="metadata-priority-list" class="sort-list" aria-label="Metadata priority"></div>
+          </div>
+          <div class="s-section">
             <div class="s-title">Metadata Enrichment</div>
             <div class="s-row">
               <span class="s-label">Enrich metadata (genre, BPM, HD cover…)</span>
@@ -1630,11 +1710,37 @@
         </div>
 
         <div class="tc" id="tc-player" data-title="Player">
+          <div class="s-section player-source" id="player-source">
+            <div class="s-title">Music folders</div>
+            <div class="psrc-head">
+              <span class="psrc-hint">Every folder is scanned into one library, and the library is scanned again when you add or remove one. A network share works too — type <code>smb://nas/Music</code> or a WebDAV URL, or pick it below. Saved in <button type="button" class="psrc-link" data-onclick="switchTab('files')">Files ▸ Network destinations</button>, it opens without Finder: Mornye mounts it, or reads it directly.</span>
+            </div>
+            <ul id="player-folder-list" class="psrc-list" aria-label="Folders in the library"></ul>
+            <div class="psrc-add">
+              <input type="text" id="player-path-input" class="full" aria-label="Add a music folder" placeholder="Add a folder: /Users/you/Music, smb://nas/Music or https://nas/dav/Music"
+                     data-onkeydown="if(event.key==='Enter') addPlayerFolderFromInput()">
+              <button class="act-btn secondary" type="button" data-onclick="openPlayerFolderBrowser()">Choose folder</button>
+              <button class="act-btn primary" type="button" data-onclick="addPlayerFolderFromInput()">Add</button>
+            </div>
+            <div id="player-network" class="share-chips hidden" aria-label="Mounted network shares"></div>
+            <div id="player-recent" class="share-chips hidden" aria-label="Recent folders"></div>
+          </div>
           <div class="s-section">
             <div class="s-title">Now Playing</div>
             <div class="s-row">
               <span class="s-label">Canvas<small>Loops the short video saved with a track (Save Spotify Canvas) in place of its cover, as Spotify does. Saved on this device.</small></span>
               <label class="toggle"><input type="checkbox" id="np-canvas-enabled" checked data-onchange="setCanvasEnabled(this.checked)"><span class="toggle-sl"></span></label>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Moving background<small>The cover's colours drift slowly behind the player. Saved on this device.</small></span>
+              <label class="toggle"><input type="checkbox" id="np-moving-bg-enabled" data-onchange="setMovingBackground(this.checked)"><span class="toggle-sl"></span></label>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Cover size<small>How large the cover is in Now Playing. Saved on this device.</small></span>
+              <div class="volume-control">
+                <input type="range" class="am-range" id="np-cover-size" min="60" max="100" step="5" value="100" data-oninput="setCoverSize(this.value)" aria-label="Cover size">
+                <span class="volume-value" id="np-cover-size-value">100%</span>
+              </div>
             </div>
           </div>
           <div id="np-engine-note" class="s-section np-engine-note hidden" role="status"></div>
@@ -1658,6 +1764,11 @@
             <div class="s-row">
               <span class="s-label">Exclusive mode<small>Takes the device for itself (WASAPI exclusive, Core Audio hog mode): bit-perfect, and no other app is heard meanwhile.</small></span>
               <label class="toggle"><input type="checkbox" id="np-opt-exclusive" data-np-opt="exclusive"><span class="toggle-sl"></span></label>
+            </div>
+            <!-- Windows only (shown by js/now-playing.js): core/windows_media_player.py. -->
+            <div class="s-row hidden" id="np-opt-windows-dolby-row">
+              <span class="s-label">Dolby Atmos through Windows<small>Dolby Digital Plus and AC-4 songs play through Windows' own Dolby decoders, which keep Dolby Atmos for the spatial sound chosen in Windows' sound settings. The equalizer, ReplayGain and speed do not apply to them. Off: libmpv plays them as plain channels.</small></span>
+              <label class="toggle"><input type="checkbox" id="np-opt-windows_dolby" data-np-opt="windows_dolby"><span class="toggle-sl"></span></label>
             </div>
             <div class="s-row">
               <span class="s-label">Bitstream (passthrough)<small>Sends these formats compressed, for the receiver to decode. S/PDIF (coaxial, optical) carries AC-3 and DTS only; E-AC-3, DTS-HD and TrueHD need HDMI.</small></span>
@@ -1826,6 +1937,32 @@
               </label>
             </div>
             <div id="link-devices" class="link-devices hidden"></div>
+            <!-- Profile and settings sync with the phone app (core/connect/link_preferences.py),
+                 both off until turned on. Drawn by renderLinkSync() in js/now-playing.js. -->
+            <div class="s-row" id="link-sync-profile-row">
+              <span class="s-label">Sync profile<small>Your profile's name and picture are the same here and in the Mornye app on your phone, when the phone syncs its profile too.</small></span>
+              <label class="toggle">
+                <input type="checkbox" id="link-sync-profile" data-onchange="toggleLinkSync('profile', this.checked)">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+            <div class="s-row hidden" id="link-profile-row">
+              <span class="s-label">Your profile<small>A picture is saved as a 512-pixel PNG.</small></span>
+              <div class="link-profile">
+                <span class="link-profile-photo" id="link-profile-photo" aria-hidden="true"></span>
+                <input type="text" id="link-profile-name" maxlength="50" placeholder="Your name" aria-label="Your name" data-onchange="saveLinkProfileName(this.value)">
+                <button class="act-btn secondary" type="button" data-onclick="pickLinkProfilePhoto()">Picture…</button>
+                <button class="act-btn secondary hidden" type="button" id="link-profile-remove" data-onclick="removeLinkProfilePhoto()">Remove</button>
+                <input type="file" id="link-profile-file" accept="image/*" class="hidden" data-onchange="setLinkProfilePhoto(this)">
+              </div>
+            </div>
+            <div class="s-row" id="link-sync-settings-row">
+              <span class="s-label">Sync settings<small>The app language, lyrics translation and pronunciation, skip intervals and autoplay travel between this computer and your phone. This computer keeps them for your other phones and uses the lyrics translation language.</small></span>
+              <label class="toggle">
+                <input type="checkbox" id="link-sync-settings" data-onchange="toggleLinkSync('app', this.checked)">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
             <div id="link-error" class="link-error hidden" role="status"></div>
             <!-- Other computers running Mornye (core/connect/link_peers.py):
                  this one pairs with their PIN, then each shows in the other's
@@ -1873,8 +2010,8 @@
               <label class="toggle"><input type="checkbox" id="discord-enabled" data-onchange="saveDiscordPresence('enabled', this.checked)"><span class="toggle-sl"></span></label>
             </div>
             <div class="s-row">
-              <span class="s-label">Application ID<small>Create an application in the <a href="#" data-onclick="openServiceUrl('https://discord.com/developers/applications'); return false">Discord Developer Portal</a>: its name is what Discord shows, so call it Mornye. Paste its Application ID here.</small></span>
-              <input type="text" class="full" id="discord-app-id" inputmode="numeric" autocomplete="off" placeholder="e.g. 1234567890123456789" data-onchange="saveDiscordPresence('application_id', this.value)">
+              <span class="s-label">Your own application ID<small>Optional: Mornye shows as "Listening to Mornye" with its own. To show another name, create an application in the <a href="#" data-onclick="openServiceUrl('https://discord.com/developers/applications'); return false">Discord Developer Portal</a> and paste its Application ID; clear it to go back.</small></span>
+              <input type="text" class="full" id="discord-app-id" inputmode="numeric" autocomplete="off" placeholder="Mornye's own" data-onchange="saveDiscordPresence('application_id', this.value)">
             </div>
             <div class="s-row">
               <span class="s-label">Show album art<small>Looked up on Apple Music by artist and album: Discord can only show a picture from a public address, and a cover inside your files is not one.</small></span>
@@ -1894,7 +2031,7 @@
               <label class="toggle"><input type="checkbox" id="lastfm-enabled" data-onchange="saveLastFm('enabled', this.checked)"><span class="toggle-sl"></span></label>
             </div>
             <div class="s-row">
-              <span class="s-label">API key<small><a href="#" data-onclick="openServiceUrl('https://www.last.fm/api/account/create'); return false">Create an API account</a> on Last.fm (any name will do) and paste its API key and shared secret.</small></span>
+              <span class="s-label"><span id="lastfm-key-label">API key</span><small id="lastfm-key-hint"><a href="#" data-onclick="openServiceUrl('https://www.last.fm/api/account/create'); return false">Create an API account</a> on Last.fm (any name will do) and paste its API key and shared secret.</small></span>
               <input type="text" class="full" id="lastfm-key" autocomplete="off" spellcheck="false" data-onchange="saveLastFm('api_key', this.value)">
             </div>
             <div class="s-row">
@@ -1908,6 +2045,45 @@
                 <button class="act-btn secondary u-p-5-12 u-fs-11_5" type="button" id="lastfm-connect" data-onclick="connectLastFm()">Connect…</button>
                 <button class="act-btn secondary u-p-5-12 u-fs-11_5 hidden" type="button" id="lastfm-disconnect" data-onclick="disconnectLastFm()">Disconnect</button>
                 <button class="act-btn secondary u-p-5-12 u-fs-11_5 hidden" type="button" id="lastfm-retry" data-onclick="retryLastFm()">Retry now</button>
+              </div>
+            </div>
+          </div>
+          <div class="s-section hidden" id="librefm-section">
+            <div class="s-title">Libre.fm</div>
+            <div class="s-row">
+              <span class="s-label">Scrobble to Libre.fm<small>The free, open alternative to Last.fm, by the same rule. Connect opens Libre.fm to approve Mornye: there is nothing to paste.</small></span>
+              <label class="toggle"><input type="checkbox" id="librefm-enabled" data-onchange="saveLibreFm(this.checked)"><span class="toggle-sl"></span></label>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Account<small id="librefm-pending" class="hidden"></small></span>
+              <div class="svc-actions">
+                <span class="svc-status" id="librefm-status" role="status"><span class="svc-dot"></span><span class="svc-text">Off</span></span>
+                <button class="act-btn secondary u-p-5-12 u-fs-11_5" type="button" id="librefm-connect" data-onclick="connectLibreFm()">Connect…</button>
+                <button class="act-btn secondary u-p-5-12 u-fs-11_5 hidden" type="button" id="librefm-disconnect" data-onclick="disconnectLibreFm()">Disconnect</button>
+                <button class="act-btn secondary u-p-5-12 u-fs-11_5 hidden" type="button" id="librefm-retry" data-onclick="retryLibreFm()">Retry now</button>
+              </div>
+            </div>
+          </div>
+          <div class="s-section hidden" id="listenbrainz-section">
+            <div class="s-title">ListenBrainz</div>
+            <div class="s-row">
+              <span class="s-label">Submit listens to ListenBrainz<small>MetaBrainz's open listening history, by the same rule as a scrobble.</small></span>
+              <label class="toggle"><input type="checkbox" id="listenbrainz-enabled" data-onchange="saveListenBrainz('enabled', this.checked)"><span class="toggle-sl"></span></label>
+            </div>
+            <div class="s-row">
+              <span class="s-label">User token<small>Copy it from your <a href="#" data-onclick="openServiceUrl('https://listenbrainz.org/settings/'); return false">ListenBrainz settings</a>. It is checked before it is kept, and only ever sent to the server below.</small></span>
+              <input type="password" class="full" id="listenbrainz-token" autocomplete="off" placeholder="Not set" data-onchange="saveListenBrainz('token', this.value)">
+            </div>
+            <div class="s-row">
+              <span class="s-label">Server<small>Leave empty for ListenBrainz itself; a server of your own needs HTTPS, or a plain http:// address on your local network.</small></span>
+              <input type="text" inputmode="url" class="full" id="listenbrainz-server" autocomplete="off" spellcheck="false" placeholder="https://api.listenbrainz.org" data-onchange="saveListenBrainz('server', this.value)">
+            </div>
+            <div class="s-row">
+              <span class="s-label">Account<small id="listenbrainz-pending" class="hidden"></small></span>
+              <div class="svc-actions">
+                <span class="svc-status" id="listenbrainz-status" role="status"><span class="svc-dot"></span><span class="svc-text">Off</span></span>
+                <button class="act-btn secondary u-p-5-12 u-fs-11_5 hidden" type="button" id="listenbrainz-disconnect" data-onclick="disconnectListenBrainz()">Disconnect</button>
+                <button class="act-btn secondary u-p-5-12 u-fs-11_5 hidden" type="button" id="listenbrainz-retry" data-onclick="retryListenBrainz()">Retry now</button>
               </div>
             </div>
           </div>
@@ -2128,6 +2304,22 @@
     </div>
 
     <!-- ── History ── what was downloaded (download_log) and what was opened. -->
+    <!-- The Radio tab (js/radio.js, api_mixins/spoken.py). -->
+    <div class="view" id="view-radio">
+      <div class="s-header">
+        <h1>Radio</h1>
+        <p class="m-only m-sub">Live stations, the podcasts you follow and your audiobooks.</p>
+      </div>
+      <div class="page-body">
+        <div class="seg-tabs" role="tablist" aria-label="Radio">
+          <button type="button" class="seg-tab active" data-tab="stations" data-onclick="setRadioTab('stations')" role="tab" aria-selected="true"><span>Live radio</span></button>
+          <button type="button" class="seg-tab" data-tab="podcasts" data-onclick="setRadioTab('podcasts')" role="tab" aria-selected="false"><span>Podcasts</span></button>
+          <button type="button" class="seg-tab" data-tab="books" data-onclick="setRadioTab('books')" role="tab" aria-selected="false"><span>Audiobooks</span></button>
+        </div>
+        <div id="radio-body" class="radio-body"></div>
+      </div>
+    </div>
+
     <div class="view" id="view-history">
       <div class="s-header">
         <h1>History</h1>
@@ -2233,14 +2425,14 @@
   </div>
 
   <div id="tagedit-modal" class="api-modal hidden" role="dialog" aria-modal="true" aria-labelledby="tagedit-title">
-    <div class="api-modal-backdrop" data-onclick="closeTagEditor()"></div>
+    <div class="api-modal-backdrop" data-onclick="leaveTagEditor()"></div>
     <div class="api-modal-card u-maxw-620">
       <div class="api-modal-header">
         <div>
           <div id="tagedit-title" class="s-title">Edit tags</div>
           <div class="u-fs-12 u-c-muted u-mt-4 u-wb-break-all" id="tagedit-file"></div>
         </div>
-        <button class="close-btn" type="button" data-onclick="closeTagEditor()">✕</button>
+        <button class="close-btn" type="button" data-onclick="leaveTagEditor()">✕</button>
       </div>
       <div class="api-modal-body u-maxh-62vh u-oy-auto">
         <div class="u-gap-14 u-items-flex-start u-mb-12" style="display:flex;">
@@ -2276,7 +2468,7 @@
       <div class="api-modal-actions">
         <span class="u-fs-11_5 u-c-muted">Empty a field to remove that tag.</span>
         <div class="u-gap-10 u-wrap-wrap" style="display:flex;">
-          <button class="act-btn secondary" type="button" data-onclick="closeTagEditor()">Cancel</button>
+          <button class="act-btn secondary" type="button" data-onclick="leaveTagEditor()">Cancel</button>
           <button class="act-btn primary" type="button" data-onclick="saveTagEditor()" id="tagedit-save-btn">Save</button>
         </div>
       </div>
@@ -2328,6 +2520,46 @@
           <button class="act-btn secondary" type="button" data-onclick="closeReorganize()">Close</button>
           <button class="act-btn primary" type="button" data-onclick="applyReorganize()" id="reorg-apply-btn" disabled>Move files</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="backup-modal" class="api-modal hidden" role="dialog" aria-modal="true" aria-labelledby="backup-title">
+    <div class="api-modal-backdrop" data-onclick="closeBackupRestore()"></div>
+    <div class="api-modal-card u-maxw-700">
+      <div class="api-modal-header">
+        <div id="backup-title" class="s-title">Restore a backup</div>
+        <button class="close-btn" type="button" data-onclick="closeBackupRestore()" aria-label="Close">✕</button>
+      </div>
+      <div class="api-modal-body">
+        <div class="u-fs-12 u-c-muted u-mb-10 u-wb-break-all" id="backup-meta"></div>
+        <div class="u-fs-12_5 u-c-muted u-mb-10">Choose what to restore. Anything you have that the backup does not hold stays as it is.</div>
+        <div id="backup-sections" class="backup-sections"></div>
+      </div>
+      <div class="api-modal-actions">
+        <span class="u-fs-11_5 u-c-muted">Mornye reloads once the restore is done.</span>
+        <div class="backup-buttons">
+          <button class="act-btn secondary" type="button" data-onclick="closeBackupRestore()">Cancel</button>
+          <button class="act-btn primary" type="button" data-onclick="applyBackupRestore()" id="backup-restore-btn" disabled>Restore</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="edit-history-modal" class="api-modal hidden" role="dialog" aria-modal="true" aria-labelledby="edit-history-title">
+    <div class="api-modal-backdrop" data-onclick="closeEditHistory()"></div>
+    <div class="api-modal-card u-maxw-700">
+      <div class="api-modal-header">
+        <div id="edit-history-title" class="s-title">Edit History</div>
+        <button class="close-btn" type="button" data-onclick="closeEditHistory()" aria-label="Close">✕</button>
+      </div>
+      <div class="api-modal-body">
+        <div class="u-fs-12_5 u-c-muted u-mb-10">The tags, lyrics and covers changed by the tag editor and Fix Local Files. Undo puts back exactly what the file had; a file&rsquo;s changes are undone newest first.</div>
+        <div id="edit-history-list" class="edit-history-list" role="list"></div>
+      </div>
+      <div class="api-modal-actions">
+        <span class="u-fs-11_5 u-c-muted" id="edit-history-count"></span>
+        <button class="act-btn secondary" type="button" data-onclick="closeEditHistory()">Close</button>
       </div>
     </div>
   </div>
@@ -2464,7 +2696,19 @@
       </div>
     </div>
   </div>
-  </div>
+    <!-- Lyrics and Up Next beside the page on a computer (js/side-panel.js). -->
+  <aside id="side-panel" class="side-panel hidden" aria-label="Lyrics and Up Next">
+    <div class="sp-head">
+      <div class="sp-tabs" role="tablist">
+        <button type="button" id="sp-tab-lyrics" class="sp-tab" role="tab" aria-controls="sp-lyrics">Lyrics</button>
+        <button type="button" id="sp-tab-queue" class="sp-tab" role="tab" aria-controls="sp-queue">Up Next</button>
+      </div>
+      <button type="button" id="sp-close" class="sp-close" aria-label="Close" title="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
+    </div>
+    <div id="sp-lyrics" class="sp-lyrics" role="tabpanel" aria-labelledby="sp-tab-lyrics"></div>
+    <div id="sp-queue" class="sp-queue hidden" role="tabpanel" aria-labelledby="sp-tab-queue"></div>
+  </aside>
+</div>
   <!-- The download dock and its queue drawer live at body level, not
        inside #view-home. Two things went wrong while they were: the
        dock (and the drawer) disappeared the moment the user switched
@@ -2483,6 +2727,9 @@
           <div class="qd-speed" id="qd-speed">Idle</div>
         </div>
         <div class="qd-chevron">›</div>
+        <!-- Hides the bar until the next download starts (queue.js). -->
+        <button type="button" class="qd-close" aria-label="Hide the download bar" title="Hide"
+                data-onclick="event.stopPropagation(); dismissQueueDock()">×</button>
       </div>
 <div id="folder-browser-modal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="folder-browser-title" tabindex="-1">
     <div class="fb-card">
@@ -2539,8 +2786,8 @@
     <span id="pl-dur" class="pl-time">0:00</span>
   </div>
   <!-- Music look only (.m-only): Lyrics and Queue open Now Playing on that pane; the speaker marks the volume. -->
-  <button type="button" class="pl-btn m-only" id="pl-lyrics-btn" data-onclick="openNowPlaying(); npShow('lyrics')" aria-label="Lyrics" title="Lyrics"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg></button>
-  <button type="button" class="pl-btn m-only" id="pl-queue-btn" data-onclick="openNowPlaying(); npShow('queue')" aria-label="Up next" title="Up next"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg></button>
+  <button type="button" class="pl-btn m-only" id="pl-lyrics-btn" data-onclick="playerSideToggle('lyrics')" aria-label="Lyrics" title="Lyrics" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg></button>
+  <button type="button" class="pl-btn m-only" id="pl-queue-btn" data-onclick="playerSideToggle('queue')" aria-label="Up next" title="Up next" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg></button>
   <svg class="pl-vol-icon m-only" width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
   <input type="range" id="pl-vol" class="pl-vol am-range" min="0" max="100" value="100" aria-label="Volume">
   <!-- Play on a DLNA/UPnP or FCast receiver (openCastPicker; desktop only). -->
@@ -2562,6 +2809,22 @@
     <div class="modal-footer">
       <button type="button" class="act-btn secondary" data-onclick="resetEditHome()">Reset</button>
       <button type="button" class="act-btn primary" data-onclick="saveEditHome()">Done</button>
+    </div>
+  </div>
+</div>
+
+<!-- Edit Library: hide sections and drag the rest into an order (js/library.js). -->
+<div id="library-edit-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="library-edit-title">
+  <div class="modal-content home-edit">
+    <div class="modal-header">
+      <h2 id="library-edit-title">Edit Library</h2>
+      <button type="button" class="modal-close" data-onclick="closeEditLibrary()" aria-label="Close">×</button>
+    </div>
+    <p class="library-edit-hint">Untick a section to hide it; drag the rest into your own order.</p>
+    <ul id="library-edit-list" class="home-edit-list"></ul>
+    <div class="modal-footer">
+      <button type="button" class="act-btn secondary" data-onclick="resetEditLibrary()">Reset</button>
+      <button type="button" class="act-btn primary" data-onclick="saveEditLibrary()">Done</button>
     </div>
   </div>
 </div>
@@ -2595,6 +2858,8 @@
     <div class="np-meta">
       <div class="np-title-row"><span id="np-title" class="np-title"></span><span id="np-explicit" class="np-e hidden">E</span></div>
       <div id="np-artist" class="np-artist"></div>
+      <!-- The star: this song in Favorite Songs (npToggleFavorite in js/now-playing.js). -->
+      <button type="button" class="np-fav" id="np-fav" data-onclick="npToggleFavorite()" aria-pressed="false" aria-label="Add to Favorites" title="Add to Favorites"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3 14.8 8.8 21 9.6 16.5 14 17.6 20.3 12 17.3 6.4 20.3 7.5 14 3 9.6 9.2 8.8 12 3"/></svg></button>
       <button type="button" class="np-more" id="np-more" data-onclick="npOpenMenu(this)" aria-haspopup="menu" aria-label="More" title="More"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
     </div>
     <div class="np-seek-wrap"><input type="range" id="np-seek" class="np-seek" min="0" max="1000" value="0" aria-label="Seek"></div>
@@ -2606,6 +2871,8 @@
       <button type="button" class="np-btn" data-onclick="playerNext()" aria-label="Next"><svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor"><path d="M13 6v12l8.5-6zM4 18l8.5-6L4 6z"/></svg></button>
       <button type="button" class="np-btn np-mode" id="np-repeat" data-mode="off" data-onclick="playerCycleRepeat()" aria-label="Repeat"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg><span class="rep1">1</span></button>
     </div>
+    <!-- "Playing on": the cast receiver, or the headphones / speaker this computer plays on (js/connect.js renderPlaybackRoute). -->
+    <div id="np-route" class="np-route hidden" role="status"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3z"/><path d="M3 19a2 2 0 0 0 2 2h1v-6H3z"/></svg><span id="np-route-name"></span></div>
   </div>
   <div class="np-right">
     <div class="np-lyrics-toolbar">

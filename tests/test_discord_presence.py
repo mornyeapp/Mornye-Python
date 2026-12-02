@@ -287,6 +287,33 @@ def test_a_non_numeric_id_is_asked_for_again() -> None:
     presence.shutdown()
 
 
+def test_with_no_id_of_its_own_it_uses_the_mornye_apps() -> None:
+    """As in the Mornye app's desktop builds: nothing to paste, and no
+    account to link (that OAuth screen is the phone's)."""
+    presence = dp.DiscordPresence()
+    presence.configure(enabled=True, application_id="")
+    status = presence.status()
+    assert status["status"] != "missing_id"
+    assert status["application_id"] == ""
+    assert dp.load_config().client_id == dp.MORNYE_APPLICATION_ID
+    presence.configure(application_id="42")
+    assert dp.load_config().client_id == "42"
+    presence.shutdown()
+
+
+@unix_only
+def test_the_handshake_names_the_mornye_app_by_default(socket_dir) -> None:
+    discord = FakeDiscord(socket_dir)
+    presence = dp.DiscordPresence(artwork=lambda *a: None)
+    try:
+        presence.configure(enabled=True)
+        assert _wait(lambda: presence.status()["connected"])
+        assert discord.handshakes == [{"v": 1, "client_id": dp.MORNYE_APPLICATION_ID}]
+    finally:
+        presence.shutdown()
+        discord.close()
+
+
 # ── Over the socket ─────────────────────────────────────────────────────────
 
 

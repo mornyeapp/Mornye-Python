@@ -22,6 +22,7 @@ from typing import Any, cast
 
 import webview
 
+from .api_mixins.backup import BackupMixin
 from .api_mixins.covers_lyrics import CoversLyricsMixin
 from .api_mixins.csv_import import CsvImportMixin
 from .api_mixins.dedup import DedupMixin
@@ -42,6 +43,7 @@ from .api_mixins.cast import CastMixin
 from .api_mixins.connect import ConnectMixin
 from .api_mixins.storage import StorageMixin
 from .api_mixins.search import SearchMixin
+from .api_mixins.spoken import SpokenMixin
 from .api_mixins.signed_sessions import SignedSessionsMixin
 from .api_mixins.stats import StatsMixin
 from .api_mixins.subscriptions import SubscriptionsMixin
@@ -287,6 +289,8 @@ class MornyeAPI(
     ConnectMixin,
     StorageMixin,
     IntegrationsMixin,
+    SpokenMixin,
+    BackupMixin,
 ):
     """pywebview/`--web` bridge — every method here (plus the two mixins
     above) becomes a callable the frontend invokes as `pywebview.api.<name>`
@@ -1269,6 +1273,17 @@ class MornyeAPI(
 
     # ── Window controls ───────────────────────────────────────────────────────
 
+    def window_origin(self) -> dict | None:
+        """The window's top-left corner, in the coordinates move() takes.
+
+        The titlebar drag (config.js) anchors on it: the window follows the
+        cursor's screen delta from where the drag started, so the page zoom
+        never enters the sum.
+        """
+        if not self._window:
+            return None
+        return {"x": self._window.x, "y": self._window.y}
+
     def WindowMinimise(self) -> None:
         if self._window:
             self._window.minimize()
@@ -1515,23 +1530,33 @@ class MornyeAPI(
             self.log(f"Failed opening config folder: {e}", "error")
 
     def reveal_in_folder(self, path) -> dict:
-        """Shows a music file selected in the system file manager (Finder,
-        Explorer; on Linux its folder opens).
+        """Shows a music file or a folder selected in the system file manager
+        (Finder, Explorer; on Linux the folder itself, or the file's, opens).
 
         Desktop window only: it is left out of the web interface's allowed
         methods (webapp.py), where it would open a window on the server.
-        Only an existing audio file is accepted, and it is shown, never
-        opened, so nothing the path names can run.
+        Only an existing audio file or folder is accepted, and it is shown,
+        never opened, so nothing the path names can run.
         """
+        from .core.cue_play import source_of
         from .core.playlist_sync import AUDIO_EXTENSIONS
 
         try:
-            p = Path(str(path or "")).expanduser()
-            if not p.is_absolute() or not p.is_file():
+            # A track of a .cue sheet is shown as the album file it is in.
+            p = source_of(path) or Path(str(path or "")).expanduser()
+            if not p.is_absolute() or not (p.is_file() or p.is_dir()):
                 return {
                     "ok": False,
                     "error": "That file is not on this computer any more.",
                 }
+            if p.is_dir():
+                if sys.platform == "darwin":
+                    subprocess.Popen(["open", "-R", str(p)])
+                elif sys.platform == "win32":
+                    subprocess.Popen(["explorer", f"/select,{p}"])
+                else:
+                    subprocess.Popen(["xdg-open", str(p)])
+                return {"ok": True}
             if p.suffix.lower() not in AUDIO_EXTENSIONS:
                 return {"ok": False, "error": "Only music files can be shown."}
             if sys.platform == "darwin":
@@ -2737,11 +2762,24 @@ class MornyeAPI(
             loop_val = config.get("loop", None)
             loop_minutes = int(loop_val) if loop_val else None
 
+            source = self.current_url if source_url is None else source_url
+            # A song found through the YouTube search downloads through
+            # YouTube only: no other service, preference or fallback. Its
+            # audio is lossy whatever is asked for, so a strict Lossless
+            # setting would turn down the only file it can give.
+            from .core.source_services import services_for_source
+
+            forced_services = services_for_source(source)
+            if forced_services is not None:
+                services = forced_services
+                preferred_service = forced_services[0]
+                fallback_services = False
+                allow_fallback = True
+
             if not services:
                 self.log("Error: select at least one service.", "error")
                 return
 
-            source = self.current_url if source_url is None else source_url
             collection_url = (source or "").strip()
             # A track list loaded from a CSV has no collection URL to stand
             # for it (see api_mixins/csv_import.py), so the whole-collection
@@ -3399,6 +3437,16 @@ def run_gui() -> None:
     if not html_path:
         msg = f"index.html not found. Tried: {candidates}"
         raise FileNotFoundError(msg)
+
+    if sys.platform == "darwin":
+        # pywebview's own titlebar drag puts the window at
+        # screenX/Y - clientX/Y. clientX/Y are CSS pixels and screenX/Y are
+        # screen points, which only agree at pageZoom 1: under the 'large'
+        # density (1.15) the window jumped down and right on the first move,
+        # by the cursor's offset into the window times the zoom minus one.
+        # config.js drags the window itself from screen deltas, so the
+        # built-in handler is pointed at a selector nothing carries.
+        webview.settings["DRAG_REGION_SELECTOR"] = ".mornye-pywebview-drag-unused"
 
     window = webview.create_window(
         "Mornye",

@@ -124,18 +124,41 @@ function presenceSync() {
   }, 400);
 }
 
+// Whether the Player settings put libmpv in charge (and it is there).
+function playerNativePreferred() {
+  const status = playerNativeStatus;
+  return !!playerNative && !!status?.available && (status?.options?.engine || 'auto') !== 'browser';
+}
+
+// libmpv plays every song, except a Dolby Atmos one the backend sends to the
+// window's engine (WKWebView keeps the Atmos, libmpv drops it): it answers
+// `engine: 'browser'` for those. True when libmpv plays this one.
+function playerUseEngineFor(res) {
+  const target = res.engine === 'browser' ? playerBrowser : playerNative;
+  if (playerEngine.active !== target) {
+    playerEngine.use(target);
+    playerMediaSessionActive(target === playerBrowser);
+  }
+  return target === playerNative;
+}
+
 async function loadPlayerTrack(index, { advanced = false } = {}) {
   const item = playerQueue[index];
   if (!item) return;
   listenFinish();
+  playerLog(`Loading "${item.title || item.path}"${advanced ? ' (the engine went on to it by itself)' : ''}`);
+  if (!playerWhy) playerBecause(advanced ? 'the next song started' : 'a song was started');
   playerIndex = index;
   if (playerOrder.length !== playerQueue.length) playerBuildOrder(index);
   else playerPos = playerOrder.indexOf(index);
   const token = ++playerToken;
   const audio = playerEngine;
-  const native = audio.kind === 'native';
   const remote = audio.kind === 'remote';
   const cast = audio.kind === 'cast' || remote;
+  // The settings' engine: native even while the window's engine plays a
+  // Dolby Atmos song for it (see playerUseEngineFor below).
+  const wantNative = !cast && (audio.kind === 'native' || playerNativePreferred());
+  let native = audio.kind === 'native';
   // Another device plays: a song picked here (Next, Previous, a row) is a
   // jump there, sent first; the file here, if any, only shows its cover,
   // quality and lyrics. A load that only follows what that device moved on
@@ -157,14 +180,21 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
   markPlayingRow();
   playerAbReset();
   if (!advanced && !remote) audio.pause();
+  // A radio station or a podcast episode streams from its own address
+  // (js/radio.js); it is not a file to prepare.
+  if (item.stream) {
+    if (!(await playSpokenStream(item))) $('pl-quality').textContent = 'Plays on this device only';
+    return;
+  }
   // A receiver is sent the file as stored (native: no local copy is made).
-  const res = await apiSafe(window.pywebview?.api?.prepare_playback?.(item.path, !window.__mornyeWeb, native || cast));
+  const res = await apiSafe(window.pywebview?.api?.prepare_playback?.(item.path, !window.__mornyeWeb, wantNative || cast, wantNative));
   if (token !== playerToken) return; // another track was chosen meanwhile
   if (!res || res.status !== 'ok') {
     $('pl-quality').textContent = 'Cannot play this file';
     toastMgr.error(res?.error || 'Could not play the file.');
     return;
   }
+  if (wantNative && !advanced) native = playerUseEngineFor(res);
   if (!advanced && remote) {
     // The jump went out above: this only shows the file.
     playerRemote.silent = true;
@@ -273,8 +303,13 @@ function playerMediaAction(action, source, detail) {
   const handler = playerMediaHandlers()[action];
   if (!handler) return false;
   const now = performance.now();
-  if (playerMediaIsEcho(playerMediaLast, action, source, now)) return true;
+  if (playerMediaIsEcho(playerMediaLast, action, source, now)) {
+    playerLog(`Media button ${action}${source ? ` from ${source}` : ''} ignored: the same press arrived twice`);
+    return true;
+  }
   playerMediaLast = { family: playerMediaFamily(action), source, at: now };
+  playerLog(`Media button ${action}${source ? ` from ${source}` : ''}`);
+  playerBecause(`media button ${action}`);
   handler(detail);
   return true;
 }
@@ -341,6 +376,7 @@ document.addEventListener('keydown', (e) => {
 function playerToggle() {
   const audio = playerEngine;
   if (!audio.hasSource) return;
+  if (!playerWhy) playerBecause('the Play/Pause control');
   audio.paused ? audio.play() : audio.pause();
 }
 
@@ -355,12 +391,14 @@ function playerNext(auto) {
   }
 }
 function playerEnded() {
+  playerLog('Song ended');
   const heard = listenState;
   listenFinish({ ended: true });
   const audio = playerEngine;
   if (playerRepeat === 'one') {
     // The same song again is a new listen.
     if (heard) listenState = listenNew(heard.item, heard.quality);
+    playerBecause('Repeat One');
     audio.currentTime = 0; audio.play(); return;
   }
   playerNext(true);
@@ -467,7 +505,6 @@ playerEngine.addEventListener('output', playerShowQuality);
 // The Canvas moves only while the music does, as in Spotify.
 playerEngine.addEventListener('play', () => npCanvasSync());
 playerEngine.addEventListener('pause', () => npCanvasSync());
-{ const box = $('np-canvas-enabled'); if (box) box.checked = canvasEnabled(); }
 playerEngine.addEventListener('warning', (d) => { if (d?.message) toastMgr.warning(d.message); });
 
 (function initPlayer() {
@@ -494,9 +531,22 @@ playerEngine.addEventListener('warning', (d) => { if (d?.message) toastMgr.warni
   for (const type of ['play', 'pause', 'ended']) audio.addEventListener(type, () => renderConnectPanel());
   const icon = $('pl-play-icon');
   const PLAY = '<path d="M8 5v14l11-7z"/>', PAUSE = '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>';
-  audio.addEventListener('play', () => { icon.innerHTML = PAUSE; });
-  audio.addEventListener('pause', () => { icon.innerHTML = PLAY; });
+  // Now Playing's cover steps back while the music is paused (css/views/player.css).
+  audio.addEventListener('play', () => { icon.innerHTML = PAUSE; $('np-view').classList.remove('is-paused'); });
+  audio.addEventListener('pause', () => { icon.innerHTML = PLAY; $('np-view').classList.add('is-paused'); });
+  // A change no command of Mornye's asked for came from the system, the
+  // output device or the engine itself: that is the automatic one.
+  for (const type of ['play', 'pause']) audio.addEventListener(type, () => {
+    if (!playerDetailed()) { playerWhy = null; return; }
+    const why = playerTakeReason();
+    const title = playerQueue[playerIndex]?.title || '';
+    playerLog(`${type === 'play' ? 'Playing' : 'Paused'}${title ? ` "${title}"` : ''}: ${why || 'automatically, not asked for by a control in Mornye'}`);
+  });
   audio.addEventListener('error', (d) => {
+    if (d?.castRefused && playerCast && castSkipRefused()) {
+      toastMgr.warning(`${d.message}. Playing the next song.`);
+      return;
+    }
     if (!audio.hasSource && !d?.message) return;
     $('pl-quality').textContent = d?.message ? 'Cannot play this file' : 'This window cannot decode the file';
     if (d?.message) toastMgr.error(d.message);
@@ -576,6 +626,9 @@ function npOptShowValue(name, value) {
   const out = document.querySelector(`[data-np-value="${name}"]`);
   if (out) out.textContent = `${value > 0 && name === 'replaygain_preamp' ? '+' : ''}${value}${NP_OPT_UNITS[name] || ''}`;
 }
+
+// Dolby Atmos through Windows is a Windows setting.
+{ const row = $('np-opt-windows-dolby-row'); if (row && /Windows/.test(navigator.userAgent || '')) row.classList.remove('hidden'); }
 
 function npOptFill(options) {
   if (!options) return;
@@ -797,9 +850,13 @@ async function loadIntegrationSettings() {
   const available = !window.__MORNYE_WEB_MODE__ && !!api?.get_discord_presence;
   $('discord-section')?.classList.toggle('hidden', !available);
   $('lastfm-section')?.classList.toggle('hidden', !available || !api?.get_lastfm);
+  $('librefm-section')?.classList.toggle('hidden', !available || !api?.get_librefm);
+  $('listenbrainz-section')?.classList.toggle('hidden', !available || !api?.get_listenbrainz);
   if (!available) return;
   renderDiscordPresence(await linkCall('get_discord_presence'));
   renderLastFm(await linkCall('get_lastfm'));
+  if (api.get_librefm) renderLibreFm(await linkCall('get_librefm'));
+  if (api.get_listenbrainz) renderListenBrainz(await linkCall('get_listenbrainz'));
   if (!g_integrationPoll) g_integrationPoll = setInterval(loadIntegrationSettings, 4000);
 }
 
@@ -814,10 +871,18 @@ function renderLastFm(s) {
     secret.placeholder = s.has_secret ? 'Saved — type to replace' : 'Not set';
   }
   for (const el of [key, secret]) if (el) el.disabled = !s.enabled;
+  // With the Mornye app's key in the build, the user's is optional: Connect
+  // works with nothing pasted, and clearing the key field goes back to it.
+  const label = $('lastfm-key-label'), hint = $('lastfm-key-hint');
+  if (label) label.textContent = s.built_in ? 'Your own API key' : 'API key';
+  if (hint && s.built_in) {
+    hint.textContent = 'Optional: Mornye connects with its own. Paste a key and shared secret from your own Last.fm API account to use it instead; clear the key to go back.';
+  }
+  if (key) key.placeholder = s.built_in ? 'Mornye\'s own' : '';
   const connect = $('lastfm-connect');
   if (connect) {
     connect.classList.toggle('hidden', !!s.connected);
-    connect.disabled = !s.enabled || !s.api_key || !s.has_secret || !!s.authorising;
+    connect.disabled = !s.enabled || !(s.can_connect ?? (s.api_key && s.has_secret)) || !!s.authorising;
     connect.textContent = s.authorising ? 'Waiting…' : 'Connect…';
   }
   $('lastfm-disconnect')?.classList.toggle('hidden', !s.connected);
@@ -852,6 +917,73 @@ async function connectLastFm() {
 
 function disconnectLastFm() { return lastFmCall('disconnect_lastfm'); }
 function retryLastFm() { return lastFmCall('retry_lastfm'); }
+
+// "3 scrobbles waiting to be sent", under a service's Account row.
+function renderServicePending(id, count, noun) {
+  const el = $(id);
+  if (!el) return;
+  el.classList.toggle('hidden', !count);
+  el.textContent = count ? `${count} ${noun}${count === 1 ? '' : 's'} waiting to be sent` : '';
+}
+
+async function serviceCall(name, render, fallback, ...args) {
+  let res = null;
+  try { res = await window.pywebview?.api?.[name]?.(...args); } catch (e) { res = { error: String(e) }; }
+  if (res?.status !== 'ok') { toastMgr.error(res?.error || fallback); return null; }
+  render(res);
+  return res;
+}
+
+// ── Services: Libre.fm (core/scrobbler.py, the Last.fm API on libre.fm) ────
+function renderLibreFm(s) {
+  if (!s || s.status !== 'ok') return;
+  const box = $('librefm-enabled');
+  if (box) box.checked = !!s.enabled;
+  const connect = $('librefm-connect');
+  if (connect) {
+    connect.classList.toggle('hidden', !!s.connected);
+    connect.disabled = !s.enabled || !!s.authorising;
+    connect.textContent = s.authorising ? 'Waiting…' : 'Connect…';
+  }
+  $('librefm-disconnect')?.classList.toggle('hidden', !s.connected);
+  $('librefm-retry')?.classList.toggle('hidden', !s.connected || !s.pending);
+  renderServicePending('librefm-pending', s.pending, 'scrobble');
+  renderServiceStatus('librefm-status', s.connected, s.enabled, s.status_text);
+}
+const libreFmCall = (name, ...args) => serviceCall(name, renderLibreFm, 'Libre.fm did not answer.', ...args);
+function saveLibreFm(enabled) { return libreFmCall('save_librefm', enabled); }
+async function connectLibreFm() {
+  const res = await libreFmCall('connect_librefm');
+  if (res) toastMgr.info?.('Approve Mornye on the Libre.fm page that just opened.');
+}
+function disconnectLibreFm() { return libreFmCall('disconnect_librefm'); }
+function retryLibreFm() { return libreFmCall('retry_librefm'); }
+
+// ── Services: ListenBrainz (core/listenbrainz.py) ──────────────────────────
+function renderListenBrainz(s) {
+  if (!s || s.status !== 'ok') return;
+  const box = $('listenbrainz-enabled'), token = $('listenbrainz-token'), server = $('listenbrainz-server');
+  if (box) box.checked = !!s.enabled;
+  if (token && document.activeElement !== token) {
+    token.value = '';
+    token.placeholder = s.has_token ? 'Saved — type to replace' : 'Not set';
+  }
+  if (server && document.activeElement !== server) server.value = s.server || '';
+  for (const el of [token, server]) if (el) el.disabled = !s.enabled;
+  $('listenbrainz-disconnect')?.classList.toggle('hidden', !s.connected);
+  $('listenbrainz-retry')?.classList.toggle('hidden', !s.connected || !s.pending);
+  renderServicePending('listenbrainz-pending', s.pending, 'listen');
+  renderServiceStatus('listenbrainz-status', s.connected, s.enabled, s.status_text);
+}
+const listenBrainzCall = (name, ...args) => serviceCall(name, renderListenBrainz, 'ListenBrainz did not answer.', ...args);
+function saveListenBrainz(setting, value) {
+  const changes = { enabled: null, token: null, server: null, [setting]: value };
+  // An emptied token field means "keep it": the saved one is never shown.
+  if (setting === 'token' && !String(value || '').trim()) return;
+  return listenBrainzCall('save_listenbrainz', changes.enabled, changes.token, changes.server);
+}
+function disconnectListenBrainz() { return listenBrainzCall('disconnect_listenbrainz'); }
+function retryListenBrainz() { return listenBrainzCall('retry_listenbrainz'); }
 
 async function saveDiscordPresence(setting, value) {
   const changes = { enabled: null, application_id: null, show_artwork: null, [setting]: value };
@@ -908,11 +1040,87 @@ async function connectToggleSpeaker(on) {
   loadConnectSettings();
 }
 
+// ── Settings → Mornye Link → Sync profile / Sync settings ──
+// core/connect/link_preferences.py: the phone's profile and app settings,
+// exchanged while each switch is on (both off until turned on).
+let linkSync = null;
+
+async function loadLinkSync() {
+  const status = await linkCall('link_sync_status');
+  if (status) renderLinkSync(status);
+  return status;
+}
+
+function renderLinkSync(s) {
+  linkSync = s;
+  const box = $('link-sync-profile');
+  if (!box) return;
+  box.checked = !!s.syncProfile;
+  $('link-sync-settings').checked = !!s.syncSettings;
+  $('link-profile-row').classList.toggle('hidden', !s.syncProfile);
+  const name = $('link-profile-name');
+  if (document.activeElement !== name) name.value = s.profile?.name || '';
+  const photo = $('link-profile-photo');
+  const url = /^data:image\/png;base64,/.test(s.profile?.photo || '') ? s.profile.photo : '';
+  photo.style.backgroundImage = url ? `url("${url}")` : '';
+  photo.textContent = url ? '' : (s.profile?.name || '?').trim().charAt(0).toUpperCase();
+  $('link-profile-remove').classList.toggle('hidden', !url);
+  applyLinkSyncedSettings(s);
+}
+
+// The synced settings this app has a place for: the lyrics translation
+// language preselects the tag editor's "Translate to".
+function applyLinkSyncedSettings(s) {
+  if (!s?.syncSettings) return;
+  const lang = s.settings?.lyricsTranslationLanguage;
+  const sel = $('tagedit-lang');
+  if (lang && sel && [...sel.options].some(o => o.value === lang)) sel.value = lang;
+}
+
+async function toggleLinkSync(group, on) {
+  const status = await linkCall('link_set_sync', group, !!on);
+  if (status) renderLinkSync(status);
+  else loadLinkSync();
+}
+
+async function saveLinkProfileName(value) {
+  const status = await linkCall('link_set_profile', String(value || '').trim(), '', false);
+  if (status) { renderLinkSync(status); toastMgr.success('Profile saved.'); }
+}
+
+function pickLinkProfilePhoto() { $('link-profile-file')?.click(); }
+
+// A chosen picture, cropped square and saved as a 512-pixel PNG.
+async function setLinkProfilePhoto(input) {
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const side = Math.min(bitmap.width, bitmap.height);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = Math.min(512, side);
+    canvas.getContext('2d').drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
+    const status = await linkCall('link_set_profile', null, canvas.toDataURL('image/png'), false);
+    if (status) renderLinkSync(status);
+    else toastMgr.error('Could not save the picture.');
+  } catch (e) { toastMgr.error('That picture could not be read.'); }
+}
+
+async function removeLinkProfilePhoto() {
+  const status = await linkCall('link_set_profile', null, '', true);
+  if (status) renderLinkSync(status);
+}
+
+// A phone's profile or settings arrived (link_preferences.py PAGE_EVENT).
+window.app_link_preferences_changed = () => { loadLinkSync(); };
+
 async function loadLinkSettings() {
   const status = await linkCall('link_status');
   $('link-section')?.classList.toggle('hidden', !status);
   if (!status) return;
   renderLink(status);
+  loadLinkSync();
   loadLinkComputers();
   if (!g_linkPoll) {
     g_linkPoll = setInterval(async () => {
@@ -1424,6 +1632,7 @@ function npResetSync() {
 function openNowPlaying() {
   if (document.body.classList.contains('player-idle')) return;
   $('np-view').classList.remove('hidden');
+  if (typeof refreshPlaybackOutput === 'function') refreshPlaybackOutput();
   npStartTick();
   npCanvasSync();
   if (npLines.length) { npLayoutLyrics(); NP.focus = -2; NP.first = true; npUpdate(npLyricsTime(playerEngine.currentTime), true); }
@@ -1437,6 +1646,11 @@ function npOpenMenu(button) {
 }
 
 function npShow(which) {
+  // Spoken word has no lyrics: the queue stays (the lyrics button is hidden
+  // for it too, but a key or the bar's lyrics shortcut can still ask).
+  const spokenNow = !!$('np-view')?.dataset.spoken;
+  if (which === 'lyrics' && spokenNow) which = 'queue';
+  else if (!spokenNow) npSpokenQueueShown = false;
   $('np-lyrics').classList.toggle('hidden', which !== 'lyrics');
   $('np-queue').classList.toggle('hidden', which !== 'queue');
   $('np-tab-lyrics').classList.toggle('active', which === 'lyrics');
@@ -1602,6 +1816,13 @@ function npSplitTimedPhrases(words) {
 
 function npTechLabel(res) {
   const i = res.info || {};
+  // Lossy (no badge tier, no bit depth: core/audio_analysis.is_lossy): its
+  // codec and bitrate, "AAC · 128 kbps". Its 44.1 kHz read as CD quality.
+  if (!res.tier && !i.bit_depth) {
+    const codec = String(i.codec_name || '').toLowerCase();
+    const name = /^(mp4a|aac)/.test(codec) ? 'AAC' : (i.format || codec).toUpperCase();
+    return [name, i.bitrate ? `${Math.round(i.bitrate / 1000)} kbps` : ''].filter(Boolean).join(' · ');
+  }
   const parts = [(i.format || '').toUpperCase()];
   if (i.bit_depth) parts.push(`${i.bit_depth}-bit`);
   if (i.sample_rate) parts.push(`${i.sample_rate / 1000} kHz`);
@@ -1609,6 +1830,107 @@ function npTechLabel(res) {
   let label = parts.filter(Boolean).join(' · ');
   if (res.mode === 'flac-copy') label += ' · lossless copy';
   return label;
+}
+
+// Under the seek bar, as a music app badges a song: "Hi-Res Lossless" or
+// "Lossless" with the wave ribbon, "Dolby Atmos" with the double D. The
+// format and its numbers are in the tooltip; a lossy file keeps its plain
+// format label.
+//
+// The Lossless mark: three strands woven together, each rising from a round
+// end into an arch, falling in a long stroke that swells on its lower side,
+// turning at the bottom and rising again. Each fall passes over the strands
+// it crosses, with a thin gap cut around it. The first strand's last rise
+// and the third's first one stay hidden under the falls, as in the mark.
+// Drawn from its centre line and widths at load rather than spelled out,
+// since the outlines are a few hundred points.
+const NP_LOSSLESS_SVG = (() => {
+  const SEGS = [  // one strand's centre line, as cubic Béziers
+    [[23, 136], [23, 76], [48, 31], [78, 31]],
+    [[78, 31], [96, 31], [110, 42], [120, 58]],
+    [[120, 58], [146, 100], [176, 150], [200, 190]],
+    [[200, 190], [206, 203], [214, 212], [226, 212]],
+    [[226, 212], [248, 212], [265, 165], [270, 104]],
+  ];
+  const SHIFT = 85, GAP = 6, FALL = [1.35, 3];  // the fall, in segment units
+  const half = u => { const b = Math.exp(-(((u - 2.5) / 0.6) ** 2)); return [9.5 + 13 * b, 9.5 + b]; };
+  const bez = (s, t, d) => [0, 1].map(i => {
+    const m = 1 - t;
+    return d ? 3 * m * m * (s[1][i] - s[0][i]) + 6 * m * t * (s[2][i] - s[1][i]) + 3 * t * t * (s[3][i] - s[2][i])
+      : m * m * m * s[0][i] + 3 * m * m * t * s[1][i] + 3 * m * t * t * s[2][i] + t * t * t * s[3][i];
+  });
+  const P = q => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`;
+  // The outline of the strand between `from` and `to`, widened by `grow`;
+  // `caps` rounds the start and/or the end.
+  const outline = (from, to, grow = 0, caps = [false, false]) => {
+    const left = [], right = [], radii = [];
+    const n = Math.max(6, Math.round((to - from) * 24));
+    for (let j = 0; j <= n; j++) {
+      const u = from + (to - from) * j / n;
+      const k = Math.min(Math.floor(u), SEGS.length - 1), t = Math.min(1, u - k);
+      const p = bez(SEGS[k], t), d = bez(SEGS[k], t, true), len = Math.hypot(d[0], d[1]) || 1;
+      const nx = -d[1] / len, ny = d[0] / len;
+      const [hl, hr] = half(u).map(h => h + grow);
+      left.push([p[0] + nx * hl, p[1] + ny * hl]);
+      right.push([p[0] - nx * hr, p[1] - ny * hr]);
+      radii.push((hl + hr) / 2);
+    }
+    const r0 = radii[0].toFixed(1), r1 = radii[n].toFixed(1);
+    return 'M' + left.map(P).join('L')
+      + (caps[1] ? `A${r1} ${r1} 0 0 0 ` : 'L') + P(right[n])
+      + 'L' + right.reverse().map(P).join('L')
+      + (caps[0] ? `A${r0} ${r0} 0 0 0 ${P(left[0])}` : '') + 'Z';
+  };
+  let under = '', over = '', cut = '';
+  [[0, 4.45], [0, 5], [0.6, 5]].forEach(([start, end], i) => {
+    const at = `transform="translate(${i * SHIFT} 0)"`;
+    under += `<path ${at} d="${outline(start, FALL[0], 0, [true, false])}"/><path ${at} d="${outline(FALL[1], end, 0, [false, true])}"/>`;
+    over += `<path ${at} d="${outline(FALL[0], FALL[1])}"/>`;
+    cut += `<path ${at} d="${outline(FALL[0] + 0.1, FALL[1] - 0.05, GAP)}"/>`;
+  });
+  return '<svg class="np-mark np-mark-lossless" viewBox="12 19 436 205" fill="currentColor" aria-hidden="true">'
+    + '<mask id="np-lossless-gap" maskUnits="userSpaceOnUse" x="0" y="0" width="460" height="240">'
+    + `<rect width="460" height="240" fill="#fff"/><g fill="#000">${cut}</g></mask>`
+    + `<g mask="url(#np-lossless-gap)">${under}</g>${over}</svg>`;
+})();
+// Two D's back to back, each a thick outline.
+const NP_ATMOS_SVG = '<svg class="np-mark np-mark-atmos" viewBox="0 0 24 16" fill="currentColor" fill-rule="evenodd" aria-hidden="true">'
+  + '<path d="M11 1H7a7 7 0 0 0 0 14h4ZM9.4 3.6H7a4.4 4.4 0 0 0 0 8.8h2.4Z"/>'
+  + '<path d="M13 1h4a7 7 0 0 1 0 14h-4ZM14.6 3.6H17a4.4 4.4 0 0 1 0 8.8h-2.4Z"/></svg>';
+const NP_TIERS = {
+  hires: { mark: NP_LOSSLESS_SVG, label: 'Hi-Res Lossless' },
+  lossless: { mark: NP_LOSSLESS_SVG, label: 'Lossless' },
+  atmos: { mark: NP_ATMOS_SVG, label: 'Dolby Atmos' },
+};
+function npShowTech(res) {
+  const el = $('np-tech');
+  const detail = npTechLabel(res);
+  const tier = NP_TIERS[res?.tier];
+  el.classList.toggle('is-lossless', !!tier);
+  el.dataset.tier = res?.tier || '';
+  el.title = tier ? detail : 'Played exactly as stored. Formats the window cannot decode are played as a lossless FLAC copy.';
+  if (tier) el.innerHTML = `${tier.mark}<span>${escHtml(tier.label)}</span>`;
+  else el.textContent = detail;
+}
+
+// The star beside the title: the song playing is in Favorite Songs or not.
+function npSyncFavorite() {
+  const btn = $('np-fav');
+  if (!btn) return;
+  const path = playerQueue[playerIndex]?.path || '';
+  if (path && !lib.favoritesLoaded) { refreshPlayerFavorites(); return; }
+  const on = isPlayerFavorite(path);
+  btn.disabled = !path;
+  btn.classList.toggle('on', on);
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  const label = on ? 'Remove from Favorites' : 'Add to Favorites';
+  btn.setAttribute('aria-label', label);
+  btn.title = label;
+}
+function npToggleFavorite() {
+  const item = playerQueue[playerIndex];
+  if (!item?.path) return;
+  setPlayerFavorite([item], !isPlayerFavorite(item.path));
 }
 
 function npApplyColors(src) {
@@ -1630,10 +1952,78 @@ function npApplyColors(src) {
       const n = d.length / 4;
       const tone = (f) => `rgb(${Math.round(r / n * f)}, ${Math.round(g / n * f)}, ${Math.round(b / n * f)})`;
       bg.style.setProperty('--np-bg', `linear-gradient(135deg, ${tone(0.62)}, ${tone(0.32)})`);
+      const [c1, c2, c3, c4] = npCoverPalette(d, 8);
+      bg.style.setProperty('--np-c1', c1);
+      bg.style.setProperty('--np-c2', c2);
+      bg.style.setProperty('--np-c3', c3);
+      bg.style.setProperty('--np-c4', c4);
     } catch (e) { /* the default tint stays */ }
   };
   img.src = src;
 }
+
+// The four colours of the moving background: the average of each quarter of
+// the cover (rgba pixels, size × size), brightened a little when very dark so
+// a black cover still drifts in something visible.
+function npCoverPalette(data, size) {
+  const half = size / 2;
+  const out = [];
+  for (const [qx, qy] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let y = qy * half; y < (qy + 1) * half; y++) {
+      for (let x = qx * half; x < (qx + 1) * half; x++) {
+        const k = (y * size + x) * 4;
+        r += data[k]; g += data[k + 1]; b += data[k + 2]; n++;
+      }
+    }
+    r /= n; g /= n; b /= n;
+    const lift = Math.max(r, g, b) < 48 ? 48 - Math.max(r, g, b) : 0;
+    out.push(`rgb(${Math.round(r + lift)}, ${Math.round(g + lift)}, ${Math.round(b + lift)})`);
+  }
+  return out;
+}
+
+// Moving background: the cover's colours drift slowly behind the player.
+// Off by default; Settings ▸ Player ▸ Now Playing, saved on this device.
+const NP_MOVING_BG_KEY = 'mornye-np-moving-bg';
+function movingBackgroundEnabled() {
+  try { return localStorage.getItem(NP_MOVING_BG_KEY) === 'on'; } catch (e) { return false; }
+}
+function setMovingBackground(on) {
+  try { localStorage.setItem(NP_MOVING_BG_KEY, on ? 'on' : 'off'); } catch (e) {}
+  applyMovingBackground();
+}
+function applyMovingBackground() {
+  const on = movingBackgroundEnabled();
+  $('np-view')?.classList.toggle('np-moving-bg', on);
+  const box = $('np-moving-bg-enabled');
+  if (box) box.checked = on;
+}
+// After NP_MOVING_BG_KEY: called with the player's other start-up calls,
+// before the key existed, it read the saved choice as off.
+applyMovingBackground();
+
+// Cover size (Settings › Player): Now Playing's cover from 60% to 100% of
+// the room it has, kept on this device.
+const NP_COVER_SIZE_KEY = 'mornye-np-cover-size';
+function coverSizePercent() {
+  let v = 100;
+  try { v = Number(localStorage.getItem(NP_COVER_SIZE_KEY)) || 100; } catch (e) {}
+  return Math.min(100, Math.max(60, Math.round(v / 5) * 5));
+}
+function setCoverSize(value) {
+  try { localStorage.setItem(NP_COVER_SIZE_KEY, String(value)); } catch (e) {}
+  applyCoverSize();
+}
+function applyCoverSize() {
+  const v = coverSizePercent();
+  document.documentElement.style.setProperty('--np-cover-scale', String(v / 100));
+  const input = $('np-cover-size');
+  if (input) { input.value = v; amPaint(input); }
+  const label = $('np-cover-size-value');
+  if (label) label.textContent = `${v}%`;
+}
+applyCoverSize();
 
 // A line in the player too long for its box scrolls slowly to its end and
 // back instead of being cut off with "…". The text is moved into an inner
@@ -1677,13 +2067,32 @@ function marqueeMeasure(el) {
 // artist with a page of their own opens it, anyone else (a featured artist
 // is rarely an album artist) opens the songs that name them; the album
 // opens its page.
+// Inline spans, not <button>s: a button is one unbreakable box, so a line
+// cut short with "…" (Reduce Motion, where it does not scroll) lost the whole
+// album and showed "Drake — …". A span is cut letter by letter.
 function npArtistLinks(names, fallback) {
   const list = names && names.length ? names : artistNames(fallback);
-  return list.map(name => `<button type="button" class="np-link" data-artist-name="${escHtml(name)}"
-    data-onclick="event.stopPropagation(); npGoArtist(this.dataset.artistName)">${escHtml(name)}</button>`).join(', ');
+  return list.map(name => `<span class="np-link" role="button" tabindex="0" data-activate data-artist-name="${escHtml(name)}"
+    data-onclick="event.stopPropagation(); npGoArtist(this.dataset.artistName)">${escHtml(name)}</span>`).join(', ');
+}
+
+// The line under a station, an episode or a book (country and genres, the
+// show, the author) as plain text: none of it is an artist or an album of
+// the Library, and a comma in it is not a list of names.
+function npSpokenCredits(item, res) {
+  const text = [res.artist || item.artist, res.album || item.album]
+    .map(s => String(s || '').trim()).filter(Boolean)
+    .filter((s, i, all) => all.indexOf(s) === i);
+  return text.map(s => `<span class="np-plain">${escHtml(s)}</span>`).join('<span class="np-sep" aria-hidden="true"></span>');
 }
 
 function npFillCredits(item, res) {
+  if (npSpokenMode(item)) {
+    NP.albumKey = ''; NP.albumName = '';
+    $('np-artist').innerHTML = npSpokenCredits(item, res);
+    marqueeFit($('np-artist'));
+    return;
+  }
   const libItem = lib.items.find(t => t.path === item.path);
   const names = artistNames(res.artist).length ? artistNames(res.artist) : (libItem?.artist_names || []);
   const album = (res.album || item.album || '').trim();
@@ -1692,7 +2101,7 @@ function npFillCredits(item, res) {
   const parts = [];
   const artists = npArtistLinks(names, item.artist);
   if (artists) parts.push(artists);
-  if (album) parts.push(`<button type="button" class="np-link" data-onclick="npGoAlbum()">${escHtml(album)}</button>`);
+  if (album) parts.push(`<span class="np-link" role="button" tabindex="0" data-activate data-onclick="npGoAlbum()">${escHtml(album)}</span>`);
   // The separator is drawn by CSS: " · " in the console look, " — " in music.
   $('np-artist').innerHTML = parts.join('<span class="np-sep" aria-hidden="true"></span>');
   marqueeFit($('np-artist'));
@@ -1704,7 +2113,7 @@ function npShowInLibrary() {
 }
 
 function npGoArtist(name) {
-  const key = String(name || '').trim().toLowerCase();
+  const key = String(name || '').trim() ? libArtistKey(name) : '';
   if (!key) return;
   npShowInLibrary();
   if (libAll().artists.some(a => a.key === key)) {
@@ -1751,6 +2160,8 @@ function setCanvasEnabled(on) {
   try { localStorage.setItem(NP_CANVAS_KEY, on ? 'on' : 'off'); } catch (e) {}
   npShowCanvas(npCanvasRes);
 }
+// After NP_CANVAS_KEY: read before it, the switch always showed on.
+{ const box = $('np-canvas-enabled'); if (box) box.checked = canvasEnabled(); }
 function npCanvasUrl(res) {
   if (!res?.canvas_path && !res?.canvas_url) return '';
   return res.canvas_url || ('/api/media?path=' + encodeURIComponent(res.canvas_path));
@@ -1787,7 +2198,38 @@ function npCanvasSync() {
   else video.pause();
 }
 
+// What kind of listening this is: "live" (a radio station), "podcast", "book"
+// (an audiobook) or "" (a song). Spoken word and radio have no lyrics: the
+// lyrics pane, its button and the favourite star go away and the right side
+// shows the queue; a live station has no position either, so the seek bar
+// and the times go too (css/views/player.css, [data-spoken]).
+function npSpokenMode(item) {
+  if (item?.live) return 'live';
+  if (item?.kind === 'podcast') return 'podcast';
+  if (item?.kind === 'book') return 'book';
+  return '';
+}
+
+let npSpokenQueueShown = false; // the queue took the lyrics' place for spoken word
+
+function npApplySpokenMode(item) {
+  const mode = npSpokenMode(item);
+  for (const el of [$('np-view'), $('player-bar')]) {
+    if (!el) continue;
+    if (mode) el.dataset.spoken = mode;
+    else delete el.dataset.spoken;
+  }
+  if (mode && !$('np-lyrics').classList.contains('hidden')) {
+    npShow('queue');
+    npSpokenQueueShown = true;
+  } else if (!mode && npSpokenQueueShown) {
+    npShow('lyrics');
+    npSpokenQueueShown = false;
+  }
+}
+
 function fillNowPlaying(item, res) {
+  npApplySpokenMode(item);
   setPlayerArtwork(res.cover || '');
   npResetSync();
   $('np-title').textContent = res.title || item.title;
@@ -1809,7 +2251,8 @@ function fillNowPlaying(item, res) {
   cover.src = motion || res.cover || '';
   npApplyColors(res.cover);
   npShowCanvas(res);
-  $('np-tech').textContent = npTechLabel(res);
+  npShowTech(res);
+  npSyncFavorite();
   $('np-seek').value = 0;
   npPaintSeek();
   $('np-cur').textContent = '0:00';
@@ -2169,7 +2612,7 @@ function npRenderQueue() {
     const i = playerOrder[n], q = playerQueue[i];
     if (!q) continue;
     rows.push(`<div class="np-queue-row${n === playerPos ? ' active' : ''}" role="button" tabindex="0" data-activate data-onclick="loadPlayerTrack(${i})">
-       <span class="t">${escHtml(q.title)}</span><span class="a">${npArtistLinks(lib.items.find(t => t.path === q.path)?.artist_names, q.artist)}</span></div>`);
+       <span class="t">${escHtml(q.title)}</span><span class="a">${npSpokenMode(q) ? escHtml(q.artist || '') : npArtistLinks(lib.items.find(t => t.path === q.path)?.artist_names, q.artist)}</span></div>`);
   }
   $('np-queue').innerHTML = rows.join('');
 }

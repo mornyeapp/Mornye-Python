@@ -12,6 +12,7 @@ import logging
 import threading
 from typing import Any
 
+from ..core.loop_runner import run_sync
 from ..core.native_player import (
     NativePlayer,
     NativePlayerUnavailable,
@@ -32,6 +33,9 @@ class NativePlayerMixin:
 
     _native_player: NativePlayer | None = None
     _native_player_lock = threading.Lock()
+    #: A .cue track's segment file → the track's path, so events name the
+    #: song the page queued (core/cue_play.py).
+    _native_aliases: dict[str, str] = {}
 
     # Provided by MornyeAPI / LibraryToolsMixin.
     _window: Any
@@ -47,9 +51,18 @@ class NativePlayerMixin:
         with self._native_player_lock:
             if self._native_player is None:
                 self._native_player = NativePlayer(
-                    lambda event: self._push("app_native_player_event", event)
+                    lambda event: self._push(
+                        "app_native_player_event", self._native_alias(event)
+                    )
                 )
             return self._native_player
+
+    def _native_alias(self, event: dict) -> dict:
+        """`event` with a .cue track's segment named by the track's path."""
+        path = event.get("path") if isinstance(event, dict) else None
+        if isinstance(path, str) and path in self._native_aliases:
+            return {**event, "path": self._native_aliases[path]}
+        return event
 
     @staticmethod
     def _native_call(fn) -> dict:
@@ -69,18 +82,106 @@ class NativePlayerMixin:
             return {"status": "ok", "available": False, "reason": _DESKTOP_ONLY}
         return self._native_call(lambda: self._native().status())
 
+    def _native_next(self, path: Any) -> str | None:
+        """`path` as the file libmpv queues next, or None. A Dolby Atmos song
+        that plays on the window's engine is not queued: mpv stops at the end
+        of the current song and the page loads that one on the other engine
+        (core/playback.plays_on_system_engine)."""
+        # A radio station or podcast episode (an address, js/radio.js) plays
+        # on the window's engine, never queued in libmpv.
+        if not isinstance(path, str) or "://" in path:
+            return None
+        if not self._is_approved_path(path):
+            return None
+        from ..core import cue_play
+        from ..core.playback import plays_on_system_engine
+
+        if cue_play.is_cue_track(path):
+            # Its own stretch of the album's file, cut now so the change to
+            # it is gapless; mpv reports it back under the track's path.
+            try:
+                segment = str(run_sync(cue_play.segment_file_async(path), timeout=900))
+            except Exception:
+                logger.debug("could not prepare %s", path, exc_info=True)
+                return None
+            aliases = self._native_aliases
+            aliases[segment] = path
+            while len(aliases) > 64:
+                aliases.pop(next(iter(aliases)))
+            return segment
+
+        options = load_options()
+        if plays_on_system_engine(path, options) or self._on_windows_engine(
+            path, options
+        ):
+            return None
+        return path
+
+    # -- Dolby Atmos on Windows (core/windows_media_player.py) ----------------
+
+    _windows_player: Any = None
+    #: Songs Windows refused this run: they stay on libmpv.
+    _windows_refused: set[str] = set()
+
+    def _on_windows_engine(self, path: str, options: Any) -> bool:
+        from ..core import windows_media_player as wmp
+
+        if path in self._windows_refused:
+            return False
+        return wmp.plays_on_windows_engine(path, options) and wmp.available()
+
+    def _windows(self) -> Any:
+        from ..core.windows_media_player import WindowsMediaPlayer
+
+        with self._native_player_lock:
+            if self._windows_player is None:
+                self._windows_player = WindowsMediaPlayer(
+                    lambda event: self._push("app_native_player_event", event),
+                    on_failed=self._windows_failed,
+                )
+            return self._windows_player
+
+    def _windows_playing(self) -> bool:
+        player = self._windows_player
+        return player is not None and player.current is not None
+
+    def _windows_failed(self, path: str, message: str) -> None:
+        """Windows could not open a Dolby song: libmpv plays it instead."""
+        player = self._windows_player
+        if not path or player is None or player.current != path:
+            return
+        self._windows_refused.add(path)
+        player.stop()
+        self._push(
+            "app_native_player_event",
+            {
+                "type": "warning",
+                "message": f"Windows cannot play this Dolby song ({message}); "
+                "playing it without Atmos.",
+            },
+        )
+        try:
+            self._native().load(path, None)
+        except Exception as exc:
+            self._push(
+                "app_native_player_event", {"type": "error", "message": str(exc)}
+            )
+
     def native_player_load(self, path: str, next_path: str | None = None) -> dict:
-        """Plays `path` now, with `next_path` queued for a gapless change."""
+        """Plays `path` now, with `next_path` queued for a gapless change.
+        A Dolby song plays through Windows' engine on Windows."""
 
         def run():
             if not isinstance(path, str) or not self._is_approved_path(path):
                 raise ValueError("Path is outside approved directories")
-            nxt = (
-                next_path
-                if isinstance(next_path, str) and self._is_approved_path(next_path)
-                else None
-            )
-            self._native().load(path, nxt)
+            if self._desktop() and self._on_windows_engine(path, load_options()):
+                if self._native_player is not None:
+                    self._native_player.command("stop")
+                self._windows().load(path)
+                return
+            if self._windows_playing():
+                self._windows_player.stop()
+            self._native().load(path, self._native_next(next_path))
 
         return self._native_call(run)
 
@@ -88,10 +189,9 @@ class NativePlayerMixin:
         """Replaces the file queued after the current one (None: nothing)."""
 
         def run():
-            nxt = (
-                path if isinstance(path, str) and self._is_approved_path(path) else None
-            )
-            self._native().set_next(nxt)
+            if self._windows_playing():
+                return  # no gapless queue on Windows' engine
+            self._native().set_next(self._native_next(path))
 
         return self._native_call(run)
 
@@ -99,12 +199,41 @@ class NativePlayerMixin:
         def run():
             if name not in _COMMANDS:
                 raise ValueError(f"Unknown command: {name}")
+            if self._windows_playing():
+                self._windows().command(name, value)
+                # Volume and mute carry over to the next song on libmpv.
+                if name in ("volume", "mute") and self._native_player is not None:
+                    self._native_player.command(name, value)
+                return
             self._native().command(name, value)
+            if name in ("volume", "mute") and self._windows_player is not None:
+                self._windows_player.command(name, value)
 
         return self._native_call(run)
 
     def native_player_devices(self) -> dict:
         return self._native_call(lambda: {"devices": self._native().devices()})
+
+    def playback_output(self, engine: str = "") -> dict:
+        """The output this computer plays on, for "Playing on" in the player:
+        {"name", "kind"} or None. With the native `engine` playing on a
+        device picked in Settings, that device; otherwise the system's
+        default output. Desktop window only, like the rest of this mixin."""
+        from ..core.audio_output import describe_output, system_output
+
+        if not self._desktop():
+            return {"status": "unavailable", "error": _DESKTOP_ONLY}
+        output = system_output()
+        if engine == "native" and self._native_player is not None:
+            try:
+                chosen = load_options().audio_device
+                if chosen and chosen != "auto":
+                    output = describe_output(
+                        output, chosen, self._native_player.devices()
+                    )
+            except Exception:
+                logger.debug("native output device lookup failed", exc_info=True)
+        return {"status": "ok", "output": output}
 
     def native_player_set_options(self, options: dict) -> dict:
         """Stores the Player audio settings and applies them at once."""

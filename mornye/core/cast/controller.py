@@ -274,6 +274,8 @@ class CastController:
             raise RuntimeError("This file cannot be cast")
         host = ssdp.local_address_for(session.device.host, session.device.port or 9)
         server = get_cast_media_server(self.is_allowed, host)
+        # Spell each type as the renderer lists it, as the DIDL does.
+        server.sink = getattr(session, "sink", "") or ""
         meta = meta or {}
         self._token += 1
         item = {

@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Builds Mornye's Flatpak bundle from the one-folder desktop build.
+#
+#   bash packaging/linux/package_flatpak.sh <dist-folder> <version> <output.flatpak>
+#
+# <dist-folder> is PyInstaller's dist/Mornye (packaging/mornye-desktop.spec),
+# <version> the release tag (v2.2.9) and <output.flatpak> the bundle to
+# write. Needs flatpak and flatpak-builder; the runtime and SDK come from
+# Flathub. Install the result with:
+#
+#   flatpak install --user Mornye-Linux-x86_64.flatpak
+#
+# and Mornye is in the application menu.
+set -euo pipefail
+
+usage() {
+  echo "Usage: bash packaging/linux/package_flatpak.sh <dist-folder> <version> <output.flatpak>" >&2
+  exit 1
+}
+[ "$#" -eq 3 ] || usage
+DIST="$1"
+VERSION="${2#v}"
+OUTPUT="$3"
+[ -x "$DIST/Mornye" ] || { echo "No Mornye executable in $DIST" >&2; exit 1; }
+
+APP_ID="app.mornye.Mornye"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+SRC="$HERE/flatpak"
+WORK="$ROOT/build/flatpak"
+TREE="$WORK/tree"
+ICON="$ROOT/build/icons/mornye.png"
+[ -f "$ICON" ] || python "$ROOT/packaging/make_icons.py"
+
+# A fresh tree each time (build/flatpak is this script's own folder).
+rm -rf "$WORK/tree" "$WORK/app" "$WORK/repo"
+mkdir -p "$TREE/lib" "$TREE/bin" "$TREE/share/applications" "$TREE/share/metainfo"
+cp -a "$DIST" "$TREE/lib/mornye"
+install -m755 "$SRC/mornye.sh" "$TREE/bin/mornye"
+install -m644 "$SRC/$APP_ID.desktop" "$TREE/share/applications/$APP_ID.desktop"
+
+# The release being built, for software centers.
+python - "$SRC/$APP_ID.metainfo.xml" "$TREE/share/metainfo/$APP_ID.metainfo.xml" "$VERSION" <<'PY'
+import datetime
+import sys
+
+source, target, version = sys.argv[1:]
+text = open(source, encoding="utf-8").read()
+today = datetime.date.today().isoformat()
+release = f'  <releases>\n    <release version="{version}" date="{today}"/>\n  </releases>\n'
+open(target, "w", encoding="utf-8").write(text.replace("</component>", release + "</component>"))
+PY
+
+# The icon at the sizes desktops look for.
+python - "$ICON" "$TREE/share/icons/hicolor" "$APP_ID" <<'PY'
+import sys
+from pathlib import Path
+
+from PIL import Image
+
+icon, base, app_id = sys.argv[1:]
+image = Image.open(icon).convert("RGBA")
+for size in (512, 256, 128, 64, 48, 32):
+    out = Path(base) / f"{size}x{size}" / "apps" / f"{app_id}.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    image.resize((size, size), Image.LANCZOS).save(out)
+PY
+
+cp "$SRC/$APP_ID.yml" "$WORK/"
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse \
+  --state-dir="$ROOT/build/flatpak-builder" --repo="$WORK/repo" --force-clean \
+  "$WORK/app" "$WORK/$APP_ID.yml"
+mkdir -p "$(dirname "$OUTPUT")"
+flatpak build-bundle \
+  --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+  "$WORK/repo" "$OUTPUT" "$APP_ID"
+echo "Created $OUTPUT"

@@ -85,3 +85,48 @@ def test_share_links_not_found(resolver, monkeypatch):
     )
     res = MusicExtrasMixin().track_share_links("Song", "Artist")
     assert res["status"] == "error"
+
+
+def _search_albums(monkeypatch, albums):
+    async def fake(query, limit=50, source=None):
+        return {"tracks": [], "albums": albums}
+
+    monkeypatch.setattr(search_mod, "search_metadata_async", fake)
+
+
+def test_album_share_links_keep_only_a_matching_album(resolver, monkeypatch):
+    _search_albums(
+        monkeypatch,
+        [
+            {
+                "name": "Other Album",
+                "artists": "Artist",
+                "external_url": "https://open.spotify.com/album/a",
+            },
+            {
+                "name": "Album",
+                "artists": "Someone Else",
+                "external_url": "https://open.spotify.com/album/b",
+            },
+            {
+                "name": "Album",
+                "artists": "Artist",
+                "external_url": "https://open.spotify.com/album/c",
+            },
+        ],
+    )
+    res = MusicExtrasMixin().album_share_links("Album", "Artist")
+    assert res == {
+        "status": "ok",
+        "links": {
+            "spotify": "https://open.spotify.com/album/c",
+            "tidal": "https://tidal.com/track/2",
+        },
+    }
+
+
+def test_album_share_links_not_found(resolver, monkeypatch):
+    _search_albums(monkeypatch, [])
+    res = MusicExtrasMixin().album_share_links("Album", "Artist")
+    assert res["status"] == "error"
+    assert "album" in res["error"]

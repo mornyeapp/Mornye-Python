@@ -230,6 +230,9 @@ def index_audio_files(output_dir: Path | str, *, use_cache: bool = True) -> Audi
     filename_index: dict[str, list[Path]] = {}
     isrc_index: dict[str, list[Path]] = {}
     identity_index: dict[str, list[Path]] = {}
+    # Folded ALBUM tag → files, so an album download can tell the standard
+    # edition of a recording from the deluxe one that shares its ISRC.
+    album_index: dict[str, list[Path]] = {}
 
     def add(bucket: dict[str, list[Path]], key: str, path: Path) -> None:
         if key:
@@ -263,6 +266,7 @@ def index_audio_files(output_dir: Path | str, *, use_cache: bool = True) -> Audi
                     )
             add(isrc_index, isrc, path)
             add(identity_index, _identity_key(title, artist, album), path)
+            add(album_index, _fold(album), path)
 
     if cache:
         cache.save()
@@ -270,6 +274,7 @@ def index_audio_files(output_dir: Path | str, *, use_cache: bool = True) -> Audi
         **filename_index,
         "__isrc__": isrc_index,
         "__identity__": identity_index,
+        "__album__": album_index,
     }
 
 
@@ -350,14 +355,31 @@ def find_existing_track(
     track: TrackMetadata,
     stem: str,
     transcode_to: str | None = None,
+    *,
+    same_album: bool = False,
 ) -> Path | None:
-    """Finds a local track by ISRC, tags, then filename stem."""
+    """Finds a local track by ISRC, tags, then filename stem.
+
+    With `same_album` (an album download), a file found by ISRC counts only
+    when its ALBUM tag names the album being downloaded: the standard and
+    the deluxe edition share their recordings' ISRCs, and the deluxe one
+    asked for is not the standard one already kept (Mornye mobile 5.5.0).
+    """
     normalized_isrc = normalize_isrc(track.isrc)
     isrc_index = index.get("__isrc__", {})
     identity_index = index.get("__identity__", {})
     buckets = (
         isrc_index.get(normalized_isrc, ()) if isinstance(isrc_index, dict) else ()
     )
+    album_index = index.get("__album__", {})
+    if (
+        buckets
+        and same_album
+        and (track.album or "").strip()
+        and isinstance(album_index, dict)
+    ):
+        edition = set(album_index.get(_fold(track.album), ()))
+        buckets = [p for p in buckets if p in edition]
     if not buckets and isinstance(identity_index, dict):
         # The ARTIST tag holds every credited artist and reads back joined
         # ("Lead, Guest"), so the lead artist alone never matches a

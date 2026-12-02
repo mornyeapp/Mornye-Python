@@ -518,3 +518,46 @@ def test_an_artist_with_albums_only_is_read_album_by_album() -> None:
     assert name == "X"
     assert [t.id for t in tracks] == ["t1", "t2"]
     assert meta == {"link_type": "artist"}
+
+
+def test_a_youtube_stand_in_track_is_read_again_through_get_track() -> None:
+    """YouTube Music's handleUrl answers a video it has not cached with a
+    "Loading..." stand-in; the song shown on Home must be the real one."""
+    from mornye.core.metadata_fallback import ExtensionUrlClient
+
+    calls: list[tuple] = []
+
+    class Provider:
+        def _call(self, method, *args):
+            calls.append((method, *args))
+            if method == "handleUrl":
+                return {
+                    "type": "track",
+                    "track": {
+                        "id": "vid00000001",
+                        "title": "Loading...",
+                        "artist": "",
+                        "duration": 0,
+                    },
+                }
+            return {
+                "id": "vid00000001",
+                "name": "Get Lucky",
+                "artists": "Daft Punk",
+                "duration_ms": 248000,
+                "external_urls": "https://music.youtube.com/watch?v=vid00000001",
+            }
+
+        def close(self):
+            pass
+
+    client = ExtensionUrlClient(
+        "ytmusic-spotiflac", "youtube", provider_factory=lambda _name: Provider()
+    )
+    name, tracks, _cover, _meta = asyncio.run(
+        client.get_url_async("https://music.youtube.com/watch?v=vid00000001")
+    )
+    assert ("getTrack", "vid00000001") in calls
+    assert name == "Get Lucky"
+    assert tracks[0].artists == "Daft Punk"
+    assert tracks[0].duration_ms == 248000

@@ -22,8 +22,10 @@
     'js/now-playing.js',
     'js/library.js',
     'js/menus.js',
+    'js/side-panel.js',
     'js/following.js',
     'js/services.js',
+    'js/radio.js',
   ];
   // inline-handlers.js first: it binds the data-on<event>="…" handlers of
   // the markup above, which a Content-Security-Policy without

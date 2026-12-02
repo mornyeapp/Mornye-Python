@@ -46,6 +46,16 @@ if sys.platform == "win32":
     libmpv = ROOT / "build" / "libmpv" / "libmpv-2.dll"
     if libmpv.exists():
         binaries.append((str(libmpv), "."))
+    # Dolby Atmos through Windows' own decoders (core/windows_media_player.py):
+    # the WinRT projection is imported lazily, so PyInstaller is told.
+    for pkg in ("winrt",):
+        try:
+            d, b, h = collect_all(pkg)
+        except Exception:
+            continue
+        datas += d
+        binaries += b
+        hiddenimports += h
     icon = str(ROOT / "mornye" / "frontend" / "assets" / "icons" / "logo.ico")
 elif sys.platform == "darwin":
     icon = str(ICONS / "mornye.icns")

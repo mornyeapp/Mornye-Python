@@ -1,0 +1,106 @@
+# Mornye as a Flatpak: the same one-folder desktop build the AppImage ships
+# (packaging/mornye-desktop.spec, Qt and QtWebEngine inside it), placed in
+# /app, with ffmpeg and libmpv built here because the sandbox cannot reach
+# the host's. Built by packaging/linux/package_flatpak.sh, which lays the
+# PyInstaller folder, the launcher, the desktop entry, the metainfo and the
+# icons out in ./tree first.
+id: app.mornye.Mornye
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: mornye
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  # The music library and the downloads: the usual folders, and the home
+  # folder for libraries kept elsewhere (Settings > Player > Folders).
+  - --filesystem=home
+  - --filesystem=xdg-music:create
+  - --filesystem=xdg-download
+  # Network shares the desktop mounted (gvfs) for SMB libraries.
+  - --filesystem=xdg-run/gvfs
+  - --filesystem=/media
+  - --filesystem=/mnt
+  - --filesystem=xdg-run/discord-ipc-0
+  - --filesystem=xdg-run/app/com.discordapp.Discord/discord-ipc-0
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.freedesktop.secrets
+  - --own-name=org.mpris.MediaPlayer2.mornye
+  - --own-name=org.mpris.MediaPlayer2.mornye.*
+  # QtWebEngine's Chromium sandbox cannot run inside Flatpak's; the window
+  # shows only Mornye's own UI from 127.0.0.1 (see mornye.sh).
+  - --env=QTWEBENGINE_DISABLE_SANDBOX=1
+
+modules:
+  # Downloads, conversions and the lossless playback copies call the ffmpeg
+  # and ffprobe programs; libmpv links the libraries.
+  - name: ffmpeg
+    config-opts:
+      - --enable-shared
+      - --disable-static
+      - --disable-doc
+      - --disable-debug
+      - --enable-gnutls
+      - --disable-ffplay
+    cleanup:
+      - /share/ffmpeg/examples
+    sources:
+      - type: archive
+        url: https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz
+        sha256: 733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1
+
+  # The Player's native engine (core/native_player.py) opens libmpv at
+  # runtime; mornye.sh points MORNYE_LIBMPV at it.
+  - name: libass
+    config-opts: [--disable-static]
+    sources:
+      - type: archive
+        url: https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz
+        sha256: 2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc
+
+  - name: libplacebo
+    buildsystem: meson
+    config-opts: [--libdir=lib, -Ddemos=false]
+    sources:
+      - type: git
+        url: https://github.com/haasn/libplacebo.git
+        tag: v7.387.0
+        commit: 275f7dea27924cdd34ab2e6c20e448b6bc4fab65
+
+  - name: libmpv
+    buildsystem: meson
+    config-opts:
+      - --libdir=lib
+      - -Dlibmpv=true
+      - -Dcplayer=false
+      - -Dgpl=false
+      - -Dpulse=enabled
+      - -Dbuild-date=false
+    sources:
+      - type: archive
+        url: https://github.com/mpv-player/mpv/archive/v0.42.0.tar.gz
+        sha256: bcfebbfa2b65a6d88dc97ea18117831072373e38b5785a2afb874ed4df5070dd
+
+  - name: mornye
+    buildsystem: simple
+    build-options:
+      no-debuginfo: true
+      strip: false
+    build-commands:
+      - cp -a lib/mornye /app/lib/mornye
+      - install -Dm755 bin/mornye /app/bin/mornye
+      - install -Dm644 share/applications/app.mornye.Mornye.desktop /app/share/applications/app.mornye.Mornye.desktop
+      - install -Dm644 share/metainfo/app.mornye.Mornye.metainfo.xml /app/share/metainfo/app.mornye.Mornye.metainfo.xml
+      - cp -a share/icons /app/share/
+    sources:
+      - type: dir
+        path: tree
+
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /share/man

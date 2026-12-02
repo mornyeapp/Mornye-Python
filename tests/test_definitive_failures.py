@@ -124,3 +124,15 @@ def test_a_truncated_file_is_retried():
         "Validation failed: Wrong duration (short track truncated): "
         "file is 20s, expected ~90s — file removed"
     )
+
+
+def test_a_single_provider_asked_is_named_in_the_failure():
+    from mornye.application.download_engine import _all_failed
+
+    one = _all_failed({"ext:qobuz-web": "Track not available: not found"}, 1)
+    assert one.error == "Not found on qobuz-web: Track not available: not found"
+    assert one.provider == "ext:qobuz-web"
+    hiccup = _all_failed({"ext:qobuz-web": "HTTP 503"}, 2)
+    assert hiccup.error == "Download failed on qobuz-web: HTTP 503"
+    many = _all_failed({"ext:a": "not found", "ext:b": "not found"}, 1)
+    assert many.error.startswith("All providers failed after 1 attempt(s)")

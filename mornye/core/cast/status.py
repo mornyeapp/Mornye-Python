@@ -52,6 +52,8 @@ class Status:
     duration: float = 0.0
     player_state: int = UNKNOWN
     idle_reason: str | None = None
+    #: Why the session ended, for the log and the page (status.rs `end`).
+    ended_reason: str = ""
     lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
 
     def start(self, device: Device, volume: float | None) -> None:
@@ -66,6 +68,13 @@ class Status:
             self.duration = 0.0
             self.player_state = UNKNOWN
             self.idle_reason = None
+            self.ended_reason = ""
+
+    def end(self, reason: str) -> None:
+        """The session is over; `reason` says why."""
+        with self.lock:
+            self.connected = False
+            self.ended_reason = reason
 
     def begin_item(self, token: int, duration: float) -> None:
         with self.lock:
@@ -96,6 +105,8 @@ class Status:
                 out: dict[str, Any] = {"connected": False, "revision": self.revision}
                 if device is not None:
                     out["kind"] = device.kind
+                if self.ended_reason:
+                    out["reason"] = self.ended_reason
                 return out
             out = {
                 "connected": True,

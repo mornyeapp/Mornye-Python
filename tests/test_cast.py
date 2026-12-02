@@ -203,6 +203,50 @@ def test_dlna_holds_a_renderer_that_starts_by_itself():
     assert session2.observe("PLAYING", True, 1.0, 200.0) == 42.0
 
 
+def test_dlna_fails_a_song_stuck_transitioning():
+    session, status = _session()
+    session.play_state.held_autoplay = True
+    session.play_state.asked_play = time.monotonic() - session.START_LIMIT - 1
+    session.observe("TRANSITIONING", True, None, None)
+    assert status.snapshot()["failed"]
+
+
+def test_dlna_a_song_ending_paused_within_the_vbr_slack_has_ended():
+    session, status = _session()
+    session.play_state.asked_play = time.monotonic()
+    session.play_state.held_autoplay = True
+    session.observe("PLAYING", True, 30.0, 200.0)
+    session.observe("PAUSED_PLAYBACK", True, 192.0, None)
+    assert status.snapshot()["finished"]
+    # A pause mid-song stays a pause.
+    session, status = _session()
+    session.play_state.asked_play = time.monotonic()
+    session.play_state.held_autoplay = True
+    session.observe("PLAYING", True, 30.0, 200.0)
+    session.observe("PAUSED_PLAYBACK", True, 100.0, None)
+    assert status.player_state == st.PAUSED and status.idle_reason is None
+
+
+def test_dlna_keeps_a_session_through_a_busy_renderer(monkeypatch):
+    session, status = _session()
+    now = [1000.0]
+    monkeypatch.setattr(dlna.time, "monotonic", lambda: now[0])
+    for _ in range(5):
+        assert not session._gave_up()
+        now[0] += 5.0
+    now[0] += session.GIVE_UP_AFTER
+    assert session._gave_up()
+    session._answered()
+    assert session.failures == 0 and session.failing_since is None
+    status.end("TV stopped answering")
+    assert status.snapshot() == {
+        "connected": False,
+        "revision": status.revision,
+        "kind": "dlna",
+        "reason": "TV stopped answering",
+    }
+
+
 # ── The media server's answers to renderers ────────────────────────────────
 
 
@@ -241,7 +285,22 @@ def test_renderers_get_head_ranges_and_dlna_headers(served):
     assert headers["Content-Range"] == "bytes 10-19/1024"
     assert headers["transferMode.dlna.org"] == "Interactive"
     assert _request(url, headers={"TimeSeekRange.dlna.org": "npt=10-"})[0] == 406
+    code, _, body = _request(url, headers={"TimeSeekRange.dlna.org": "npt=0.000-"})
+    assert code == 200 and len(body) == 1024
     assert _request(url, "OPTIONS")[0] == 204
+    assert headers["Content-Type"] == "audio/flac"
+    server.sink = "http-get:*:audio/x-flac:*"
+    assert _request(url, "HEAD")[1]["Content-Type"] == "audio/x-flac"
+
+
+def test_only_a_time_range_from_the_start_is_taken():
+    assert media_server.time_range_from_start("npt=0-")
+    assert media_server.time_range_from_start(" NPT=0.000- ")
+    assert media_server.time_range_from_start("npt=00:00:00.000-")
+    assert not media_server.time_range_from_start("npt=10.0-")
+    assert not media_server.time_range_from_start("npt=0-30")
+    assert not media_server.time_range_from_start("npt=-")
+    assert not media_server.time_range_from_start("bytes=0-")
 
 
 def test_the_local_server_stays_loopback_without_dlna_headers(tmp_path):
@@ -522,3 +581,33 @@ def test_casting_a_file_to_a_dlna_renderer_end_to_end(tmp_path):
         controller.disconnect()
         renderer.close()
     assert any(name == "app_cast_status" for name, _ in pushed)
+
+
+@pytest.mark.parametrize(
+    ("header", "size", "expected"),
+    [
+        (None, 10, None),
+        ("bytes=0-", 10, (0, 9)),
+        ("bytes=2-4", 10, (2, 4)),
+        ("bytes=5-99", 10, (5, 9)),
+        ("bytes=-3", 10, (7, 9)),
+        ("bytes=-50", 10, (0, 9)),
+    ],
+)
+def test_byte_ranges(header, size, expected):
+    assert media_server.parse_range(header, size) == expected
+
+
+@pytest.mark.parametrize(
+    ("header", "size"),
+    [
+        ("bytes=-5", 0),
+        ("bytes=0-", 0),
+        ("bytes=0-0", 0),
+        ("bytes=-0", 10),
+        ("bytes=10-", 10),
+    ],
+)
+def test_unsatisfiable_byte_ranges(header, size):
+    with pytest.raises(ValueError):
+        media_server.parse_range(header, size)

@@ -19,11 +19,12 @@ services:
   mornye:
     image: ghcr.io/mornyeapp/mornye-python:latest
     command: ["--web", "--host", "0.0.0.0", "--port", "8000"]
-    user: "${PUID:-1000}:${PGID:-1000}"
     ports:
       - "8000:8000"
     shm_size: "1gb"
     environment:
+      PUID: "1000"
+      PGID: "1000"
       MORNYE_REGISTRIES: "https://example.com/my-registry.json"
       MORNYE_WEB_TOKEN: "a-long-random-string"
       MORNYE_DOWNLOAD_DIR: /app/downloads
@@ -59,28 +60,15 @@ Not using Docker? [`templates/`](../../templates/) has a headless Python sync sc
 
 ### User and Permissions (PUID / PGID)
 
-The image runs as an unprivileged user, UID/GID `1000`, by default. There are two ways to change that; pick by whether the mounted directories are already writable by the user you want.
-
-**Rootless — `user:`.** The compose file above passes `user: "${PUID:-1000}:${PGID:-1000}"`, so setting `PUID` and `PGID` (in a `.env` file next to the compose file, in your shell, or in Portainer's stack variables) is all it takes:
-
-```bash
-# .env
-PUID=1026
-PGID=100
-```
-
-Any UID/GID works, including one with no entry in the container's `/etc/passwd`. Nothing ever runs as root. The mounted directories must already be writable by that user — true for a bind mount you created yourself, not for a named volume or a directory Docker created for you (those start out owned by `1000` or by root).
-
-**Root-assisted — `user: "0:0"` plus `PUID`/`PGID` as container variables.** For the cases the rootless form cannot handle:
+Mornye runs as an unprivileged user, UID/GID `1000` by default. To change it, set `PUID` and `PGID` to the owner of your mounted directories (`id -u` / `id -g` on the host):
 
 ```yaml
-    user: "0:0"
     environment:
       PUID: "1026"
       PGID: "100"
 ```
 
-The entrypoint starts as root only long enough to hand the data directory to `PUID:PGID`, then drops to them permanently before starting anything else — Mornye, its extensions and the browser never run as root. The download directory is chowned at the top level only, never recursively: it may be a whole music library, on storage (NFS, mergerfs) where root is not allowed to chown at all, and a failure there is not treated as an error.
+The container starts as root only long enough to hand the data directory to `PUID:PGID`, then drops to them permanently before starting anything else — Mornye, its extensions and the browser never run as root. This works for named volumes and for directories Docker created for you. The download directory is chowned at the top level only, never recursively: it may be a whole music library, on storage (NFS, mergerfs) where root is not allowed to chown at all, and a failure there is not treated as an error. `GUID` is accepted as an alias of `PGID`.
 
 In this mode `docker exec` runs as root unless told otherwise, and anything it creates in the data directory will be root-owned. Pass the user explicitly:
 
@@ -88,7 +76,11 @@ In this mode `docker exec` runs as root unless told otherwise, and anything it c
 docker exec -u 1026:100 mornye mornye --web-user-add NAME PASS
 ```
 
-`user: "0:0"` *without* `PUID`/`PGID` runs everything as root. It works, and it is not recommended: the container installs and executes third-party extensions.
+**Fully rootless — `user:`.** To have nothing run as root, not even the entrypoint, use `user: "1026:100"` (or `--user 1026:100`) instead of `PUID`/`PGID`. Any UID/GID works, including one with no entry in the container's `/etc/passwd`, but the mounted directories must already be writable by that user, and `PUID`/`PGID` are then ignored: a process that is not root cannot become another user. Don't combine the two.
+
+`PUID=0` runs everything as root. It works, and it is not recommended: the container installs and executes third-party extensions.
+
+> **Upgrading from 2.2.7 or earlier:** the image used to start as UID 1000, so `PUID`/`PGID` only applied together with `user: "0:0"`. That combination still works. `user: "0:0"` *without* `PUID`/`PGID` now drops to `1000:1000` instead of running as root; set `PUID=0` if you really want root.
 
 ### Volumes and Locations
 

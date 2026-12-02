@@ -25,6 +25,9 @@ The phone app's Link protocol (version 1), as the Rust desktop serves it
 - ``playlists`` and ``playlists/*``: the Player's playlists, read and edited
   from the phone, with a ``playlists.changed`` frame on every change
   (feature ``playlists``, core/connect/link_playlists.py);
+- ``preferences/profile`` and ``preferences/app``: the profile and the app
+  settings synced with the phone, while their switches on the Link page are
+  on (core/connect/link_preferences.py);
 - any other ``/mornye/v1/<op>``: ``404 not_found``. ``features`` in ``info``
   and ``welcome`` lists what came after protocol 1 (FEATURES); there are no
   downloads, open or library jobs here, and the player ops need no flag.
@@ -228,8 +231,25 @@ class LinkServer:
             owner=lambda: self.connect_owner(),
             loop=lambda: self.loop,
         )
+        from .core.connect.link_preferences import PAGE_EVENT, LinkPreferences
+
+        self.preferences = LinkPreferences(
+            self.dir,
+            self._send_frame,
+            self._connected_devices,
+            notify_pages=lambda group: self._emit_pages(PAGE_EVENT, {"group": group}),
+        )
+        self.connect.preferences = self.preferences
 
     # -- Mornye Connect -------------------------------------------------------
+
+    def _emit_pages(self, event: str, payload: dict[str, Any]) -> None:
+        from .core.connect.hub import get_connect_hub
+
+        try:
+            get_connect_hub(self.connect_owner()).emit(event, payload)
+        except Exception:
+            logger.debug("Link: could not tell the pages", exc_info=True)
 
     def _connect_catalog(self) -> Any:
         from .core.connect.resolver import catalog

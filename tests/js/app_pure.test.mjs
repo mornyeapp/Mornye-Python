@@ -376,6 +376,41 @@ test('the cast engine loads, follows the receiver and ends the song', async () =
   assert.equal(lost, 1);
 });
 
+test('the cast engine reports a refused song so the player can skip it', async () => {
+  const api = {
+    cast_load: () => ({ status: 'error', error: 'TV cannot play this audio format' }),
+    cast_command: () => ({ status: 'ok' }),
+  };
+  const { playerCastEngine } = pick(['castStateFromStatus', 'playerCastEngine'], {
+    setInterval: () => 1, clearInterval: () => {}, setTimeout: (fn) => { fn(); return 1; }, clearTimeout: () => {},
+    stopCasting: () => {}, Promise,
+  });
+  const engine = playerCastEngine(api, () => 0);
+  const errors = [];
+  engine.attach((type, detail) => { if (type === 'error') errors.push(detail); });
+  engine.load('/m/a.wma', undefined, {});
+  await new Promise((r) => setImmediate(r));
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].castRefused, true);
+  assert.equal(errors[0].message, 'TV cannot play this audio format');
+  assert.equal(engine.paused, true);
+});
+
+test('a refused cast song plays the next one, within a limit and the queue', () => {
+  let nexts = 0;
+  const g = {
+    castRefusedRun: 0, CAST_REFUSED_LIMIT: 10, playerOrder: [1, 2, 3], playerPos: 0,
+    playerRepeat: 'off', playerNext: () => { nexts++; }, setTimeout: (fn) => fn(),
+  };
+  const { castSkipRefused } = pick(['castSkipRefused'], g);
+  assert.equal(castSkipRefused(), true);
+  assert.equal(nexts, 1);
+  // The whole queue refused once over: stop.
+  assert.equal(castSkipRefused(), true);
+  assert.equal(castSkipRefused(), false);
+  assert.equal(nexts, 2);
+});
+
 test('Connect: queue window, repeat names and where a handed-over queue starts', () => {
   const c = pick(['connectWindow', 'connectRepeatOut', 'connectRepeatIn', 'connectStartIndex']);
   assert.deepEqual([...c.connectWindow(50, 10)], [0, 50]);

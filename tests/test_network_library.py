@@ -139,6 +139,7 @@ def test_listing_and_rows_come_from_the_server(share) -> None:
         "smb://nas.local/Music/Albums/Artist/01 Song #1.flac"
     ]
     row = nl.read_row(files[0])
+    assert isinstance(row.pop("bitrate"), int)  # from the file's size and length
     assert row == {
         "path": "smb://nas.local/Music/Albums/Artist/01 Song #1.flac",
         "title": "Song",
@@ -152,6 +153,10 @@ def test_listing_and_rows_come_from_the_server(share) -> None:
         "isrc": "",
         "duration_s": 3.0,
         "format": "FLAC",
+        "codec": "FLAC",
+        "lossless": True,
+        "bit_depth": 16,
+        "sample_rate": 44100,
     }
     # The saved destination's own account.
     assert client.sessions[0] == ("nas.local", "me", "pw")
@@ -261,7 +266,8 @@ def test_playback_and_tags_use_a_local_copy(api, share):
     assert tags["status"] == "ok" and tags["tags"]["TITLE"] == "C"
 
     res = api.save_file_tags(key, {"TITLE": "C (edit)"})
-    assert res == {"status": "ok"}
+    # Not in the Edit History: the file was edited in a copy, not in place.
+    assert res == {"status": "ok", "edit_id": None}
     assert FLAC(root / "c.flac")["title"] == ["C (edit)"]
 
     played = api.prepare_playback(key, local_url=False, native=True)

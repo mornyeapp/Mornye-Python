@@ -14,7 +14,11 @@ reach (`get_cast_media_server`): a DLNA/UPnP renderer or an FCast receiver
 plays URLs, not bytes. Renderers probe before they play: a HEAD, a Range,
 an OPTIONS, and the DLNA headers (``getcontentFeatures.dlna.org``,
 ``transferMode.dlna.org``), which it answers as Mornye mobile's media server
-does: byte ranges yes, time seeking no (406).
+does: byte ranges yes, time seeking no (406), except a time range from the
+very start (``npt=0-``), which some renderers send first and which asks for
+the whole file. A DLNA server spells each type as the renderer's
+SinkProtocolInfo does (``audio/x-flac`` for ``audio/flac``), like the DIDL
+sent to it.
 """
 
 from __future__ import annotations
@@ -35,6 +39,7 @@ logger = logging.getLogger(__name__)
 _CHUNK = 64 * 1024
 _MAX_REGISTERED = 4096  # files remembered at once; the oldest is forgotten
 _RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
+_NPT_FROM_START_RE = re.compile(r"^npt=0[0:.]*-$", re.IGNORECASE)
 
 _EXTRA_TYPES = {
     ".flac": "audio/flac",
@@ -87,6 +92,14 @@ def dlna_headers(mime: str, asked_mode: str | None) -> dict[str, str]:
     }
 
 
+def time_range_from_start(header: str | None) -> bool:
+    """A DLNA time range from the very start with no end: ``npt=0-``, also
+    written ``npt=0.000-`` or ``npt=00:00:00.000-``."""
+    if not header:
+        return False
+    return bool(_NPT_FROM_START_RE.match(header.strip()))
+
+
 def parse_range(header: str | None, size: int) -> tuple[int, int] | None:
     """(start, end) inclusive for a single ``bytes=`` range, else None.
 
@@ -100,6 +113,8 @@ def parse_range(header: str | None, size: int) -> tuple[int, int] | None:
     first, last = match.groups()
     if not first and not last:
         return None
+    if size <= 0:  # no byte of an empty file can be asked for
+        raise ValueError("range not satisfiable")
     if not first:  # suffix: the last N bytes
         length = int(last)
         if length == 0:
@@ -125,6 +140,9 @@ class MediaServer:
         # Answer every request as DLNA renderers expect, not only those that
         # ask with a *.dlna.org header.
         self._dlna = dlna
+        # The renderer's SinkProtocolInfo, whose spelling of a type the
+        # answer uses (set by the live DLNA session).
+        self.sink = ""
         self._token = secrets.token_urlsafe(18)
         self._paths: dict[str, Path] = {}
         self._keys: dict[Path, str] = {}
@@ -173,8 +191,10 @@ class MediaServer:
                 path = self._resolve()
                 if path is None:
                     return
-                # Only byte ranges are offered; a time range is refused.
-                if self.headers.get("TimeSeekRange.dlna.org"):
+                # Only byte ranges are offered; a time range is refused, but
+                # one from the start asks for the whole file.
+                time_range = self.headers.get("TimeSeekRange.dlna.org")
+                if time_range and not time_range_from_start(time_range):
                     self.send_response(406)
                     self.send_header("Content-Length", "0")
                     self.end_headers()
@@ -190,6 +210,10 @@ class MediaServer:
                     return
                 start, end = rng if rng else (0, size - 1)
                 mime = content_type_for(path)
+                if outer._dlna and outer.sink:
+                    from .cast.dlna import sink_mime
+
+                    mime = sink_mime(outer.sink, mime.split(";", 1)[0].strip())
                 self.send_response(206 if rng else 200)
                 self.send_header("Content-Type", mime)
                 self.send_header("Accept-Ranges", "bytes")

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- package_flatpak.sh adds a <releases> entry for the version being built. -->
+<component type="desktop-application">
+  <id>app.mornye.Mornye</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Mornye</name>
+  <summary>Download and play lossless music</summary>
+  <developer id="app.mornye">
+    <name>Mornye</name>
+  </developer>
+  <description>
+    <p>
+      Mornye downloads music in lossless quality and plays your library:
+      local folders and network shares, with lyrics, an equalizer and
+      Dolby playback through libmpv.
+    </p>
+    <ul>
+      <li>Lossless downloads from the services your extensions add</li>
+      <li>A music player for your library, with playlists and lyrics</li>
+      <li>Mornye Link: the Mornye app on your phone browses and plays this library</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">app.mornye.Mornye.desktop</launchable>
+  <provides>
+    <binary>mornye</binary>
+  </provides>
+  <url type="homepage">https://github.com/mornyeapp/Mornye-Python</url>
+  <url type="bugtracker">https://github.com/mornyeapp/Mornye-Python/issues</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+    <category>Player</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+</component>

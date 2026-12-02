@@ -206,3 +206,16 @@ def test_not_found_does_not_count_as_broken(tmp_path, _engine) -> None:
 
     assert down.calls == 6
     assert pc.status().get("ext:down", {"failures": 0})["failures"] == 0
+
+
+def test_open_remaining_matches_every_spelling_of_a_service(monkeypatch) -> None:
+    pc.reset()
+    monkeypatch.delenv(pc.THRESHOLD_ENV, raising=False)
+    try:
+        for _ in range(3):
+            pc.record_failure("ext:deezer", "HTTP 503")
+        assert pc.open_remaining("deezer") > 0
+        assert pc.open_remaining("ext:deezer-web") > 0
+        assert pc.open_remaining("ext:tidal-web") == 0.0
+    finally:
+        pc.reset()
