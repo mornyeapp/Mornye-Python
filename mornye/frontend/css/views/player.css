@@ -1201,3 +1201,9 @@ html[data-style="music"] #player-bar #pl-cast-btn.on:hover { color: var(--signal
 #player-bar[data-spoken="live"] #pl-dur,
 #player-bar[data-spoken="live"] #pl-shuffle,
 #player-bar[data-spoken="live"] #pl-repeat { visibility: hidden; pointer-events: none; }
+
+/* Recently Added: a heading for each month, across the whole grid. */
+.player-grid > .pl-grid-head {
+  grid-column: 1 / -1; margin: 18px 0 2px; text-transform: none; letter-spacing: normal;
+}
+.player-grid > .pl-grid-head:first-child { margin-top: 0; }

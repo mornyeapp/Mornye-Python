@@ -1602,7 +1602,14 @@ function filterPlayerLibrary(keepScroll) {
       .filter(a => a.added)
       .sort((x, y) => y.added - x.added)
       .slice(0, LIB_RECENT_MAX);
-    cards = recent.map(libAlbumCardHtml);
+    // Grouped by the month they arrived in, under its name.
+    cards = [];
+    let month = '';
+    for (const a of recent) {
+      const label = libMonthLabel(a.added);
+      if (label !== month) { month = label; cards.push(`<h3 class="pl-sec-title pl-grid-head">${escHtml(label)}</h3>`); }
+      cards.push(libAlbumCardHtml(a));
+    }
     count = plural(recent.length, 'album');
   } else if (tab === 'favorites') {
     // The songs starred last come first, as a music app lists them.
@@ -2035,6 +2042,16 @@ function libRowHtml(t, i) {
   </div>`;
 }
 
+const libMonthFmt = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
+// "This Month", "Last Month", then the month's name and year.
+function libMonthLabel(seconds) {
+  const d = new Date(seconds * 1000), now = new Date();
+  const ago = (now.getFullYear() - d.getFullYear()) * 12 + now.getMonth() - d.getMonth();
+  if (ago <= 0) return 'This Month';
+  if (ago === 1) return 'Last Month';
+  const s = libMonthFmt.format(d);
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
 const libAddedFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 function libAddedDate(seconds) {
   try { return libAddedFmt.format(new Date(seconds * 1000)); } catch (e) { return ''; }
