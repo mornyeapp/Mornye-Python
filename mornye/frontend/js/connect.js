@@ -237,7 +237,13 @@ function connectPanelEntries() {
   const icons = { window: 'computer', mornye: 'computer', browser: 'browser', phone: 'phone' };
   const notes = { window: 'Mornye', mornye: 'Mornye', browser: 'Browser', phone: 'Phone', server: 'Server', cast: 'Receiver' };
   for (const d of connectOthers()) {
-    entries.push({ id: d.id, name: d.name, icon: icons[d.kind] || 'speaker', note: notes[d.kind] || '', run: () => connectTransferTo(d) });
+    entries.push({
+      id: d.id, name: d.name, icon: icons[d.kind] || 'speaker', note: notes[d.kind] || '',
+      run: () => connectTransferTo(d),
+      sendQueue: window.__mornyeWeb && d.kind === 'phone'
+        && typeof window.pywebview?.api?.link_send_tracks === 'function'
+        ? () => connectSendQueueToPhone(d) : null,
+    });
   }
   if (castAvailable()) {
     for (const d of castDevices) {
@@ -261,7 +267,7 @@ function renderConnectPanel() {
   const others = entries.filter(e => e !== active);
   const playing = !playerEngine.paused && (playerEngine.kind === 'remote' || (playerIndex >= 0 && playerEngine.hasSource));
   const status = playing ? 'Playing' : (active.id ? 'Paused' : '');
-  const row = (e, i) => `<button type="button" class="cp-device" data-i="${i}">${connectIcon(e.icon)}<span class="cp-name">${escHtml(e.name)}${e.note ? `<small>${escHtml(e.note)}</small>` : ''}</span></button>`;
+  const row = (e, i) => `<div class="cp-device-row"><button type="button" class="cp-device" data-i="${i}">${connectIcon(e.icon)}<span class="cp-name">${escHtml(e.name)}${e.note ? `<small>${escHtml(e.note)}</small>` : ''}</span></button>${e.sendQueue ? `<button type="button" class="cp-send" data-i="${i}" title="Send this queue to ${escHtml(e.name)}">Send queue</button>` : ''}</div>`;
   body.innerHTML = `
     <div class="cp-current">${connectIcon(active.icon)}<span class="cp-name">${escHtml(active.name)}${status ? `<small>${status}</small>` : ''}</span>${playing ? '<span class="cp-bars" aria-hidden="true"><i></i><i></i><i></i></span>' : ''}</div>
     ${others.length ? `<h3 class="cp-sub">Select a device</h3><div class="cp-list">${others.map(e => row(e, entries.indexOf(e))).join('')}</div>` : ''}
@@ -270,6 +276,12 @@ function renderConnectPanel() {
     b.addEventListener('click', async () => {
       b.disabled = true;
       try { await entries[Number(b.dataset.i)]?.run(); } finally { renderConnectPanel(); }
+    });
+  });
+  body.querySelectorAll('.cp-send').forEach((b) => {
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      try { await entries[Number(b.dataset.i)]?.sendQueue?.(); } finally { renderConnectPanel(); }
     });
   });
 }
@@ -837,6 +849,16 @@ async function connectTransferTo(device) {
   }
   if (res?.status !== 'ok') toastMgr.error(res?.error || `Could not play on ${device.name}`);
   else connectDevices(res);
+}
+
+async function connectSendQueueToPhone(device) {
+  const api = window.pywebview?.api;
+  if (!api?.link_send_tracks) return;
+  const songs = playerOrder.map(i => playerQueue[i]).filter(q => q?.path);
+  if (!songs.length) { toastMgr.info('There are no local songs in this queue.'); return; }
+  const result = await apiSafe(api.link_send_tracks(device.id, songs.map(q => q.path)));
+  if (result?.error) { toastMgr.error(result.message || 'Could not send this queue.'); return; }
+  toastMgr.success(`Sending ${result.offered} song${result.offered === 1 ? '' : 's'} to ${device.name}.`);
 }
 
 async function connectPlayHere() {

@@ -308,6 +308,33 @@ def test_phone_transfer_offer_waits_for_upload_then_reports_status(bridge, tmp_p
     assert any(message.get("type") == "catalog.changed" for _, message in bridge.frames)
 
 
+def test_server_can_offer_library_tracks_to_a_connected_phone(bridge):
+    from types import SimpleNamespace
+
+    bridge.phones.append("p1")
+    bridge.configure_download_queue(
+        SimpleNamespace(list_for=lambda _owner: [], submit=lambda *_args: None),
+        lambda _owner: SimpleNamespace(_session_id="s"),
+    )
+    song_id = subsonic._id("so-", "/m/a.flac")
+    result = bridge.send_tracks_to_phone("p1", [song_id])
+    assert result["offered"] == 1
+    offer = bridge.frames[-1][1]
+    assert offer["type"] == "transfers.offer"
+    assert offer["songs"][0]["songId"] == f"l:{song_id}"
+    bridge.phone_message(
+        "p1",
+        {
+            "type": "transfers.status",
+            "transferId": offer["transferId"],
+            "state": "done",
+            "total": 1,
+            "index": 1,
+        },
+    )
+    assert bridge.transfer_status()["transfers"][0]["state"] == "done"
+
+
 def test_handoff_check_then_play_then_append(bridge, tmp_path):
     queue = [
         {"title": "Alpha", "artist": "Ann"},

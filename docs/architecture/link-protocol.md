@@ -363,6 +363,19 @@ are scanned. `transfers.cancel` cancels a running or queued receive.
 Incoming transfer status is in memory and expires with the Link process; the
 audio files themselves are moved into the account's normal library folder.
 
+The Player's **Play on** panel also has **Send queue** for a connected phone.
+It offers local library tracks in batches of at most 1000, with Link library
+IDs (`l:<song id>`). The phone fetches audio and covers through its paired
+Subsonic key. `transfers.status` and `transfers.cancel` frames update the
+server's in-memory transfer list; Settings › Mornye Link shows recent
+transfers, progress and skipped or failed counts. Mornye accepts the `l:`
+prefix on Subsonic `getSong`, `stream`, `download` and `getCoverArt` requests.
+
+For later tag edits, the phone compares its saved copies against the computer's
+Subsonic catalog. The catalog exposes title, artist, album, album artist, genre,
+year, track, disc and ISRC, including the placeholder artist and album names
+that the phone ignores when deciding whether a tag changed.
+
 ## `/mornye/local/*`: the terminal on the same machine (not for phones)
 
 `mornye link ...` (`tools/link_cli.py`) manages the running server through

@@ -487,7 +487,8 @@ def _browse(name: str, params: dict[str, list[str]], view: _View) -> Any:
             "album": {**view.album(album), "song": [view.song(s) for s in album.songs]}
         }
     if name == "getSong":
-        return {"song": view.song(view.get_song(_required(params, "id")))}
+        song_id = _required(params, "id").removeprefix("l:")
+        return {"song": view.song(view.get_song(song_id))}
     if name == "getMusicDirectory":
         item = _required(params, "id")
         if item in idx.artists:
@@ -899,7 +900,8 @@ _EMPTY: dict[str, dict[str, Any]] = {
 def _media(name: str, params: dict[str, list[str]]) -> Response:
     idx = sub.index()
     if name in ("stream", "download"):
-        song = idx.songs.get(_required(params, "id"))
+        song_id = _required(params, "id").removeprefix("l:")
+        song = idx.songs.get(song_id)
         if song is None or not Path(song.path).is_file():
             raise _Fail(70, "Song not found")
         attachment = name == "download"
@@ -910,7 +912,7 @@ def _media(name: str, params: dict[str, list[str]]) -> Response:
             content_disposition_type="attachment" if attachment else "inline",
         )
     # getCoverArt: an album, a song or an artist id.
-    item = _required(params, "id")
+    item = _required(params, "id").removeprefix("l:")
     path = ""
     if item in idx.albums and idx.albums[item].songs:
         path = idx.albums[item].songs[0].path

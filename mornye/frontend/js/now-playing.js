@@ -1215,6 +1215,22 @@ function renderLink(s) {
       <span class="link-device-name">${escHtml(d.name)}<small>${escHtml(d.platform)} · ${d.connected ? 'connected' : `seen ${escHtml(linkAgo(d.lastSeenMs))}`}</small></span>
       <button class="act-btn secondary" type="button" data-device="${escHtml(d.deviceId)}" data-name="${escHtml(d.name)}" data-onclick="revokeLinkDevice(this)">Unpair</button>
     </div>`).join('');
+  loadLinkTransferStatus();
+}
+
+async function loadLinkTransferStatus() {
+  const box = $('link-transfer-status');
+  if (!box) return;
+  const result = await linkCall('link_transfer_status');
+  const transfers = result?.transfers || [];
+  box.classList.toggle('hidden', !transfers.length);
+  box.innerHTML = transfers.slice().reverse().map(t => {
+    const direction = t.direction === 'outgoing' ? 'Sent to phone' : 'Received from phone';
+    const count = `${t.index || 0}/${t.total || 0} songs`;
+    const issues = (t.skipped?.length || 0) + (t.failed?.length || 0);
+    const detail = t.reason ? ` · ${t.reason}` : (issues ? ` · ${issues} skipped or failed` : '');
+    return `<div class="link-device"><span class="link-device-dot${['done','failed','cancelled'].includes(t.state) ? '' : ' on'}" aria-hidden="true"></span><span class="link-device-name">${direction}<small>${escHtml(count)} · ${escHtml(t.state || 'queued')}${escHtml(detail)}</small></span></div>`;
+  }).join('');
 }
 
 async function toggleLink(on) {
@@ -1222,6 +1238,7 @@ async function toggleLink(on) {
   const status = await linkCall('link_set_enabled', !!on);
   if (status) renderLink(status);
 }
+window.app_link_transfer_changed = () => { loadLinkTransferStatus(); };
 
 async function toggleLinkPairing() {
   const status = await linkCall(g_linkPinShown ? 'link_end_pairing' : 'link_begin_pairing');

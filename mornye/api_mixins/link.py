@@ -136,6 +136,24 @@ class LinkMixin:
         """Unpairs a device: its key stops working at once."""
         return self._link().revoke(str(device_id or ""))
 
+    def link_send_tracks(self, device_id: str, song_ids: list[str]) -> dict[str, Any]:
+        """Offers library tracks to one connected Link phone."""
+        try:
+            return self._link().connect.send_tracks_to_phone(
+                str(device_id or ""), song_ids
+            )
+        except Exception as exc:
+            from ..core.connect.model import CommandError
+
+            if isinstance(exc, CommandError):
+                return {"error": exc.code, "message": exc.message}
+            self.log("Could not send Link transfer", "warn")
+            return {"error": "unavailable", "message": "Transfer could not start"}
+
+    def link_transfer_status(self) -> dict[str, Any]:
+        """The transfers the current Link process still remembers."""
+        return self._link().connect.transfer_status()
+
     # -- other computers running Mornye (core/connect/link_peers.py) --------
 
     def _link_peers(self):

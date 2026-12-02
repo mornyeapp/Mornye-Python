@@ -372,6 +372,18 @@ class LinkConnect:
             raise CommandError("not_found", "Transfer operation not found")
         return self.transfers.op(method, args, device_id)
 
+    def send_tracks_to_phone(
+        self, device_id: str, song_ids: list[str]
+    ) -> dict[str, Any]:
+        if self.transfers is None:
+            raise CommandError("unavailable", "Transfers are not available")
+        return self.transfers.send_to_phone(device_id, song_ids)
+
+    def transfer_status(self) -> dict[str, Any]:
+        if self.transfers is None:
+            return {"transfers": []}
+        return self.transfers.list_status()
+
     def _scan_library_after_transfer(self) -> None:
         from .. import subsonic
         from ...link_server import get_link_server

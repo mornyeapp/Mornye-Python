@@ -333,6 +333,8 @@ ALLOWED_METHODS: set[str] = {
     "link_set_sync",
     "link_set_profile",
     "link_set_synced_setting",
+    "link_send_tracks",
+    "link_transfer_status",
     # The Radio tab (api_mixins/spoken.py): live radio, podcasts and
     # audiobooks, kept per account. Feed addresses reach only the internet
     # in multi-user mode; audiobook folders follow _is_approved_path.
@@ -416,6 +418,8 @@ LINK_ADMIN_METHODS = {
     "link_set_sync",
     "link_set_profile",
     "link_set_synced_setting",
+    "link_send_tracks",
+    "link_transfer_status",
 }
 
 #: The server speaker plays out loud where the server stands, from any file

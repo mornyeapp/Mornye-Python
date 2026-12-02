@@ -1116,6 +1116,11 @@ html[data-style="music"] #player-bar #pl-cast-btn.on:hover { color: var(--signal
 .cp-device { cursor: pointer; }
 .cp-device:hover, .cp-device:focus-visible { background: var(--m-fill, color-mix(in srgb, var(--text) 8%, transparent)); outline: none; }
 .cp-device:disabled { opacity: .55; cursor: progress; }
+.cp-device-row { display: flex; align-items: center; gap: 4px; }
+.cp-device-row .cp-device { flex: 1; min-width: 0; }
+.cp-send { flex: none; padding: 7px 9px; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); font: 600 11px/1 var(--font); cursor: pointer; }
+.cp-send:hover, .cp-send:focus-visible { background: var(--m-fill, color-mix(in srgb, var(--text) 8%, transparent)); color: var(--text); outline: none; }
+.cp-send:disabled { opacity: .55; cursor: progress; }
 .cp-current svg, .cp-device svg { flex: none; }
 .cp-name { display: flex; flex-direction: column; min-width: 0; flex: 1; font: 600 14px/1.3 var(--font); }
 .cp-name, .cp-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

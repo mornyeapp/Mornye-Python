@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import secrets
 import shutil
 import threading
 import time
@@ -101,6 +102,7 @@ class LinkTransfers:
             max_workers=1, thread_name_prefix="mornye-link-transfer"
         )
         self.transfers: dict[str, _Transfer] = {}
+        self.outgoing: dict[str, dict[str, Any]] = {}
         self.by_file: dict[str, str] = {}
 
     def op(self, method: str, args: dict[str, Any], device_id: str) -> dict[str, Any]:
@@ -199,15 +201,188 @@ class LinkTransfers:
         return result
 
     def on_message(self, device_id: str, message: Any) -> bool:
-        if not isinstance(message, dict) or message.get("type") != "transfers.cancel":
+        if not isinstance(message, dict):
             return False
         transfer_id = message.get("transferId")
+        if message.get("type") == "transfers.status":
+            with self.lock:
+                outgoing = self.outgoing.get(transfer_id)
+                if outgoing is None or outgoing["device"] != device_id:
+                    return True
+                total = message.get("total")
+                index = message.get("index", 0)
+                if (
+                    isinstance(total, bool)
+                    or not isinstance(total, int)
+                    or total != outgoing["total"]
+                    or isinstance(index, bool)
+                    or not isinstance(index, int)
+                    or not 0 <= index <= total
+                    or message.get("state")
+                    not in {"queued", "running", "done", "cancelled", "failed"}
+                ):
+                    return True
+                outgoing.update(
+                    state=message["state"],
+                    index=index,
+                    received=max(0, message.get("received", 0))
+                    if isinstance(message.get("received", 0), int)
+                    else 0,
+                    skipped=message.get("skipped", []),
+                    failed=message.get("failed", []),
+                    reason=message.get("reason"),
+                    updatedMs=int(time.time() * 1000),
+                )
+                snapshot = self._public_status(outgoing)
+            self._notify(snapshot)
+            return True
+        if message.get("type") != "transfers.cancel":
+            return False
+        with self.lock:
+            outgoing = self.outgoing.get(transfer_id)
+            if outgoing is not None and outgoing["device"] == device_id:
+                outgoing.update(state="cancelled", updatedMs=int(time.time() * 1000))
+                snapshot = self._public_status(outgoing)
+            else:
+                snapshot = None
+        if snapshot is not None:
+            self._notify(snapshot)
+            return True
         with self.lock:
             transfer = self.transfers.get(transfer_id)
         if transfer is not None and transfer.device == device_id:
             transfer.cancelled.set()
             self._push(transfer)
         return True
+
+    def send_to_phone(self, device_id: str, song_ids: list[str]) -> dict[str, Any]:
+        if device_id not in self.connected():
+            raise CommandError("not_found", "That phone is not connected")
+        if not isinstance(song_ids, list) or not song_ids:
+            raise CommandError("invalid", "Select at least one song")
+        if len(song_ids) > 5000 or any(
+            not isinstance(value, str) for value in song_ids
+        ):
+            raise CommandError("invalid", "Invalid song selection")
+        catalog = self.catalog()
+        if catalog is None:
+            raise CommandError("unavailable", "The catalog is not ready")
+        selected = []
+        for value in song_ids:
+            song_id = value.removeprefix("l:")
+            song = catalog.index.songs.get(song_id) or catalog.song_for_path(value)
+            if song is not None:
+                selected.append(song)
+        if not selected:
+            raise CommandError("not_found", "No selected songs are in this library")
+        offered = []
+        transfer_ids = []
+        for start in range(0, len(selected), MAX_SONGS):
+            songs = selected[start : start + MAX_SONGS]
+            transfer_id = secrets.token_hex(16)
+            wire_songs = [self._outgoing_song(song) for song in songs]
+            record = {
+                "transferId": transfer_id,
+                "direction": "outgoing",
+                "device": device_id,
+                "state": "running",
+                "total": len(wire_songs),
+                "index": 0,
+                "received": 0,
+                "skipped": [],
+                "failed": [],
+                "songs": wire_songs,
+                "updatedMs": int(time.time() * 1000),
+            }
+            with self.lock:
+                self.outgoing[transfer_id] = record
+                while len(self.outgoing) > 200:
+                    oldest = next(iter(self.outgoing))
+                    self.outgoing.pop(oldest, None)
+            self.send(
+                device_id,
+                {
+                    "type": "transfers.offer",
+                    "transferId": transfer_id,
+                    "songs": wire_songs,
+                },
+            )
+            self._notify(self._public_status(record))
+            transfer_ids.append(transfer_id)
+            offered.extend(wire_songs)
+        return {
+            "transferIds": transfer_ids,
+            "offered": len(offered),
+            "skipped": len(song_ids) - len(offered),
+        }
+
+    @staticmethod
+    def _outgoing_song(song: Any) -> dict[str, Any]:
+        path = Path(song.path)
+        try:
+            size = path.stat().st_size
+        except OSError:
+            size = 0
+        return {
+            "songId": f"l:{song.id}",
+            "suffix": str(song.suffix or path.suffix.lstrip(".")).lower(),
+            "title": str(song.title or path.stem),
+            "artist": str(song.artist or ""),
+            **({"size": size} if size > 0 else {}),
+            **({"album": song.album} if song.album else {}),
+            **(
+                {"albumArtist": ", ".join(song.album_artists)}
+                if song.album_artists
+                else {}
+            ),
+            **({"track": song.track} if song.track > 0 else {}),
+            **({"disc": song.disc} if song.disc > 0 else {}),
+            **({"year": song.year} if song.year > 0 else {}),
+            **({"genre": song.genre_tag or song.genre} if song.genre else {}),
+            **({"durationMs": song.duration * 1000} if song.duration > 0 else {}),
+            **({"isrc": song.isrc} if song.isrc else {}),
+        }
+
+    def list_status(self) -> dict[str, Any]:
+        with self.lock:
+            outgoing = [self._public_status(value) for value in self.outgoing.values()]
+            incoming = [
+                {
+                    **value.status(),
+                    "direction": "incoming",
+                    "device": value.device,
+                }
+                for value in self.transfers.values()
+            ]
+        return {"transfers": [*outgoing, *incoming]}
+
+    @staticmethod
+    def _public_status(transfer: dict[str, Any]) -> dict[str, Any]:
+        # The song metadata is sent once in transfers.offer. Keep status
+        # snapshots small even when a phone is copying a large queue.
+        fields = (
+            "transferId",
+            "direction",
+            "device",
+            "state",
+            "total",
+            "index",
+            "received",
+            "size",
+            "skipped",
+            "failed",
+            "reason",
+            "updatedMs",
+        )
+        return {key: transfer[key] for key in fields if key in transfer}
+
+    def _notify(self, transfer: dict[str, Any]) -> None:
+        try:
+            from .hub import get_connect_hub
+
+            get_connect_hub(self.owner()).emit("app_link_transfer_changed", transfer)
+        except Exception:
+            logger.debug("[link] could not notify transfer page", exc_info=True)
 
     def disconnected(self, device_id: str) -> None:
         with self.lock:
@@ -384,9 +559,17 @@ class LinkTransfers:
         return "saved"
 
     def _push(self, transfer: _Transfer) -> None:
+        status = transfer.status()
         self.send(
             transfer.device,
-            {"type": "transfers.status", **transfer.status()},
+            {"type": "transfers.status", **status},
+        )
+        self._notify(
+            {
+                **status,
+                "direction": "incoming",
+                "device": transfer.device,
+            }
         )
 
 

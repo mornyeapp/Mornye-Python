@@ -140,7 +140,7 @@ class Catalog:
     # ── refs in ──
     def song_for_ref(self, ref: TrackRef) -> Any:
         if ref.songId:
-            song = self.index.songs.get(ref.songId)
+            song = self.index.songs.get(ref.songId.removeprefix("l:"))
             if song is not None:
                 same = (
                     loose_key(song.title, "") == loose_key(ref.title, "")
