@@ -1207,3 +1207,41 @@ html[data-style="music"] #player-bar #pl-cast-btn.on:hover { color: var(--signal
   grid-column: 1 / -1; margin: 18px 0 2px; text-transform: none; letter-spacing: normal;
 }
 .player-grid > .pl-grid-head:first-child { margin-top: 0; }
+
+/* Artist page on a computer: each album with its cover beside its songs.
+   A narrow window keeps the shelves of covers instead. */
+.pl-discography { display: none; }
+@media (min-width: 900px) {
+  .pl-shelf.pl-shelf-compact { display: none; }
+  .pl-discography { display: block; }
+}
+.pl-disco { padding-top: 30px; }
+.pl-disco > .pl-sec-title { margin-bottom: 14px; }
+.pl-disco-album { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 28px; padding: 14px 0 26px; }
+.pl-disco-album + .pl-disco-album { border-top: 1px solid var(--rule); padding-top: 26px; }
+.pl-disco-cover { all: unset; cursor: pointer; display: block; border-radius: 8px; overflow: hidden; }
+.pl-disco-cover:focus-visible { outline: 2px solid var(--signal); outline-offset: 3px; }
+.pl-disco-cover .pl-cover { width: 200px; height: 200px; }
+.pl-disco-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.pl-disco-titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin-right: auto; }
+.pl-disco-title { all: unset; cursor: pointer; font-size: 18px; font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-disco-title:hover { text-decoration: underline; }
+.pl-disco-title:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.pl-disco-meta { font-size: 13px; color: var(--text-2); }
+.pl-disco-song {
+  display: grid; grid-template-columns: 28px minmax(0, 1fr) 48px 28px; align-items: center; gap: 10px;
+  min-height: 36px; padding: 0 8px; border-radius: 6px; cursor: default;
+}
+.pl-disco-song:nth-child(even) { background: var(--m-zebra, transparent); }
+.pl-disco-song:hover { background: var(--m-fill-2, var(--raised)); }
+.pl-disco-song:focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
+.pl-disco-song.playing .pl-disco-t { color: var(--signal); }
+.pl-disco-n, .pl-disco-d { font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.pl-disco-n { text-align: right; }
+.pl-disco-d { text-align: right; }
+.pl-disco-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--text); }
+.pl-disco-a { color: var(--text-2); }
+.pl-disco-song .pl-top-more { opacity: 0; }
+.pl-disco-song:hover .pl-top-more, .pl-disco-song .pl-top-more:focus-visible, .pl-disco-song .pl-top-more[aria-expanded="true"] { opacity: 1; }
+.pl-disco-head .pl-round, html[data-style="music"] .pl-disco-head .pl-round { width: 32px; height: 32px; }
+.pl-disco-head .pl-round svg { width: 15px; height: 15px; }

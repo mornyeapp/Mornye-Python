@@ -469,6 +469,7 @@ function markPlayingRow() {
   const cur = playerQueue[playerIndex];
   if (!cur) return;
   list.querySelectorAll('.pl-row').forEach(r => { if (r.dataset.p === cur.path) r.classList.add('playing'); });
+  $('player-detail')?.querySelectorAll('.pl-disco-song').forEach(r => r.classList.toggle('playing', r.dataset.p === cur.path));
 }
 
 (function initPlayerList() {
@@ -538,6 +539,20 @@ function markPlayingRow() {
       openActionMenu(share, groupShareItems(share.dataset.groupShare, share.dataset.groupKey), 'Share');
       return;
     }
+    const discoMenu = e.target.closest('[data-disco-menu]');
+    if (discoMenu) {
+      e.preventDefault();
+      e.stopPropagation();
+      const t = libAll().albums.find(a => a.key === discoMenu.dataset.discoMenu)?.tracks[Number(discoMenu.dataset.n)];
+      if (t) openActionMenu(discoMenu, trackMenuItems(t));
+      return;
+    }
+    const discoSong = e.target.closest('[data-disco-song]');
+    if (discoSong) {
+      const tracks = libAll().albums.find(a => a.key === discoSong.dataset.discoSong)?.tracks || [];
+      if (tracks.length) startPlayback(libQueueItems(tracks), Number(discoSong.dataset.n) || 0, false, false);
+      return;
+    }
     const menu = e.target.closest('[data-group-menu],[data-top-menu]');
     if (menu) {
       e.preventDefault();
@@ -590,6 +605,14 @@ function markPlayingRow() {
   };
   $('player-grid')?.addEventListener('click', onGroupClick);
   $('player-detail')?.addEventListener('click', onGroupClick);
+  // A right click on a song of an artist's album opens its menu.
+  $('player-detail')?.addEventListener('contextmenu', e => {
+    const row = e.target.closest('[data-disco-song]');
+    const t = row && libAll().albums.find(a => a.key === row.dataset.discoSong)?.tracks[Number(row.dataset.n)];
+    if (!t) return;
+    e.preventDefault();
+    openActionMenu(row, trackMenuItems(t), '', { x: e.clientX, y: e.clientY });
+  });
   $('player-after')?.addEventListener('click', onGroupClick);
   // Scrolling the music folds the page title's subtitle and the library bar
   // away, so the list gets their room; back at the top they return. Only

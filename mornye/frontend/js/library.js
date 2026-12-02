@@ -1591,9 +1591,12 @@ function filterPlayerLibrary(keepScroll) {
     const singles = own.filter(libIsSingle);
     const full = own.filter(al => !libIsSingle(al));
     cards = [];
+    // On a computer every album and single follows with its songs; a narrow
+    // window keeps the two shelves of covers instead (css/views/player.css).
     header = libArtistHeaderHtml(artist, [...own, ...guest])
-      + libShelfHtml('Albums', newest(full).map(libAlbumCardHtml))
-      + libShelfHtml('Singles & EPs', newest(singles).map(libAlbumCardHtml))
+      + libShelfHtml('Albums', newest(full).map(libAlbumCardHtml), 'pl-shelf-compact')
+      + libShelfHtml('Singles & EPs', newest(singles).map(libAlbumCardHtml), 'pl-shelf-compact')
+      + libDiscographyHtml(newest(full), newest(singles))
       + libShelfHtml('Appears On', newest(guest).map(libAlbumCardHtml))
       + libShelfHtml('Similar Artists', libSimilarArtists(artist.key, allArtists).map(libArtistCardHtml), 'artists');
   } else if (tab === 'recent') {
@@ -1647,7 +1650,7 @@ function filterPlayerLibrary(keepScroll) {
   detail.classList.toggle('hidden', !inDetail);
   // The music look lets an artist's photo run to the top of the page.
   $('view-player').classList.toggle('is-artist-page', tab === 'artists' && !!lib.artist);
-  if (header) libObserve(detail);
+  if (header) { libObserve(detail); if (detail.querySelector('.pl-disco-song')) markPlayingRow(); }
   if (after) {
     after.innerHTML = footer;
     after.classList.toggle('hidden', !footer);
@@ -1922,6 +1925,39 @@ function libAlbumShelvesHtml(album, allAlbums) {
 }
 
 // A titled row of cards that scrolls sideways.
+// An artist's albums, each with its cover beside its songs: a click on a
+// song plays the album from there (js/menus.js, data-disco-song).
+function libDiscographyHtml(albums, singles) {
+  const block = (heading, list) => list.length ? `<section class="pl-disco">
+      <h3 class="pl-sec-title">${escHtml(heading)}</h3>
+      ${list.map(al => `<article class="pl-disco-album">
+        <div class="pl-disco-side">
+          <button type="button" class="pl-disco-cover" data-album="${escHtml(al.key)}" aria-label="Open ${escHtml(al.title)}">${libCoverHtml(al.tracks[0]?.path, 320)}</button>
+        </div>
+        <div class="pl-disco-main">
+          <div class="pl-disco-head">
+            <div class="pl-disco-titles">
+              <button type="button" class="pl-disco-title" data-album="${escHtml(al.key)}">${escHtml(al.title)}</button>
+              <span class="pl-disco-meta">${escHtml([al.year && String(al.year).slice(0, 4), plural(al.tracks.length, 'song'), libDuration(al.duration)].filter(Boolean).join(' · '))}</span>
+            </div>
+            <button type="button" class="pl-round" data-shuffle-album="${escHtml(al.key)}" aria-label="Shuffle ${escHtml(al.title)}" title="Shuffle">${LIB_SHUFFLE_SVG}</button>
+            <button type="button" class="pl-round primary" data-play-album="${escHtml(al.key)}" aria-label="Play ${escHtml(al.title)}" title="Play">${LIB_PLAY_SVG}</button>
+            <button type="button" class="pl-round" data-group-menu="album" data-group-key="${escHtml(al.key)}" aria-haspopup="menu" aria-label="More for ${escHtml(al.title)}" title="More">${LIB_MORE_SVG}</button>
+          </div>
+          <div class="pl-disco-songs" role="list">${al.tracks.map((t, i) => `
+            <div class="pl-disco-song" role="listitem" tabindex="0" data-activate data-disco-song="${escHtml(al.key)}" data-n="${i}" data-p="${escHtml(t.path)}" title="Play ${escHtml(t.title)}">
+              <span class="pl-disco-n">${t.track || i + 1}</span>
+              <span class="pl-disco-t">${escHtml(t.title)}${t.artist && t.artist !== al.artist ? `<span class="pl-disco-a"> · ${escHtml(t.artist)}</span>` : ''}</span>
+              <span class="pl-disco-d">${t.duration_s ? fmtTime(t.duration_s) : ''}</span>
+              <button type="button" class="pl-top-more" data-disco-menu="${escHtml(al.key)}" data-n="${i}" aria-haspopup="menu" aria-label="More for ${escHtml(t.title)}" title="More">${LIB_MORE_SVG}</button>
+            </div>`).join('')}
+          </div>
+        </div>
+      </article>`).join('')}
+    </section>` : '';
+  return `<div class="pl-discography">${block('Albums', albums)}${block('Singles & EPs', singles)}</div>`;
+}
+
 function libShelfHtml(title, cards, extra = '') {
   if (!cards.length) return '';
   return `<section class="pl-shelf ${extra}">
