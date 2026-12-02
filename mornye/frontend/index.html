@@ -494,6 +494,7 @@
         </div>
         <div class="player-playlist-tools hidden" id="player-playlist-tools">
           <button class="act-btn primary" type="button" data-onclick="openPlayerPlaylistEditor()">New playlist</button>
+          <button class="act-btn secondary" type="button" data-onclick="newSmartPlaylist()">New smart playlist</button>
           <button class="act-btn secondary" type="button" data-onclick="openPlayerPlaylistImport()">Import File…</button>
           <!-- One field: a link icon, the URL, and its Import button inside it. -->
           <div class="ppt-link" role="group" aria-label="Import a playlist from a link">
@@ -591,6 +592,37 @@
               <input type="text" id="player-playlist-source" inputmode="url" maxlength="2048" autocomplete="off" spellcheck="false"
                      placeholder="https://… (optional)">
               <p class="player-playlist-source-hint">Songs added to that playlist are added here too.</p>
+            </div>
+            <!-- Smart playlists (core/smart_playlists.py): the songs follow rules
+                 on the library and what has been played. -->
+            <div id="player-playlist-smart-field" class="hidden">
+              <label class="smart-toggle"><input type="checkbox" id="player-playlist-smart-on" data-onchange="toggleSmartPlaylistRules(this.checked)"> Smart playlist: choose the songs by rules</label>
+              <div id="player-playlist-smart" class="smart-editor hidden">
+                <div class="smart-line" id="smart-template-line">
+                  <label for="smart-template">Start from</label>
+                  <select id="smart-template" data-onchange="applySmartTemplate(this.value)"></select>
+                </div>
+                <div class="smart-line">
+                  <span>Songs that match</span>
+                  <select id="smart-match" aria-label="Match all or any rule" data-onchange="smartRulesChanged()">
+                    <option value="all">all</option>
+                    <option value="any">any</option>
+                  </select>
+                  <span>of these rules</span>
+                </div>
+                <div id="smart-rules" class="smart-rules"></div>
+                <div class="smart-line">
+                  <button type="button" class="act-btn secondary" id="smart-add-rule" data-onclick="addSmartRule()">Add rule</button>
+                </div>
+                <div class="smart-line">
+                  <label for="smart-sort">Order</label>
+                  <select id="smart-sort" data-onchange="smartRulesChanged()"></select>
+                  <label for="smart-limit">up to</label>
+                  <input type="number" id="smart-limit" min="1" max="5000" step="1" data-oninput="smartRulesChanged()">
+                  <span>songs</span>
+                </div>
+                <p id="smart-preview" class="player-playlist-source-hint" aria-live="polite"></p>
+              </div>
             </div>
             <div class="player-playlist-cover-edit">
               <img id="player-playlist-cover-preview" alt="Playlist cover preview" class="hidden">

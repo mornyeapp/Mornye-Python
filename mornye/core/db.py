@@ -512,6 +512,9 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
         )
         """,
     ),
+    # v19 — smart playlists (core/smart_playlists.py): the JSON rule set
+    # that chooses a playlist's songs; '' for an ordinary playlist.
+    ("ALTER TABLE player_playlists ADD COLUMN smart TEXT NOT NULL DEFAULT ''",),
 )
 
 

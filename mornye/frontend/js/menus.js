@@ -233,7 +233,8 @@ async function npSaveQueueAsPlaylist(btn) {
 // The playlists a song can go into, for "+" and "Add to Playlist".
 async function playlistPickerItems(tracks) {
   if (!lib.playlists.length) await refreshPlayerPlaylists();
-  const others = lib.playlists.filter(p => !(lib.tab === 'playlists' && p.id === lib.playlist));
+  // Smart playlists choose their own songs.
+  const others = lib.playlists.filter(p => !p.smart && !(lib.tab === 'playlists' && p.id === lib.playlist));
   const items = others.map(p => ({
     label: p.name,
     action: () => addTracksToPlayerPlaylist(p.id, tracks),
@@ -385,7 +386,8 @@ function trackMenuItems(track, ctx = {}) {
   if (ctx.playlistIndex != null) {
     const i = Number(ctx.playlistIndex);
     if (!playable && lib.playlist) items.push('-', { label: 'Download', action: () => downloadPlayerPlaylistTracks(lib.playlist, [track]) });
-    items.push('-',
+    // A smart playlist's songs follow its rules, not a hand-made order.
+    if (!libOpenPlaylistIsSmart()) items.push('-',
       { label: 'Move Up', disabled: i === 0 || lib.playlistFiltered, action: () => reorderPlayerPlaylistTrack(i, -1) },
       { label: 'Move Down', disabled: i >= lib.view.length - 1 || lib.playlistFiltered, action: () => reorderPlayerPlaylistTrack(i, 1) },
       { label: 'Remove from Playlist', danger: true, action: () => removePlayerPlaylistTrack(i) });

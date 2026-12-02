@@ -363,6 +363,22 @@
 .player-playlist-cover-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .player-playlist-cover-actions .act-btn { min-height: 32px; height: 32px; padding: 0 10px !important; }
 .player-playlist-editor .modal-footer { justify-content: flex-end; margin-top: var(--space-2); }
+/* Smart playlist rules: one row per rule, then the order and the limit. */
+#player-playlist-smart-field { display: grid; gap: var(--space-3); }
+#player-playlist-smart-field.hidden, .smart-editor.hidden, #smart-template-line.hidden { display: none; }
+.smart-toggle { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: var(--text-sm); cursor: pointer; }
+.smart-editor { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--rule); background: var(--ground); }
+.smart-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--text-2); font-size: var(--text-sm); }
+.smart-rules { display: grid; gap: 6px; }
+.smart-rule { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.smart-editor select, .smart-editor input[type="number"], .smart-rule input {
+  min-height: 32px; padding: 0 8px; border: 1px solid var(--control-border);
+  border-radius: var(--radius-1); background: var(--raised); color: var(--text); font: inherit; font-size: var(--text-sm); min-width: 0;
+}
+.smart-editor input[type="number"] { width: 84px; }
+.smart-rule input[type="number"] { width: 100%; }
+.smart-rule-remove { width: 32px; height: 32px; border: 0; background: transparent; color: var(--text-muted); font-size: 18px; cursor: pointer; }
+.smart-rule-remove:hover { color: var(--text); }
 #view-player input[type="search"] {
   -webkit-appearance: none; appearance: none;
   background: var(--raised);

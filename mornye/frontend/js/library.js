@@ -1067,7 +1067,7 @@ async function refreshPlayerPlaylists(selectedId) {
   const select = $('player-add-playlist');
   if (select) {
     const current = selectedId || select.value;
-    select.innerHTML = '<option value="">Choose playlist</option>' + lib.playlists.map(p =>
+    select.innerHTML = '<option value="">Choose playlist</option>' + lib.playlists.filter(p => !p.smart).map(p =>
       `<option value="${escHtml(p.id)}">${escHtml(p.name)}</option>`).join('');
     if (lib.playlists.some(p => p.id === current)) select.value = current;
   }
@@ -1079,7 +1079,8 @@ async function refreshPlayerPlaylists(selectedId) {
 
 // `tracks`: songs a new playlist starts with (Add to Playlist → New, or the
 // queue saved from Up Next).
-function openPlayerPlaylistEditor(id, tracks) {
+// `smart`: a new playlist starts as a smart one (New smart playlist).
+function openPlayerPlaylistEditor(id, tracks, { smart = false } = {}) {
   const current = id ? lib.playlists.find(p => p.id === id) : null;
   playerPlaylistEdit = {
     id: current?.id || '',
@@ -1099,8 +1100,14 @@ function openPlayerPlaylistEditor(id, tracks) {
   $('player-playlist-source').value = current?.source_url || '';
   renderPlayerPlaylistCover();
   $('player-playlist-modal').classList.remove('hidden');
-  playerPlaylistEdit.snapshot = playerPlaylistSnapshot();
+  const edit = playerPlaylistEdit;
+  edit.snapshot = playerPlaylistSnapshot();
   $('player-playlist-name').focus();
+  // The rule editor needs the options from the backend first; the snapshot
+  // is taken again once it holds the playlist's rules.
+  setupSmartEditor(current, smart || !!current?.smart).then(() => {
+    if (playerPlaylistEdit === edit) edit.snapshot = playerPlaylistSnapshot();
+  });
 }
 
 function closePlayerPlaylistEditor() {
@@ -1111,7 +1118,7 @@ function closePlayerPlaylistEditor() {
 // What the playlist editor holds now, to tell whether anything changed.
 function playerPlaylistSnapshot() {
   return JSON.stringify(['player-playlist-name', 'player-playlist-description', 'player-playlist-source']
-    .map(id => $(id)?.value || '').concat(playerPlaylistEdit?.cover || ''));
+    .map(id => $(id)?.value || '').concat(playerPlaylistEdit?.cover || '', smartEditorSnapshot()));
 }
 
 // Cancel and ×: a name, description, link or cover changed and not saved
@@ -1188,9 +1195,20 @@ async function savePlayerPlaylist() {
     toastMgr.error('No tracks from this file matched your local library.');
     return;
   }
+  const smartOn = mode !== 'import' && smartEditorOn();
+  const smartSpec = smartOn ? readSmartSpec() : null;
+  const wasSmart = !!lib.playlists.find(p => p.id === playerPlaylistEdit.id)?.smart;
   button.disabled = true;
   try {
     const api = window.pywebview?.api;
+    if (smartOn) {
+      // Rules that cannot be saved are said before anything is created.
+      const check = await apiSafe(api?.preview_smart_playlist?.(smartSpec));
+      if (!check || check.status !== 'ok') {
+        toastMgr.error(check?.error || 'Check the smart playlist rules.');
+        return;
+      }
+    }
     let res;
     if (mode === 'import') {
       res = await api?.import_player_playlist?.(
@@ -1225,6 +1243,15 @@ async function savePlayerPlaylist() {
     if (!res || res.status !== 'ok') {
       toastMgr.error(res?.error || 'Could not save the playlist.');
       return;
+    }
+    if (smartOn || wasSmart) {
+      const rules = await apiSafe(api?.set_player_playlist_smart?.(res.playlist.id, smartSpec));
+      if (!rules || rules.status !== 'ok') {
+        toastMgr.error(rules?.error || 'Could not save the smart playlist rules.');
+        await refreshPlayerPlaylists(res.playlist.id);
+        return;
+      }
+      res.playlist = rules.playlist;
     }
     const id = res.playlist.id;
     closePlayerPlaylistEditor();
@@ -1315,7 +1342,7 @@ async function preparePlayerPlaylistImport(text, filename, name = '') {
   $('player-playlist-name').value = playlistName;
   $('player-playlist-description').value = '';
   $('player-playlist-import-target').innerHTML = '<option value="">Create a new playlist</option>' +
-    lib.playlists.map(p => `<option value="${escHtml(p.id)}">${escHtml(p.name)}</option>`).join('');
+    lib.playlists.filter(p => !p.smart).map(p => `<option value="${escHtml(p.id)}">${escHtml(p.name)}</option>`).join('');
   $('player-playlist-import-preview').textContent =
     `${preview.matched} tracks found; ${preview.skipped} not found; ${preview.ambiguous} ambiguous.` +
     (preview.missing_tracks?.length ? ` Missing: ${preview.missing_tracks.join(', ')}.` : '') +
@@ -1768,7 +1795,8 @@ function libPlaylistCardHtml(playlist) {
   const cover = playlist.cover
     ? `<img src="${escHtml(playlist.cover)}" alt="" draggable="false">`
     : `<span class="pl-cover-ph">${LIB_NOTE_SVG}</span>`;
-  const summary = playlist.description || plural(playlist.tracks.length, 'track');
+  const summary = playlist.description
+    || (playlist.smart ? `Smart · ${plural(playlist.tracks.length, 'track')}` : plural(playlist.tracks.length, 'track'));
   return `<div class="pl-card pl-playlist-card" role="listitem" tabindex="0" data-activate data-player-playlist="${escHtml(playlist.id)}" title="${escHtml(playlist.name)}">
     <div class="pl-card-art"><div class="pl-cover ${playlist.cover ? 'has-cover' : ''}">${cover}</div></div>
     <div class="pl-card-t">${escHtml(playlist.name)}</div>
@@ -1822,9 +1850,10 @@ function libPlaylistHeaderHtml(playlist) {
     <div class="pl-detail-head">
       <div class="pl-cover ${playlist.cover ? 'has-cover' : ''} pl-detail-cover">${cover}</div>
       <div class="pl-detail-info">
-        <span class="pl-detail-kind">Playlist</span>
+        <span class="pl-detail-kind">${playlist.smart ? 'Smart playlist' : 'Playlist'}</span>
         <h2 class="pl-detail-title">${escHtml(playlist.name)}</h2>
         ${playlist.description ? `<div class="pl-playlist-description">${escHtml(playlist.description)}</div>` : ''}
+        ${playlist.smart ? `<div class="pl-playlist-description pl-smart-rules" title="Kept up to date from your library and what you play">${escHtml(playlist.smart_summary || '')}</div>` : ''}
         <div class="pl-detail-meta">${meta.join('<span aria-hidden="true"> · </span>')}</div>
         <div class="pl-detail-actions">
           <button class="pt-btn primary" type="button" data-play-player-playlist="${escHtml(playlist.id)}">${LIB_PLAY_SVG}Play</button>
@@ -2073,7 +2102,9 @@ function libRowHtml(t, i) {
   const art = inAlbum ? (t.artist && t.artist !== libArtistOf(t) ? t.artist : '') : [t.artist, t.album].filter(Boolean).join(' — ');
   const num = inAlbum && t.track ? t.track
     : lib.playlistFiltered ? (lib.playlistPos?.get(t.path) ?? i) + 1 : i + 1;
-  const rowAction = lib.tab === 'playlists' && lib.playlist
+  // A smart playlist's songs follow its rules: no moving or removing them.
+  const smartOpen = lib.tab === 'playlists' && !!lib.playlist && libOpenPlaylistIsSmart();
+  const rowAction = lib.tab === 'playlists' && lib.playlist && !smartOpen
     ? `<span class="pl-row-actions${lib.playlistFiltered ? ' is-filtered' : ''}">
         <button type="button" class="pl-row-action" data-move-player-track="${i},-1" ${i === 0 || lib.playlistFiltered ? 'disabled' : ''} aria-label="Move ${escHtml(t.title)} up" title="Move up">↑</button>
         <button type="button" class="pl-row-action" data-move-player-track="${i},1" ${i === lib.view.length - 1 || lib.playlistFiltered ? 'disabled' : ''} aria-label="Move ${escHtml(t.title)} down" title="Move down">↓</button>
@@ -2374,3 +2405,193 @@ function playLibraryGroup(kind, key, shuffle) {
   }
   if (tracks.length) startPlayback(libQueueItems(tracks), 0, !!shuffle, false);
 }
+
+// ── Smart playlists (api_mixins/player_playlists.py, core/smart_playlists.py) ─
+// The playlist editor's rule section: a smart playlist's songs are chosen by
+// rules on the library and what you have played, and kept up to date.
+let smartOptions = null;
+let smartPreviewTimer = 0;
+let smartPreviewSeq = 0;
+
+function libOpenPlaylistIsSmart() {
+  return !!lib.playlists.find(p => p.id === lib.playlist)?.smart;
+}
+
+function newSmartPlaylist() {
+  if (!enterLibrary()) return;
+  setPlayerTab('playlists');
+  openPlayerPlaylistEditor(undefined, undefined, { smart: true });
+}
+
+async function loadSmartOptions() {
+  if (smartOptions) return smartOptions;
+  const res = await apiSafe(window.pywebview?.api?.get_smart_playlist_options?.());
+  if (res && res.status === 'ok') smartOptions = res;
+  return smartOptions;
+}
+
+function smartFieldOf(id) {
+  return smartOptions?.fields.find(f => f.id === id) || smartOptions?.fields[0];
+}
+
+function smartRuleHtml(rule) {
+  const field = smartFieldOf(rule.field);
+  const ops = smartOptions.operators[field.kind] || [];
+  const fieldSelect = `<select data-smart="field" aria-label="Rule">${smartOptions.fields.map(f =>
+    `<option value="${escHtml(f.id)}"${f.id === field.id ? ' selected' : ''}>${escHtml(f.label)}</option>`).join('')}</select>`;
+  const opSelect = `<select data-smart="op" aria-label="Condition">${ops.map(o =>
+    `<option value="${escHtml(o.id)}"${o.id === rule.op ? ' selected' : ''}>${escHtml(o.label)}</option>`).join('')}</select>`;
+  let value;
+  if (field.kind === 'bool') {
+    const on = rule.value !== false;
+    value = `<select data-smart="value" aria-label="Value"><option value="true"${on ? ' selected' : ''}>yes</option><option value="false"${on ? '' : ' selected'}>no</option></select>`;
+  } else if (field.kind === 'text') {
+    value = `<input type="text" data-smart="value" aria-label="Value" maxlength="200" value="${escHtml(rule.value ?? '')}">`;
+  } else {
+    const unit = field.kind === 'days' ? 'days' : 'Value';
+    value = `<input type="number" data-smart="value" aria-label="${unit}" min="0" step="1" value="${escHtml(String(rule.value ?? 0))}" placeholder="${unit}">`;
+  }
+  return `<div class="smart-rule">${fieldSelect}${opSelect}${value}<button type="button" class="smart-rule-remove" data-smart-remove aria-label="Remove this rule" title="Remove rule">×</button></div>`;
+}
+
+function renderSmartRules(spec) {
+  $('smart-match').value = spec.match === 'any' ? 'any' : 'all';
+  $('smart-sort').value = spec.sort || 'plays';
+  $('smart-limit').value = spec.limit || 50;
+  $('smart-rules').innerHTML = (spec.rules || []).map(smartRuleHtml).join('');
+  updateSmartAddButton();
+  smartRulesChanged();
+}
+
+function readSmartSpec() {
+  const rules = [...document.querySelectorAll('#smart-rules .smart-rule')].map(row => {
+    const field = row.querySelector('[data-smart="field"]').value;
+    const kind = smartFieldOf(field)?.kind;
+    const raw = row.querySelector('[data-smart="value"]').value;
+    const value = kind === 'bool' ? raw === 'true' : kind === 'text' ? raw : Number(raw);
+    return { field, op: row.querySelector('[data-smart="op"]').value, value };
+  });
+  return {
+    match: $('smart-match').value,
+    rules,
+    sort: $('smart-sort').value,
+    limit: Number($('smart-limit').value) || 50,
+  };
+}
+
+function smartEditorOn() {
+  return !$('player-playlist-smart-field').classList.contains('hidden') && $('player-playlist-smart-on').checked;
+}
+
+function smartEditorSnapshot() {
+  if (!smartOptions || !$('player-playlist-smart-field') || $('player-playlist-smart-field').classList.contains('hidden')) return '';
+  return smartEditorOn() ? JSON.stringify(readSmartSpec()) : 'off';
+}
+
+function updateSmartAddButton() {
+  const count = document.querySelectorAll('#smart-rules .smart-rule').length;
+  $('smart-add-rule').disabled = count >= (smartOptions?.max_rules || 12);
+}
+
+async function setupSmartEditor(current, smart) {
+  const field = $('player-playlist-smart-field');
+  field.classList.add('hidden');
+  if (playerPlaylistEdit?.mode === 'import' || !(await loadSmartOptions())) return;
+  $('smart-template').innerHTML = '<option value="">Your own rules</option>' + smartOptions.templates.map(t =>
+    `<option value="${escHtml(t.id)}">${escHtml(t.name)}</option>`).join('');
+  $('smart-sort').innerHTML = smartOptions.sorts.map(s =>
+    `<option value="${escHtml(s.id)}">${escHtml(s.label)}</option>`).join('');
+  $('smart-template-line').classList.toggle('hidden', !!current?.smart);
+  $('smart-preview').textContent = '';
+  const start = current?.smart || smartOptions.templates[0].spec;
+  renderSmartRules(start);
+  if (!current?.smart && smart) $('smart-template').value = smartOptions.templates[0].id;
+  $('player-playlist-smart-on').checked = !!smart;
+  $('player-playlist-smart').classList.toggle('hidden', !smart);
+  field.classList.remove('hidden');
+  if (smart && !current) {
+    const first = smartOptions.templates[0];
+    if (!$('player-playlist-name').value) $('player-playlist-name').value = first.name;
+    if (!$('player-playlist-description').value) $('player-playlist-description').value = first.description;
+  }
+}
+
+function toggleSmartPlaylistRules(on) {
+  $('player-playlist-smart').classList.toggle('hidden', !on);
+  if (on) smartRulesChanged();
+}
+
+function applySmartTemplate(id) {
+  const template = smartOptions?.templates.find(t => t.id === id);
+  if (!template) return;
+  const names = new Set(smartOptions.templates.map(t => t.name));
+  const descriptions = new Set(smartOptions.templates.map(t => t.description));
+  // A name or description the user typed stays; a template's is replaced.
+  const name = $('player-playlist-name').value.trim();
+  if (!name || names.has(name)) $('player-playlist-name').value = template.name;
+  const description = $('player-playlist-description').value.trim();
+  if (!description || descriptions.has(description)) $('player-playlist-description').value = template.description;
+  renderSmartRules(template.spec);
+}
+
+function addSmartRule() {
+  const rules = $('smart-rules');
+  if (rules.querySelectorAll('.smart-rule').length >= (smartOptions?.max_rules || 12)) return;
+  rules.insertAdjacentHTML('beforeend', smartRuleHtml({ field: 'plays', op: 'at_least', value: 1 }));
+  $('smart-template').value = '';
+  updateSmartAddButton();
+  smartRulesChanged();
+}
+
+function smartRulesChanged() {
+  clearTimeout(smartPreviewTimer);
+  smartPreviewTimer = setTimeout(previewSmartRules, 300);
+}
+
+async function previewSmartRules() {
+  if (!smartEditorOn()) return;
+  const seq = ++smartPreviewSeq;
+  const res = await apiSafe(window.pywebview?.api?.preview_smart_playlist?.(readSmartSpec()));
+  if (seq !== smartPreviewSeq) return;  // rules changed while it was asked
+  const line = $('smart-preview');
+  if (!res || res.status !== 'ok') {
+    line.textContent = res?.error || '';
+    return;
+  }
+  const sample = (res.tracks || []).slice(0, 3).map(t => [t.artist, t.title].filter(Boolean).join(' – '));
+  line.textContent = res.count
+    ? `${plural(res.count, 'song')} match now${sample.length ? `: ${sample.join(', ')}${res.count > sample.length ? '…' : ''}` : ''}`
+    : 'No songs match these rules yet.';
+}
+
+(function initSmartRules() {
+  const rules = $('smart-rules');
+  if (!rules) return;
+  rules.addEventListener('change', e => {
+    const row = e.target.closest('.smart-rule');
+    if (!row) return;
+    $('smart-template').value = '';
+    if (e.target.dataset.smart === 'field') {
+      // Another field may take other conditions and another kind of value.
+      const field = smartFieldOf(e.target.value);
+      const op = smartOptions.operators[field.kind][0].id;
+      const value = field.kind === 'bool' ? true : field.kind === 'text' ? '' : field.kind === 'days' ? 30 : 1;
+      row.outerHTML = smartRuleHtml({ field: field.id, op, value });
+    }
+    smartRulesChanged();
+  });
+  rules.addEventListener('input', e => {
+    if (e.target.closest('.smart-rule')) {
+      $('smart-template').value = '';
+      smartRulesChanged();
+    }
+  });
+  rules.addEventListener('click', e => {
+    const remove = e.target.closest('[data-smart-remove]');
+    if (!remove) return;
+    remove.closest('.smart-rule').remove();
+    $('smart-template').value = '';
+    updateSmartAddButton();
+    smartRulesChanged();
+  });
+})();

@@ -17,7 +17,7 @@ from urllib.parse import unquote, urljoin, urlsplit, urlunsplit
 
 import httpx
 
-from ..core import player_playlists
+from ..core import player_playlists, smart_playlists
 from ..core.errors import MornyeError
 from ..core.m3u_source import read_m3u_text
 from ..core.tagger import SUPPORTED_SUFFIXES
@@ -25,6 +25,10 @@ from ..core.tagger import SUPPORTED_SUFFIXES
 _MAX_COVER_BYTES = 5_000_000
 _MAX_IMPORT_BYTES = player_playlists.MAX_IMPORT_BYTES
 _MAX_PLAYLIST_REDIRECTS = 3
+_SMART_EDIT = (
+    "This is a smart playlist: its songs follow its rules. Edit the rules, "
+    "or turn it into an ordinary playlist to change its songs by hand."
+)
 logger = logging.getLogger(__name__)
 
 
@@ -489,6 +493,11 @@ class PlayerPlaylistsMixin:
         return {"status": "ok", "favorites": favorites}
 
     def get_player_playlists(self) -> dict:
+        try:
+            smart_playlists.refresh(self.owner)
+        except Exception:
+            # A list a little out of date is better than no playlists.
+            logger.warning("refreshing the smart playlists failed", exc_info=True)
         return {
             "status": "ok",
             "playlists": player_playlists.list_playlists(self.owner),
@@ -555,6 +564,8 @@ class PlayerPlaylistsMixin:
         return {"status": "ok"}
 
     def add_player_playlist_tracks(self, playlist_id: str, tracks: Any) -> dict:
+        if smart_playlists.is_smart(playlist_id, self.owner):
+            return {"status": "error", "error": _SMART_EDIT}
         try:
             playlist = player_playlists.add_tracks(
                 playlist_id, self.owner, self._playlist_tracks(tracks)
@@ -566,6 +577,8 @@ class PlayerPlaylistsMixin:
         return {"status": "ok", "playlist": playlist}
 
     def remove_player_playlist_track(self, playlist_id: str, path: str) -> dict:
+        if smart_playlists.is_smart(playlist_id, self.owner):
+            return {"status": "error", "error": _SMART_EDIT}
         try:
             resolved = (
                 path
@@ -584,10 +597,55 @@ class PlayerPlaylistsMixin:
             isinstance(path, str) for path in paths
         ):
             return {"status": "error", "error": "The playlist order is invalid."}
+        if smart_playlists.is_smart(playlist_id, self.owner):
+            return {"status": "error", "error": _SMART_EDIT}
         try:
             playlist = player_playlists.reorder_tracks(playlist_id, self.owner, paths)
         except (ValueError, TypeError, OSError) as exc:
             return {"status": "error", "error": str(exc)}
+        if playlist is None:
+            return {"status": "error", "error": "Playlist not found."}
+        return {"status": "ok", "playlist": playlist}
+
+    # ── Smart playlists (core/smart_playlists.py) ─────────────────────────────
+
+    def get_smart_playlist_options(self) -> dict:
+        """The fields, operators, sorts and templates the rule editor offers."""
+        return {"status": "ok", **smart_playlists.options()}
+
+    def preview_smart_playlist(self, spec: Any) -> dict:
+        """How many songs `spec` would choose now, and the first of them."""
+        try:
+            cleaned = smart_playlists.clean_spec(spec)
+            tracks = smart_playlists.evaluate(cleaned, self.owner)
+        except ValueError as exc:
+            return {"status": "error", "error": str(exc)}
+        return {
+            "status": "ok",
+            "count": len(tracks),
+            "tracks": tracks[:8],
+            "summary": smart_playlists.describe(cleaned),
+        }
+
+    def set_player_playlist_smart(self, playlist_id: str, spec: Any = None) -> dict:
+        """Makes the playlist smart with the rules in `spec` and fills it, or
+        an ordinary playlist again (keeping its songs) when `spec` is empty."""
+        try:
+            playlist = smart_playlists.set_rules(
+                playlist_id, self.owner, spec if spec else None
+            )
+        except (ValueError, TypeError) as exc:
+            return {"status": "error", "error": str(exc)}
+        if playlist is None:
+            return {"status": "error", "error": "Playlist not found."}
+        return {"status": "ok", "playlist": playlist}
+
+    def refresh_smart_playlist(self, playlist_id: str) -> dict:
+        """Works out a smart playlist's songs again now."""
+        spec = smart_playlists.smart_specs(self.owner).get(playlist_id)
+        if spec is None:
+            return {"status": "error", "error": "This is not a smart playlist."}
+        playlist = smart_playlists.refresh_one(playlist_id, self.owner, spec)
         if playlist is None:
             return {"status": "error", "error": "Playlist not found."}
         return {"status": "ok", "playlist": playlist}
@@ -1063,6 +1121,8 @@ class PlayerPlaylistsMixin:
         playlist_id: str = "",
     ) -> dict:
         try:
+            if playlist_id and smart_playlists.is_smart(playlist_id, self.owner):
+                return {"status": "error", "error": _SMART_EDIT}
             result = self._resolve_player_playlist_import(
                 text, filename, library_tracks
             )
