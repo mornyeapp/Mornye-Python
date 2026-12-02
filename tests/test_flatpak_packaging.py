@@ -111,6 +111,8 @@ def test_the_script_lays_out_the_tree_and_builds_the_bundle(tmp_path):
             "flatpak run org.flatpak.Builder --user --install-deps-from=flathub"
             in calls
         )
+        # The runtime and SDK the manifest names, installed from the host.
+        assert "org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08" in calls
         assert "flatpak build-bundle --runtime-repo=" in calls and str(out) in calls
     finally:
         shutil.rmtree(ROOT / "build" / "flatpak", ignore_errors=True)

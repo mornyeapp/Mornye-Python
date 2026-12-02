@@ -78,6 +78,12 @@ else
   flatpak install --user -y --noninteractive flathub org.flatpak.Builder
   BUILDER=(flatpak run org.flatpak.Builder)
 fi
+# The runtime and SDK installed from here, not by the builder: from its
+# sandbox it asks the host's flatpak over the session bus, which a CI runner
+# does not have ("Cannot autolaunch D-Bus without X11 $DISPLAY").
+RUNTIME_VERSION="$(sed -n "s/^runtime-version: *'\{0,1\}\([^']*\)'\{0,1\} *$/\1/p" "$SRC/$APP_ID.yml")"
+flatpak install --user -y --noninteractive flathub \
+  "org.freedesktop.Platform//$RUNTIME_VERSION" "org.freedesktop.Sdk//$RUNTIME_VERSION"
 "${BUILDER[@]}" --user --install-deps-from=flathub --disable-rofiles-fuse \
   --state-dir="$ROOT/build/flatpak-builder" --repo="$WORK/repo" --force-clean \
   "$WORK/app" "$WORK/$APP_ID.yml"
