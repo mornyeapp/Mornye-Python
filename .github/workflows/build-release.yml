@@ -408,6 +408,19 @@ jobs:
         APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 \
           "$RUNNER_TEMP/appimagetool" build/AppDir "dist/${{ matrix.artifact_name }}"
 
+<<<<<<< Updated upstream
+=======
+    # The same build as a Flatpak bundle, with ffmpeg and libmpv built in
+    # (packaging/linux/flatpak/app.mornye.Mornye.yml): installed with
+    # `flatpak install`, it opens from the application menu.
+    - name: Package Flatpak (Linux)
+      if: runner.os == 'Linux'
+      run: |
+        sudo apt-get install -y --no-install-recommends flatpak flatpak-builder elfutils
+        bash packaging/linux/package_flatpak.sh dist/Mornye \
+          "${{ needs.lint-and-bump.outputs.release_tag }}" dist/Mornye-Linux-x86_64.flatpak
+
+>>>>>>> Stashed changes
     - name: Upload build artifact
       uses: actions/upload-artifact@v4
       with:
