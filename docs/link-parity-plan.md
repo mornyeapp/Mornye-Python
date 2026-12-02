@@ -113,6 +113,23 @@ completa è stata già lanciata dall'utente. Prova dal vivo fatta:
   `git diff --check` passano. La suite completa era già stata lanciata
   dall'utente.
 
+### Fatto: fase 2 (cronologia di ascolto)
+
+- `GET/POST history` usa cursori e pagine da 500 eventi. Conserva i totali
+  progressivi per autore, giorno e chiave del brano; applica soltanto la
+  crescita ricevuta e la conta sul brano locale se titolo e artista
+  coincidono.
+- Seed dello storico presente al primo sync; trigger sulle nuove righe e
+  sugli incrementi locali. Gli eventi ricevuti aggiornano la stessa tabella
+  letta dalla Home e dal profilo, senza essere riattribuiti al server.
+- `history/artwork` offre inventory paginata, richieste a gruppi di quattro
+  e JPEG ridotti a 256 px e 512 KiB. I file ricevuti restano in
+  `link/history-covers`; non si inviano percorsi locali e si conservano
+  copertine già valide.
+- `subsonic/scrobble` inoltrato registra un play nella stessa cronologia.
+- Verifica mirata: 122 test combinati delle fasi 1–2 passano; Ruff e
+  `git diff --check` passano.
+
 ## Dove siamo oggi
 
 | Area | Upstream | Mornye-Python |

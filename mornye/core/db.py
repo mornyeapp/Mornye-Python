@@ -425,8 +425,7 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
     # "remote:" key, and what identifies the song once it is downloaded is
     # kept beside it, so the entry can be pointed at the file later.
     (
-        "ALTER TABLE player_playlist_tracks "
-        "ADD COLUMN isrc TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE player_playlist_tracks ADD COLUMN isrc TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE player_playlist_tracks "
         "ADD COLUMN source_url TEXT NOT NULL DEFAULT ''",
     ),
@@ -455,11 +454,10 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
     # list of every song the source has listed so far: a song is new only
     # when it is not in it, so one the user removed here stays removed.
     (
-        "ALTER TABLE player_playlists "
-        "ADD COLUMN source_url TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE player_playlists ADD COLUMN source_url TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE player_playlists "
         "ADD COLUMN source_keys TEXT NOT NULL DEFAULT '[]'",
-        "ALTER TABLE player_playlists " "ADD COLUMN synced_at REAL NOT NULL DEFAULT 0",
+        "ALTER TABLE player_playlists ADD COLUMN synced_at REAL NOT NULL DEFAULT 0",
     ),
     # v17 — what the Player has played (core/listening.py).
     #
@@ -620,6 +618,89 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
             added_at   REAL NOT NULL,
             PRIMARY KEY (owner, track_key)
         )
+        """,
+    ),
+    # v23 — per-author daily listening totals exchanged by Link. The listening
+    # table remains the view read by the Player; sync rows retain each author's
+    # counters and map their keys onto this database's local song key.
+    (
+        "ALTER TABLE listening ADD COLUMN artwork TEXT",
+        """
+        CREATE TABLE link_history_sync_state (
+            owner TEXT PRIMARY KEY NOT NULL DEFAULT '',
+            device_id TEXT NOT NULL,
+            seq INTEGER NOT NULL DEFAULT 0,
+            applying INTEGER NOT NULL DEFAULT 0,
+            seeded INTEGER NOT NULL DEFAULT 0
+        )
+        """,
+        """
+        CREATE TABLE link_history_sync (
+            owner TEXT NOT NULL DEFAULT '',
+            origin TEXT NOT NULL,
+            day TEXT NOT NULL,
+            track_key TEXT NOT NULL,
+            local_key TEXT NOT NULL,
+            title TEXT NOT NULL DEFAULT '',
+            artist TEXT NOT NULL DEFAULT '',
+            album TEXT NOT NULL DEFAULT '',
+            artwork TEXT,
+            milliseconds INTEGER NOT NULL DEFAULT 0,
+            plays INTEGER NOT NULL DEFAULT 0,
+            seq INTEGER NOT NULL,
+            PRIMARY KEY (owner, origin, day, track_key)
+        )
+        """,
+        "CREATE INDEX idx_link_history_sync_seq ON link_history_sync(owner, seq)",
+        "CREATE INDEX idx_link_history_sync_origin_key "
+        "ON link_history_sync(owner, origin, track_key)",
+        """
+        CREATE TRIGGER link_history_sync_insert
+        AFTER INSERT ON listening
+        WHEN (NEW.milliseconds > 0 OR NEW.plays > 0)
+          AND EXISTS (
+            SELECT 1 FROM link_history_sync_state
+            WHERE owner=NEW.owner AND applying=0
+          )
+        BEGIN
+            UPDATE link_history_sync_state SET seq=seq+1 WHERE owner=NEW.owner;
+            INSERT OR IGNORE INTO link_history_sync
+                (owner, origin, day, track_key, local_key, title, artist, album,
+                 artwork, milliseconds, plays, seq)
+            SELECT NEW.owner, device_id, NEW.day, NEW.track_key, NEW.track_key,
+                   NEW.title, NEW.artist, NEW.album, NEW.artwork, 0, 0, seq
+            FROM link_history_sync_state WHERE owner=NEW.owner;
+            UPDATE link_history_sync SET
+                milliseconds=milliseconds+MAX(NEW.milliseconds, 0),
+                plays=plays+MAX(NEW.plays, 0),
+                title=NEW.title, artist=NEW.artist, album=NEW.album,
+                artwork=NEW.artwork,
+                seq=(SELECT seq FROM link_history_sync_state WHERE owner=NEW.owner)
+            WHERE owner=NEW.owner
+              AND origin=(SELECT device_id FROM link_history_sync_state WHERE owner=NEW.owner)
+              AND day=NEW.day AND track_key=NEW.track_key;
+        END
+        """,
+        """
+        CREATE TRIGGER link_history_sync_update
+        AFTER UPDATE ON listening
+        WHEN (NEW.milliseconds > OLD.milliseconds OR NEW.plays > OLD.plays)
+          AND EXISTS (
+            SELECT 1 FROM link_history_sync_state
+            WHERE owner=NEW.owner AND applying=0
+          )
+        BEGIN
+            UPDATE link_history_sync_state SET seq=seq+1 WHERE owner=NEW.owner;
+            UPDATE link_history_sync SET
+                milliseconds=milliseconds+MAX(NEW.milliseconds-OLD.milliseconds, 0),
+                plays=plays+MAX(NEW.plays-OLD.plays, 0),
+                title=NEW.title, artist=NEW.artist, album=NEW.album,
+                artwork=COALESCE(NEW.artwork, artwork),
+                seq=(SELECT seq FROM link_history_sync_state WHERE owner=NEW.owner)
+            WHERE owner=NEW.owner
+              AND origin=(SELECT device_id FROM link_history_sync_state WHERE owner=NEW.owner)
+              AND day=NEW.day AND track_key=NEW.track_key;
+        END
         """,
     ),
 )

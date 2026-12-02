@@ -256,6 +256,35 @@ After every change to the account's playlists, wherever it was made (the
 Player page, this phone, another phone, the computer following a provider
 playlist). `deleted: true` when they are gone. Reload what is shown.
 
+## `history`: listening totals by author and day
+
+`GET /mornye/v1/history?since=<cursor>&device=<id>&limit=<n>` uses the
+collection cursor envelope and returns `events` instead of `changes`:
+
+```json
+{"device":"<server sync id>","cursor":12,"latest":12,"more":false,
+ "events":[{"origin":"<author id>","day":"2026-11-30",
+   "trackKey":"song|artist","title":"Song","artist":"Artist",
+   "album":"Record","ms":180000,"plays":1}]}
+```
+
+Each event is one author's cumulative listening time and play count for one
+track on one day. `POST history` accepts `{"device":"<id>","events":[…]}`;
+replaying an event adds only the growth since the last value received. The
+server maps a peer's track key to an existing local key by matching title and
+artist, and retains per-author totals so different devices can contribute
+without counting a resend twice. Player playback, forwarded Subsonic
+`scrobble`, and received phone events all update the same listening record.
+
+### `history/artwork`
+
+`GET history/artwork?after=<trackKey>` pages missing track descriptors and
+the identities of covers already available on this host. `POST` takes
+`{"want":[…]}` to return up to four covers, or
+`{"covers":[…]}` to save covers another device supplied. Local paths are
+never sent. Image transfers use bounded JPEG thumbnails; each host stores
+received artwork locally and keeps an existing usable cover.
+
 ## `collections`: offline-first collection sync
 
 `GET /mornye/v1/collections?since=<cursor>&device=<id>&limit=<n>` returns

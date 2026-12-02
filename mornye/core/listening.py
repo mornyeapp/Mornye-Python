@@ -135,6 +135,7 @@ def record(owner: str, entry: dict, *, at: float | None = None) -> bool:
     if not fmt and path and "." in path:
         fmt = path.rsplit(".", 1)[-1]
     fmt = fmt.upper()[:8]
+    artwork = str(entry.get("artwork") or lib.get("artwork") or "")
     try:
         with db.transaction() as conn:
             if ms or play:
@@ -142,8 +143,8 @@ def record(owner: str, entry: dict, *, at: float | None = None) -> bool:
                     """
                     INSERT INTO listening (owner, day, track_key, path, title,
                         artist, album, genre, year, format, bit_depth,
-                        sample_rate, milliseconds, plays)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        sample_rate, milliseconds, plays, artwork)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(owner, day, track_key) DO UPDATE SET
                         path = excluded.path, title = excluded.title,
                         artist = excluded.artist, album = excluded.album,
@@ -153,7 +154,8 @@ def record(owner: str, entry: dict, *, at: float | None = None) -> bool:
                         bit_depth = MAX(bit_depth, excluded.bit_depth),
                         sample_rate = MAX(sample_rate, excluded.sample_rate),
                         milliseconds = milliseconds + excluded.milliseconds,
-                        plays = plays + excluded.plays
+                        plays = plays + excluded.plays,
+                        artwork = COALESCE(NULLIF(excluded.artwork, ''), artwork)
                     """,
                     (
                         owner or "",
@@ -170,6 +172,7 @@ def record(owner: str, entry: dict, *, at: float | None = None) -> bool:
                         rate,
                         ms,
                         play,
+                        artwork or None,
                     ),
                 )
             if outcome:

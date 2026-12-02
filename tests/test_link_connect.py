@@ -98,6 +98,57 @@ def test_state_is_the_desktop_players_read_now(bridge):
     assert abs(state["updatedMs"] - now_ms()) < 1000
 
 
+def test_history_and_artwork_sync_routes_are_registered(bridge):
+    page = bridge.op("history", "GET", {"device": "phone"}, "phone")
+    assert set(page) == {"device", "cursor", "latest", "more", "events"}
+    applied = bridge.op(
+        "history",
+        "POST",
+        {
+            "device": "phone",
+            "events": [
+                {
+                    "origin": "phone",
+                    "day": "2026-11-30",
+                    "trackKey": "song-a",
+                    "title": "Alpha",
+                    "artist": "Ann",
+                    "album": "",
+                    "ms": 30_000,
+                    "plays": 1,
+                }
+            ],
+        },
+        "phone",
+    )
+    assert applied["applied"] == 1
+    artwork = bridge.op("history/artwork", "GET", {}, "phone")
+    assert set(artwork) == {"tracks", "available", "cursor", "more"}
+
+    bridge.op(
+        "subsonic/scrobble",
+        "POST",
+        {
+            "submission": True,
+            "songs": [
+                {
+                    "id": "l:" + subsonic._id("so-", "/m/a.flac"),
+                    "title": "Alpha",
+                    "artist": "Ann",
+                    "album": "Album",
+                    "durationMs": 200_000,
+                }
+            ],
+            "timesMs": [1796000000000],
+        },
+        "phone",
+    )
+    from mornye.core import listening
+
+    assert listening.rows("")[0]["plays"] == 1
+    assert listening.rows("")[0]["milliseconds"] == 200_000
+
+
 def test_commands_reach_the_page_that_plays(bridge):
     _page_plays()
     assert _op(

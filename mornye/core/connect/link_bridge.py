@@ -98,6 +98,7 @@ class LinkConnect:
         self.preferences: Any = None
         from .link_playlists import PAGE_EVENT, LinkPlaylists
         from .link_collections import LinkCollections
+        from .link_history import LinkHistory, LinkHistoryArtwork
 
         self.playlists = LinkPlaylists(
             send,
@@ -115,6 +116,10 @@ class LinkConnect:
                 for device in self._connected()
             ],
             catalog=catalog,
+        )
+        self.history = LinkHistory()
+        self.history_artwork = LinkHistoryArtwork(
+            lambda: self._received_dir().parent / "history-covers"
         )
         self.router = LinkHostRouter()
         self._register_ops()
@@ -144,6 +149,25 @@ class LinkConnect:
             "collections",
             ("GET", "POST"),
             lambda _op, method, args, device: self.collections.op(method, args, device),
+        )
+        self.router.register(
+            "history",
+            ("GET", "POST"),
+            lambda _op, method, args, device: self.history.op(
+                method, args, device, owner=str(self._owner() or "")
+            ),
+        )
+        self.router.register(
+            "subsonic/scrobble",
+            "POST",
+            lambda _op, _method, args, device: self._subsonic_scrobble(args, device),
+        )
+        self.router.register(
+            "history/artwork",
+            ("GET", "POST"),
+            lambda _op, method, args, _device: self.history_artwork.op(
+                method, args, owner=str(self._owner() or "")
+            ),
         )
         self.router.register_prefix(
             "playlists",
@@ -360,6 +384,71 @@ class LinkConnect:
     def op(self, op: str, method: str, args: dict[str, Any], device_id: str) -> Any:
         """One ``/mornye/v1/<op>``; raises CommandError with a Link code."""
         return self.router.dispatch(op, method, args, device_id)
+
+    def _subsonic_scrobble(
+        self, args: dict[str, Any], device_id: str
+    ) -> dict[str, Any]:
+        """Record forwarded Subsonic submissions in the same listening store."""
+        if args.get("submission") is False:
+            return {}
+        songs = args.get("songs")
+        if not isinstance(songs, list):
+            raise CommandError("invalid", "songs must be a list")
+        times = args.get("timesMs")
+        times = times if isinstance(times, list) else []
+        from .. import listening
+        from .model import TrackRef
+
+        owner = str(self._owner() or "")
+        self.history.ensure(owner)
+        catalog = self._catalog()
+        now_ms = int(time.time() * 1000)
+        for position, raw in enumerate(songs):
+            if not isinstance(raw, dict):
+                continue
+            title = str(raw.get("title") or "").strip()
+            artist = str(raw.get("artist") or "").strip()
+            if not title:
+                continue
+            duration = raw.get("durationMs")
+            duration_ms = (
+                int(duration)
+                if isinstance(duration, (int, float))
+                and not isinstance(duration, bool)
+                and duration > 0
+                else 0
+            )
+            ref = TrackRef(
+                title=title,
+                artist=artist,
+                album=str(raw.get("album") or "") or None,
+                durationMs=duration_ms or None,
+                isrc=str(raw.get("isrc") or "") or None,
+                matchKey=str(raw.get("matchKey") or "") or None,
+                songId=str(raw.get("id") or "").removeprefix("l:") or None,
+            )
+            song = catalog.song_for_ref(ref) if catalog is not None else None
+            stamp = times[position] if position < len(times) else None
+            at_ms = (
+                int(stamp)
+                if isinstance(stamp, (int, float))
+                and not isinstance(stamp, bool)
+                and stamp > 0
+                else now_ms
+            )
+            listening.record(
+                owner,
+                {
+                    "path": song.path if song is not None else "",
+                    "title": title,
+                    "artist": artist,
+                    "album": str(raw.get("album") or ""),
+                    "ms": duration_ms,
+                    "play": True,
+                },
+                at=at_ms / 1000,
+            )
+        return {}
 
     def _require_target(self, args: dict[str, Any], device_id: str) -> str:
         """The device an op is for: ``args["target"]`` when the phone names
