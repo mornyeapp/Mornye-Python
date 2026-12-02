@@ -26,6 +26,8 @@ def test_the_manifest_runs_the_launcher_and_ships_ffmpeg_and_libmpv():
     names = [m["name"] for m in manifest["modules"]]
     assert names[-1] == "mornye"
     assert {"ffmpeg", "libmpv"} <= set(names)
+    libplacebo = next(m for m in manifest["modules"] if m["name"] == "libplacebo")
+    assert libplacebo["sources"][0]["disable-submodules"] is True
     for module in manifest["modules"]:
         for source in module["sources"]:
             if source["type"] == "archive":
