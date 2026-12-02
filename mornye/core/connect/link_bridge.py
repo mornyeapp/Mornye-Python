@@ -129,6 +129,7 @@ class LinkConnect:
         self._download_unlisten: Callable[[], None] | None = None
         self._download_baselines: dict[str, list[dict[str, Any]] | None] = {}
         self.transfers: Any = None
+        self.library_jobs: Any = None
         self.router = LinkHostRouter()
         self._register_ops()
 
@@ -165,6 +166,13 @@ class LinkConnect:
             "transfers",
             lambda op, method, args, device: self._transfers_op(
                 op, method, args, device
+            ),
+        )
+        self.router.register(
+            "library/jobs",
+            ("GET", "POST"),
+            lambda _op, method, args, device: self._library_jobs_op(
+                method, args, device
             ),
         )
         self.router.register(
@@ -325,6 +333,10 @@ class LinkConnect:
             return
         if self.transfers is not None and self.transfers.on_message(device_id, message):
             return
+        if self.library_jobs is not None and self.library_jobs.on_message(
+            device_id, message
+        ):
+            return
         if message.get("type") != "player.state":
             return
         state = PlayerState.from_json(message.get("state"))
@@ -356,6 +368,16 @@ class LinkConnect:
             self._catalog,
             self._scan_library_after_transfer,
         )
+        from .link_library_jobs import LinkLibraryJobs
+
+        self.library_jobs = LinkLibraryJobs(
+            self._send,
+            self._connected,
+            self._owner,
+            api_for,
+            self._catalog,
+            self._scan_library_after_job,
+        )
         listener = getattr(queue, "add_change_listener", None)
         if callable(listener):
             self._download_unlisten = listener(self._download_queue_changed)
@@ -371,6 +393,13 @@ class LinkConnect:
         if op != "transfers/offer" or self.transfers is None:
             raise CommandError("not_found", "Transfer operation not found")
         return self.transfers.op(method, args, device_id)
+
+    def _library_jobs_op(
+        self, method: str, args: dict[str, Any], device_id: str
+    ) -> Any:
+        if self.library_jobs is None:
+            raise CommandError("unavailable", "Library jobs are not available")
+        return self.library_jobs.op(method, args, device_id)
 
     def send_tracks_to_phone(
         self, device_id: str, song_ids: list[str]
@@ -389,6 +418,11 @@ class LinkConnect:
         from ...link_server import get_link_server
 
         subsonic.start_scan(get_link_server().roots())
+
+    def _scan_library_after_job(self) -> None:
+        self._scan_library_after_transfer()
+        for device in self._connected():
+            self._send(device, {"type": "catalog.changed"})
 
     def file_progress(self, name: str, received: int, *, final: bool = False) -> None:
         if self.transfers is not None:
@@ -650,6 +684,8 @@ class LinkConnect:
         self.collections.close()
         if self.transfers is not None:
             self.transfers.close()
+        if self.library_jobs is not None:
+            self.library_jobs.close()
         if self._download_unlisten is not None:
             self._download_unlisten()
             self._download_unlisten = None

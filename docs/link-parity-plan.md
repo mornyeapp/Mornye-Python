@@ -155,7 +155,7 @@ completa è stata già lanciata dall'utente. Prova dal vivo fatta:
 | Cronologia: `history`, `history/artwork` | sì | sì |
 | Impostazioni audio: `POST preferences` (preset EQ, normalizzazione, AutoMix, offset dei testi per brano) | sì | sì |
 | Download: `downloads`, `downloads.subscribe/changed/delta`; `open` | sì (feature `downloads`, `open`) | sì |
-| Lavori sui file: `library/jobs`, `library.job` | sì (feature `library.jobs`) | **no** |
+| Lavori sui file: `library/jobs`, `library.job` | sì (feature `library.jobs`) | in parte (7 azioni; conversione e arricchimento metadati da fare) |
 | Trasferimenti: `transfers/offer`, `transfers.status/cancel` | sì | sì (ricezione, invio, stato e metadati Subsonic) |
 | Libreria del telefono sul computer: `phone/catalog`, `phone/covers`, `files.request/sending/failed/lyrics/delete` | sì | **no** |
 | Play together: `together/start\|align\|stop\|time`, `together.state/action` | sì | **no** |
@@ -331,6 +331,23 @@ Upstream: `link_library_jobs.dart`, `desktop/link_library_jobs_host.dart`,
 - Collegato a `edit_history.py` / `local_processor.py`, con annullamento dove
   c'è già.
 - Solo alla fine: `library.jobs` in `FEATURES`.
+
+### In corso: coda Link dei lavori sui file
+
+- `GET library/jobs` restituisce le azioni disponibili e i lavori del solo
+  dispositivo; `POST library/jobs` accetta ID catalogo `l:`/`d:`, massimo 100
+  brani, job ID idempotente, retry e annullamento. I lavori sono seriali,
+  limitati e i percorsi non arrivano mai dal telefono.
+- Azioni disponibili: `readMetadata`, `editMetadata`, `delete`, `replayGain`,
+  `removeReplayGain`, `saveCover` e `saveLyrics`. Le modifiche ai tag passano
+  dal tag editor e dalla cronologia Undo; i cambiamenti al catalogo avviano
+  una scansione e inviano `catalog.changed`. La pagina Link mostra stato e
+  progressi.
+- `convert`, `reEnrichPreview` e `reEnrich` restano da implementare; non sono
+  annunciati fra le azioni disponibili. `library.jobs` resta fuori da
+  `FEATURES` finché la fase non è completa.
+- Verifica mirata: 52 test per coda, Link, shim Web e headless passano; Ruff e
+  `git diff --check` passano.
 
 ## Fase 7: resto del player
 

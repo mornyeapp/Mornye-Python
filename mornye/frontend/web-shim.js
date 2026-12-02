@@ -200,7 +200,7 @@
     'link_status', 'link_set_enabled', 'link_begin_pairing', 'link_end_pairing', 'link_revoke_device',
     'link_computers', 'link_find_computers', 'link_pair_computer', 'link_remove_computer',
     'link_answer_pair_request', 'link_set_trust_network', 'link_sync_status', 'link_set_sync', 'link_set_profile', 'link_set_synced_setting', 'link_connect_computer',
-    'link_send_tracks', 'link_transfer_status',
+    'link_send_tracks', 'link_transfer_status', 'link_library_jobs',
     'storage_usage', 'storage_clear', 'storage_compact',
     // Mornye Connect: this account's devices (api_mixins/connect.py).
     'connect_register', 'connect_heartbeat', 'connect_unregister', 'connect_rename',
@@ -399,6 +399,7 @@
     // A device asks to connect without a PIN (link_server.py).
     'app_link_pair_request',
     'app_link_transfer_changed',
+    'app_link_library_job_changed',
   ]);
 
   function connectWs() {

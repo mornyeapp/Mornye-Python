@@ -1216,6 +1216,7 @@ function renderLink(s) {
       <button class="act-btn secondary" type="button" data-device="${escHtml(d.deviceId)}" data-name="${escHtml(d.name)}" data-onclick="revokeLinkDevice(this)">Unpair</button>
     </div>`).join('');
   loadLinkTransferStatus();
+  loadLinkLibraryJobs();
 }
 
 async function loadLinkTransferStatus() {
@@ -1239,6 +1240,22 @@ async function toggleLink(on) {
   if (status) renderLink(status);
 }
 window.app_link_transfer_changed = () => { loadLinkTransferStatus(); };
+
+async function loadLinkLibraryJobs() {
+  const box = $('link-library-jobs');
+  if (!box) return;
+  const result = await linkCall('link_library_jobs');
+  const jobs = result?.jobs || [];
+  box.classList.toggle('hidden', !jobs.length);
+  box.innerHTML = jobs.slice().reverse().map(job => {
+    const finished = `${job.finished || 0}/${job.total || 0} songs`;
+    const failed = (job.results || []).filter(item => item.error).length;
+    const detail = `${job.action || 'File work'} · ${finished} · ${job.status || 'queued'}${failed ? ` · ${failed} failed` : ''}`;
+    const active = ['queued', 'running'].includes(job.status);
+    return `<div class="link-device"><span class="link-device-dot${active ? ' on' : ''}" aria-hidden="true"></span><span class="link-device-name">${escHtml(job.currentTitle || job.deviceId || 'Phone request')}<small>${escHtml(detail)}</small></span></div>`;
+  }).join('');
+}
+window.app_link_library_job_changed = () => { loadLinkLibraryJobs(); };
 
 async function toggleLinkPairing() {
   const status = await linkCall(g_linkPinShown ? 'link_end_pairing' : 'link_begin_pairing');

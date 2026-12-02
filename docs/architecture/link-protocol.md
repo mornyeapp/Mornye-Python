@@ -376,6 +376,23 @@ Subsonic catalog. The catalog exposes title, artist, album, album artist, genre,
 year, track, disc and ISRC, including the placeholder artist and album names
 that the phone ignores when deciding whether a tag changed.
 
+## Library jobs: `library/jobs`
+
+The in-progress Web handler implements `GET /mornye/v1/library/jobs`, which
+returns supported actions and jobs belonging to the requesting phone. `POST`
+accepts `id`, `action`, `songIds` and optional
+`options`; it permits up to 100 catalog IDs (`l:` or `d:`), never file paths.
+Retrying the same job ID and request returns the existing job. Reusing an ID
+with different work is rejected. `{"id":"…","cancel":true}` cancels queued
+work or stops the queue after its current file.
+
+Jobs run serially and push `library.job` snapshots with queued/running/completed
+or cancelled status, per-file results and progress. Settings › Mornye Link also
+shows recent jobs. The handler supports `readMetadata`, `editMetadata`,
+`delete`, `replayGain`, `removeReplayGain`, `saveCover` and `saveLyrics`; it
+does not announce `library.jobs` in `FEATURES` until conversion and metadata
+re-enrichment are implemented too.
+
 ## `/mornye/local/*`: the terminal on the same machine (not for phones)
 
 `mornye link ...` (`tools/link_cli.py`) manages the running server through

@@ -1892,6 +1892,11 @@
               <div class="s-row"><span class="s-label">Phone transfers<small>Recent tracks sent to or received from paired phones.</small></span><button class="act-btn secondary" type="button" data-onclick="loadLinkTransferStatus()">Refresh</button></div>
               <div id="link-transfer-status" class="link-devices hidden" aria-live="polite"></div>
             </div>
+            <div class="s-section" id="link-jobs-section">
+              <div class="s-title">File jobs</div>
+              <div class="s-row"><span class="s-label">Phone requests<small>Tag edits and other file operations requested by paired phones.</small></span><button class="act-btn secondary" type="button" data-onclick="loadLinkLibraryJobs()">Refresh</button></div>
+              <div id="link-library-jobs" class="link-devices hidden" aria-live="polite"></div>
+            </div>
             <!-- Profile and settings sync with the phone app (core/connect/link_preferences.py),
                  both off until turned on. Drawn by renderLinkSync() in js/now-playing.js. -->
             <div class="s-row" id="link-sync-profile-row">

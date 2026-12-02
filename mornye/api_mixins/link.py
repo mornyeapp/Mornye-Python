@@ -154,6 +154,11 @@ class LinkMixin:
         """The transfers the current Link process still remembers."""
         return self._link().connect.transfer_status()
 
+    def link_library_jobs(self) -> dict[str, Any]:
+        """The file jobs this Link process still remembers."""
+        jobs = self._link().connect.library_jobs
+        return {"jobs": jobs.local_status() if jobs is not None else []}
+
     # -- other computers running Mornye (core/connect/link_peers.py) --------
 
     def _link_peers(self):

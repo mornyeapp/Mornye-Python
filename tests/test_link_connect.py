@@ -194,6 +194,9 @@ def test_link_downloads_queue_tracks_and_publish_snapshots(bridge):
     bridge.configure_download_queue(
         queue, lambda _owner: SimpleNamespace(_session_id="s")
     )
+    library_jobs = _op(bridge, "library/jobs", "GET")
+    assert "readMetadata" in library_jobs["actions"]
+    assert library_jobs["jobs"] == []
     assert _op(bridge, "downloads", "GET") == {"items": []}
     result = _op(
         bridge,
