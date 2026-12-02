@@ -905,9 +905,27 @@ async function openTagEditor(index) {
   img.src = res.cover || '';
   img.style.visibility = res.cover ? 'visible' : 'hidden';
   $('tagedit-modal').classList.remove('hidden');
+  tagEditState.snapshot = tagEditorSnapshot();
 }
 
 function closeTagEditor() { $('tagedit-modal').classList.add('hidden'); tagEditState = null; }
+
+// What the editor holds now, to tell whether anything was changed since it opened.
+function tagEditorSnapshot() {
+  const tags = [...document.querySelectorAll('#tagedit-fields [data-tag]')].map(i => i.value);
+  return JSON.stringify([tags, $('tagedit-lyrics').value, $('tagedit-translation').value,
+    tagEditState?.cover !== undefined, !!tagEditState?.removeCover]);
+}
+
+// Cancel, ✕ and the backdrop: unsaved changes ask before they are dropped.
+async function leaveTagEditor() {
+  if (tagEditState?.snapshot && tagEditorSnapshot() !== tagEditState.snapshot) {
+    const ok = await askConfirm('The changes to this file’s tags and lyrics are not saved yet.',
+      { title: 'Discard changes?', ok: 'Discard', cancel: 'Keep Editing', danger: true });
+    if (!ok) return;
+  }
+  closeTagEditor();
+}
 
 function pickTagEditorCover(input) {
   const file = input.files && input.files[0];

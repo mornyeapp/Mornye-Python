@@ -574,7 +574,7 @@
         <div class="modal-content player-playlist-editor">
           <div class="modal-header">
             <h2 id="player-playlist-modal-title">New playlist</h2>
-            <button type="button" class="modal-close" data-onclick="closePlayerPlaylistEditor()" aria-label="Close">×</button>
+            <button type="button" class="modal-close" data-onclick="leavePlayerPlaylistEditor()" aria-label="Close">×</button>
           </div>
           <div id="player-playlist-import-options" class="hidden">
             <label for="player-playlist-import-target">Import into</label>
@@ -604,7 +604,7 @@
           <input type="file" id="player-playlist-cover-file" accept="image/jpeg,image/png,image/webp,image/gif" class="hidden"
                  data-onchange="onPlayerPlaylistCoverChosen(this)">
           <div class="modal-footer">
-            <button type="button" class="act-btn secondary" data-onclick="closePlayerPlaylistEditor()">Cancel</button>
+            <button type="button" class="act-btn secondary" data-onclick="leavePlayerPlaylistEditor()">Cancel</button>
             <button type="button" class="act-btn primary" id="player-playlist-save" data-onclick="savePlayerPlaylist()">Save playlist</button>
           </div>
         </div>
@@ -2352,14 +2352,14 @@
   </div>
 
   <div id="tagedit-modal" class="api-modal hidden" role="dialog" aria-modal="true" aria-labelledby="tagedit-title">
-    <div class="api-modal-backdrop" data-onclick="closeTagEditor()"></div>
+    <div class="api-modal-backdrop" data-onclick="leaveTagEditor()"></div>
     <div class="api-modal-card u-maxw-620">
       <div class="api-modal-header">
         <div>
           <div id="tagedit-title" class="s-title">Edit tags</div>
           <div class="u-fs-12 u-c-muted u-mt-4 u-wb-break-all" id="tagedit-file"></div>
         </div>
-        <button class="close-btn" type="button" data-onclick="closeTagEditor()">✕</button>
+        <button class="close-btn" type="button" data-onclick="leaveTagEditor()">✕</button>
       </div>
       <div class="api-modal-body u-maxh-62vh u-oy-auto">
         <div class="u-gap-14 u-items-flex-start u-mb-12" style="display:flex;">
@@ -2395,7 +2395,7 @@
       <div class="api-modal-actions">
         <span class="u-fs-11_5 u-c-muted">Empty a field to remove that tag.</span>
         <div class="u-gap-10 u-wrap-wrap" style="display:flex;">
-          <button class="act-btn secondary" type="button" data-onclick="closeTagEditor()">Cancel</button>
+          <button class="act-btn secondary" type="button" data-onclick="leaveTagEditor()">Cancel</button>
           <button class="act-btn primary" type="button" data-onclick="saveTagEditor()" id="tagedit-save-btn">Save</button>
         </div>
       </div>

@@ -245,6 +245,9 @@ async function removeNetworkDestination() {
     status.textContent = 'Select a saved destination to remove.';
     return;
   }
+  const name = $('network-destination-profile').selectedOptions[0]?.textContent?.trim() || 'this destination';
+  if (!(await askConfirm('Downloads and the Player stop using it. The files already on it stay where they are.',
+    { title: `Remove ${name}?`, ok: 'Remove', danger: true }))) return;
   try {
     const result = await window.pywebview.api.remove_network_destination(id);
     if (!result?.ok) throw new Error('That destination no longer exists.');

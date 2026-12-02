@@ -1099,12 +1099,30 @@ function openPlayerPlaylistEditor(id, tracks) {
   $('player-playlist-source').value = current?.source_url || '';
   renderPlayerPlaylistCover();
   $('player-playlist-modal').classList.remove('hidden');
+  playerPlaylistEdit.snapshot = playerPlaylistSnapshot();
   $('player-playlist-name').focus();
 }
 
 function closePlayerPlaylistEditor() {
   $('player-playlist-modal').classList.add('hidden');
   playerPlaylistEdit = null;
+}
+
+// What the playlist editor holds now, to tell whether anything changed.
+function playerPlaylistSnapshot() {
+  return JSON.stringify(['player-playlist-name', 'player-playlist-description', 'player-playlist-source']
+    .map(id => $(id)?.value || '').concat(playerPlaylistEdit?.cover || ''));
+}
+
+// Cancel and ×: a name, description, link or cover changed and not saved
+// asks before it is dropped.
+async function leavePlayerPlaylistEditor() {
+  if (playerPlaylistEdit?.snapshot && playerPlaylistSnapshot() !== playerPlaylistEdit.snapshot) {
+    const ok = await askConfirm('The changes to this playlist are not saved yet.',
+      { title: 'Discard changes?', ok: 'Discard', cancel: 'Keep Editing', danger: true });
+    if (!ok) return;
+  }
+  closePlayerPlaylistEditor();
 }
 
 function updatePlayerPlaylistImportTarget() {
@@ -1307,6 +1325,7 @@ async function preparePlayerPlaylistImport(text, filename, name = '') {
   $('player-playlist-import-target').value = '';
   renderPlayerPlaylistCover();
   $('player-playlist-modal').classList.remove('hidden');
+  playerPlaylistEdit.snapshot = playerPlaylistSnapshot();
   $('player-playlist-name').focus();
   return true;
 }
@@ -1414,7 +1433,9 @@ async function downloadPlayerPlaylistTracks(playlistId, tracks = null) {
 
 async function deletePlayerPlaylist(id) {
   const playlist = lib.playlists.find(p => p.id === id);
-  if (!playlist || !window.confirm(`Delete “${playlist.name}”?`)) return;
+  if (!playlist) return;
+  if (!(await askConfirm(`The songs stay in your library; only the playlist is deleted. This cannot be undone.`,
+    { title: `Delete “${playlist.name}”?`, ok: 'Delete', danger: true }))) return;
   try {
     const res = await window.pywebview?.api?.delete_player_playlist?.(id);
     if (!res || res.status !== 'ok') {
