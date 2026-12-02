@@ -28,13 +28,20 @@ MAX_JOBS = 80
 ACTIONS = (
     "readMetadata",
     "delete",
+    "reEnrichPreview",
+    "reEnrich",
     "replayGain",
     "removeReplayGain",
     "editMetadata",
     "saveCover",
     "saveLyrics",
 )
-ACTION_CHANGES_CATALOG = set(ACTIONS) - {"readMetadata", "saveCover", "saveLyrics"}
+ACTION_CHANGES_CATALOG = set(ACTIONS) - {
+    "readMetadata",
+    "reEnrichPreview",
+    "saveCover",
+    "saveLyrics",
+}
 TAG_FIELDS = {
     "title": "TITLE",
     "artist": "ARTIST",
@@ -57,6 +64,28 @@ TAG_FIELDS = {
     "upc": "BARCODE",
     "compilation": "COMPILATION",
 }
+RE_ENRICH_GROUPS = {
+    "basic_tags": ("track_name", "artist_name", "album_name", "album_artist"),
+    "track_info": ("track_number", "total_tracks", "disc_number", "total_discs"),
+    "release_info": ("release_date", "genre", "isrc"),
+    "extra": ("composer", "label", "copyright"),
+}
+RE_ENRICH_TAGS = {
+    "track_name": "TITLE",
+    "artist_name": "ARTIST",
+    "album_name": "ALBUM",
+    "album_artist": "ALBUMARTIST",
+    "release_date": "DATE",
+    "track_number": "TRACKNUMBER",
+    "total_tracks": "TRACKTOTAL",
+    "disc_number": "DISCNUMBER",
+    "total_discs": "DISCTOTAL",
+    "genre": "GENRE",
+    "isrc": "ISRC",
+    "composer": "COMPOSER",
+    "label": "LABEL",
+    "copyright": "COPYRIGHT",
+}
 
 
 class LinkLibraryJobs:
@@ -71,6 +100,7 @@ class LinkLibraryJobs:
         self.changed = changed
         self.lock = threading.RLock()
         self.jobs: dict[str, dict[str, Any]] = {}
+        self.previews: dict[tuple[str, str, str], dict[str, Any]] = {}
         self._closed = False
         self._executor = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="mornye-link-jobs"
@@ -145,6 +175,21 @@ class LinkLibraryJobs:
                 if previous["fingerprint"] != fingerprint:
                     raise CommandError("invalid", "This job ID was already used")
                 return self._snapshot(previous)
+            if action == "reEnrich":
+                preview_id = options.get("previewJobId")
+                preview = self.jobs.get(f"{device_id}:{preview_id}")
+                if (
+                    preview is None
+                    or preview["action"] != "reEnrichPreview"
+                    or preview["status"] not in {"completed", "cancelled"}
+                    or any(
+                        (device_id, str(preview_id), song_id) not in self.previews
+                        for song_id in ids
+                    )
+                ):
+                    raise CommandError(
+                        "invalid", "Review a completed metadata preview first"
+                    )
             active = sum(
                 job["status"] in {"queued", "running"} for job in self.jobs.values()
             )
@@ -345,19 +390,26 @@ class LinkLibraryJobs:
                 )
             ):
                 return {"error": "invalid_fields"}
-            edits = {TAG_FIELDS[key]: value for key, value in raw.items()}
+            edits = {
+                TAG_FIELDS[key]: value for key, value in raw.items() if key != "lyrics"
+            }
+            lyrics = raw.get("lyrics")
+            if not isinstance(lyrics, str):
+                lyrics = options.get("lyrics")
             result = api.save_file_tags(
                 str(path),
                 edits,
-                lyrics=options.get("lyrics")
-                if isinstance(options.get("lyrics"), str)
-                else None,
+                lyrics=lyrics if isinstance(lyrics, str) else None,
                 cover_data_url=options.get("cover", "")
                 if isinstance(options.get("cover", ""), str)
                 else "",
                 remove_cover=options.get("removeCover") is True,
             )
             return {} if result.get("status") == "ok" else {"error": "metadata_failed"}
+        if action == "reEnrichPreview":
+            return self._preview_re_enrich(job, song_id, path, api)
+        if action == "reEnrich":
+            return self._apply_re_enrich(job, song_id, path, api)
         if action == "replayGain":
             from ..loop_runner import run_sync
             from ..replaygain import replaygain_tags_async
@@ -413,6 +465,163 @@ class LinkLibraryJobs:
             path.unlink()
             return {}
         return {"error": "unsupported_action"}
+
+    def _preview_re_enrich(
+        self, job: dict[str, Any], song_id: str, path: Path, api: Any
+    ) -> dict[str, Any]:
+        options = job["options"]
+        mode = options.get("mode")
+        if not isinstance(mode, str) or mode not in {
+            "isrcOnly",
+            "missingOnly",
+            "selectedFields",
+            "manualValues",
+        }:
+            return {"error": "invalid_fields"}
+        current = api.read_file_tags(str(path))
+        if current.get("status") != "ok":
+            return {"error": "read_failed"}
+        tags = current.get("tags", {})
+        raw_manual = options.get("manualValues", {})
+        if mode == "manualValues":
+            if not isinstance(raw_manual, dict) or any(
+                key
+                not in {
+                    "artist_name",
+                    "album_name",
+                    "album_artist",
+                    "release_date",
+                    "genre",
+                    "composer",
+                    "label",
+                    "copyright",
+                }
+                or not isinstance(value, str)
+                or len(value) > 200_000
+                for key, value in raw_manual.items()
+            ):
+                return {"error": "invalid_fields"}
+            proposed = dict(raw_manual)
+        else:
+            if mode == "isrcOnly":
+                selected = ["isrc"]
+            elif mode == "missingOnly":
+                selected = [
+                    field
+                    for field, tag in RE_ENRICH_TAGS.items()
+                    if not str(tags.get(tag) or "").strip()
+                    or str(tags.get(tag) or "").strip().lower().startswith("unknown")
+                ]
+            else:
+                raw_fields = options.get("fields", [])
+                if not isinstance(raw_fields, list) or any(
+                    not isinstance(field, str)
+                    or field not in {*RE_ENRICH_GROUPS, "isrc"}
+                    for field in raw_fields
+                ):
+                    return {"error": "invalid_fields"}
+                selected = [
+                    value
+                    for field in raw_fields
+                    for value in RE_ENRICH_GROUPS.get(field, (field,))
+                ]
+            if any(field not in RE_ENRICH_TAGS for field in selected):
+                return {"error": "unsupported_fields"}
+            candidates = self._metadata_candidates(path)
+            if not candidates:
+                return {"changes": [], "match": "none"}
+            metadata = candidates[0]
+            proposed = {
+                field: self._candidate_value(metadata, field)
+                for field in selected
+                if self._candidate_value(metadata, field)
+            }
+        edits = {
+            RE_ENRICH_TAGS[field]: str(value)
+            for field, value in proposed.items()
+            if str(value) != str(tags.get(RE_ENRICH_TAGS[field], ""))
+        }
+        stat = path.stat()
+        preview = {
+            "path": str(path),
+            "mtimeNs": stat.st_mtime_ns,
+            "size": stat.st_size,
+            "edits": edits,
+        }
+        with self.lock:
+            key = (job["deviceId"], job["id"], song_id)
+            self.previews[key] = preview
+            while len(self.previews) > 800:
+                self.previews.pop(next(iter(self.previews)))
+        return {
+            "changes": [
+                {
+                    "field": field,
+                    "oldValue": str(tags.get(tag, "")),
+                    "newValue": value,
+                }
+                for field, tag in RE_ENRICH_TAGS.items()
+                if (value := edits.get(tag)) is not None
+            ],
+            "match": "manual" if mode == "manualValues" else "matched",
+        }
+
+    def _metadata_candidates(self, path: Path) -> list[Any]:
+        from ..local_processor import scan_and_match_files_async
+        from ..loop_runner import run_sync
+
+        batches = []
+        run_sync(
+            scan_and_match_files_async(
+                [str(path)],
+                on_batch=batches.extend,
+                candidates_per_file=5,
+            ),
+            timeout=180,
+        )
+        if not batches or not batches[0].candidates:
+            return []
+        return [candidate.metadata for candidate in batches[0].candidates]
+
+    @staticmethod
+    def _candidate_value(metadata: Any, field: str) -> str:
+        values = {
+            "track_name": getattr(metadata, "title", ""),
+            "artist_name": getattr(metadata, "artists", ""),
+            "album_name": getattr(metadata, "album", ""),
+            "album_artist": getattr(metadata, "album_artist", ""),
+            "release_date": getattr(metadata, "release_date", ""),
+            "track_number": getattr(metadata, "track_number", 0),
+            "total_tracks": getattr(metadata, "total_tracks", 0),
+            "disc_number": getattr(metadata, "disc_number", 0),
+            "total_discs": getattr(metadata, "total_discs", 0),
+            "genre": getattr(metadata, "genre", ""),
+            "isrc": getattr(metadata, "isrc", ""),
+            "composer": getattr(metadata, "composer", ""),
+            "label": getattr(metadata, "publisher", ""),
+            "copyright": getattr(metadata, "copyright", ""),
+        }
+        value = values.get(field, "")
+        return str(value) if value else ""
+
+    def _apply_re_enrich(
+        self, job: dict[str, Any], song_id: str, path: Path, api: Any
+    ) -> dict[str, Any]:
+        preview_id = str(job["options"].get("previewJobId") or "")
+        with self.lock:
+            preview = self.previews.get((job["deviceId"], preview_id, song_id))
+        if preview is None or preview["path"] != str(path):
+            return {"error": "preview_expired"}
+        try:
+            stat = path.stat()
+        except OSError:
+            return {"error": "not_found"}
+        if stat.st_size != preview["size"] or stat.st_mtime_ns != preview["mtimeNs"]:
+            return {"error": "file_changed"}
+        result = api.save_file_tags(str(path), preview["edits"])
+        if result.get("status") != "ok":
+            return {"error": "metadata_failed"}
+        return {"updated": len(preview["edits"])}
 
     def close(self) -> None:
         with self.lock:

@@ -151,7 +151,7 @@ completa è stata già lanciata dall'utente. Prova dal vivo fatta:
 | Cronologia: `history`, `history/artwork` | sì | sì |
 | Impostazioni audio: `POST preferences` (preset EQ, normalizzazione, AutoMix, offset dei testi per brano) | sì | sì |
 | Download: `downloads`, `downloads.subscribe/changed/delta`; `open` | sì (feature `downloads`, `open`) | sì |
-| Lavori sui file: `library/jobs`, `library.job` | sì (feature `library.jobs`) | in parte (7 azioni; conversione e arricchimento metadati da fare) |
+| Lavori sui file: `library/jobs`, `library.job` | sì (feature `library.jobs`) | in parte (9 azioni; conversione e arricchimento cover/testi da fare) |
 | Trasferimenti: `transfers/offer`, `transfers.status/cancel` | sì | sì (ricezione, invio, stato e metadati Subsonic) |
 | Libreria del telefono sul computer: `phone/catalog`, `phone/covers`, `files.request/sending/failed/lyrics/delete` | sì | **no** |
 | Play together: `together/start\|align\|stop\|time`, `together.state/action` | sì | **no** |
@@ -335,15 +335,17 @@ Upstream: `link_library_jobs.dart`, `desktop/link_library_jobs_host.dart`,
   brani, job ID idempotente, retry e annullamento. I lavori sono seriali,
   limitati e i percorsi non arrivano mai dal telefono.
 - Azioni disponibili: `readMetadata`, `editMetadata`, `delete`, `replayGain`,
-  `removeReplayGain`, `saveCover` e `saveLyrics`. Le modifiche ai tag passano
-  dal tag editor e dalla cronologia Undo; i cambiamenti al catalogo avviano
-  una scansione e inviano `catalog.changed`. La pagina Link mostra stato e
+  `removeReplayGain`, `saveCover`, `saveLyrics`, `reEnrichPreview` e
+  `reEnrich`. L'arricchimento mostra un'anteprima, applica solo i campi
+  approvati e rifiuta il file se è cambiato dopo l'anteprima. I tag passano dal
+  tag editor e dalla cronologia Undo; i cambiamenti al catalogo avviano una
+  scansione e inviano `catalog.changed`. La pagina Link mostra stato e
   progressi.
-- `convert`, `reEnrichPreview` e `reEnrich` restano da implementare; non sono
-  annunciati fra le azioni disponibili. `library.jobs` resta fuori da
-  `FEATURES` finché la fase non è completa.
-- Verifica mirata: 52 test per coda, Link, shim Web e headless passano; Ruff e
-  `git diff --check` passano.
+- `convert` e i campi cover/testi del riarricchimento restano da implementare.
+  `library.jobs` resta fuori da `FEATURES` finché la fase non è completa.
+- Verifica mirata: 96 test combinati per file jobs, trasferimenti, watcher,
+  Link, Subsonic, shim Web e headless passano; Ruff e `git diff --check`
+  passano.
 
 ## Fase 7: resto del player
 

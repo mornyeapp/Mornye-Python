@@ -395,9 +395,11 @@ work or stops the queue after its current file.
 Jobs run serially and push `library.job` snapshots with queued/running/completed
 or cancelled status, per-file results and progress. Settings › Mornye Link also
 shows recent jobs. The handler supports `readMetadata`, `editMetadata`,
-`delete`, `replayGain`, `removeReplayGain`, `saveCover` and `saveLyrics`; it
-does not announce `library.jobs` in `FEATURES` until conversion and metadata
-re-enrichment are implemented too.
+`delete`, `replayGain`, `removeReplayGain`, `saveCover`, `saveLyrics`,
+`reEnrichPreview` and `reEnrich`. Re-enrichment previews basic tags, track and
+release information, and extra tags, then checks the file has not changed
+before applying edits. Conversion and cover/lyrics re-enrichment remain
+unsupported, so it does not announce `library.jobs` in `FEATURES` yet.
 
 ## `/mornye/local/*`: the terminal on the same machine (not for phones)
 
