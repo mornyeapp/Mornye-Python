@@ -179,6 +179,63 @@ def test_history_and_artwork_sync_routes_are_registered(bridge):
     assert listening.rows("")[0]["milliseconds"] == 200_000
 
 
+def test_link_subsonic_stars_use_player_favorites_and_collections_journal(bridge):
+    import json
+    from pathlib import Path
+
+    from mornye.core import player_favorites
+
+    fixture = json.loads((Path(__file__).parent / "link_conformance/fixtures/subsonic_forward.json").read_text())
+    song = next(iter(bridge._catalog().index.songs.values()))
+    song_info = {**fixture["star"]["songs"][0], "id": song.id, "title": song.title,
+                 "artist": song.artist, "durationMs": int(song.duration * 1000)}
+    bridge.op("subsonic/star", "POST", {"songs": [song_info], "albums": [], "artists": []}, "p1")
+    assert [row["path"] for row in player_favorites.list_favorites("")] == [song.path]
+    assert bridge.op("subsonic/getStarred", "GET", {}, "p1")["songIds"] == [song.id]
+    assert bridge.collections.op("GET", {"device": "p1"}, "p1")["changes"][0]["kind"] == "loved"
+    bridge.op("subsonic/unstar", "POST", {"songs": [{"id": song.id}], "albums": [], "artists": []}, "p1")
+    assert player_favorites.list_favorites("") == []
+
+
+def test_link_subsonic_playlists_share_player_store_and_publish_changes(bridge):
+    import json
+    from pathlib import Path
+
+    from mornye.core import player_playlists
+
+    bridge.phones.append("p1")
+    fixture = json.loads((Path(__file__).parent / "link_conformance/fixtures/subsonic_forward.json").read_text())
+    song = next(iter(bridge._catalog().index.songs.values()))
+    song_info = {**fixture["createPlaylist"]["songs"][0], "id": song.id, "title": song.title,
+                 "artist": song.artist, "durationMs": int(song.duration * 1000)}
+    created = bridge.op("subsonic/createPlaylist", "POST", {
+        **fixture["createPlaylist"], "name": "From Link", "comment": "shared", "songs": [song_info],
+    }, "p1")["playlist"]
+    assert created["name"] == "From Link"
+    assert created["songIds"] == [song.id]
+    assert player_playlists.get_playlist(created["id"], "") is not None
+    bridge.op("subsonic/updatePlaylist", "POST", {
+        **fixture["updatePlaylist"], "playlistId": created["id"], "name": "Renamed",
+    }, "p1")
+    assert bridge.op("subsonic/getPlaylist", "GET", {"id": created["id"]}, "p1")["playlist"]["songIds"] == []
+    assert any(frame["type"] == "collections.changed" for _, frame in bridge.frames)
+    bridge.op("subsonic/deletePlaylist", "POST", {"id": created["id"]}, "p1")
+    assert player_playlists.get_playlist(created["id"], "") is None
+
+
+def test_subsonic_forward_payloads_match_upstream_json_fixture():
+    import json
+    from pathlib import Path
+
+    fixture = json.loads((Path(__file__).parent / "link_conformance/fixtures/subsonic_forward.json").read_text())
+    assert set(fixture["star"]) == {"songs", "albums", "artists"}
+    assert set(fixture["getStarred"]) == {"songIds", "albumIds", "artistIds"}
+    assert set(fixture["createPlaylist"]) == {"name", "comment", "songs"}
+    assert set(fixture["updatePlaylist"]) == {
+        "playlistId", "name", "comment", "songsToAdd", "songIndexesToRemove"
+    }
+
+
 def test_commands_reach_the_page_that_plays(bridge):
     _page_plays()
     assert _op(
