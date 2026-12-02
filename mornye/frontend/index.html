@@ -1020,6 +1020,22 @@
               <span class="s-label">Radio, podcasts and audiobooks<small>Adds the Radio tab: live stations, the podcasts you follow (their new episodes show on Home) and the audiobooks in your folders, with chapters and bookmarks.</small></span>
               <label class="toggle"><input type="checkbox" id="spoken-enabled" data-onchange="setSpokenEnabled(this.checked)"><span class="toggle-sl"></span></label>
             </div>
+            <!-- Auto-download (core/podcast_downloads.py): turned on per show, on its page. -->
+            <div class="s-row">
+              <span class="s-label">Auto-download: episodes per show<small>The newest episodes you have not played, kept on this computer for each show with Auto-download on.</small></span>
+              <input type="number" id="podcast-dl-keep" min="1" max="50" step="1" class="podcast-dl-num" aria-label="Episodes kept per show" data-onchange="savePodcastDownloadLimits()">
+            </div>
+            <div class="s-row">
+              <span class="s-label">Auto-download: space (GB)<small>All downloaded episodes together; the oldest are left out first.</small></span>
+              <input type="number" id="podcast-dl-space" min="0.1" max="1000" step="0.5" class="podcast-dl-num" aria-label="Space for downloaded episodes in GB" data-onchange="savePodcastDownloadLimits()">
+            </div>
+            <div class="s-row">
+              <span class="s-label">Remove played episodes<small id="podcast-dl-usage">Turn on Auto-download on a podcast&rsquo;s page to keep its new episodes here.</small></span>
+              <div class="storage-actions">
+                <button type="button" class="act-btn secondary" data-onclick="downloadPodcastsNow()">Download Now</button>
+                <label class="toggle"><input type="checkbox" id="podcast-dl-delete" data-onchange="savePodcastDownloadLimits()"><span class="toggle-sl"></span></label>
+              </div>
+            </div>
           </div>
           <div class="s-section">
             <div class="s-title">Appearance</div>

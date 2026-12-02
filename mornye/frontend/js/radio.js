@@ -31,6 +31,7 @@ async function loadSpokenStatus() {
   if (res?.status !== 'ok') return null;
   spoken.status = res;
   applySpokenEnabled();
+  loadPodcastDownloads();
   return res;
 }
 
@@ -198,7 +199,8 @@ function episodeMeta(ep) {
   let left = ep.duration_s ? spokenDuration(ep.duration_s) : '';
   if (prog.played) left = 'Played';
   else if (prog.position > 5 && ep.duration_s) left = `${spokenDuration(Math.max(0, ep.duration_s - prog.position))} left`;
-  return [ep.show || '', spokenDate(ep.published_ms), left].filter(Boolean).join(' · ');
+  return [ep.show || '', spokenDate(ep.published_ms), left, ep.local_path ? 'Downloaded' : '']
+    .filter(Boolean).join(' · ');
 }
 
 function episodeRowHtml(ep, i, list) {
@@ -284,6 +286,8 @@ function renderPodcastShow() {
         <div class="pl-detail-actions">
           <button type="button" class="pt-btn primary" data-onclick="playEpisode('show', 0)">Play latest</button>
           <button type="button" class="pt-btn" data-onclick="refreshOpenShow()">Check for new</button>
+          <button type="button" class="pt-btn" data-onclick="toggleShowAutoDownload()" aria-pressed="${show.auto_download ? 'true' : 'false'}"
+            title="Keeps the newest episodes you have not played on this computer, within the space set in Settings">${show.auto_download ? 'Auto-download: On' : 'Auto-download: Off'}</button>
           <button type="button" class="pt-btn" data-onclick="unfollowOpenShow()">Unfollow</button>
         </div></div></div>
     <div class="radio-list" role="list">${(show.episodes || []).map((ep, i) => episodeRowHtml(ep, i, 'show')).join('') || '<p class="radio-empty">This feed has no episodes.</p>'}</div>`;
@@ -301,8 +305,10 @@ function closeRadioPage() {
 
 function spokenEpisodeItem(ep, show) {
   const prog = ep.progress || {};
+  // A downloaded episode plays from its file, like a song of the library.
+  const local = ep.local_path || '';
   return {
-    path: ep.url, stream: ep.url, kind: 'podcast', spokenKey: ep.key,
+    path: local || ep.url, ...(local ? {} : { stream: ep.url }), kind: 'podcast', spokenKey: ep.key,
     title: ep.title, artist: show?.title || ep.show || '', album: show?.title || ep.show || 'Podcast',
     cover: ep.image || show?.image || ep.show_image || '', duration_s: ep.duration_s || 0,
     resume: !prog.played && prog.position > 5 ? prog.position : 0,
@@ -314,7 +320,56 @@ function playEpisode(list, i) {
   const items = list === 'show'
     ? (spoken.show?.episodes || []).map(ep => spokenEpisodeItem(ep, spoken.show))
     : (spoken.status?.new_episodes || []).map(ep => spokenEpisodeItem(ep, null));
-  if (items[i]) startPlayback(items, i, false, false);
+  if (!items[i]) return;
+  // A file resumes where it was left once it can seek (a stream does it in
+  // playSpokenStream).
+  const first = items[i];
+  spoken.pendingSeek = !first.stream && first.resume > 0 ? { path: first.path, position: first.resume } : null;
+  startPlayback(items, i, false, false);
+}
+
+async function toggleShowAutoDownload() {
+  const show = spoken.show;
+  if (!show) return;
+  const on = !show.auto_download;
+  const res = await apiSafe(spokenApi()?.podcast_set_auto_download?.(show.id, on));
+  if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Could not change auto-download.'); return; }
+  show.auto_download = on;
+  renderPodcastShow();
+  toastMgr.success(on
+    ? `The newest ${plural(res.keep, 'episode')} you have not played will be downloaded.`
+    : 'Auto-download is off; its downloaded episodes are removed.');
+  loadPodcastDownloads();
+}
+
+// ── Settings › Podcasts: what auto-download keeps ────────────────────────────
+
+async function loadPodcastDownloads() {
+  const res = await apiSafe(spokenApi()?.podcast_downloads_status?.());
+  if (res?.status !== 'ok' || !$('podcast-dl-keep')) return;
+  $('podcast-dl-keep').value = res.keep;
+  $('podcast-dl-space').value = Math.round(res.max_mb / 1024 * 10) / 10;
+  $('podcast-dl-delete').checked = !!res.delete_played;
+  const used = res.usage || {};
+  const shows = res.shows?.length || 0;
+  $('podcast-dl-usage').textContent = shows
+    ? `${plural(used.episodes || 0, 'episode')} · ${(Math.round((used.bytes || 0) / 1048576 / 102.4) / 10).toLocaleString()} GB used, in ${res.folder}${res.running ? ' · downloading…' : ''}`
+    : 'Turn on Auto-download on a podcast\'s page to keep its new episodes here.';
+}
+
+async function savePodcastDownloadLimits() {
+  const keep = Number($('podcast-dl-keep').value) || 3;
+  const space = Number($('podcast-dl-space').value) || 2;
+  const res = await apiSafe(spokenApi()?.podcast_set_download_limits?.(keep, Math.round(space * 1024), $('podcast-dl-delete').checked));
+  if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Could not save the download limits.'); return; }
+  loadPodcastDownloads();
+}
+
+async function downloadPodcastsNow() {
+  const res = await apiSafe(spokenApi()?.podcast_download_now?.());
+  if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Could not start the downloads.'); return; }
+  toastMgr.info(res.shows?.length ? 'Checking for new episodes to download…' : 'Turn on Auto-download on a podcast\'s page first.');
+  setTimeout(loadPodcastDownloads, 4000);
 }
 
 async function toggleEpisodePlayed(i) {

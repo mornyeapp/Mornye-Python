@@ -1073,3 +1073,5 @@ input[type="password"].full { width: 100%; }
 .mp-move:hover:not(:disabled) { background: var(--raised); color: var(--text); }
 .mp-move:disabled { opacity: .3; cursor: default; }
 .mp-move:focus-visible { outline: 2px solid var(--signal); outline-offset: 1px; }
+/* Podcasts › Auto-download: two small number fields. */
+.podcast-dl-num { width: 84px; flex-shrink: 0; }

@@ -77,6 +77,9 @@ def _empty() -> dict[str, Any]:
         "audiobook_folders": [],
         "books": [],
         "bookmarks": {},
+        # Podcast episodes downloaded on their own (core/podcast_downloads.py).
+        "auto_download": {},
+        "downloads": {},
     }
 
 
