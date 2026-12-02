@@ -155,7 +155,7 @@ completa è stata già lanciata dall'utente. Prova dal vivo fatta:
 | Trasferimenti: `transfers/offer`, `transfers.status/cancel` | sì | sì (ricezione, invio, stato e metadati Subsonic) |
 | Libreria del telefono sul computer: `phone/catalog`, `phone/covers`, `files.request/sending/failed/lyrics/delete` | sì | **no** |
 | Play together: `together/start\|align\|stop\|time`, `together.state/action` | sì | **no** |
-| Op Subsonic inoltrate: `getPlayQueue`, `savePlayQueue`, `star`, `getStarred`, `scrobble`, playlist | sì | in parte (via `/rest`, non via lo store di sync) |
+| Op Subsonic inoltrate: `getPlayQueue`, `savePlayQueue`, `star`, `getStarred`, `scrobble`, playlist | sì | in parte (coda Link per telefono e `scrobble`; il resto via `/rest`) |
 | `lyrics.translation(.request)` sul socket | sì | sì (relay/cache limitata; validazione del payload) |
 | Abbinamento senza PIN, `connect.devices`, più computer abbinati fra loro | no | **sì** (estensioni nostre) |
 | Funzionamento senza interfaccia, Docker, più account, casse del server, cast | no | **sì** |
@@ -349,8 +349,9 @@ Upstream: `link_library_jobs.dart`, `desktop/link_library_jobs_host.dart`,
 
 ## Fase 7: resto del player
 
-- `subsonic/getPlayQueue`, `subsonic/savePlayQueue` inoltrati, condivisi con
-  la coda di `/rest`.
+- `subsonic/getPlayQueue`, `subsonic/savePlayQueue`: coda salvata per telefono;
+  se la coda del player del server è cambiata dopo il salvataggio, restituisce
+  quella attiva, risolvendo i brani nel catalogo Link.
 - `handoff/current` (verificare cosa c'è già).
 - `lyrics.translation` e `lyrics.translation.request`: relay tra telefoni,
   cache degli ultimi 50 risultati per le richieste dopo riconnessione, con

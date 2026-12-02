@@ -98,6 +98,36 @@ def test_state_is_the_desktop_players_read_now(bridge):
     assert abs(state["updatedMs"] - now_ms()) < 1000
 
 
+def test_subsonic_play_queue_is_saved_per_phone_then_uses_desktop_queue(bridge):
+    bridge.phones.append("p1")
+    bridge.push(force=True)
+    bridge.op(
+        "subsonic/savePlayQueue",
+        "POST",
+        {
+            "songs": [{"id": "l:phone-song"}],
+            "currentId": "l:phone-song",
+            "positionMs": 1234,
+        },
+        "p1",
+    )
+    saved = bridge.op("subsonic/getPlayQueue", "GET", {}, "p1")
+    assert saved["songIds"] == ["l:phone-song"]
+    assert saved["currentId"] == "l:phone-song"
+    assert saved["positionMs"] == 1234
+
+    bridge._saved_play_queues["p1"]["changedMs"] = now_ms() - 1000
+    _page_plays()
+    bridge.push(force=True)
+    desktop = bridge.op("subsonic/getPlayQueue", "GET", {}, "p1")
+    assert desktop["songIds"] == [
+        "l:so-" + subsonic._id("so-", "/m/a.flac")[3:],
+        "l:so-" + subsonic._id("so-", "/m/b.flac")[3:],
+    ]
+    assert desktop["currentId"] == desktop["songIds"][0]
+    assert 10_000 <= desktop["positionMs"] <= 10_100
+
+
 def test_history_and_artwork_sync_routes_are_registered(bridge):
     page = bridge.op("history", "GET", {"device": "phone"}, "phone")
     assert set(page) == {"device", "cursor", "latest", "more", "events"}

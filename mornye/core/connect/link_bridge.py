@@ -97,6 +97,8 @@ class LinkConnect:
         self._beat: threading.Timer | None = None
         self._handoff_id = ""
         self._handoff_target = ""
+        self._saved_play_queues: dict[str, dict[str, Any]] = {}
+        self._desktop_queue_changed_ms = 0
         #: Profile and settings sync (link_preferences.py), set by the server.
         self.preferences: Any = None
         from .link_playlists import PAGE_EVENT, LinkPlaylists
@@ -146,6 +148,8 @@ class LinkConnect:
             "handoff/play": ("POST", self._handoff_play),
             "handoff/append": ("POST", self._handoff_append),
             "handoff/current": ("GET", self._handoff_current),
+            "subsonic/getPlayQueue": ("GET", self._get_play_queue),
+            "subsonic/savePlayQueue": ("POST", self._save_play_queue),
             "queue/add": ("POST", self._queue_add),
             "player/details": ("POST", self._details),
             "resolve": ("POST", self._resolve),
@@ -320,6 +324,7 @@ class LinkConnect:
     def phone_disconnected(self, device_id: str) -> None:
         with self._lock:
             self._last_sent.pop(device_id, None)
+            self._saved_play_queues.pop(device_id, None)
         self._download_baselines.pop(device_id, None)
         if self.transfers is not None:
             self.transfers.disconnected(device_id)
@@ -350,6 +355,67 @@ class LinkConnect:
             self.hub().report_state(phone_device_id(device_id), state.at(), claim=False)
         except CommandError:
             pass
+
+    def _get_play_queue(self, _args: dict[str, Any], device_id: str) -> dict[str, Any]:
+        """Return this phone's recent saved queue, or the active player's queue."""
+        with self._lock:
+            saved = self._saved_play_queues.get(device_id)
+            desktop_changed = self._desktop_queue_changed_ms
+        if saved is not None and saved["changedMs"] >= desktop_changed:
+            return dict(saved)
+        target, state = self.target(device_id)
+        catalog = self._catalog()
+
+        def link_song_id(ref: TrackRef | None) -> str | None:
+            if ref is None or catalog is None:
+                return None
+            song = catalog.song_for_ref(ref)
+            return f"l:{song.id}" if song is not None else None
+
+        refs = state.queue if state is not None else ()
+        song_ids = [song_id for ref in refs if (song_id := link_song_id(ref))]
+        current_id = link_song_id(state.track) if state else None
+        if current_id not in song_ids:
+            current_id = None
+        position_ms = state.positionMs if current_id and state else 0
+        device = self.hub().device(target) if target else None
+        return {
+            "songIds": song_ids[:1000],
+            "currentId": current_id,
+            "positionMs": position_ms,
+            "changedMs": desktop_changed or now_ms(),
+            "changedBy": device.name if device else "Mornye",
+        }
+
+    def _save_play_queue(self, args: dict[str, Any], device_id: str) -> dict[str, Any]:
+        raw_songs = args.get("songs", [])
+        if not isinstance(raw_songs, list) or len(raw_songs) > 1000:
+            raise CommandError("invalid", "songs must be a list of at most 1000 items")
+        song_ids = [
+            item["id"]
+            for item in raw_songs
+            if isinstance(item, dict)
+            and isinstance(item.get("id"), str)
+            and item["id"].startswith(("l:", "d:"))
+        ]
+        current = args.get("currentId")
+        if not isinstance(current, str) or current not in song_ids:
+            current = None
+        position = args.get("positionMs", 0)
+        if isinstance(position, bool) or not isinstance(position, int):
+            position = 0
+        position = max(0, min(position, 10**12))
+        device = self.hub().device(phone_device_id(device_id))
+        saved = {
+            "songIds": song_ids,
+            "currentId": current,
+            "positionMs": position,
+            "changedMs": now_ms(),
+            "changedBy": device.name if device else "Phone",
+        }
+        with self._lock:
+            self._saved_play_queues[device_id] = saved
+        return {}
 
     def configure_download_queue(
         self,
@@ -663,11 +729,12 @@ class LinkConnect:
             state = state or PlayerState(updatedMs=now_ms())
             playing = playing or state.playing
             with self._lock:
-                if not force and not state_changed(
-                    self._last_sent.get(device_id), state
-                ):
+                previous = self._last_sent.get(device_id)
+                if not force and not state_changed(previous, state):
                     continue
                 self._last_sent[device_id] = state
+                if previous is not None and previous.queue != state.queue:
+                    self._desktop_queue_changed_ms = now_ms()
             self._send(device_id, {"type": "player.state", "state": state.to_json()})
         self._arm_heartbeat(playing)
 
