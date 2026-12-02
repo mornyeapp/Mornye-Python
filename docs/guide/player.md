@@ -222,6 +222,8 @@ The other commands:
 | `mornye link revoke <id or name>` | Unpairs a device; its key stops working at once |
 | `mornye link allow <id>` / `deny <id>` | Answers a device that asked to connect without a PIN; the log prints the command with the id |
 
+For container networking, multiple library folders and backups, see [Mornye Link on a server](link-server.md).
+
 `--json` before the command prints the answer as JSON. The commands reach
 the running Mornye through `link/control.json` in the data folder, which
 only its user can read, and which changes on every start.

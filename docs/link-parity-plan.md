@@ -71,10 +71,6 @@ completa è stata già lanciata dall'utente. Prova dal vivo fatta:
 
 ### Non fatto, da tenere presente
 
-- I file compose (`docker-compose.example.yml`, `docker-compose.portainer.yml`)
-  non hanno ancora la porta Link né `MORNYE_LINK`: è la fase 9.4.
-- La guida completa "Mornye Link su un server" (backup di `server.json`,
-  `devices.json` e del certificato) è la fase 9.6.
 - `MORNYE_LINK_ACCOUNT` non ha un test (è una closure dentro `create_app`).
 
 ### Fatto: fase 0 (fondamenta)
@@ -378,8 +374,8 @@ Ogni punto della issue e dove si fa:
 
 | Richiesta della issue | Dove |
 |---|---|
-| Gira come servizio o in Docker (amd64 + arm64), configurato da file o env | 9.1, 9.4 (servizio systemd e Docker ci sono già) |
-| Libreria da una o più cartelle del server, nuove scansioni e controllo dei file | 9.3 |
+| Gira come servizio o in Docker (amd64 + arm64), configurato da file o env | 9.1 e 9.4 (systemd e immagini GHCR multi-arch già presenti; compose aggiornati) |
+| Libreria da una o più cartelle del server, nuove scansioni e controllo dei file | in parte: radici multiple e scansione Subsonic; monitoraggio automatico dei file ancora da fare |
 | Hub di sync per raccolte, cronologia e impostazioni audio, anche con i telefoni non online insieme | fasi 1, 2, 3 |
 | Download e trasferimenti dal telefono che finiscono nella libreria del server | fasi 4 e 5 |
 | Abbinamento senza schermo: PIN nel log o pagina web minima, elenco e revoca dei dispositivi | 9.2 (la pagina web con elenco e revoca c'è già) |
@@ -396,22 +392,23 @@ Molto viene già dalle fasi 1–5. In più:
    finestra di abbinamento, e comandi CLI (`mornye link pair`, `mornye link
    devices`, `mornye link revoke <id>`) che parlano al processo in esecuzione.
    La pagina web resta la via principale.
-3. **Più cartelle della libreria e controllo dei file**: più radici
-   (`roots` del `LinkServer`), osservazione con `watchdog` (`library_notify.py`)
-   e nuova scansione → `catalog.changed`, con un intervallo minimo tra le
-   scansioni per i NAS lenti.
-4. **Immagine Docker pubblicata per amd64 e arm64** (oggi la CI costruisce gli
-   eseguibili arm64, non un'immagine multi-architettura): buildx in
-   `build-release.yml`, push su GHCR, compose d'esempio con la porta Link
-   (47710/tcp) e la nota su mDNS (`network_mode: host`, o indirizzo a mano).
+3. **Più cartelle della libreria e controllo dei file** (in parte): `roots`
+   del `LinkServer` include `MORNYE_DOWNLOAD_DIR` e le cartelle in
+   `MORNYE_LIBRARY_SCAN_DIRS`; `startScan` e i lavori Link aggiornano il
+   catalogo. Manca l'osservazione automatica delle modifiche ai file e un
+   intervallo minimo tra le scansioni per i NAS lenti.
+4. **Immagine Docker pubblicata per amd64 e arm64** (fatto):
+   `docker-publish.yml` usa Buildx e pubblica su GHCR; i compose d'esempio
+   espongono Link su 47710/tcp e spiegano mDNS (`network_mode: host` o
+   indirizzo manuale).
 5. **Dietro reverse proxy / tunnel**: lato server si può fare (Link in HTTP
    dietro un proxy fidato, `X-Forwarded-*`, URL pubblico in `info`), ma **il
    telefono oggi accetta solo il certificato fisso**. Serve una modifica
    all'app: proporla upstream come estensione del protocollo (per esempio
    `info.tls = "public"` con validazione standard) e implementarla qui solo
    quando l'app la accetta. Fino ad allora: VPN.
-6. **Documentazione**: una guida "Mornye Link su un server" (Docker, porte,
-   abbinamento, backup di `server.json`/`devices.json` e del certificato).
+6. **Documentazione** (fatto): [guida Mornye Link su un server](guide/link-server.md)
+   con Docker, porte, abbinamento e backup di identità e credenziali.
 
 ## Ordine e dimensioni (stima)
 

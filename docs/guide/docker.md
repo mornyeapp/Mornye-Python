@@ -49,6 +49,16 @@ Then open `http://localhost:8000`.
 - `MORNYE_REGISTRIES` is the one variable you cannot skip: no extension registry is bundled, and without one there are no providers to download with.
 - `shm_size: "1gb"`: a download can hit a Turnstile challenge, which launches a real Chromium. It crashes on Docker's default 64 MB `/dev/shm`.
 
+**Mornye Link in Docker.** The example compose files publish the fixed phone
+port `47710/tcp`. Set `MORNYE_LINK=1` to start Link; the phone app may need
+the server's LAN address because mDNS discovery does not cross Docker's bridge
+network. Pair with `docker exec <container> mornye link pair`. To use another
+port, set `MORNYE_LINK_PORT` to the same value inside and outside the
+container. `network_mode: host` also allows mDNS discovery on Linux, but then
+remove the `ports` mappings. Keep `MORNYE_DATA_DIR` mounted: it contains the
+Link server identity, certificate and paired-device keys.
+See [Mornye Link on a server](link-server.md) for pairing, library roots and backup details.
+
 Two ready-made files live in the repository root:
 
 | File | Use it for |
@@ -171,6 +181,7 @@ Everything is optional except `MORNYE_REGISTRIES`. An empty value is the same as
 | `MORNYE_CONNECT_SERVER_SPEAKER` | off | `1` lets Mornye Connect play through the server's own audio output (needs libmpv) — see [The Player](player.md#mornye-link-and-mornye-connect) |
 | `MORNYE_LINK` | the page's switch | `1` starts Mornye Link for the phone app with the container. Set `MORNYE_LINK_PORT` (e.g. `47710`) and publish it as `47710:47710/tcp`; the phone will not find the container by itself unless it uses `network_mode: host`, so add it by the server's address. Pair with `docker exec <container> mornye link pair` — see [Mornye Link on a server](player.md#mornye-link-on-a-server-with-no-screen) |
 | `MORNYE_LINK_NAME`, `MORNYE_LINK_PORT`, `MORNYE_LINK_BIND`, `MORNYE_LINK_ACCOUNT` | none | Name, fixed port, address and (multi-user) account of Mornye Link |
+| `MORNYE_LIBRARY_SCAN_DIRS` | none | Extra comma-separated library roots; add a volume for every container path you list |
 | `MORNYE_NOTIFY_URL`, `MORNYE_NOTIFY_TOKEN` | none | Fallbacks for `--notify-url` / `--notify-token` — see [Automation](automation.md) |
 | `MORNYE_LIBRARY_USER`, `MORNYE_LIBRARY_TOKEN` | none | Music-server credentials for `--library-rescan` — see [Automation](automation.md) |
 | `MORNYE_PROGRESS_BARS` | auto | `0` = plain log lines, `1` = animated bars — see [Logs](#logs-in-headless-environments) |

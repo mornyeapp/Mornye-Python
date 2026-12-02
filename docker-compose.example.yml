@@ -23,6 +23,9 @@ services:
     command: ["--web", "--host", "0.0.0.0", "--port", "8000"]
     ports:
       - "8000:8000"
+      # Fixed Link port for the phone app. Set MORNYE_LINK=1 to start it.
+      # mDNS does not cross Docker's bridge network; add the server by address.
+      - "${MORNYE_LINK_PORT:-47710}:${MORNYE_LINK_PORT:-47710}/tcp"
     # A download can hit a Turnstile challenge, which launches a real
     # Chromium; it crashes on Docker's default 64 MB /dev/shm.
     shm_size: "1gb"
@@ -33,6 +36,13 @@ services:
       # Leave unset only if this port is never reachable from outside a
       # network you fully trust.
       MORNYE_WEB_TOKEN: "${MORNYE_WEB_TOKEN:-}"
+      MORNYE_LINK: "${MORNYE_LINK:-0}"
+      MORNYE_LINK_NAME: "${MORNYE_LINK_NAME:-}"
+      MORNYE_LINK_PORT: "${MORNYE_LINK_PORT:-47710}"
+      MORNYE_LINK_BIND: "${MORNYE_LINK_BIND:-}"
+      MORNYE_LINK_ACCOUNT: "${MORNYE_LINK_ACCOUNT:-}"
+      # Extra library roots, comma-separated container paths.
+      MORNYE_LIBRARY_SCAN_DIRS: "${MORNYE_LIBRARY_SCAN_DIRS:-}"
       # Where --web saves music, and where the database / extensions /
       # settings live. Both are container paths and must match the right-hand
       # side of a volume below — change the two together. Without the first,

@@ -34,6 +34,9 @@ services:
       # Portainer itself (the Edge agent tunnel server). Container side stays
       # 8000 and must match --port in `command` and the healthcheck below.
       - "${MORNYE_PORT:-8080}:8000"
+      # Link's fixed phone port. mDNS does not cross Docker's bridge network;
+      # add the server by address in the phone app.
+      - "${MORNYE_LINK_PORT:-47710}:${MORNYE_LINK_PORT:-47710}/tcp"
 
     # The web path skips Xvfb/VNC, but a download can still hit a Turnstile
     # challenge, and the solver then launches a real Chromium on its own
@@ -88,6 +91,14 @@ services:
       # container unprivileged, and PUID/PGID can then not apply.
       PUID: "${PUID:-1000}"
       PGID: "${PGID:-1000}"
+
+      # --- Mornye Link (phone app) ----------------------------------------
+      MORNYE_LINK: "${MORNYE_LINK:-0}"
+      MORNYE_LINK_NAME: "${MORNYE_LINK_NAME:-}"
+      MORNYE_LINK_PORT: "${MORNYE_LINK_PORT:-47710}"
+      MORNYE_LINK_BIND: "${MORNYE_LINK_BIND:-}"
+      MORNYE_LINK_ACCOUNT: "${MORNYE_LINK_ACCOUNT:-}"
+      MORNYE_LIBRARY_SCAN_DIRS: "${MORNYE_LIBRARY_SCAN_DIRS:-}"
 
       # --- Storage ---------------------------------------------------------
       # All container paths; each must be (inside) a volume mounted below.
