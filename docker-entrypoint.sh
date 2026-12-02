@@ -4,17 +4,22 @@ set -e
 # ==============================================================================
 # [IDENTITY AND LOCATIONS]
 #
-# Three ways to choose who the container runs as, all supported:
+# The image starts as root, and this block is the only thing that ever runs
+# as root: it makes the data directories belong to the target user, then
+# drops to that user for good — nothing below it, and nothing Mornye itself
+# does, runs as root. Who the target user is:
 #
-#   1. Nothing set: the image's own `mornye` user, UID/GID 1000.
-#   2. `user: "1234:1234"` (compose) / `--user 1234:1234` (docker run): any
+#   1. Nothing set: UID/GID 1000, the image's own `mornye` user.
+#   2. PUID/PGID (GUID is accepted as an alias of PGID): that UID/GID, the
+#      usual convention of self-hosting images. The volumes are fixed for
+#      you, so a named volume or a freshly created bind mount just works.
+#   3. `user: "1234:1234"` (compose) / `--user 1234:1234` (docker run): any
 #      UID/GID, no root involved at any point. The mounted directories must
-#      already be writable by that UID.
-#   3. `user: "0:0"` plus PUID/PGID: starts as root only long enough to make
-#      the data directories belong to PUID:PGID, then drops to them for good
-#      — nothing below this block, and nothing Mornye itself does, ever
-#      runs as root. Use it when the volumes are not writable by the target
-#      UID yet (a named volume, a freshly created bind mount).
+#      already be writable by that UID, and PUID/PGID cannot apply — a
+#      process that is not root cannot become another user.
+#
+# PUID=0 is the only way to keep running as root, and it is not recommended:
+# the container installs and executes third-party extensions.
 #
 # Where things go is independent of $HOME, so none of the three needs a home
 # directory that exists or is writable:
@@ -27,9 +32,19 @@ set -e
 : "${MORNYE_DATA_DIR:=${HOME:-/home/mornye}/.mornye}"
 export MORNYE_DATA_DIR
 
-if [ "$(id -u)" = "0" ] && [ -n "${PUID:-}${PGID:-}" ]; then
+# GUID is a common misspelling of PGID; honour it rather than silently fall
+# back to 1000 (issue #306).
+: "${PGID:=${GUID:-}}"
+
+if [ "$(id -u)" = "0" ]; then
   run_uid="${PUID:-1000}"
   run_gid="${PGID:-1000}"
+  case "$run_uid:$run_gid" in
+    *[!0-9:]* | :* | *:)
+      echo "mornye: PUID/PGID must be numeric, got PUID=$run_uid PGID=$run_gid." >&2
+      exit 1
+      ;;
+  esac
   if [ "$run_uid" != "0" ]; then
     # The data directory is small and entirely ours: hand over all of it, but
     # only when the top level says it has not been done already.
@@ -51,6 +66,14 @@ if [ "$(id -u)" = "0" ] && [ -n "${PUID:-}${PGID:-}" ]; then
     done
     exec setpriv --reuid "$run_uid" --regid "$run_gid" --clear-groups "$0" "$@"
   fi
+elif [ -n "${PUID:-}${PGID:-}" ] \
+  && [ "${PUID:-$(id -u)}:${PGID:-$(id -g)}" != "$(id -u):$(id -g)" ]; then
+  # Started with `user:` / `--user`: already unprivileged, so PUID/PGID
+  # cannot be applied. Say so, instead of failing later on a volume that
+  # belongs to someone else.
+  echo "mornye: PUID/PGID ask for ${PUID:-$(id -u)}:${PGID:-$(id -g)}, but the container" >&2
+  echo "mornye: was started as $(id -u):$(id -g) (a \`user:\` / --user setting), which wins." >&2
+  echo "mornye: Remove \`user:\` to let PUID/PGID apply, or set it to the same IDs." >&2
 fi
 
 # An arbitrary UID has no home of its own, and /home/mornye belongs to UID
@@ -65,8 +88,8 @@ fi
 mkdir -p "$MORNYE_DATA_DIR" 2>/dev/null || true
 if [ ! -w "$MORNYE_DATA_DIR" ]; then
   echo "mornye: $MORNYE_DATA_DIR is not writable by UID $(id -u):$(id -g)." >&2
-  echo "mornye: chown the mounted directory on the host, or start the container" >&2
-  echo "mornye: with user \"0:0\" and PUID/PGID set so it is fixed for you." >&2
+  echo "mornye: chown the mounted directory on the host, or remove \`user:\` and" >&2
+  echo "mornye: set PUID/PGID instead so it is fixed for you." >&2
 fi
 
 # ==============================================================================

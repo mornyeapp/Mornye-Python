@@ -352,9 +352,14 @@ class DlnaSession:
     POLL = 1.0
     IDLE_EVERY = 3
     CALL = 8.0
-    POLL_TIMEOUT = 3.0
+    POLL_TIMEOUT = 5.0
     LOAD = 20.0
+    #: A whole load: the stop before it, the URI and its retry.
+    LOAD_BUDGET = 40.0
+    #: Unanswered polls in a row that end the session, once they span
+    #: GIVE_UP_AFTER seconds: a renderer opening its player can be busy a while.
     GIVE_UP = 3
+    GIVE_UP_AFTER = 30.0
     START_LIMIT = 20.0
 
     def __init__(self, device: Device, status: Status, emit: Emit) -> None:
@@ -369,6 +374,7 @@ class DlnaSession:
         self.transport = ""
         self.play_state = _Playback()
         self.failures = 0
+        self.failing_since: float | None = None
         self.lock = threading.RLock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -432,16 +438,35 @@ class DlnaSession:
 
     def _run(self) -> None:
         ticks = 0
+        reason = "the app disconnected"
         while not self._stop.wait(self.POLL):
             ticks += 1
             busy = self.transport in ("PLAYING", "TRANSITIONING") or (
                 self.play_state.asked_play is not None and not self.play_state.played
             )
             if (busy or ticks % self.IDLE_EVERY == 0) and not self._poll(ticks):
+                reason = (
+                    f"{self.device.name} stopped answering "
+                    f"({self.failures} status requests failed)"
+                )
                 break
-        with self.status.lock:
-            self.status.connected = False
+        logger.info("[cast] DLNA session with %s ended: %s", self.device.name, reason)
+        self.status.end(reason)
         self._emit()
+
+    def _answered(self) -> None:
+        self.failures = 0
+        self.failing_since = None
+
+    def _gave_up(self) -> bool:
+        """A poll went unanswered; True once the renderer counts as gone."""
+        self.failures += 1
+        if self.failing_since is None:
+            self.failing_since = time.monotonic()
+        return (
+            self.failures >= self.GIVE_UP
+            and time.monotonic() - self.failing_since >= self.GIVE_UP_AFTER
+        )
 
     def _poll(self, ticks: int) -> bool:
         assert self.renderer is not None
@@ -454,12 +479,11 @@ class DlnaSession:
                     self.POLL_TIMEOUT,
                 )
             except Fault:
-                self.failures = 0
+                self._answered()
                 return True
             except Unreachable:
-                self.failures += 1
-                return self.failures < self.GIVE_UP
-            self.failures = 0
+                return not self._gave_up()
+            self._answered()
             transport = info.get("CurrentTransportState", "").upper()
             healthy = info.get("CurrentTransportStatus", "").upper() != "ERROR_OCCURRED"
             position = length = None
@@ -533,9 +557,17 @@ class DlnaSession:
                 time.monotonic() - play.clock_at if play.clock_at else 0.0
             )
             duration = status.duration
+            # Lengths of variable bit rate songs are estimates.
+            slack = max(duration * 0.1, 10.0)
 
-            def near_end(at: float, slack: float) -> bool:
+            def near_end(at: float) -> bool:
                 return duration <= 0 or at >= duration - slack
+
+            start_overdue = (
+                not play.played
+                and play.asked_play is not None
+                and time.monotonic() - play.asked_play > self.START_LIMIT
+            )
 
             if transport == "PLAYING":
                 if play.asked_play is None and not play.held_autoplay:
@@ -552,7 +584,11 @@ class DlnaSession:
             elif transport == "TRANSITIONING":
                 play.clock = trusted if trusted is not None else reached
                 play.clock_at = None
-                status.player_state = st.BUFFERING
+                # One that cannot fetch or decode the song may never leave it.
+                if start_overdue:
+                    self._finish(st.ERROR)
+                else:
+                    status.player_state = st.BUFFERING
             elif transport in ("PAUSED_PLAYBACK", "PAUSED_RECORDING"):
                 play.clock = trusted if trusted is not None else reached
                 play.clock_at = None
@@ -560,7 +596,7 @@ class DlnaSession:
                     play.played
                     and not play.asked_pause
                     and duration > 0
-                    and near_end(play.clock, 2.0)
+                    and near_end(play.clock)
                 ):
                     self._finish(st.FINISHED)
                 else:
@@ -575,17 +611,14 @@ class DlnaSession:
                 elif not healthy and (play.played or play.asked_play is not None):
                     self._finish(st.ERROR)
                 elif play.played:
-                    if near_end(reached, max(duration * 0.1, 10.0)):
+                    if near_end(reached):
                         self._finish(st.FINISHED)
                     else:
                         play.played = False
                         play.asked_play = None
                         play.asked_stop = True
                         status.player_state = st.IDLE
-                elif (
-                    play.asked_play is not None
-                    and time.monotonic() - play.asked_play > self.START_LIMIT
-                ):
+                elif start_overdue:
                     self._finish(st.ERROR)
                 else:
                     status.player_state = (
@@ -630,23 +663,29 @@ class DlnaSession:
 
     def load(self, item: dict) -> None:
         assert self.renderer is not None
+        # Every step fits one budget, so the caller hears why a load failed.
+        deadline = time.monotonic() + self.LOAD_BUDGET
+
+        def left() -> float:
+            return max(0.1, deadline - time.monotonic())
+
         with self.lock:
             transport = self.renderer.transport
             if self.transport in ("PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING"):
                 self.play_state.asked_stop = True
                 try:
-                    self._call(transport, "Stop", [INSTANCE])
+                    self._call(transport, "Stop", [INSTANCE], min(self.CALL, left()))
                 except (Fault, Unreachable):
                     pass
             mime = sink_mime(self.sink, item["mime"])
             try:
                 try:
-                    self._set_uri(item["url"], didl(item, mime))
+                    self._set_uri(item["url"], didl(item, mime), min(self.LOAD, left()))
                 except Fault as exc:
-                    if exc.code in (714, 716):
+                    if exc.code in (714, 716) or left() < self.LOAD / 4:
                         raise
                     # Some renderers refuse the metadata, not the song.
-                    self._set_uri(item["url"], "")
+                    self._set_uri(item["url"], "", min(self.LOAD, left()))
             except Fault as exc:
                 name = self.device.name
                 raise RuntimeError(
@@ -665,13 +704,13 @@ class DlnaSession:
             self.transport = "STOPPED"
         self._emit()
 
-    def _set_uri(self, url: str, metadata: str) -> None:
+    def _set_uri(self, url: str, metadata: str, timeout: float | None = None) -> None:
         assert self.renderer is not None
         self._call(
             self.renderer.transport,
             "SetAVTransportURI",
             [INSTANCE, ("CurrentURI", url), ("CurrentURIMetaData", metadata)],
-            self.LOAD,
+            timeout or self.LOAD,
         )
 
     def play(self) -> None:

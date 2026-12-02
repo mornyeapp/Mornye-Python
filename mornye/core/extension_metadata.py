@@ -26,6 +26,7 @@ extension for the same site works without a change here.
 from __future__ import annotations
 
 import asyncio
+import itertools
 import logging
 import re
 from dataclasses import dataclass
@@ -147,7 +148,9 @@ SITES: tuple[CatalogueSite, ...] = (
             ),
             (
                 "album",
-                r"/(?:[a-z]{2}-[a-z]{2}/)?album/" r"(?:[^/]+/)?(\d+)",
+                # Qobuz album ids are not all numbers: `fg34wxbgi8fx0`.
+                r"/(?:[a-z]{2}-[a-z]{2}/)?album/"
+                r"(?:[^/]+/)?([0-9A-Za-z]+)(?=[/?#]|$)",
             ),
             (
                 "artist",
@@ -234,6 +237,41 @@ def _handler_patterns(ext: Any) -> list[str]:
     if not isinstance(patterns, list):
         return []
     return [str(p).lower().replace("\\", "") for p in patterns if p]
+
+
+#: The ids a manifest's search filters go by, per kind. Each extension
+#: names them its own way: Tidal and Qobuz say `track` / `album`, YouTube
+#: Music and Apple Music `tracks` / `albums`, Amazon `songs`.
+_FILTER_IDS = {
+    "track": ("track", "tracks", "song", "songs"),
+    "album": ("album", "albums"),
+    "video": ("video", "videos"),
+}
+
+
+def search_filter(ext: Any, kind: str) -> str | None:
+    """The id the extension's own search box gives its `kind` filter, for
+    `customSearch(query, {"filter": id})`; None when it has none.
+
+    The id has to be the extension's own. Asked for one it does not know,
+    YouTube Music searched with no filter at all: one page of mixed results,
+    of which only the handful that were songs were left — eight tracks for
+    an artist with dozens — and its album filter was never used.
+    """
+    manifest = getattr(ext, "manifest", None) or {}
+    behaviour = manifest.get("searchBehavior")
+    if not isinstance(behaviour, dict) or not behaviour.get("enabled"):
+        return None
+    declared = [
+        str(f.get("id") or "")
+        for f in behaviour.get("filters") or []
+        if isinstance(f, dict)
+    ]
+    for alias in _FILTER_IDS.get(kind, (kind,)):
+        for filter_id in declared:
+            if filter_id.lower() == alias:
+                return filter_id
+    return None
 
 
 def site_for_extension(ext: Any) -> CatalogueSite | None:
@@ -379,6 +417,23 @@ def metadata_sources(manager: Any = None) -> list[dict[str, str]]:
 # ---------------------------------------------------------------------------
 
 
+def _youtube_videos(ext: Any) -> str | None:
+    """YouTube Music searches videos with `customSearch(query, {"filter":
+    "videos"})` without listing the filter in its manifest: its search box
+    offers songs only. A song released only as a music video is found there
+    and nowhere else."""
+    from ..extensions.catalog import canonical_service_name
+
+    return "videos" if canonical_service_name(ext.name) == "youtube" else None
+
+
+def _items(response: Any) -> list:
+    """The results in an extension's search answer, list or object."""
+    if isinstance(response, dict):
+        return response.get("tracks") or response.get("items") or []
+    return response if isinstance(response, list) else []
+
+
 def _text(value: Any) -> str:
     if isinstance(value, list):
         names = [_text(v) for v in value]
@@ -504,6 +559,12 @@ def _known(value: str) -> bool:
     return bool(value) and value != "Unknown"
 
 
+def _bare_id(value: Any) -> str:
+    """An extension's id without the source prefix some put on it
+    (`qobuz:fg34wxbgi8fx0`): the links a site's pages use carry the bare one."""
+    return str(value or "").split(":")[-1]
+
+
 def to_track(
     item: dict,
     site: CatalogueSite,
@@ -520,7 +581,7 @@ def to_track(
     """
     if not isinstance(item, dict):
         return None
-    raw_id = str(item.get("id") or "").split(":")[-1]
+    raw_id = _bare_id(item.get("id"))
     title = clean_title(_text(item.get("name") or item.get("title")))
     if not raw_id or not title:
         return None
@@ -542,9 +603,9 @@ def to_track(
     if not artists and page_title:
         artists, raw_album = page_title.group(1).strip(), ""
 
-    album_id = str(item.get("album_id") or album_node.get("id") or "")
+    album_id = _bare_id(item.get("album_id") or album_node.get("id"))
     if not album_id and from_album:
-        album_id = str(collection.get("id") or "")
+        album_id = _bare_id(collection.get("id"))
     album_name = clean_album(raw_album, artists)
     if not album_name and from_album:
         album_name = clean_album(_text(collection.get("name")), artists)
@@ -731,10 +792,18 @@ class ExtensionMetadataClient:
         *,
         provider_factory: Any = None,
         match_isrcs: bool = True,
+        track_filter: str | None = None,
+        album_filter: str | None = None,
+        video_filter: str | None = None,
     ) -> None:
         self.ext_name = ext_name
         self.site = site
         self.match_isrcs = match_isrcs
+        #: The extension's own search filter ids (see search_filter): no
+        #: album filter, no album search.
+        self.track_filter = track_filter
+        self.album_filter = album_filter
+        self.video_filter = video_filter
         self._provider_factory = provider_factory
 
     @classmethod
@@ -755,10 +824,18 @@ class ExtensionMetadataClient:
             )
         # Several extensions can declare the same site, so pick the one whose
         # own urlHandler claims these links, and fall back to the first.
-        for ext in matches:
-            if handles_url(ext, url):
-                return cls(ext.name, link.site)
-        return cls(matches[0].name, link.site)
+        ext = next((e for e in matches if handles_url(e, url)), matches[0])
+        return cls._for_extension(ext, link.site)
+
+    @classmethod
+    def _for_extension(cls, ext: Any, site: CatalogueSite) -> ExtensionMetadataClient:
+        return cls(
+            ext.name,
+            site,
+            track_filter=search_filter(ext, "track"),
+            album_filter=search_filter(ext, "album"),
+            video_filter=search_filter(ext, "video") or _youtube_videos(ext),
+        )
 
     @classmethod
     def for_source(cls, name: str, manager: Any = None) -> ExtensionMetadataClient:
@@ -766,7 +843,7 @@ class ExtensionMetadataClient:
             manager
         ):
             if ext.name == name:
-                return cls(ext.name, site)
+                return cls._for_extension(ext, site)
         raise MornyeError(
             ErrorKind.UNAVAILABLE,
             f"No catalogue extension named '{name}' is installed.",
@@ -925,8 +1002,8 @@ class ExtensionMetadataClient:
         """
         if not isinstance(item, dict):
             return None
-        raw_id = str(item.get("id") or "").split(":")[-1]
-        album_id = str(item.get("album_id") or "")
+        raw_id = _bare_id(item.get("id"))
+        album_id = _bare_id(item.get("album_id"))
         if not raw_id or not album_id or album_id == raw_id:
             return None
         try:
@@ -953,7 +1030,8 @@ class ExtensionMetadataClient:
     # -- search -----------------------------------------------------------------
 
     async def search_async(self, query: str, limit: int = 50) -> dict[str, list]:
-        """Tracks the extension finds, plus the albums they come from.
+        """Tracks the extension finds, and albums: from its own album search
+        when it has one, else the albums those tracks come from.
 
         No ISRC matching here: that is a Spotify search per result, and a
         result list is browsed far more often than it is downloaded — the
@@ -970,7 +1048,7 @@ class ExtensionMetadataClient:
             # Extensions written for the in-app search box (a manifest with
             # `searchBehavior`) expose `customSearch(query, {filter})` and no
             # `searchTracks`. Same question, the other entry point.
-            response = await self._call("customSearch", query, {"filter": "songs"})
+            response = await self._custom_track_search(query)
         if isinstance(response, dict):
             items = response.get("tracks") or response.get("items") or []
         else:
@@ -984,8 +1062,104 @@ class ExtensionMetadataClient:
             in ("track", "song", "songs")
         ]
 
+        if self.video_filter:
+            # Video titles carry the artist: "Enzo Dong - Higuain".
+            from ..extensions.provider import tidy_youtube_track
+
+            items = [tidy_youtube_track(item) for item in items]
         tracks = [t for item in items if (t := to_track(item, self.site))][:limit]
 
+        albums = await self._search_albums(query, limit) if self.album_filter else []
+        if not albums:
+            albums = self._albums_of(tracks)
+        return {"tracks": tracks, "albums": albums, "artists": [], "playlists": []}
+
+    async def _custom_track_search(self, query: str) -> list:
+        """customSearch's tracks: its top results, then its songs and its
+        videos, taken in turn.
+
+        No one answer is enough. The top results are one page of every kind
+        — on YouTube Music eight songs and videos among the albums and
+        artists — and the songs filter leaves out whatever is only a video:
+        Enzo Dong's "Higuain" came out as a music video and is nowhere else.
+        The top results go first, as the extension ranks them; then a song,
+        a video, a song…, so a single released as a video is near the top
+        rather than after every song. Each track once.
+        """
+        if not self.track_filter:
+            return _items(await self._call("customSearch", query, {"filter": "songs"}))
+        filters = [self.track_filter] + (
+            [self.video_filter] if self.video_filter else []
+        )
+        answers = await asyncio.gather(
+            self._call("customSearch", query, {}),
+            *(self._call("customSearch", query, {"filter": f}) for f in filters),
+            return_exceptions=True,
+        )
+        if all(isinstance(a, BaseException) for a in answers):
+            raise answers[1]
+        lists: list[list] = []
+        for answer in answers:
+            if isinstance(answer, BaseException):
+                logger.debug("[catalogue] search on %s: %s", self.ext_name, answer)
+                lists.append([])
+            else:
+                lists.append(list(_items(answer)))
+        top, rest = lists[0], lists[1:]
+        interleaved = [
+            item
+            for group in itertools.zip_longest(*rest)
+            for item in group
+            if item is not None
+        ]
+        merged: list = []
+        seen: set[str] = set()
+        for item in top + interleaved:
+            key = str(item.get("id") or "") if isinstance(item, dict) else ""
+            if key and key in seen:
+                continue
+            seen.add(key)
+            merged.append(item)
+        return merged
+
+    async def _search_albums(self, query: str, limit: int) -> list[dict]:
+        """The extension's own album results, or none when it has nothing to
+        give: then the albums are read off the track results instead."""
+        try:
+            response = await self._call(
+                "customSearch", query, {"filter": self.album_filter, "limit": limit}
+            )
+        except Exception as exc:
+            logger.debug("[catalogue] album search on %s: %s", self.ext_name, exc)
+            return []
+        if isinstance(response, dict):
+            response = response.get("albums") or response.get("items") or []
+        albums: list[dict] = []
+        seen: set[str] = set()
+        for item in response if isinstance(response, list) else []:
+            if not isinstance(item, dict):
+                continue
+            if str(item.get("item_type") or "album").lower() != "album":
+                continue
+            album_id = _bare_id(item.get("id"))
+            name = clean_album(_text(item.get("name")), _text(item.get("artists")))
+            if not album_id or not name or album_id in seen:
+                continue
+            seen.add(album_id)
+            albums.append(
+                {
+                    "id": album_id,
+                    "name": name,
+                    "artists": _text(item.get("artists")),
+                    "cover_url": _first_image(item),
+                    "external_url": self.site.url_for("album", album_id)
+                    or str(item.get("album_url") or _own_link(item)),
+                }
+            )
+        return albums[:limit]
+
+    @staticmethod
+    def _albums_of(tracks: list[TrackMetadata]) -> list[dict]:
         albums: list[dict] = []
         seen: set[str] = set()
         for track in tracks:
@@ -1001,7 +1175,7 @@ class ExtensionMetadataClient:
                     "external_url": track.album_url,
                 }
             )
-        return {"tracks": tracks, "albums": albums, "artists": [], "playlists": []}
+        return albums
 
     def search(self, query: str, limit: int = 50) -> dict[str, list]:
         return asyncio.run(self.search_async(query, limit))

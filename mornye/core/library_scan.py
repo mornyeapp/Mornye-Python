@@ -2,8 +2,9 @@
 
 `scan_local` (Fix Local Files) identifies every file against Spotify, which is
 what makes it slow. The Player only needs what is already in the files: title,
-artist, album, track number, year, duration and format. No cover is read here —
-thumbnails are fetched on demand for the rows that are actually on screen.
+artist, album, track number, year, duration, format and the audio's quality
+(codec, bit depth, sample rate, bitrate) from the same header read. No cover is
+read here — thumbnails are fetched on demand for the rows that are on screen.
 """
 
 from __future__ import annotations
@@ -52,19 +53,59 @@ def iter_audio_files(
             yield path
 
 
-def _duration_s(path: Path) -> float:
+#: mutagen's MP4 codec names, as people know them. Elsewhere the container
+#: is the codec (FLAC, MP3, …) and the file's extension says it.
+_MP4_CODECS = {"alac": "ALAC", "mp4a": "AAC", "ac-3": "AC-3", "ec-3": "E-AC-3"}
+
+
+def quality_fields(info: Any, suffix: str) -> dict[str, Any]:
+    """The audio's quality for the Player's Quality column, from the stream
+    info mutagen read with the tags (no decode, no second read).
+
+    `codec` names what is inside the container: an .m4a is "ALAC" or "AAC".
+    `bit_depth` is kept only for lossless audio (mutagen reports 16 for AAC,
+    the decoder's output, not the file's), `sample_rate` is in Hz and
+    `bitrate` in kbps. Zero where the file does not say."""
+    from .library_upgrade import is_lossless
+
+    suffix = suffix.lower() if suffix.startswith(".") else f".{suffix.lower()}"
+    raw = str(getattr(info, "codec", "") or "").lower()
+    codec = next((name for key, name in _MP4_CODECS.items() if raw.startswith(key)), "")
+    lossless = is_lossless(suffix, raw)
+    return {
+        "codec": codec or suffix.lstrip(".").upper(),
+        "lossless": lossless,
+        "bit_depth": int(getattr(info, "bits_per_sample", 0) or 0) if lossless else 0,
+        "sample_rate": int(getattr(info, "sample_rate", 0) or 0),
+        "bitrate": round(int(getattr(info, "bitrate", 0) or 0) / 1000),
+    }
+
+
+def _audio_info(path: Path) -> tuple[float, dict[str, Any]]:
+    """(duration in seconds, quality fields) of `path`; (0, defaults) if
+    the stream cannot be read."""
+    info = None
     try:
         from mutagen import File as MutagenFile
 
-        audio = MutagenFile(str(path))
-        return round(float(getattr(getattr(audio, "info", None), "length", 0) or 0), 1)
+        info = getattr(MutagenFile(str(path)), "info", None)
     except Exception:
-        return 0.0
+        pass
+    length = round(float(getattr(info, "length", 0) or 0), 1)
+    return length, quality_fields(info, path.suffix)
 
 
 def _num(value: str) -> int:
     head = (value or "").split("/")[0].strip()
     return int(head) if head.isdigit() else 0
+
+
+def _total(number: str, total: str) -> int:
+    """A count tag (TRACKTOTAL), or the "/n" of a "3/12" track number."""
+    text = (total or "").strip()
+    if not text and "/" in (number or ""):
+        text = number.split("/", 1)[1].strip()
+    return int(text) if text.isdigit() else 0
 
 
 def read_track_row(path: Path) -> dict[str, Any]:
@@ -75,6 +116,7 @@ def read_track_row(path: Path) -> dict[str, Any]:
         tags = read_embedded_tags(path, include_cover=False).tags
     except Exception as exc:  # a broken tag block must not drop the file
         logger.debug("[library] tags unreadable for %s: %s", path.name, exc)
+    duration_s, quality = _audio_info(path)
     return {
         "path": str(path),
         "title": tags.get("TITLE") or path.stem,
@@ -83,6 +125,12 @@ def read_track_row(path: Path) -> dict[str, Any]:
         "album_artist": tags.get("ALBUMARTIST", ""),
         "track": _num(tags.get("TRACKNUMBER", "")),
         "disc": _num(tags.get("DISCNUMBER", "")),
+        # The album's song count, so Home can tell an album missing songs
+        # from another edition of it (core/album_completion.py).
+        "track_total": _total(
+            tags.get("TRACKNUMBER", ""),
+            tags.get("TRACKTOTAL") or tags.get("TOTALTRACKS") or "",
+        ),
         "year": (tags.get("DATE") or tags.get("YEAR") or "")[:4],
         # Not shown by the Player; read for the Stats page, which counts the
         # library's files from before Mornye too (core/stats.py).
@@ -90,8 +138,9 @@ def read_track_row(path: Path) -> dict[str, Any]:
         # Lets a playlist imported from a provider find the file it lists
         # (api_mixins/player_playlists.py).
         "isrc": tags.get("ISRC", "").strip().upper(),
-        "duration_s": _duration_s(path),
+        "duration_s": duration_s,
         "format": path.suffix.lstrip(".").upper(),
+        **quality,
     }
 
 

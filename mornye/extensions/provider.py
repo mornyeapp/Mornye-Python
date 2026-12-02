@@ -55,6 +55,93 @@ from .runtime_features import signed_fetch, signed_session_client
 logger = logging.getLogger(__name__)
 
 
+def complete_url_track(
+    item: dict, get_track: Callable[[str], Any], ext_name: str = ""
+) -> dict:
+    """The song itself when handleUrl answered with a stand-in.
+
+    YouTube Music's handleUrl, written for the mobile app that asks again,
+    answers a video link it has not cached with
+    `{"title": "Loading...", "artist": "", "duration": 0}` and fetches the
+    rest in the background. Taken as the answer, that named the song
+    "Loading..." by "Unknown". A track with neither artist nor duration is
+    asked for again through getTrack, which waits for the data; the stand-in
+    stays only when that brings nothing better.
+    """
+    has_artist = any(item.get(key) for key in ("artists", "artist"))
+    has_duration = any(item.get(key) for key in ("duration_ms", "duration"))
+    track_id = str(item.get("id") or "").strip()
+    if has_artist or has_duration or not track_id:
+        return tidy_youtube_track(item)
+    try:
+        full = get_track(track_id)
+    except Exception as exc:
+        logger.debug("[%s] getTrack(%s) failed: %s", ext_name, track_id, exc)
+        return item
+    if isinstance(full, dict) and (full.get("name") or full.get("title")):
+        return tidy_youtube_track(full)
+    return item
+
+
+#: What a music video's title says about the upload rather than the song.
+_YT_TITLE_NOISE = re.compile(
+    r"\s*[(\[](?:official\s+)?(?:music\s+|lyrics?\s+|hd\s+|4k\s+)?"
+    r"(?:video|audio|visuali[sz]er|lyrics?)(?:\s+ufficiale|\s+oficial)?"
+    r"(?:\s+(?:hd|4k))?[)\]]"
+    r"|\s*[(\[]video\s+ufficiale[)\]]",
+    re.IGNORECASE,
+)
+_YT_TITLE_SEPARATOR = re.compile(r"\s+[-–—]\s+")
+_ARTIST_SPLIT = re.compile(r"\s*(?:,|&|\bx\b|\bfeat\.?|\bft\.?|\bwith\b)\s*", re.I)
+
+
+def _artist_names(value: Any) -> set[str]:
+    if isinstance(value, list):
+        value = ", ".join(
+            str(v.get("name") if isinstance(v, dict) else v) for v in value if v
+        )
+    return {n.casefold() for n in _ARTIST_SPLIT.split(str(value or "")) if n}
+
+
+def tidy_youtube_track(item: dict) -> dict:
+    """A YouTube video's title as the song's title.
+
+    A video found through the YouTube search, not a song of YouTube Music's
+    own catalogue, is titled the way its uploader typed it:
+    "Enzo Dong - Higuain (Official Video)". Its artist is already the
+    channel's, so the title kept the artist twice and the upload's labels,
+    on screen and in the downloaded file's tags and name. The leading
+    "Artist - " goes when every name in it is one of the track's artists;
+    anything else in the title is left as it was.
+    """
+    source = str(item.get("source") or item.get("provider_id") or "").lower()
+    if "youtube" not in source and not source.startswith("ytmusic"):
+        return item
+    key = "name" if item.get("name") else "title"
+    title = str(item.get(key) or "")
+    tidy = _YT_TITLE_NOISE.sub("", title).strip()
+    parts = _YT_TITLE_SEPARATOR.split(tidy, maxsplit=1)
+    if len(parts) == 2 and parts[1].strip():
+        credited = _artist_names(item.get("artists") or item.get("artist"))
+        named = _artist_names(parts[0])
+        if named and credited and named <= credited:
+            tidy = parts[1].strip()
+    tidy = tidy or title
+    # A video has no album: it is released as a single, named after itself,
+    # so the album tag and the album subfolder say "Higuain", not "Unknown".
+    album = item.get("album_name") or item.get("album")
+    if isinstance(album, dict):
+        album = album.get("name")
+    has_album = isinstance(album, str) and album.strip() not in ("", "Unknown")
+    if tidy == title and has_album:
+        return item
+    return {
+        **item,
+        key: tidy,
+        **({} if has_album or not tidy else {"album_name": tidy}),
+    }
+
+
 def _human_bytes(size: float) -> str:
     value = float(size)
     for unit in ("B", "KB", "MB"):
@@ -549,6 +636,13 @@ class JSExtensionProvider(BaseProvider):
             "spotify_id": metadata.id,
             "track": track_hint,
         }
+        # A track this extension's own catalog listed: ask it with its own
+        # track ID, not only by ISRC and name (Mornye mobile asks the source
+        # provider this way during fallback too).
+        own = str((metadata.extra_info or {}).get("source_extension") or "").strip()
+        if own and metadata.id and own == self.name.removeprefix("ext:"):
+            track_hint["id"] = metadata.id
+            return options
         spotify_url = self._spotify_track_url(metadata)
         if not spotify_url:
             return options
@@ -713,6 +807,7 @@ class JSExtensionProvider(BaseProvider):
                     "Extension returned no track metadata",
                     self.name,
                 )
+            item = self._complete_url_track(item)
             track = self._url_metadata_track(item)
             return track.title, [track], track.cover_url
 
@@ -764,6 +859,9 @@ class JSExtensionProvider(BaseProvider):
                     {"concerts": concerts},
                 )
         return collection_name, tracks, collection_cover
+
+    def _complete_url_track(self, item: dict) -> dict:
+        return complete_url_track(item, self.get_track, self.name)
 
     def get_track(self, track_id: str) -> dict:
         return self._call("getTrack", track_id) or {}
@@ -1245,6 +1343,9 @@ class JSExtensionProvider(BaseProvider):
                             self.name,
                             codec or "audio",
                         )
+
+            if Path(actual_path).suffix.lower() in _VIDEO_CONTAINERS:
+                actual_path = await _drop_video_async(actual_path, self.name)
 
             fmt = _ext_to_fmt(Path(actual_path).suffix)
 
@@ -1996,6 +2097,122 @@ async def _remux_to_flac_async(
     except Exception as exc:
         logger.warning("FLAC remux error: %s", exc)
         return False
+
+
+#: Containers that can carry a picture track as well as the sound.
+_VIDEO_CONTAINERS = (".m4a", ".mp4", ".webm", ".mkv")
+
+#: Where an audio stream goes once the picture is taken out: (extension,
+#: ffmpeg muxer), by codec. A codec missing here is left alone.
+_AUDIO_ONLY_CONTAINER = {
+    "aac": (".m4a", "mp4"),
+    "alac": (".m4a", "mp4"),
+    "flac": (".m4a", "mp4"),
+    "ac3": (".m4a", "mp4"),
+    "eac3": (".m4a", "mp4"),
+    "opus": (".opus", "ogg"),
+    "vorbis": (".ogg", "ogg"),
+    "mp3": (".mp3", "mp3"),
+}
+
+
+async def _drop_video_async(path: str, provider_name: str = "") -> str:
+    """The download without its moving picture, by stream copy.
+
+    YouTube Music falls back to format 18 when no audio-only format can be
+    had — always the case for a song that exists only as a music video —
+    and that format is the 360p video with its sound. Saved as it came, the
+    "song" was the whole clip: H.264 frames beside the AAC, three times the
+    size, opened as a film. The audio is copied out untouched; a cover
+    (an attached picture) is not a video and does not trigger this, and the
+    tagger embeds the cover again anyway. Returns the path to use, the
+    original one whenever nothing was done or something failed.
+    """
+    import json
+    import os
+
+    try:
+        probe = await asyncio.create_subprocess_exec(
+            "ffprobe",
+            "-v",
+            "quiet",
+            "-show_entries",
+            "stream=codec_type,codec_name:stream_disposition=attached_pic",
+            "-of",
+            "json",
+            path,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, _ = await probe.communicate()
+        streams = json.loads(stdout.decode() or "{}").get("streams") or []
+    except Exception as exc:
+        logger.debug("[%s] ffprobe on %s failed: %s", provider_name, path, exc)
+        return path
+
+    moving = [
+        s
+        for s in streams
+        if s.get("codec_type") == "video"
+        and not (s.get("disposition") or {}).get("attached_pic")
+    ]
+    audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    if not moving or audio is None:
+        return path
+    target = _AUDIO_ONLY_CONTAINER.get(str(audio.get("codec_name") or "").lower())
+    if target is None:
+        return path
+
+    suffix, muxer = target
+    source = Path(path)
+    final = source.with_suffix(suffix)
+    temp = source.with_name(f"{source.stem}.audio-only{suffix}")
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            path,
+            "-map",
+            "0:a:0",
+            "-c",
+            "copy",
+            "-map_metadata",
+            "0",
+            "-f",
+            muxer,
+            str(temp),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _, stderr = await proc.communicate()
+        if proc.returncode != 0 or not temp.is_file() or temp.stat().st_size == 0:
+            logger.warning(
+                "[%s] Could not take the video out of %s: %s",
+                provider_name,
+                source.name,
+                stderr.decode(errors="ignore")[-300:].strip(),
+            )
+            with contextlib.suppress(OSError):
+                temp.unlink()
+            return path
+        os.replace(temp, final)
+        if final != source:
+            with contextlib.suppress(OSError):
+                source.unlink()
+    except Exception as exc:
+        logger.warning("[%s] Video removal failed: %s", provider_name, exc)
+        with contextlib.suppress(OSError):
+            temp.unlink()
+        return path
+    logger.info(
+        "[%s] The download was a video: kept its %s audio only.",
+        provider_name,
+        audio.get("codec_name"),
+    )
+    return str(final)
 
 
 def make_extension_provider(

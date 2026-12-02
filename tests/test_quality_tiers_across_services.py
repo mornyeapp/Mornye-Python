@@ -108,3 +108,56 @@ def test_with_fallback_off_each_service_keeps_the_requested_quality(monkeypatch)
         ("ext:tidal-web", "HI_RES_LOSSLESS", False),
         ("ext:qobuz-web", "HI_RES_LOSSLESS", False),
     ]
+
+
+def test_a_service_with_an_open_circuit_is_skipped_in_every_pass(monkeypatch):
+    # Each run hands the engine one service, and the engine keeps a provider
+    # whose circuit is open when it is the only one left — so before the fix
+    # a broken Deezer was still asked on every track.
+    from mornye.core import provider_circuit
+
+    provider_circuit.reset()
+    monkeypatch.delenv(provider_circuit.THRESHOLD_ENV, raising=False)
+    for _ in range(3):
+        provider_circuit.record_failure("ext:deezer", "HTTP 503 for /dl/dzr")
+    try:
+        runs, report = _run(
+            monkeypatch,
+            quality="HI_RES_LOSSLESS",
+            allow_fallback=True,
+            has={
+                "ext:tidal-web": "LOSSLESS",
+                "ext:deezer-web": "LOSSLESS",
+                "ext:qobuz-web": "LOSSLESS",
+            },
+        )
+    finally:
+        provider_circuit.reset()
+
+    assert [service for service, _q, _f in runs] == [
+        "ext:tidal-web",
+        "ext:qobuz-web",
+        "ext:tidal-web",
+    ]
+    assert report.succeeded[0].provider == "ext:tidal-web"
+
+
+def test_an_open_circuit_is_ignored_when_every_service_has_one(monkeypatch):
+    from mornye.core import provider_circuit
+
+    provider_circuit.reset()
+    monkeypatch.delenv(provider_circuit.THRESHOLD_ENV, raising=False)
+    for name in ("ext:tidal", "ext:qobuz"):
+        for _ in range(3):
+            provider_circuit.record_failure(name, "HTTP 503")
+    try:
+        runs, _report = _run(
+            monkeypatch,
+            quality="LOSSLESS",
+            allow_fallback=False,
+            has={"ext:tidal-web": "LOSSLESS", "ext:qobuz-web": "LOSSLESS"},
+        )
+    finally:
+        provider_circuit.reset()
+
+    assert runs[0][0] == "ext:tidal-web"

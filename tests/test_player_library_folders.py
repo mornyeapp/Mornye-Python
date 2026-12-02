@@ -98,3 +98,22 @@ def test_a_mounted_share_is_an_approved_root(api, tmp_path, monkeypatch):
     monkeypatch.setattr(lt.Path, "home", classmethod(lambda cls: tmp_path / "home"))
     monkeypatch.setattr(lt, "_network_roots_cached", lambda: [share.resolve()])
     assert api._is_approved_path(str(share / "song.flac"))
+
+
+def test_a_missing_folder_is_skipped_and_the_rest_scanned(api):
+    a = Path(api.download_dir, "A")
+    a.mkdir()
+    gone = Path(api.download_dir, "Gone")
+    res = api.scan_music_library([str(gone), str(a)])
+    assert res["status"] == "started", res
+    assert res["folders"] == [str(a)]
+    assert res["skipped"] == [{"folder": str(gone), "error": f"{gone} is not a folder"}]
+    assert api._started[0][1] == [str(a)]
+
+
+def test_only_unreadable_folders_is_still_an_error(api):
+    gone = Path(api.download_dir, "Gone")
+    res = api.scan_music_library([str(gone)])
+    assert res["status"] == "error"
+    assert "is not a folder" in res["error"]
+    assert not api._started

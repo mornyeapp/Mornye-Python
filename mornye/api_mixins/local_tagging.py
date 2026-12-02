@@ -299,6 +299,7 @@ class LocalTaggingMixin:
         try:
             from pathlib import Path
 
+            from ..core import edit_history
             from ..core.local_processor import (
                 default_embed_options,
                 retag_local_file_async,
@@ -352,11 +353,19 @@ class LocalTaggingMixin:
 
                 try:
                     metadata = TrackMetadata.model_validate(metadata_dict)
+                    before = edit_history.capture(file_path)
                     result = run_sync(
                         retag_local_file_async(
                             file_path, metadata, opts, backup=backup
                         ),
                     )
+                    if result.success:
+                        edit_history.record(
+                            getattr(self, "owner", "") or "",
+                            result.file_path,
+                            "Auto-fix" if remember else "Fix Local Files",
+                            before,
+                        )
                     results.append(
                         {
                             "file_path": result.file_path,

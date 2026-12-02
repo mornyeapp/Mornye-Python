@@ -81,6 +81,49 @@ class LinkMixin:
         """Devices on the local network connect without a PIN or a click."""
         return self._link().set_trust_network(bool(on))
 
+    # -- profile and settings sync (core/connect/link_preferences.py) -------
+
+    def link_sync_status(self) -> dict[str, Any]:
+        """The two switches, the profile and the synced settings held here."""
+        return self._link().preferences.status()
+
+    def link_set_sync(self, group: str, on: bool) -> dict[str, Any]:
+        """ "Sync profile" (`profile`) or "Sync settings" (`app`) on or off."""
+        try:
+            return self._link().preferences.set_enabled(str(group), bool(on))
+        except ValueError as exc:
+            return {"error": str(exc)}
+
+    def link_set_profile(
+        self, name: str | None = None, photo: str = "", remove_photo: bool = False
+    ) -> dict[str, Any]:
+        """This computer's profile: a name, and a picture as a PNG data URL."""
+        import base64
+        import binascii
+
+        png = None
+        if photo:
+            head, _, body = str(photo).partition(",")
+            if head != "data:image/png;base64":
+                return {"error": "The picture must be a PNG."}
+            try:
+                png = base64.b64decode(body, validate=True)
+            except (binascii.Error, ValueError):
+                return {"error": "The picture could not be read."}
+        try:
+            return self._link().preferences.set_profile(
+                name=name, photo_png=png, remove_photo=bool(remove_photo)
+            )
+        except ValueError as exc:
+            return {"error": str(exc)}
+
+    def link_set_synced_setting(self, key: str, value: Any) -> dict[str, Any]:
+        """A synced setting changed on this computer (the translation language)."""
+        try:
+            return self._link().preferences.set_app_setting(str(key), value)
+        except ValueError as exc:
+            return {"error": str(exc)}
+
     def link_revoke_device(self, device_id: str) -> dict[str, Any]:
         """Unpairs a device: its key stops working at once."""
         return self._link().revoke(str(device_id or ""))

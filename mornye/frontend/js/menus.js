@@ -233,7 +233,8 @@ async function npSaveQueueAsPlaylist(btn) {
 // The playlists a song can go into, for "+" and "Add to Playlist".
 async function playlistPickerItems(tracks) {
   if (!lib.playlists.length) await refreshPlayerPlaylists();
-  const others = lib.playlists.filter(p => !(lib.tab === 'playlists' && p.id === lib.playlist));
+  // Smart playlists choose their own songs.
+  const others = lib.playlists.filter(p => !p.smart && !(lib.tab === 'playlists' && p.id === lib.playlist));
   const items = others.map(p => ({
     label: p.name,
     action: () => addTracksToPlayerPlaylist(p.id, tracks),
@@ -277,6 +278,13 @@ async function revealLibraryFile(path) {
   if (!res?.ok) toastMgr.error(res?.error || 'Could not show the file.');
 }
 
+// "Show in Finder" for a folder on this computer (not a share's URL), or
+// nothing where the file manager cannot be reached (the web interface).
+function revealFolderItem(folder) {
+  if (!folder || /^[a-z][a-z0-9+.-]*:\/\//i.test(folder) || !window.pywebview?.api?.reveal_in_folder) return null;
+  return { label: revealLabel(), action: () => revealLibraryFile(folder) };
+}
+
 async function copyTrackText(t) {
   const text = [t.title, t.artist].filter(Boolean).join(' — ');
   try { await navigator.clipboard.writeText(text); toastMgr.success('Copied.'); }
@@ -307,6 +315,56 @@ async function shareLinkItems(t) {
   return items.length ? items : [{ note: res?.error || 'This song was not found on any service.' }];
 }
 
+// Share on an album page: its name, or its link on a service it is on
+// (api album_share_links: found by title and artist).
+function albumShareItems(album) {
+  const name = [album.title, album.artist].filter(Boolean).join(' — ');
+  return [
+    { label: 'Copy Name', action: async () => { if (await copyText(name)) toastMgr.success('Copied.'); else toastMgr.error('Could not copy.'); } },
+    { label: 'Copy Link', submenu: () => albumShareLinkItems(album) },
+  ];
+}
+
+async function albumShareLinkItems(album) {
+  let res = null;
+  try { res = await window.pywebview?.api?.album_share_links?.(album.title || '', album.artist || ''); } catch (e) { res = null; }
+  const links = res?.status === 'ok' ? res.links : {};
+  const items = Object.keys(SHARE_PLATFORMS).filter(k => links[k]).map(k => ({
+    label: SHARE_PLATFORMS[k],
+    action: async () => { if (await copyText(links[k])) toastMgr.success(`${SHARE_PLATFORMS[k]} link copied.`); else toastMgr.error('Could not copy.'); },
+  }));
+  return items.length ? items : [{ note: res?.error || 'This album was not found on any service.' }];
+}
+
+// A playlist as text: its name, then one "Title — Artist" line per song.
+function playlistShareText(playlist) {
+  const lines = (playlist?.tracks || []).map(t => [t.title, t.artist].filter(Boolean).join(' — ')).filter(Boolean);
+  return [playlist?.name || 'Playlist', ...lines].join('\n');
+}
+
+// Share on a playlist page: its name, its songs as text, the link of the
+// playlist it follows, an M3U8 file.
+function playlistShareItems(playlist) {
+  const copy = (text, done) => async () => { if (await copyText(text)) toastMgr.success(done); else toastMgr.error('Could not copy.'); };
+  const items = [
+    { label: 'Copy Name', action: copy(playlist.name || '', 'Copied.') },
+    { label: 'Copy Song List', disabled: !playlist.tracks?.length, action: copy(playlistShareText(playlist), 'Song list copied.') },
+  ];
+  if (/^https:\/\//.test(playlist.source_url || '')) items.push({ label: 'Copy Original Link', action: copy(playlist.source_url, 'Link copied.') });
+  items.push('-', { label: 'Export M3U8…', action: () => exportPlayerPlaylist(playlist.id) });
+  return items;
+}
+
+// The Share button of an album or a playlist page.
+function groupShareItems(kind, key) {
+  if (kind === 'album') {
+    const album = libAll().albums.find(a => a.key === key);
+    return album ? albumShareItems(album) : [];
+  }
+  const playlist = lib.playlists.find(p => p.id === key);
+  return playlist ? playlistShareItems(playlist) : [];
+}
+
 // What a song's "…" offers. ctx: { playlistIndex } for a row of the open
 // playlist, { nowPlaying: true } in Now Playing.
 function trackMenuItems(track, ctx = {}) {
@@ -316,14 +374,20 @@ function trackMenuItems(track, ctx = {}) {
     { label: 'Play Next', disabled: !playable, action: () => queueLibraryTracks([t], true) },
     { label: 'Add to Queue', disabled: !playable, action: () => queueLibraryTracks([t], false) },
     { label: 'Add to Playlist', submenu: () => playlistPickerItems([t]) },
-    '-',
   ];
+  if (playable) {
+    const fav = isPlayerFavorite(t.path);
+    items.push({ label: fav ? 'Remove from Favorites' : 'Add to Favorites', action: () => setPlayerFavorite([t], !fav) });
+  }
+  items.push('-');
   if (t.album) items.push({ label: 'Go to Album', action: () => goToLibraryAlbum(t) });
   const names = (t.artist_names && t.artist_names.length ? t.artist_names : artistNames(t.artist || '')).slice(0, 3);
   for (const name of names) items.push({ label: names.length > 1 ? `Go to ${name}` : 'Go to Artist', action: () => npGoArtist(name) });
   if (ctx.playlistIndex != null) {
     const i = Number(ctx.playlistIndex);
-    items.push('-',
+    if (!playable && lib.playlist) items.push('-', { label: 'Download', action: () => downloadPlayerPlaylistTracks(lib.playlist, [track]) });
+    // A smart playlist's songs follow its rules, not a hand-made order.
+    if (!libOpenPlaylistIsSmart()) items.push('-',
       { label: 'Move Up', disabled: i === 0 || lib.playlistFiltered, action: () => reorderPlayerPlaylistTrack(i, -1) },
       { label: 'Move Down', disabled: i >= lib.view.length - 1 || lib.playlistFiltered, action: () => reorderPlayerPlaylistTrack(i, 1) },
       { label: 'Remove from Playlist', danger: true, action: () => removePlayerPlaylistTrack(i) });
@@ -359,8 +423,14 @@ function groupMenuItems(kind, key) {
       { label: 'Add to Playlist', submenu: () => playlistPickerItems(tracks) },
       '-',
     ];
+    const playable = tracks.filter(t => !libTrackMissing(t));
+    if (playable.length) {
+      const allFav = playable.every(t => isPlayerFavorite(t.path));
+      items.splice(3, 0, { label: allFav ? 'Remove from Favorites' : 'Add to Favorites', action: () => setPlayerFavorite(playable, !allFav) });
+    }
     owners.slice(0, 3).forEach(name => items.push({ label: owners.length > 1 ? `Go to ${name}` : 'Go to Artist', action: () => npGoArtist(name) }));
     if (tracks[0] && window.pywebview?.api?.reveal_in_folder) items.push({ label: revealLabel(), action: () => revealLibraryFile(tracks[0].path) });
+    if (album) items.push({ label: 'Share', submenu: () => albumShareItems(album) });
     if (album) items.push('-', homePinMenuItem({ kind: 'album', id: album.key, title: album.title, subtitle: album.artist, cover_path: tracks[0]?.path || '' }));
     return items;
   }
@@ -374,7 +444,9 @@ function groupMenuItems(kind, key) {
       '-',
       { label: 'Edit Playlist…', action: () => openPlayerPlaylistEditor(key) },
       ...(playlist ? [homePinMenuItem({ kind: 'playlist', id: key, title: playlist.name, subtitle: 'Playlist', cover_path: tracks.find(t => !libTrackMissing(t))?.path || '' })] : []),
+      ...(playlist ? [{ label: 'Share', submenu: () => playlistShareItems(playlist) }] : []),
       { label: 'Export M3U8…', action: () => exportPlayerPlaylist(key) },
+      ...(tracks.some(libTrackMissing) && window.pywebview?.api?.download_player_playlist_tracks ? [{ label: 'Download Missing Songs', action: () => downloadPlayerPlaylistTracks(key) }] : []),
       ...(playlist?.source_url ? [{ label: 'Check for New Songs', action: () => syncFollowedPlaylists([key]) }] : []),
       '-',
       { label: 'Delete Playlist…', danger: true, action: () => deletePlayerPlaylist(key) },
@@ -399,6 +471,7 @@ function markPlayingRow() {
   const cur = playerQueue[playerIndex];
   if (!cur) return;
   list.querySelectorAll('.pl-row').forEach(r => { if (r.dataset.p === cur.path) r.classList.add('playing'); });
+  $('player-detail')?.querySelectorAll('.pl-disco-song').forEach(r => r.classList.toggle('playing', r.dataset.p === cur.path));
 }
 
 (function initPlayerList() {
@@ -431,6 +504,14 @@ function markPlayingRow() {
       if (track) openActionMenu(menu, trackMenuItems(track, inPlaylist ? { playlistIndex: i } : {}));
       return;
     }
+    const download = e.target.closest('[data-download-player-track]');
+    if (download) {
+      e.preventDefault();
+      e.stopPropagation();
+      const track = lib.view[Number(download.dataset.downloadPlayerTrack)];
+      if (track && lib.playlist) downloadPlayerPlaylistTracks(lib.playlist, [track]);
+      return;
+    }
     const remove = e.target.closest('[data-remove-player-track]');
     if (remove) {
       e.preventDefault();
@@ -441,9 +522,39 @@ function markPlayingRow() {
     const row = e.target.closest('.pl-row');
     if (row) playFromLibrary(Number(row.dataset.i));
   });
+  // A right click on a song opens its menu where the pointer is.
+  list.addEventListener('contextmenu', e => {
+    const row = e.target.closest('.pl-row');
+    const track = row ? lib.view[Number(row.dataset.i)] : null;
+    if (!track || isTextField(e.target)) return;
+    e.preventDefault();
+    const inPlaylist = lib.tab === 'playlists' && !!lib.playlist;
+    openActionMenu(row, trackMenuItems(track, inPlaylist ? { playlistIndex: Number(row.dataset.i) } : {}), '', { x: e.clientX, y: e.clientY });
+  });
   const onGroupClick = e => {
     const songs = e.target.closest('[data-artist-songs]');
     if (songs) { $('player-search').value = songs.dataset.artistSongs; setPlayerTab('songs'); return; }
+    const share = e.target.closest('[data-group-share]');
+    if (share) {
+      e.preventDefault();
+      e.stopPropagation();
+      openActionMenu(share, groupShareItems(share.dataset.groupShare, share.dataset.groupKey), 'Share');
+      return;
+    }
+    const discoMenu = e.target.closest('[data-disco-menu]');
+    if (discoMenu) {
+      e.preventDefault();
+      e.stopPropagation();
+      const t = libAll().albums.find(a => a.key === discoMenu.dataset.discoMenu)?.tracks[Number(discoMenu.dataset.n)];
+      if (t) openActionMenu(discoMenu, trackMenuItems(t));
+      return;
+    }
+    const discoSong = e.target.closest('[data-disco-song]');
+    if (discoSong) {
+      const tracks = libAll().albums.find(a => a.key === discoSong.dataset.discoSong)?.tracks || [];
+      if (tracks.length) startPlayback(libQueueItems(tracks), Number(discoSong.dataset.n) || 0, false, false);
+      return;
+    }
     const menu = e.target.closest('[data-group-menu],[data-top-menu]');
     if (menu) {
       e.preventDefault();
@@ -456,13 +567,14 @@ function markPlayingRow() {
       }
       return;
     }
-    const t = e.target.closest('[data-artist-top],[data-play-album],[data-play-artist],[data-shuffle-album],[data-shuffle-artist],[data-artist-link],[data-player-playlist],[data-play-player-playlist],[data-shuffle-player-playlist],[data-edit-player-playlist],[data-delete-player-playlist],[data-export-player-playlist],[data-sync-player-playlist],.pl-card,.pl-latest');
+    const t = e.target.closest('[data-artist-top],[data-play-album],[data-play-artist],[data-shuffle-album],[data-shuffle-artist],[data-artist-link],[data-player-playlist],[data-play-player-playlist],[data-shuffle-player-playlist],[data-edit-player-playlist],[data-delete-player-playlist],[data-export-player-playlist],[data-sync-player-playlist],[data-download-player-playlist],.pl-card,.pl-latest');
     if (!t) return;
     const d = t.dataset;
     if (d.editPlayerPlaylist != null) { e.stopPropagation(); openPlayerPlaylistEditor(d.editPlayerPlaylist); return; }
     if (d.deletePlayerPlaylist != null) { e.stopPropagation(); deletePlayerPlaylist(d.deletePlayerPlaylist); return; }
     if (d.exportPlayerPlaylist != null) { e.stopPropagation(); exportPlayerPlaylist(d.exportPlayerPlaylist); return; }
     if (d.syncPlayerPlaylist != null) { e.stopPropagation(); syncFollowedPlaylists([d.syncPlayerPlaylist]); return; }
+    if (d.downloadPlayerPlaylist != null) { e.stopPropagation(); downloadPlayerPlaylistTracks(d.downloadPlayerPlaylist); return; }
     if (d.playPlayerPlaylist != null) {
       e.stopPropagation();
       const playlist = lib.playlists.find(p => p.id === d.playPlayerPlaylist);
@@ -495,6 +607,15 @@ function markPlayingRow() {
   };
   $('player-grid')?.addEventListener('click', onGroupClick);
   $('player-detail')?.addEventListener('click', onGroupClick);
+  // A right click on a song of an artist's album opens its menu.
+  $('player-detail')?.addEventListener('contextmenu', e => {
+    const row = e.target.closest('[data-disco-song]');
+    const t = row && libAll().albums.find(a => a.key === row.dataset.discoSong)?.tracks[Number(row.dataset.n)];
+    if (!t) return;
+    e.preventDefault();
+    openActionMenu(row, trackMenuItems(t), '', { x: e.clientX, y: e.clientY });
+  });
+  $('player-after')?.addEventListener('click', onGroupClick);
   // Scrolling the music folds the page title's subtitle and the library bar
   // away, so the list gets their room; back at the top they return. Only
   // when there is enough to scroll: a list that barely overflows would

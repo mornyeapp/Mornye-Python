@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Mornye
+GenericName=Music Player
+Comment=Download and play lossless music
+Exec=mornye
+Icon=app.mornye.Mornye
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=music;lossless;flac;player;library;
+StartupWMClass=Mornye

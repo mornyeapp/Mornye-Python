@@ -118,6 +118,24 @@
     var i = list.indexOf(card);
     if (i < 0) return false;
     var cols = columns(list), n = list.length;
+    // Grouped grids (Recently Added by month) have short rows: up and down go
+    // to the cover nearest above or below instead of counting columns.
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && card.parentNode.querySelector('.pl-grid-head')) {
+      var down = e.key === 'ArrowDown', top = card.offsetTop, left = card.offsetLeft;
+      var pick = function (all) {
+        var rowTop = null, best = null;
+        all.forEach(function (c) {
+          if (down ? c.offsetTop <= top : c.offsetTop >= top) return;
+          if (rowTop === null || (down ? c.offsetTop < rowTop : c.offsetTop > rowTop)) { rowTop = c.offsetTop; best = null; }
+          if (c.offsetTop === rowTop && (!best || Math.abs(c.offsetLeft - left) < Math.abs(best.offsetLeft - left))) best = c;
+        });
+        return best;
+      };
+      var to = pick(list);
+      if (!to && down && loadMore('card')) to = pick(Array.prototype.slice.call(cards()));
+      if (to) show(to);
+      return true;
+    }
     switch (e.key) {
       case 'ArrowLeft':
         if (i % cols) return show(list[i - 1]);

@@ -209,6 +209,7 @@ function switchView(name) {
   if (name === 'stats') loadStats();
   if (name === 'explore') loadExploreData();
   if (name === 'player') initPlayerView();
+  if (name === 'radio' && typeof initRadioView === 'function') initRadioView();
   if (name === 'home') { ensureHomeFeed(); renderMusicRecentSongs(); }
   if (name === 'home') renderPersonalHome();
   placeQueueDock(name === 'home' && isMusicStyle());
@@ -310,7 +311,7 @@ function switchTab(name, btn) {
     loadExtensionStatusList();
   }
   if (name === 'general') loadStorageUsage();
-  if (name === 'player') { loadPlayerSettings(); loadLinkSettings(); loadConnectSettings(); loadIntegrationSettings(); }
+  if (name === 'player') { renderPlayerFolderSettings(); loadPlayerSettings(); loadLinkSettings(); loadConnectSettings(); loadIntegrationSettings(); }
   else stopLinkPolling();
   if (name === 'extensions') {
     loadRegistries();

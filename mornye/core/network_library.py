@@ -415,14 +415,18 @@ def read_row(entry: RemoteFile, *, owner: str = "") -> dict[str, Any]:
 
     name = display_name(entry.key)
     stem, suffix = posixpath.splitext(name)
+    from .library_scan import quality_fields
+
     tags: Any = None
+    info: Any = None
     length = 0.0
     try:
         with open_file(entry.key, owner=owner) as stream:
             audio = mutagen.File(stream, easy=True)
         if audio is not None:
             tags = audio.tags
-            length = float(getattr(getattr(audio, "info", None), "length", 0) or 0)
+            info = getattr(audio, "info", None)
+            length = float(getattr(info, "length", 0) or 0)
     except Exception as exc:
         logger.debug("[network-library] tags unreadable for %s: %s", name, exc)
     date = _text(tags, "date") or _text(tags, "originaldate")
@@ -439,6 +443,7 @@ def read_row(entry: RemoteFile, *, owner: str = "") -> dict[str, Any]:
         "isrc": _text(tags, "isrc").upper(),
         "duration_s": round(length, 1),
         "format": suffix.lstrip(".").upper(),
+        **quality_fields(info, suffix),
     }
 
 

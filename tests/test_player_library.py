@@ -15,6 +15,10 @@ import pytest
 from mornye.app import MornyeAPI
 from mornye.core import player_library
 
+#: The fields every current row carries (Stored.is_current); a fake row
+#: without them would be read again on every scan.
+_CURRENT = {key: "" for key in player_library.ROW_KEYS}
+
 
 class _Recorder:
     def __init__(self) -> None:
@@ -54,7 +58,7 @@ def reads(monkeypatch) -> list[str]:
 
     def fake_read(path: Path) -> dict:
         seen.append(Path(path).name)
-        return {"path": str(path), "title": Path(path).stem, "artist": "A", "genre": ""}
+        return {**_CURRENT, "path": str(path), "title": Path(path).stem, "artist": "A"}
 
     monkeypatch.setattr("mornye.core.library_scan.read_track_row", fake_read)
     return seen
@@ -153,11 +157,45 @@ def test_a_row_stored_before_genres_were_read_is_read_once_more(library, monkeyp
 
     def with_genre(path: Path) -> dict:
         seen.append(Path(path).name)
-        return {"path": str(path), "title": Path(path).stem, "genre": "Rock"}
+        return {
+            **_CURRENT,
+            "path": str(path),
+            "title": Path(path).stem,
+            "genre": "Rock",
+        }
 
     monkeypatch.setattr("mornye.core.library_scan.read_track_row", with_genre)
     _scan(api, library)
     assert sorted(seen) == ["a.flac", "b.flac", "c.flac"]
+    seen.clear()
+    _scan(api, library)
+    assert seen == []
+
+
+def test_a_row_stored_before_quality_was_read_is_read_once_more(library, monkeypatch):
+    """Rows stored without codec/bit depth/rate (the Quality column) are
+    refreshed once, then left alone."""
+    monkeypatch.setattr(
+        "mornye.core.library_scan.read_track_row",
+        lambda path: {
+            "path": str(path),
+            "title": Path(path).stem,
+            "genre": "",
+            "isrc": "",
+        },
+    )
+    api = MornyeAPI()
+    _scan(api, library)
+    seen: list[str] = []
+
+    def with_quality(path: Path) -> dict:
+        seen.append(Path(path).name)
+        return {**_CURRENT, "path": str(path), "codec": "FLAC", "lossless": True}
+
+    monkeypatch.setattr("mornye.core.library_scan.read_track_row", with_quality)
+    rec = _scan(api, library)
+    assert sorted(seen) == ["a.flac", "b.flac", "c.flac"]
+    assert {r["codec"] for r in rec.items("app_library_scan_delta")} == {"FLAC"}
     seen.clear()
     _scan(api, library)
     assert seen == []

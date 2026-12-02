@@ -149,6 +149,21 @@ class MusicExtrasMixin:
             }
         return {"status": "ok", "links": links}
 
+    def album_share_links(self, title: str, artist: str = "") -> dict:
+        """Where an album can be found, as {platform: link}, for an album
+        page's Share: the catalogue is searched for the album and a result
+        whose title and artist both agree is resolved on every service."""
+        try:
+            links = run_sync(_album_share_links_async(title, artist), timeout=60)
+        except Exception as e:
+            return {"status": "error", "error": str(e)}
+        if not links:
+            return {
+                "status": "error",
+                "error": "This album was not found on any service.",
+            }
+        return {"status": "ok", "links": links}
+
     def translate_lyrics(self, lyrics: str, language: str) -> dict:
         """Translates `lyrics` (plain or LRC) into `language`, line by line."""
         from ..core.lyrics_translate import translate_lyrics_async
@@ -240,3 +255,35 @@ async def _share_links_async(title: str, artist: str, isrc: str) -> dict[str, st
     return {
         k: v for k, v in links.items() if k != "isrc" and str(v).startswith("https://")
     }
+
+
+async def _album_share_links_async(title: str, artist: str) -> dict[str, str]:
+    """{platform: link} for one album; {} when it is not found."""
+    from ..core.link_resolver import LinkResolver
+    from ..core.text_match import artists_match, ratio
+    from .search import search_metadata_async
+
+    title = str(title or "").strip()
+    artist = str(artist or "").strip()
+    if not title:
+        return {}
+    results = await search_metadata_async(f"{title} {artist}".strip(), limit=5)
+    for album in results.get("albums", []):
+        url = str(album.get("external_url") or "")
+        found_artist = str(album.get("artists") or album.get("artist") or "")
+        if not url.startswith("https://"):
+            continue
+        if ratio(title, str(album.get("name") or "")) < _SHARE_TITLE_RATIO:
+            continue
+        if artist and not artists_match(artist, found_artist):
+            continue
+        links = {
+            "spotify": url,
+            **await LinkResolver()._get_resolve_links_by_url_async(url),
+        }
+        return {
+            k: v
+            for k, v in links.items()
+            if k != "isrc" and str(v).startswith("https://")
+        }
+    return {}

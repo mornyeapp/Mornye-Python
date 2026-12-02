@@ -171,6 +171,18 @@ async def save_file_tags_async(
             )
         cover_data = fitted
 
+    await _write_with_backup_async(p, tags, cover_data, new_lyrics or None, backup)
+
+
+async def _write_with_backup_async(
+    p: Path,
+    tags: dict[str, str],
+    cover_data: bytes | None,
+    lyrics: str | None,
+    backup: bool,
+) -> None:
+    """Writes the whole tag set, cover and lyrics of `p`, putting the
+    original back when the write fails."""
     backup_path: Path | None = None
     if backup:
         backup_path = p.with_suffix(p.suffix + ".bak")
@@ -187,7 +199,7 @@ async def save_file_tags_async(
             p,
             tags,
             cover_data,
-            new_lyrics or None,
+            lyrics,
             "",
             True,
             p.suffix.lower(),
@@ -209,3 +221,18 @@ async def save_file_tags_async(
             await asyncio.to_thread(backup_path.unlink)
         except OSError:  # a stray .bak is harmless
             logger.debug("[tag_editor] could not remove %s", backup_path)
+
+
+async def restore_file_tags_async(
+    path: str | Path,
+    tags: dict[str, str],
+    lyrics: str,
+    cover: bytes | None,
+) -> None:
+    """Puts back exactly the tags, lyrics and cover `path` had (an undo,
+    core/edit_history.py): every tag not in `tags` is removed, and the
+    cover is written as it was, not re-encoded."""
+    p = Path(path)
+    if not p.is_file():
+        raise MornyeError(ErrorKind.FILE_IO, f"File not found: {p}")
+    await _write_with_backup_async(p, dict(tags), cover, lyrics or None, True)

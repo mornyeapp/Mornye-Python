@@ -1250,26 +1250,49 @@ def _offers_tier(provider: Any, tier: str, opts: DownloadOptions) -> bool:
     Hi-Res request) only for the file to be thrown away. A service that
     declares nothing, or for which the user picked a quality, is asked.
     Dolby Atmos is narrowed inside the pass (_strict_atmos_providers).
+
+    One exception to the picked quality: in a Hi-Res pass of the quality
+    fallback (DownloadService walking the tiers), a pick that is plainly not
+    Hi-Res — Deezer set to "FLAC 16-bit" — is left out too. Asked, it could
+    only answer with a 16-bit file that ends the search before a later
+    service gets to offer the 24-bit one; the Lossless pass asks it anyway.
     """
-    if tier not in _HI_RES_OPTION_IDS or _extension_quality_override(provider, opts):
+    if tier not in _HI_RES_OPTION_IDS:
         return True
     options = getattr(provider, "quality_options", None)
-    if not isinstance(options, list) or not options:
-        return True
-    for option in options:
-        if not isinstance(option, dict):
-            continue
-        option_id = str(option.get("id") or "").upper()
-        # Amazon's "FLAC Best Available" says "up to 24-bit/192kHz" only in
-        # its description, so that is read too.
-        text = " ".join(
-            str(option.get(key) or "") for key in ("label", "description")
-        ).lower()
-        if option_id in _HI_RES_OPTION_IDS or any(
-            h in text for h in _HI_RES_OPTION_HINTS
+    override = _extension_quality_override(provider, opts)
+    if override:
+        if not getattr(opts, "quality_tier_pass", False) or not isinstance(
+            options, list
         ):
             return True
-    return False
+        picked = next(
+            (
+                option
+                for option in options
+                if isinstance(option, dict)
+                and str(option.get("id") or "").lower() == override.lower()
+            ),
+            None,
+        )
+        return picked is None or _is_hi_res_option(picked)
+    if not isinstance(options, list) or not options:
+        return True
+    return any(
+        isinstance(option, dict) and _is_hi_res_option(option) for option in options
+    )
+
+
+def _is_hi_res_option(option: dict) -> bool:
+    option_id = str(option.get("id") or "").upper()
+    # Amazon's "FLAC Best Available" says "up to 24-bit/192kHz" only in
+    # its description, so that is read too.
+    text = " ".join(
+        str(option.get(key) or "") for key in ("label", "description")
+    ).lower()
+    return option_id in _HI_RES_OPTION_IDS or any(
+        h in text for h in _HI_RES_OPTION_HINTS
+    )
 
 
 async def _download_by_tier_async(
@@ -2000,6 +2023,31 @@ async def _download_one_pass_async(
             )
             logger.debug("[%s] ✗ %s", provider.name, result.error)
 
+    return _all_failed(errors, attempts_made)
+
+
+def _provider_label(name: str) -> str:
+    """A provider's name as a person reads it: the extension without "ext:"."""
+    return name.removeprefix("ext:")
+
+
+def _all_failed(errors: dict[str, str], attempts_made: int) -> DownloadResult:
+    """The failure of a track no provider delivered.
+
+    "On any service" is only true when more than one was asked: with Auto
+    Fallback off, a preferred provider alone, or every other one paused, the
+    one provider that was really asked is named (Mornye mobile 5.5.0).
+    """
+    logger.info("[downloader] providers tried: %d", len(errors))
+    if len(errors) == 1:
+        ((name, error),) = errors.items()
+        if _definitive_failure(error):
+            return DownloadResult.fail(
+                name, f"Not found on {_provider_label(name)}: {error}"
+            )
+        return DownloadResult.fail(
+            name, f"Download failed on {_provider_label(name)}: {error}"
+        )
     attempts_str = f"{attempts_made} attempt(s)"
     summary = "; ".join(f"{k}: {v}" for k, v in errors.items())
     return DownloadResult.fail(
@@ -2678,6 +2726,7 @@ async def _match_in_libraries_async(
                 track,
                 track_stem(track, opts, position),
                 opts.transcode_to,
+                same_album=opts.is_album,
             )
             if existing is not None:
                 matches[track.id] = existing

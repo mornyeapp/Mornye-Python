@@ -134,7 +134,7 @@ def list_playlists(owner: str = "") -> list[dict[str, Any]]:
     conn = db.connection()
     rows = conn.execute(
         "SELECT id, name, description, cover, created_at, updated_at, "
-        "source_url, synced_at "
+        "source_url, synced_at, smart "
         "FROM player_playlists WHERE owner = ? "
         "ORDER BY updated_at DESC, name COLLATE NOCASE",
         (owner,),
@@ -159,10 +159,23 @@ def list_playlists(owner: str = "") -> list[dict[str, Any]]:
             "updated_at": float(row["updated_at"]),
             "source_url": row["source_url"] or "",
             "synced_at": float(row["synced_at"] or 0),
+            **_smart_fields(row["smart"]),
             "tracks": tracks[row["id"]],
         }
         for row in rows
     ]
+
+
+def _smart_fields(text: str) -> dict[str, Any]:
+    """`smart`: the rule set of a smart playlist (None for an ordinary one),
+    and `smart_summary`, the rules in a line."""
+    from . import smart_playlists
+
+    spec = smart_playlists.parse_stored(text)
+    return {
+        "smart": spec,
+        "smart_summary": smart_playlists.describe(spec) if spec else "",
+    }
 
 
 def get_playlist(playlist_id: str, owner: str) -> dict[str, Any] | None:

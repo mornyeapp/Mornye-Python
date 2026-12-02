@@ -152,3 +152,24 @@ def test_native_source_is_forwarded_only_when_metadata_declares_it() -> None:
         _provider("soundcloud")._provider_match_options(_metadata())
     )
     assert "provider_id" not in spotify_options["track"]
+
+
+def test_the_source_extension_is_asked_with_its_own_track_id(monkeypatch) -> None:
+    """A track listed by an extension's own catalog reaches that extension with
+    its own track ID; another provider still gets only the usual hints."""
+
+    async def never(*_args, **_kwargs):
+        raise AssertionError("the source's own track needs no link resolution")
+
+    monkeypatch.setattr(
+        "mornye.extensions.provider.LinkResolver.resolve_provider_url_async", never
+    )
+    metadata = _metadata("https://example.org/track/77")
+    metadata.id = "77"
+    metadata.extra_info["source_extension"] = "my-catalog"
+
+    options = asyncio.run(_provider("my-catalog")._provider_match_options(metadata))
+    assert options["track"]["id"] == "77"
+
+    other = asyncio.run(_provider("deezer")._provider_match_options(metadata))
+    assert "id" not in other["track"]

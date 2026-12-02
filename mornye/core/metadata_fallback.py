@@ -185,7 +185,15 @@ class ExtensionUrlClient:
 
         kind = str(response.get("type") or "")
         if kind == "track" and isinstance(response.get("track"), dict):
-            track = track_from_extension(response["track"], self.service)
+            from ..extensions.provider import complete_url_track
+
+            item = await asyncio.to_thread(
+                complete_url_track,
+                response["track"],
+                lambda track_id: self._call_sync("getTrack", track_id),
+                self.ext_name,
+            )
+            track = track_from_extension(item, self.service)
             tracks = [track] if track else []
             name = track.title if track else ""
             cover = track.cover_url if track else ""

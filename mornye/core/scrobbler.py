@@ -1,4 +1,10 @@
-"""core/scrobbler.py — telling Last.fm what the Player played.
+"""core/scrobbler.py — telling Last.fm (and Libre.fm) what the Player played.
+
+Libre.fm speaks the same Last.fm 2.0 API on its own server, with its own
+accounts: the same class serves it (`Server`, `librefm_service`), with its
+own settings and waiting list, as in the Mornye app. Libre.fm registers no
+clients: it takes any 32-character key, which only names the client, and
+the app's own is used.
 
 Ported from the Mornye macOS app (Scrobbler.swift). A song is scrobbled
 once half of it, or four minutes, has been heard, and never one under
@@ -9,9 +15,19 @@ thirty seconds: Last.fm's own rule. The page measures the time heard
 
 Signing in: Last.fm has no device flow. A request token is approved on
 last.fm in the browser while Mornye asks every few seconds, and is then
-exchanged for a session key, which does not expire. The API key and shared
-secret are the user's own (last.fm/api/account/create) and, with the
-session key, are kept in their own 0600 file, never in gui-settings.json.
+exchanged for a session key, which does not expire.
+
+The API key and shared secret are those of the Mornye app (mornyeapp/Mornye):
+one Last.fm application for every Mornye. A release build gets them from the
+same repository secrets the app's builds read, LASTFM_API_KEY and
+LASTFM_API_SECRET; packaging/write_lastfm_keys.py writes them into
+``mornye/_lastfm_build.py``, never committed. Connect then opens the
+approval page at once. A user may still paste their own
+(last.fm/api/account/create), which then wins; a source checkout without the
+generated module needs them, or ``MORNYE_LASTFM_API_KEY`` and
+``MORNYE_LASTFM_SECRET`` in the environment (Docker). The user's own key and
+secret and the session key are kept in their own 0600 file, never in
+gui-settings.json.
 
 Anything that fails to send waits in ``scrobble-queue.json`` and is tried
 again: a flat network should not lose an evening of listening.
@@ -22,10 +38,11 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import threading
 import time
-from dataclasses import asdict, dataclass
 from collections.abc import Callable
+from dataclasses import asdict, dataclass
 from typing import Any
 from urllib.parse import urlencode
 
@@ -73,17 +90,57 @@ class LastFmConfig:
     user: str = ""
 
 
-def _config_file():
-    return cache_path("lastfm.json")
+@dataclass(frozen=True)
+class Server:
+    """A server speaking the Last.fm 2.0 API, with its browser approval
+    page, its files, and where its client key comes from."""
+
+    name: str
+    api_url: str
+    auth_url: str
+    config_name: str
+    queue_name: str
+    credentials: Callable[[], tuple[str, str]]
+    #: Whether users may paste a key of their own (Libre.fm needs none).
+    own_key: bool = True
 
 
-def _queue_file():
-    return cache_path("scrobble-queue.json")
+LASTFM = Server(
+    name="Last.fm",
+    api_url=API_URL,
+    auth_url=AUTH_URL,
+    config_name="lastfm.json",
+    queue_name="scrobble-queue.json",
+    credentials=lambda: built_in_credentials(),
+)
+
+#: The Mornye app's Libre.fm client (lib/services/lastfm/lastfm_api.dart):
+#: Libre.fm checks neither, and neither grants access to an account.
+LIBREFM_API_KEY = "mornyemusicplayerlibrefmclient01"
+LIBREFM_SECRET = "mornye"
+
+LIBREFM = Server(
+    name="Libre.fm",
+    api_url="https://libre.fm/2.0/",
+    auth_url="https://libre.fm/api/auth/",
+    config_name="librefm.json",
+    queue_name="librefm-queue.json",
+    credentials=lambda: (LIBREFM_API_KEY, LIBREFM_SECRET),
+    own_key=False,
+)
 
 
-def load_config() -> LastFmConfig:
+def _config_file(server: Server = LASTFM):
+    return cache_path(server.config_name)
+
+
+def _queue_file(server: Server = LASTFM):
+    return cache_path(server.queue_name)
+
+
+def load_config(server: Server = LASTFM) -> LastFmConfig:
     try:
-        raw = json.loads(_config_file().read_text(encoding="utf-8"))
+        raw = json.loads(_config_file(server).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return LastFmConfig()
     if not isinstance(raw, dict):
@@ -97,8 +154,25 @@ def load_config() -> LastFmConfig:
     )
 
 
-def save_config(cfg: LastFmConfig) -> None:
-    write_json_atomic(_config_file(), asdict(cfg), private=True)
+def save_config(cfg: LastFmConfig, server: Server = LASTFM) -> None:
+    write_json_atomic(_config_file(server), asdict(cfg), private=True)
+
+
+def built_in_credentials() -> tuple[str, str]:
+    """The Mornye app's (API key, shared secret): from the environment, else
+    from the module a release build generates. ("", "") when neither is
+    there, and the user's own are needed."""
+    key = os.environ.get("MORNYE_LASTFM_API_KEY", "").strip()
+    secret = os.environ.get("MORNYE_LASTFM_SECRET", "").strip()
+    if key and secret:
+        return key, secret
+    try:
+        from .. import _lastfm_build  # type: ignore[attr-defined]
+    except ImportError:
+        return "", ""
+    key = str(getattr(_lastfm_build, "API_KEY", "") or "").strip()
+    secret = str(getattr(_lastfm_build, "SECRET", "") or "").strip()
+    return (key, secret) if key and secret else ("", "")
 
 
 # ── The protocol ────────────────────────────────────────────────────────────
@@ -148,12 +222,16 @@ def _number(value: Any) -> float:
 
 
 class LastFm:
-    """Scrobbling to Last.fm. One per process."""
+    """Scrobbling to Last.fm, or another server of its API. One per server
+    per process."""
 
-    def __init__(self, http: Callable[[dict], Any] | None = None):
+    def __init__(
+        self, http: Callable[[dict], Any] | None = None, server: Server = LASTFM
+    ):
         self._http = http
+        self._server = server
         self._lock = threading.RLock()
-        self._config = load_config()
+        self._config = load_config(server)
         self._pending: list[dict] = self._load_queue()
         self._authorising = False
         self._auth_error = ""
@@ -161,6 +239,15 @@ class LastFm:
         self._sending = False
         self._retry: threading.Timer | None = None
         self._now_playing_sent = ""
+        self._built_in = server.credentials()
+
+    def _credentials(self) -> tuple[str, str]:
+        """The (API key, secret) calls are made with: the user's own when
+        both are set, else the Mornye app's. Called under the lock."""
+        cfg = self._config
+        if self._server.own_key and cfg.api_key and cfg.secret:
+            return cfg.api_key, cfg.secret
+        return self._built_in
 
     # HTTP
 
@@ -168,7 +255,7 @@ class LastFm:
         """One signed call; the decoded answer, or None when Last.fm could
         not be reached."""
         with self._lock:
-            secret = self._config.secret
+            secret = self._credentials()[1]
         body = {k: v for k, v in params.items() if v != ""}
         body["api_sig"] = sign(body, secret)
         body["format"] = "json"
@@ -179,14 +266,14 @@ class LastFm:
                 import httpx
 
                 resp = httpx.post(
-                    API_URL,
+                    self._server.api_url,
                     content=urlencode(body),
                     headers={"Content-Type": "application/x-www-form-urlencoded"},
                     timeout=15.0,
                 )
                 answer = resp.json()
         except Exception as e:
-            logger.debug("[lastfm] call failed: %s", e)
+            logger.debug("[%s] call failed: %s", self._server.name, e)
             return None
         return answer if isinstance(answer, dict) else None
 
@@ -194,9 +281,10 @@ class LastFm:
         """A call made on behalf of the signed-in user."""
         with self._lock:
             cfg = self._config
-            if not (cfg.api_key and cfg.secret and cfg.session):
+            key, secret = self._credentials()
+            if not (key and secret and cfg.session):
                 return None
-            params = {**params, "api_key": cfg.api_key, "sk": cfg.session}
+            params = {**params, "api_key": key, "sk": cfg.session}
         return self._post(params)
 
     # What the API sees
@@ -205,7 +293,8 @@ class LastFm:
     def connected(self) -> bool:
         with self._lock:
             cfg = self._config
-            return bool(cfg.enabled and cfg.session and cfg.api_key and cfg.secret)
+            key, secret = self._credentials()
+            return bool(cfg.enabled and cfg.session and key and secret)
 
     def status(self) -> dict:
         with self._lock:
@@ -215,10 +304,10 @@ class LastFm:
             elif self._authorising:
                 text = "Waiting for approval in your browser…"
             elif cfg.session:
-                text = f"Connected as {cfg.user or 'Last.fm'}"
+                text = f"Connected as {cfg.user or self._server.name}"
             elif self._auth_error:
                 text = self._auth_error
-            elif not (cfg.api_key and cfg.secret):
+            elif not all(self._credentials()):
                 text = "Needs an API key and shared secret"
             else:
                 text = "Not connected"
@@ -226,6 +315,9 @@ class LastFm:
                 "enabled": cfg.enabled,
                 "api_key": cfg.api_key,
                 "has_secret": bool(cfg.secret),
+                # The Mornye app's key is there: the user's is optional.
+                "built_in": all(self._built_in),
+                "can_connect": all(self._credentials()),
                 "connected": self.connected,
                 "user": cfg.user if cfg.session else "",
                 "authorising": self._authorising,
@@ -250,7 +342,7 @@ class LastFm:
                     cfg.session = ""
                     cfg.user = ""
             self._auth_error = ""
-            save_config(cfg)
+            save_config(cfg, self._server)
         if self.connected:
             self.flush()
 
@@ -260,7 +352,7 @@ class LastFm:
             self._config.user = ""
             self._auth_token = ""
             self._authorising = False
-            save_config(self._config)
+            save_config(self._config, self._server)
 
     # Signing in
 
@@ -269,19 +361,18 @@ class LastFm:
         user approves it; a thread then waits for the approval. Raises
         ValueError with a message for the user when it cannot start."""
         with self._lock:
-            cfg = self._config
-            if not (cfg.api_key and cfg.secret):
+            key, secret = self._credentials()
+            if not (key and secret):
                 raise ValueError("Needs an API key and shared secret")
-            key = cfg.api_key
         answer = self._post({"method": "auth.getToken", "api_key": key})
         token = str((answer or {}).get("token") or "")
         if not token:
             if answer is None:
-                raise ValueError("Could not reach Last.fm")
+                raise ValueError(f"Could not reach {self._server.name}")
             raise ValueError(
                 str(
                     answer.get("message")
-                    or "Last.fm refused the API key or shared secret"
+                    or f"{self._server.name} refused the API key or shared secret"
                 )
             )
         with self._lock:
@@ -294,7 +385,8 @@ class LastFm:
             name="mornye-lastfm-auth",
             daemon=True,
         ).start()
-        return f"{AUTH_URL}?{urlencode({'api_key': key, 'token': token})}"
+        query = urlencode({"api_key": key, "token": token})
+        return f"{self._server.auth_url}?{query}"
 
     def _wait_for_approval(self, key: str, token: str) -> None:
         try:
@@ -314,7 +406,7 @@ class LastFm:
                         self._config.session = str(session["key"])
                         self._config.user = str(session.get("name") or "")
                         self._auth_token = ""
-                        save_config(self._config)
+                        save_config(self._config, self._server)
                     self.flush()
                     return
             with self._lock:
@@ -454,20 +546,24 @@ class LastFm:
             with self._lock:
                 self._config.session = ""
                 self._config.user = ""
-                self._auth_error = "Connect Last.fm again"
-                save_config(self._config)
+                self._auth_error = f"Connect {self._server.name} again"
+                save_config(self._config, self._server)
             return "keep"
         if code in TEMPORARY_ERRORS:
             return "keep"
-        logger.info("[lastfm] scrobble refused (%s): %s", code, answer.get("message"))
+        logger.info(
+            "[%s] scrobble refused (%s): %s",
+            self._server.name,
+            code,
+            answer.get("message"),
+        )
         return "drop"
 
     # The waiting list
 
-    @staticmethod
-    def _load_queue() -> list[dict]:
+    def _load_queue(self) -> list[dict]:
         try:
-            raw = json.loads(_queue_file().read_text(encoding="utf-8"))
+            raw = json.loads(_queue_file(self._server).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return []
         if not isinstance(raw, list):
@@ -481,20 +577,25 @@ class LastFm:
     def _save_queue(self) -> None:
         try:
             if self._pending:
-                write_json_atomic(_queue_file(), self._pending)
+                write_json_atomic(_queue_file(self._server), self._pending)
             else:
-                _queue_file().unlink(missing_ok=True)
+                _queue_file(self._server).unlink(missing_ok=True)
         except OSError:
-            logger.debug("[lastfm] could not save the queue", exc_info=True)
+            logger.debug(
+                "[%s] could not save the queue", self._server.name, exc_info=True
+            )
 
 
-_service: LastFm | None = None
+_services: dict[str, LastFm] = {}
 _service_lock = threading.Lock()
 
 
-def service() -> LastFm:
-    global _service
+def service(server: Server = LASTFM) -> LastFm:
     with _service_lock:
-        if _service is None:
-            _service = LastFm()
-        return _service
+        if server.name not in _services:
+            _services[server.name] = LastFm(server=server)
+        return _services[server.name]
+
+
+def librefm_service() -> LastFm:
+    return service(LIBREFM)

@@ -223,12 +223,25 @@ function drawHomeSection(id) {
     }
   } else if (id === 'unfinished') {
     const rows = data?.rows || [];
+    if ((data?.albums || []).length && window.pywebview?.api?.find_missing_album_songs) {
+      action = '<button type="button" class="m-home-link" data-home-fill-albums title="Find and download the songs these albums are missing">Download missing songs</button>';
+    }
     html = rows.length ? `<ul class="m-unfinished">${rows.map(r => `
       <li><button type="button" class="m-unfinished-row" data-home-unfinished="${escHtml(r.id)}">${escHtml(r.text)}<span aria-hidden="true">›</span></button></li>`).join('')}</ul>
       <div id="m-unfinished-albums" class="explore-grid hidden">${(data.albums || []).map(a => homeCard({
         title: a.title, subtitle: `${a.present} of ${a.expected} songs`,
         attrs: `data-home-album="${escHtml(a.key)}" data-album-title="${escHtml(a.title)}" data-cover-path="${escHtml(a.cover_path)}"`,
       })).join('')}</div>` : '';
+  } else if (id === 'newEpisodes') {
+    // The podcasts' latest episodes (js/radio.js, core/spoken.py).
+    const episodes = data || [];
+    action = '<button type="button" class="m-home-link" data-home-open-radio title="Open the Radio tab">See all</button>';
+    html = episodes.length ? `<div class="explore-grid">${episodes.map((ep, i) => homeCard({
+      title: ep.title,
+      subtitle: ep.show || 'Podcast',
+      cover: httpUrlOrNull(ep.image || ep.show_image) || '',
+      attrs: `data-home-episode="${i}"`,
+    })).join('')}</div>` : '';
   } else if (id === 'recommended') {
     const tracks = data || [];
     action = '<button type="button" class="m-home-link" data-home-refresh-reco title="Ask for new songs">Refresh</button>';
@@ -265,7 +278,7 @@ async function openHomePin(key) {
   if (pin.kind === 'playlist') return openLibraryPlaylist(pin.id);
   if (pin.kind === 'artist') {
     if (!enterLibrary()) return;
-    const go = () => { const a = libAll().artists.find(x => x.key === pin.id || x.name.toLowerCase() === pin.id); if (a) openPlayerArtist(a.key); return !!a; };
+    const go = () => { const a = libAll().artists.find(x => x.key === pin.id || x.name.toLowerCase() === pin.id || x.key === libArtistKey(pin.id)); if (a) openPlayerArtist(a.key); return !!a; };
     if (!go()) setTimeout(() => { if (!go()) { $('player-search').value = pin.title; setPlayerTab('songs'); } }, 700);
     return;
   }
@@ -303,6 +316,19 @@ function homePinMenuItem(pin) {
   return pinned
     ? { label: 'Unpin from Home', action: () => unpinFromHome(homePinKey(pin)) }
     : { label: 'Pin to Home', action: () => pinToHome(pin) };
+}
+
+// A pin's "…" and right click; a folder pin also shows the folder.
+function homePinMenuItems(key) {
+  const pin = (personalHome?.pins || []).find(p => homePinKey(p) === key);
+  const reveal = pin?.kind === 'folder' ? revealFolderItem(pin.id) : null;
+  return [
+    { label: 'Open', action: () => openHomePin(key) },
+    { label: 'Move to Front', action: () => moveHomePinToFront(key) },
+    ...(reveal ? [reveal] : []),
+    '-',
+    { label: 'Unpin from Home', danger: true, action: () => unpinFromHome(key) },
+  ];
 }
 
 // The parent folder of a file, in its own spelling.
@@ -357,6 +383,12 @@ async function resetEditHome() {
 }
 
 (function initPersonalHome() {
+  document.addEventListener('contextmenu', (e) => {
+    const pin = e.target instanceof Element ? e.target.closest('#recent-wrap [data-home-pin]') : null;
+    if (!pin) return;
+    e.preventDefault();
+    openActionMenu(pin, homePinMenuItems(pin.dataset.homePin), '', { x: e.clientX, y: e.clientY });
+  });
   document.addEventListener('click', (e) => {
     const t = e.target instanceof Element ? e.target : null;
     if (!t) return;
@@ -370,13 +402,7 @@ async function resetEditHome() {
     const pinMenu = t.closest('[data-home-pin-menu]');
     if (pinMenu) {
       e.stopPropagation();
-      const key = pinMenu.dataset.homePinMenu;
-      openActionMenu(pinMenu, [
-        { label: 'Open', action: () => openHomePin(key) },
-        { label: 'Move to Front', action: () => moveHomePinToFront(key) },
-        '-',
-        { label: 'Unpin from Home', danger: true, action: () => unpinFromHome(key) },
-      ]);
+      openActionMenu(pinMenu, homePinMenuItems(pinMenu.dataset.homePinMenu));
       return;
     }
     const mixMenu = t.closest('[data-home-mix-menu]');
@@ -391,6 +417,14 @@ async function resetEditHome() {
       ], mix.title);
       return;
     }
+    const episode = t.closest('[data-home-episode]');
+    if (episode) {
+      const list = (personalHome?.sections?.newEpisodes || []).map(ep => spokenEpisodeItem(ep, null));
+      const i = Number(episode.dataset.homeEpisode);
+      if (list[i]) startPlayback(list, i, false, false);
+      return;
+    }
+    if (t.closest('[data-home-open-radio]')) { openRadio('podcasts'); return; }
     const quick = t.closest('[data-home-quick]');
     if (quick) { playHomeSongs(quickPlayQueue(personalHome.sections.quickPlay, Number(quick.dataset.homeQuick)), 0, false); return; }
     const pin = t.closest('[data-home-pin]');
@@ -411,6 +445,8 @@ async function resetEditHome() {
       return;
     }
     if (t.closest('[data-home-refresh-reco]')) { loadHomeRecommendations(true); return; }
+    const fill = t.closest('[data-home-fill-albums]');
+    if (fill) { downloadMissingAlbumSongs(fill); return; }
     const row = t.closest('[data-home-unfinished]');
     if (row) {
       const which = row.dataset.homeUnfinished;
@@ -420,6 +456,51 @@ async function resetEditHome() {
     }
   });
 })();
+
+// What the lookup of the incomplete albums found, in words.
+function missingSongsSummary(res) {
+  const songs = Number(res?.songs) || 0, albums = Number(res?.albums) || 0;
+  const lost = (res?.not_found || []).length;
+  const parts = [];
+  if (songs) parts.push(`Found ${songs} missing ${songs === 1 ? 'song' : 'songs'} in ${albums} ${albums === 1 ? 'album' : 'albums'}.`);
+  else parts.push('No missing songs were found.');
+  if (lost) parts.push(`${lost} ${lost === 1 ? 'album was' : 'albums were'} not found in the catalogue, or only as another edition.`);
+  return parts.join(' ');
+}
+
+// "Finish your collection": looks every incomplete album up, says what it
+// found, and queues the missing songs only once the listener agrees — as
+// an album page's Download All would (Mornye mobile 5.5.0).
+async function downloadMissingAlbumSongs(btn) {
+  if (btn?.disabled) return;
+  const label = btn?.textContent;
+  if (btn) { btn.disabled = true; btn.textContent = 'Looking up albums…'; }
+  let res = null;
+  try { res = await window.pywebview.api.find_missing_album_songs(); } catch (e) { res = { status: 'error', error: String(e) }; }
+  if (btn) { btn.disabled = false; btn.textContent = label; }
+  if (!res || res.status !== 'ok') { toastMgr.error(res?.error || 'Could not look the albums up.'); return; }
+  const tracks = res.tracks || [];
+  if (!tracks.length || res.list_id == null) { toastMgr.info(missingSongsSummary(res)); return; }
+  const ok = await askConfirm(missingSongsSummary(res), { title: 'Download missing songs', ok: `Download ${tracks.length}` });
+  if (!ok) return;
+  let added = 0;
+  tracks.forEach((tr, index) => {
+    const id = tr.id || tr.url || `${res.list_id}:${index}`;
+    if (queue.some(q => q.spotify_id === id && !['error', 'skipped'].includes(q.status))) return;
+    queue.push({
+      id, spotify_id: id, source: tr.url || '', list: res.list_id, index,
+      title: tr.title, artist: tr.artist, album: tr.album || '',
+      status: 'waiting', progress: 0, file_path: '', file_size_mb: 0,
+    });
+    added++;
+  });
+  if (!added) { showToast('Those songs are already in the Queue', 'info'); return; }
+  renderQueue();
+  const emptyMsg = $('queue-empty');
+  if (emptyMsg) emptyMsg.style.display = 'none';
+  startDownloadQueue();
+  $('queue-drawer')?.classList.add('open');
+}
 
 function loadAccentFromStorage() {
   const stored = (() => {

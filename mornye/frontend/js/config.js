@@ -245,6 +245,9 @@ async function removeNetworkDestination() {
     status.textContent = 'Select a saved destination to remove.';
     return;
   }
+  const name = $('network-destination-profile').selectedOptions[0]?.textContent?.trim() || 'this destination';
+  if (!(await askConfirm('Downloads and the Player stop using it. The files already on it stay where they are.',
+    { title: `Remove ${name}?`, ok: 'Remove', danger: true }))) return;
   try {
     const result = await window.pywebview.api.remove_network_destination(id);
     if (!result?.ok) throw new Error('That destination no longer exists.');
@@ -471,3 +474,30 @@ function pyWin(method, arg) {
 document.addEventListener('dblclick', (e) => {
   if (e.target.closest?.('#titlebar .pywebview-drag-region, #np-view .np-drag')) pyWin('WindowToggleMaximise');
 });
+
+// Dragging the frameless window on macOS. pywebview's handler (switched off
+// in app.py there) mixes CSS pixels with screen points, so under a page zoom
+// other than 1 (the 'large' density) the window jumped on the first move.
+// Here the window follows the cursor's screen delta from its origin at
+// mousedown: both in screen points, so the zoom never enters the sum.
+(() => {
+  let drag = null;
+  document.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || window.pywebview?.platform !== 'cocoa') return;
+    if (!e.target.closest?.('.pywebview-drag-region, #np-view .np-drag')) return;
+    const origin = window.pywebview?.api?.window_origin;
+    if (typeof origin !== 'function' || typeof window.pywebview._jsApiCallback !== 'function') return;
+    const start = { sx: e.screenX, sy: e.screenY, x: null, y: null };
+    drag = start;
+    Promise.resolve(origin()).then((o) => {
+      if (drag === start && o) { start.x = o.x; start.y = o.y; }
+    }).catch(() => {});
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!drag || drag.x === null) return;
+    if (!(e.buttons & 1)) { drag = null; return; }
+    window.pywebview._jsApiCallback('pywebviewMoveWindow',
+      [drag.x + e.screenX - drag.sx, drag.y + e.screenY - drag.sy], 'move');
+  });
+  window.addEventListener('mouseup', () => { drag = null; });
+})();

@@ -39,6 +39,7 @@ from mornye.core.config import (
     DownloadRequest,
     DownloadSkip,
 )
+from mornye.core import provider_circuit
 from mornye.core.models import DownloadResult, TrackMetadata
 from mornye.core.rate_limiting import await_or_stop, download_rate_limiter
 from mornye.core.retry import RetryPolicy
@@ -407,6 +408,22 @@ class DownloadService:
                             tier,
                         )
                     tier_shown = tier
+                # Each run below hands the engine this one provider, and the
+                # engine's own circuit check keeps a provider when it is the
+                # only one left — so an open circuit has to be honoured here,
+                # or a failing service is asked on every track regardless.
+                left = provider_circuit.open_remaining(provider)
+                if left > 0 and any(
+                    provider_circuit.open_remaining(other.name) <= 0
+                    for other, other_tier, _ in attempts
+                    if other_tier == tier and other.name != provider
+                ):
+                    logger.info(
+                        "[circuit] Skipping %s: failing, retried in %d s",
+                        provider,
+                        left,
+                    )
+                    continue
                 await self._event_bus.publish(
                     "provider.selected",
                     {

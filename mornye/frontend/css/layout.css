@@ -334,6 +334,17 @@ body.sidebar-collapsed .nav-ring { display: none; }
   text-align: left; cursor: pointer;
 }
 .sb-group-label:hover { color: var(--text); }
+.sb-group-static, .sb-group-static:hover { cursor: default; color: inherit; }
+/* Edit Library's pencil shows when the pointer is over the heading. */
+.sb-lib-edit {
+  display: flex; align-items: center; justify-content: center; width: 22px; height: 22px;
+  margin: -4px 0; padding: 0; border: 0; border-radius: 6px; background: transparent;
+  color: var(--text-muted); cursor: pointer; opacity: 0; transition: opacity var(--motion) var(--ease);
+}
+.sb-lib-edit svg { width: 13px; height: 13px; }
+#sb-library-group:hover .sb-lib-edit, .sb-lib-edit:focus-visible { opacity: 1; }
+.sb-lib-edit:hover { color: var(--text); }
+.nav-btn.lib-hidden, .seg-tab.lib-hidden, .sb-group.lib-hidden, .sb-playlists.lib-hidden { display: none !important; }
 .sb-group-label:focus-visible, .sb-group-add:focus-visible { outline: 2px solid var(--signal-strong); outline-offset: 1px; }
 
 @media (max-width: 700px) {
@@ -661,6 +672,27 @@ body {
   position: absolute; inset: 0; z-index: 0; transition: background 0.8s ease;
   background: var(--np-bg, linear-gradient(135deg, var(--media-tint-from), var(--media-tint-to)));
 }
+/* Moving background (Settings ▸ Player): four soft blobs of the cover's
+   colours drift and turn slowly over the tint. */
+#np-bg::before {
+  content: ""; position: absolute; inset: -25%; opacity: 0; pointer-events: none;
+  transition: opacity 1.2s ease;
+  background:
+    radial-gradient(40% 40% at 25% 30%, var(--np-c1, transparent), transparent 70%),
+    radial-gradient(45% 45% at 75% 25%, var(--np-c2, transparent), transparent 70%),
+    radial-gradient(45% 45% at 70% 75%, var(--np-c3, transparent), transparent 70%),
+    radial-gradient(40% 40% at 25% 75%, var(--np-c4, transparent), transparent 70%);
+  filter: blur(40px);
+}
+#np-view.np-moving-bg > #np-bg::before { opacity: .85; animation: np-drift 38s ease-in-out infinite alternate; }
+@keyframes np-drift {
+  0%   { transform: translate(-6%, -4%) rotate(0deg) scale(1); }
+  50%  { transform: translate(5%, 3%) rotate(120deg) scale(1.12); }
+  100% { transform: translate(-3%, 6%) rotate(240deg) scale(1.04); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #np-view.np-moving-bg > #np-bg::before { animation: none; }
+}
 #np-view > * { position: relative; z-index: 1; }
 #np-view > #np-bg { position: absolute; }
 #np-view > #np-bg { inset: 0; z-index: 0; }
@@ -943,7 +975,7 @@ body.web-mode #np-view > .np-drag { display: none; }
    Label, a segmented meter, what is happening, and the way to the queue. */
 #queue-dock {
   height: var(--dock-h);
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
   gap: var(--space-4);
   padding: 0 var(--space-3);
   background: var(--surface);
@@ -996,6 +1028,21 @@ body.web-mode #np-view > .np-drag { display: none; }
   text-transform: uppercase;
   transition: color var(--motion-fast) var(--ease);
 }
+
+/* The × at the end hides the bar until the next download (queue.js). */
+#queue-dock .qd-close {
+  display: inline-grid; place-items: center;
+  width: 28px; height: 28px;
+  padding: 0;
+  border: 0; border-radius: 50%;
+  background: none;
+  color: var(--text-2);
+  font-size: 18px; line-height: 1;
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--ease), background var(--motion-fast) var(--ease);
+}
+#queue-dock .qd-close:hover { color: var(--text); background: var(--rule); }
+#queue-dock .qd-close:focus-visible { outline: 2px solid var(--signal-strong); outline-offset: 2px; }
 
 /* ── Player bar ───────────────────────────────────────────────────────── */
 #player-bar {

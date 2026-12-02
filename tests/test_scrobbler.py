@@ -15,9 +15,15 @@ from mornye.core import scrobbler as sc
 
 @pytest.fixture(autouse=True)
 def _isolated_files(monkeypatch, tmp_path):
-    monkeypatch.setattr(sc, "_config_file", lambda: tmp_path / "lastfm.json")
-    monkeypatch.setattr(sc, "_queue_file", lambda: tmp_path / "scrobble-queue.json")
+    monkeypatch.setattr(
+        sc, "_config_file", lambda server=sc.LASTFM: tmp_path / server.config_name
+    )
+    monkeypatch.setattr(
+        sc, "_queue_file", lambda server=sc.LASTFM: tmp_path / server.queue_name
+    )
     monkeypatch.setattr(sc, "AUTH_POLL_SECONDS", 0.0)
+    # A release build's key must not leak into tests that need none.
+    monkeypatch.setattr(sc, "built_in_credentials", lambda: ("", ""))
 
 
 class FakeLastFm:
@@ -260,3 +266,76 @@ def test_web_mode_listening_never_scrobbles(monkeypatch) -> None:
     web._ws_broadcast = lambda *a: None
     web.record_listening(entry)
     assert len(seen) == 1
+
+
+def test_with_the_mornye_key_connect_needs_nothing_pasted(monkeypatch) -> None:
+    """A release build carries the Mornye app's key: Connect opens the
+    approval page straight away, and calls are signed with its secret."""
+    monkeypatch.setattr(
+        sc, "built_in_credentials", lambda: ("mornyekey", "mornyesecret")
+    )
+    sc.save_config(sc.LastFmConfig(enabled=True))
+    api = FakeLastFm()
+    lastfm = sc.LastFm(http=api)
+    status = lastfm.status()
+    assert (status["built_in"], status["can_connect"], status["api_key"]) == (
+        True,
+        True,
+        "",
+    )
+    assert status["status_text"] == "Not connected"
+
+    url = lastfm.begin_auth()
+
+    assert "api_key=mornyekey" in url
+    assert _wait(lambda: lastfm.connected)
+    token_call = api.calls[0]
+    params = {k: v for k, v in token_call.items() if k not in ("api_sig", "format")}
+    assert token_call["api_sig"] == sc.sign(params, "mornyesecret")
+
+
+def test_the_users_own_key_wins_over_the_mornye_one(monkeypatch) -> None:
+    monkeypatch.setattr(
+        sc, "built_in_credentials", lambda: ("mornyekey", "mornyesecret")
+    )
+    api = FakeLastFm()
+    lastfm = _connected(api)  # the user's "key" / "secret"
+    lastfm.now_playing({"title": "Song", "artist": "Artist", "playing": True})
+    assert _wait(lambda: api.calls)
+    assert api.calls[0]["api_key"] == "key"
+    # Clearing the key goes back to the Mornye app's, signed out.
+    lastfm.configure(api_key="")
+    status = lastfm.status()
+    assert (status["connected"], status["can_connect"]) == (False, True)
+
+
+def test_the_mornye_key_can_come_from_the_environment(monkeypatch) -> None:
+    monkeypatch.undo()
+    monkeypatch.setenv("MORNYE_LASTFM_API_KEY", "envkey")
+    monkeypatch.setenv("MORNYE_LASTFM_SECRET", "envsecret")
+    assert sc.built_in_credentials() == ("envkey", "envsecret")
+
+
+def test_librefm_signs_in_on_its_own_server_with_its_own_files(tmp_path) -> None:
+    """Libre.fm: the same flow on libre.fm, with the Mornye app's client key,
+    nothing to paste, and an account and queue apart from Last.fm's."""
+    sc.save_config(sc.LastFmConfig(enabled=True), sc.LIBREFM)
+    api = FakeLastFm()
+    librefm = sc.LastFm(http=api, server=sc.LIBREFM)
+    assert librefm.status()["can_connect"]
+
+    url = librefm.begin_auth()
+
+    assert url.startswith("https://libre.fm/api/auth/?")
+    assert f"api_key={sc.LIBREFM_API_KEY}" in url
+    assert _wait(lambda: librefm.connected)
+    assert librefm.status()["status_text"] == "Connected as ada"
+    assert (tmp_path / "librefm.json").exists()
+    assert not (tmp_path / "lastfm.json").exists()
+
+    assert librefm.listened({**HEARD, "heard": 200, "duration": 200})
+    _wait_idle(librefm)
+    assert "track.scrobble" in api.methods()
+    # A pasted key is not used: Libre.fm has its own client.
+    librefm.configure(api_key="mine", secret="mine")
+    assert librefm._credentials() == (sc.LIBREFM_API_KEY, sc.LIBREFM_SECRET)
