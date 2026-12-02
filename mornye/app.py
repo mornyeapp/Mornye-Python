@@ -564,8 +564,9 @@ class MornyeAPI(
 
         info = self_update.current_install()
         self_update.cleanup_leftovers(info)
-        out = {
-            "current": str(self.app_version or ""),
+        current = str(self.app_version or "")
+        out: dict[str, object] = {
+            "current": current,
             "latest": "",
             "available": False,
             "mode": info.mode,
@@ -584,7 +585,7 @@ class MornyeAPI(
             out["error"] = f"Could not reach GitHub: {exc}"
             return out
         out["latest"] = release.version
-        out["available"] = self_update.is_newer(release.version, out["current"])
+        out["available"] = self_update.is_newer(release.version, current)
         return out
 
     def start_update(self) -> dict:

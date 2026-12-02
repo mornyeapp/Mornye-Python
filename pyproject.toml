@@ -238,6 +238,10 @@ exclude = ["build/", "dist/"]
 # run, and every finding here would be in numpy rather than in this codebase.
 module = ["numpy.*", "soundfile.*"]
 follow_imports = "skip"
+# Without this, "skip" leaves .pyi stubs alone and numpy's are still read:
+# numpy >= 2.3 writes them with PEP 695 `type` statements, which do not
+# parse under python_version 3.11 and stop the whole run.
+follow_imports_for_stubs = true
 
 [tool.coverage.run]
 source = ["mornye"]
