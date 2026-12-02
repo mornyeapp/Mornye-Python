@@ -68,3 +68,16 @@ test('the Quality cell names the codec and how good the audio is', () => {
   assert.deepEqual([old.codec, old.detail, old.title], ['M4A', '', 'M4A']);
   assert.equal(libQuality({}).codec, '');
 });
+
+test('a playlist song links to the library file however its title is spelled', () => {
+  const { playlistMatchTitle: k } = pick(['playlistMatchTitle']);
+  assert.equal(k('Halo - 2011 Remaster'), k('Halo (Remastered 2011)'));
+  assert.equal(k('Halo'), k('Halo - 2011 Remaster'));
+  assert.equal(k('Song (feat. Guest)'), k('Song'));
+  assert.equal(k('Song - feat. Guest'), k('Song'));
+  assert.equal(k('Song feat Guest'), k('Song'));
+  assert.equal(k('Café'), k('Cafe'));
+  assert.notEqual(k('Song (Live)'), k('Song'));
+  assert.notEqual(k('Song - Remix'), k('Song'));
+  assert.equal(k('Featuring Love'), 'featuring love');
+});

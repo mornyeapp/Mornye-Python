@@ -1202,9 +1202,22 @@ async function importFetchedPlaylist(button) {
 }
 
 //: Casefolded title without "(feat. …)", for matching files to songs.
+// Same shape as core/playlist_sync.bare_title(): accents, a guest credit in
+// or out of brackets and a remaster / album-version suffix leave the song
+// the same, so "Halo - 2011 Remaster" on disk links to a playlist's "Halo".
+// "Live", "Remix", "Acoustic" stay: those are other recordings.
 function playlistMatchTitle(text) {
-  return String(text || '')
-    .replace(/\s*[([](?:feat|ft|with)\.?\s[^)\]]*[)\]]/gi, '')
+  const noise = /\s*[([-]?\s*(?:(?:\d{4}\s+)?re-?master(?:ed)?(?:\s+version)?(?:\s+\d{4})?|album\s+version|original\s+version|original\s+mix|bonus\s+track|single\s+version)\s*[)\]]?\s*$/i;
+  let title = String(text || '')
+    .normalize('NFKD').replace(/\p{M}+/gu, '')
+    .replace(/\s*[([](?:feat|ft|featuring|with)\b\.?[^)\]]*[)\]]/gi, '')
+    .replace(/(?:\s-\s*|\s)(?:feat|ft|featuring)\b\.?.*$/i, '');
+  for (let i = 0; i < 3; i++) {
+    const stripped = title.replace(noise, '');
+    if (stripped === title) break;
+    title = stripped;
+  }
+  return title
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .replace(/\s+/g, ' ')
