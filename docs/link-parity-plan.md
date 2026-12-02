@@ -14,7 +14,11 @@ e `git log` sul branch `2.3.1`.
 ### Fatto: fasi 9.1 e 9.2
 
 Committate sul branch `2.3.1`: `4a1164d7` (codice e documentazione del
-server senza schermo) e `65db566f` (questo piano). Nessun trailer co-autored.
+server senza schermo), `65db566f` (questo piano), `92eb56ab` (fase 6),
+`35c61e94` (fase 7), `6b4b2ccf` (fase 8) e `84f57652` (op Subsonic).
+`33d9b66c` aggiunge il dispatch Web dell'evento di rimozione telefono.
+`e4b6de91` rende testabile la selezione di `MORNYE_LINK_ACCOUNT`.
+Nessun trailer co-autored.
 
 **9.1, Link configurato dall'ambiente**: `mornye/core/link_env.py` (`link_env()`
 → `LinkEnv`).
@@ -69,9 +73,8 @@ completa è stata già lanciata dall'utente. Prova dal vivo fatta:
 `mornye --web` con `MORNYE_LINK=1`, porta e nome fissi, poi `mornye link pair`,
 `status`, `devices`, `revoke`, `pair --cancel` da un altro terminale.
 
-### Non fatto, da tenere presente
-
-- `MORNYE_LINK_ACCOUNT` non ha un test (è una closure dentro `create_app`).
+`MORNYE_LINK_ACCOUNT` è testata per account esistente e mancante; il secondo
+caso controlla un solo avviso e il fallback al primo admin.
 
 ### Fatto: fase 0 (fondamenta)
 
@@ -151,11 +154,11 @@ completa è stata già lanciata dall'utente. Prova dal vivo fatta:
 | Cronologia: `history`, `history/artwork` | sì | sì |
 | Impostazioni audio: `POST preferences` (preset EQ, normalizzazione, AutoMix, offset dei testi per brano) | sì | sì |
 | Download: `downloads`, `downloads.subscribe/changed/delta`; `open` | sì (feature `downloads`, `open`) | sì |
-| Lavori sui file: `library/jobs`, `library.job` | sì (feature `library.jobs`) | in parte (10 azioni; arricchimento cover/testi da fare) |
+| Lavori sui file: `library/jobs`, `library.job` | sì (feature `library.jobs`) | sì (10 azioni, cover e testi inclusi) |
 | Trasferimenti: `transfers/offer`, `transfers.status/cancel` | sì | sì (ricezione, invio, stato e metadati Subsonic) |
-| Libreria del telefono sul computer: `phone/catalog`, `phone/covers`, `files.request/sending/failed/lyrics/delete` | sì | **no** |
-| Play together: `together/start\|align\|stop\|time`, `together.state/action` | sì | **no** |
-| Op Subsonic inoltrate: `getPlayQueue`, `savePlayQueue`, `star`, `getStarred`, `scrobble`, playlist | sì | in parte (coda Link per telefono e `scrobble`; il resto via `/rest`) |
+| Libreria del telefono sul computer: `phone/catalog`, `phone/covers`, `files.request/sending/failed/lyrics/delete` | sì | sì (sorgente Player, richiesta audio, testi, cover e cancellazione confermata) |
+| Play together: `together/start\|align\|stop\|time`, `together.state/action` | sì | sì (clock sync e cue temporizzati; `canNudge: false`) |
+| Op Subsonic inoltrate: `getPlayQueue`, `savePlayQueue`, `star`, `unstar`, `getStarred(2)`, `scrobble`, playlist | sì | sì (stesse tabelle Player di `/rest`; `collections.changed`) |
 | `lyrics.translation(.request)` sul socket | sì | sì (relay/cache limitata; validazione del payload) |
 | Abbinamento senza PIN, `connect.devices`, più computer abbinati fra loro | no | **sì** (estensioni nostre) |
 | Funzionamento senza interfaccia, Docker, più account, casse del server, cast | no | **sì** |
@@ -328,7 +331,7 @@ Upstream: `link_library_jobs.dart`, `desktop/link_library_jobs_host.dart`,
   c'è già.
 - Solo alla fine: `library.jobs` in `FEATURES`.
 
-### In corso: coda Link dei lavori sui file
+### Fatto: fase 6 (lavori sui file)
 
 - `GET library/jobs` restituisce le azioni disponibili e i lavori del solo
   dispositivo; `POST library/jobs` accetta ID catalogo `l:`/`d:`, massimo 100
@@ -342,11 +345,12 @@ Upstream: `link_library_jobs.dart`, `desktop/link_library_jobs_host.dart`,
   tag editor e dalla cronologia Undo; i cambiamenti al catalogo avviano una
   scansione e inviano `catalog.changed`. La pagina Link mostra stato e
   progressi.
-- I campi cover/testi del riarricchimento restano da implementare.
-  `library.jobs` resta fuori da `FEATURES` finché la fase non è completa.
-- Verifica mirata: 96 test combinati per file jobs, trasferimenti, watcher,
-  Link, Subsonic, shim Web e headless passano; Ruff e `git diff --check`
-  passano.
+- Il preview di riarricchimento supporta anche cover e testi. Le cover sono
+  scaricate con limite di 5 MiB e salvate come immagine incorporata; i testi
+  vengono cercati con i provider configurati. L'applicazione scrive solo i
+  campi approvati e verifica che il file non sia cambiato dopo il preview.
+- `library.jobs` viene annunciata solo quando il Web host ha configurato la
+  coda dei lavori.
 
 ## Fase 7: resto del player
 
@@ -361,22 +365,59 @@ Upstream: `link_library_jobs.dart`, `desktop/link_library_jobs_host.dart`,
   AI.
 - `handoff/current` era già implementata: restituisce la coda, l'indice, la
   posizione e lo stato del dispositivo attivo o di quello richiesto.
-- Play together (`together/*`, `link_together_*.dart`): il server con le sue
-  casse (HeadlessPlayer) o con un cast può seguire il telefono. È la parte più
-  delicata (allineamento degli orologi, `link_clock_offset.dart`), per questo
-  è in fondo.
+### Fatto: fase 7 (Play together)
+
+- `together/time`, `start`, `align` e `stop` scambiano report con timestamp
+  wall-clock, ruoli leader/follower, cue con start futuro e notifiche
+  `together.state` / `together.action`.
+- I cue controllano il player attivo dell'account attraverso Connect Hub;
+  possono riallineare un brano già presente nella finestra della coda, fare
+  seek e avviare o mettere in pausa a tempo. Se il brano manca, il server
+  risponde `found: false` e il telefono può inviare di nuovo la coda.
+- Il server dichiara `canNudge: false`: l'allineamento corregge la deriva con
+  seek perché il player host non espone una velocità temporanea a pitch fisso.
+- Il disconnect del telefono chiude la sessione senza fermare il player.
 
 ## Fase 8: libreria del telefono sul server (facoltativa per l'hub)
 
 Upstream: `desktop/link_phone_catalogs.dart`, `link_phone_sources.dart`,
 `link_phone_playback.dart`.
 
-- `phone/catalog` e `phone/covers`: catalogo in `catalog.ndjson` per
-  telefono, mostrato nella Libreria web come sorgente.
-- Ascolto su richiesta con `files.request` → `files.sending`/`files.failed`,
-  testi con `files.lyrics.request`, cancellazione con `files.delete.request`.
-- Su un server sempre acceso serve meno che su un desktop. Si fa per ultima,
-  solo se le fasi 1–6 sono stabili.
+### Fatto: fase 8 (libreria del telefono)
+
+- `phone/catalog` riceve pagine fino a 500 brani e conserva un catalogo
+  persistente per telefono; `phone/covers` conserva le copertine. Il Player
+  web espone la sorgente `phone://catalog` e deduplica i brani locali.
+- Il primo ascolto chiede il file con `files.request`, attende l'upload e
+  conserva la copia in cache. Testi via `files.lyrics.request`; la cancellazione
+  aspetta `files.deleted` e lascia una tombstone fino al catalogo successivo.
+- Se manca una cover ricevuta, `coverUrl` viene scaricato da host pubblici
+  HTTP(S), senza redirect, con timeout, limite 5 MiB e cache su disco.
+- Il playback resta a download completo: `files.sending` può segnalare
+  `streamable`, ma il Player web apre una copia chiusa e stabile e non legge un
+  file che cresce durante il trasferimento.
+
+### Fatto: op Subsonic inoltrate via Link
+
+- `star`/`unstar`, `getStarred`/`getStarred2` e le operazioni playlist seguono
+  il payload dell'upstream `rust_backend/crates/link/src/subsonic/forward.rs`
+  al commit `4907776` (SongInfo per i brani, riferimenti per album/artisti,
+  `songIds` in lettura e indici per le rimozioni).
+- Stelle e playlist scrivono nelle stesse tabelle Player usate da `/rest`;
+  i listener esistenti aggiornano il journal e inviano `collections.changed`.
+- Fixture JSON in `tests/link_conformance/fixtures/subsonic_forward.json` e
+  test delle route/store in `tests/test_link_connect.py`.
+
+### Chiusura della parità lato server
+
+Completate le fasi 6, 7, 8 e le op Subsonic inoltrate. I test coprono anche
+`MORNYE_LINK_ACCOUNT`, cataloghi e file del telefono, sessioni Together, eventi
+del journal e le risposte Link per stelle e playlist. Rimane esclusivamente
+la 9.5: il client upstream accetta solo il certificato Link fisso; serve prima
+una modifica upstream per TLS pubblico dietro proxy o tunnel.
+
+Verifica finale: `tests/test_link*.py`, `tests/test_web*.py` e
+`tests/test_subsonic*.py` (401 passati), Ruff e `git diff --check`.
 
 ## Fase 9: quello che chiede la issue
 
@@ -389,7 +430,7 @@ Ogni punto della issue e dove si fa:
 | Hub di sync per raccolte, cronologia e impostazioni audio, anche con i telefoni non online insieme | fasi 1, 2, 3 |
 | Download e trasferimenti dal telefono che finiscono nella libreria del server | fasi 4 e 5 |
 | Abbinamento senza schermo: PIN nel log o pagina web minima, elenco e revoca dei dispositivi | 9.2 (la pagina web con elenco e revoca c'è già) |
-| Accesso da fuori casa dietro reverse proxy o tunnel, con TLS standard | 9.5 (serve una modifica all'app) |
+| Accesso da fuori casa dietro reverse proxy o tunnel, con TLS standard | 9.5 (bloccata dalla verifica del certificato nell'app) |
 
 Molto viene già dalle fasi 1–5. In più:
 
@@ -436,7 +477,7 @@ Molto viene già dalle fasi 1–5. In più:
 | 6 Lavori sui file | parità | M |
 | 7 Resto del player, Play together | parità | L |
 | 8 Libreria del telefono | parità (facoltativa) | L |
-| 9.5 Reverse proxy | dipende dall'app upstream | S qui + PR upstream |
+| 9.5 Reverse proxy | bloccata dalla verifica del certificato nell'app | non implementata |
 
 Le fasi 9.1–9.2 sono piccole e indipendenti: si possono fare subito, prima
 della fase 1, per avere presto un server provabile.

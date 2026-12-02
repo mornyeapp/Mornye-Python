@@ -382,9 +382,52 @@ Subsonic catalog. The catalog exposes title, artist, album, album artist, genre,
 year, track, disc and ISRC, including the placeholder artist and album names
 that the phone ignores when deciding whether a tag changed.
 
+## Phone library source
+
+`GET phone/catalog` returns the last committed version. A phone uploads
+`POST phone/catalog` pages of up to 500 `LinkPhoneSong` records; the host
+keeps a catalog only after the final page and stores cover files posted to
+`phone/covers`. The Player can add **Phone library** as a source. Its rows
+carry virtual `phone://<sourceId>/<fileId>.<suffix>` paths, and duplicates
+already present in local library rows are omitted. If a cover is absent from
+`phone/covers`, the host may download `coverUrl` from a public HTTP(S) address,
+without redirects, with a timeout and a 5 MiB limit; the result is cached.
+
+The first play sends `files.request` and waits for `files.sending` plus the
+upload under `files/<fileId>.<suffix>`; `files.failed` and disconnects end the
+request. Audio is copied to the playback cache after upload completes.
+Although the upstream sender can label a file `streamable`, this host opens a
+closed cache copy and has no path for reading a growing upload. Lyrics use
+`files.lyrics.request`; `delete_phone_song` waits for `files.deleted` and keeps
+a tombstone until the next catalog replaces it.
+
+## Play together: `together/*`
+
+`GET together/time` reports the account player's clock and state. `POST
+together/start` records this host as leader or follower. `together.align`
+accepts a timed cue and routes seek, pause and play through the active player
+in Connect Hub; a missing track returns `found: false`. State changes and
+local player actions reach the phone as `together.state` and `together.action`.
+The host reports `canNudge: false` because its players do not expose
+pitch-preserving temporary rate control. Disconnect ends the session without
+pausing the player.
+
+## Subsonic operations through Link
+
+`subsonic/star` and `subsonic/unstar` accept `songs` (SongInfo records),
+`albums` and `artists` references. `getStarred` and `getStarred2` return
+`songIds`, `albumIds` and `artistIds`. Playlist operations are `getPlaylists`,
+`getPlaylist`, `createPlaylist`, `updatePlaylist` and `deletePlaylist`;
+playlist payloads use `songIds`, mutations carry SongInfo records in `songs`
+or `songsToAdd`, and removals use `songIndexesToRemove`.
+
+These routes write the Player favorite and playlist tables that `/rest` uses.
+Their change listeners update the collection journal and broadcast
+`collections.changed`, so Link and Subsonic clients share the same data.
+
 ## Library jobs: `library/jobs`
 
-The in-progress Web handler implements `GET /mornye/v1/library/jobs`, which
+The Web handler implements `GET /mornye/v1/library/jobs`, which
 returns supported actions and jobs belonging to the requesting phone. `POST`
 accepts `id`, `action`, `songIds` and optional
 `options`; it permits up to 100 catalog IDs (`l:` or `d:`), never file paths.
@@ -396,10 +439,10 @@ Jobs run serially and push `library.job` snapshots with queued/running/completed
 or cancelled status, per-file results and progress. Settings › Mornye Link also
 shows recent jobs. The handler supports `readMetadata`, `editMetadata`,
 `delete`, `replayGain`, `removeReplayGain`, `saveCover`, `saveLyrics`,
-`reEnrichPreview` and `reEnrich`. Re-enrichment previews basic tags, track and
-release information, and extra tags, then checks the file has not changed
-before applying edits. Conversion and cover/lyrics re-enrichment remain
-unsupported, so it does not announce `library.jobs` in `FEATURES` yet.
+`convert`, `reEnrichPreview` and `reEnrich`. Re-enrichment previews tags,
+cover art and lyrics, then checks the file has not changed before applying
+approved edits. The host advertises `library.jobs` when its job handler is
+configured.
 
 ## `/mornye/local/*`: the terminal on the same machine (not for phones)
 
