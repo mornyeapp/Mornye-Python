@@ -28,6 +28,7 @@ MAX_JOBS = 80
 ACTIONS = (
     "readMetadata",
     "delete",
+    "convert",
     "reEnrichPreview",
     "reEnrich",
     "replayGain",
@@ -438,6 +439,59 @@ class LinkLibraryJobs:
                 return {}
             saved = api.save_file_tags(str(path), edits)
             return {} if saved.get("status") == "ok" else {"error": "metadata_failed"}
+        if action == "convert":
+            from ..loop_runner import run_sync
+            from ..transcode import (
+                ensure_ffmpeg_available,
+                is_lossless,
+                normalize_bitrate,
+                normalize_dither,
+                normalize_transcode_format,
+                source_is_lossless,
+                transcode_file_async,
+            )
+
+            try:
+                fmt = normalize_transcode_format(options.get("format"))
+                if not fmt:
+                    return {"error": "invalid_format"}
+                keep_original = options.get("keep_original", False)
+                if not isinstance(keep_original, bool):
+                    return {"error": "invalid_options"}
+                max_rate = options.get("max_sample_rate", 0)
+                max_depth = options.get("max_bit_depth", 0)
+                if (
+                    isinstance(max_rate, bool)
+                    or not isinstance(max_rate, int)
+                    or not 0 <= max_rate <= 768_000
+                    or isinstance(max_depth, bool)
+                    or not isinstance(max_depth, int)
+                    or max_depth not in (0, 16, 24, 32)
+                ):
+                    return {"error": "invalid_options"}
+                bitrate = normalize_bitrate(options.get("bitrate"))
+                dither = normalize_dither(options.get("dither"))
+                lossless = is_lossless(fmt)
+                ensure_ffmpeg_available(fmt)
+                if lossless and not source_is_lossless(path):
+                    return {"error": "lossy_source"}
+                output = run_sync(
+                    transcode_file_async(
+                        path,
+                        fmt=fmt,
+                        bitrate=bitrate,
+                        keep_original=keep_original,
+                        max_sample_rate=max_rate if lossless else 0,
+                        max_bit_depth=max_depth if lossless else 0,
+                        dither=dither,
+                    )
+                )
+                return {"outputPath": str(output)}
+            except ValueError:
+                return {"error": "invalid_options"}
+            except Exception as exc:
+                logger.info("[link] file conversion failed: %s", exc)
+                return {"error": "conversion_failed"}
         if action in {"saveCover", "saveLyrics"}:
             result = api.read_file_tags(str(path))
             if result.get("status") != "ok":

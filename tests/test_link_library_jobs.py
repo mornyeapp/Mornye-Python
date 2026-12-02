@@ -69,8 +69,71 @@ def test_job_actions_are_limited_to_implemented_operations():
     jobs, _api, _sent = _jobs()
     try:
         assert jobs.op("GET", {}, "phone")["actions"] == list(ACTIONS)
-        assert "convert" not in ACTIONS
+        assert "convert" in ACTIONS
         assert "reEnrich" in ACTIONS
+    finally:
+        jobs.close()
+
+
+def test_convert_job_uses_shared_transcoder_and_notifies_catalog_change(monkeypatch):
+    import mornye.core.transcode as transcode
+
+    async def convert(path, **options):
+        assert str(path) == "/library/one.flac"
+        assert options["fmt"] == "mp3"
+        assert options["keep_original"] is True
+        return "/library/one.mp3"
+
+    monkeypatch.setattr(transcode, "normalize_transcode_format", lambda value: value)
+    monkeypatch.setattr(transcode, "normalize_bitrate", lambda value: "192k")
+    monkeypatch.setattr(transcode, "normalize_dither", lambda value: "tpdf")
+    monkeypatch.setattr(transcode, "is_lossless", lambda _fmt: False)
+    monkeypatch.setattr(transcode, "ensure_ffmpeg_available", lambda _fmt: None)
+    monkeypatch.setattr(transcode, "source_is_lossless", lambda _path: True)
+    monkeypatch.setattr(transcode, "transcode_file_async", convert)
+    changed = threading.Event()
+    jobs, _api, _sent = _jobs(changed=changed.set)
+    try:
+        jobs.op(
+            "POST",
+            {
+                "id": "convert-job-1",
+                "action": "convert",
+                "songIds": ["l:one"],
+                "options": {"format": "mp3", "keep_original": True},
+            },
+            "phone",
+        )
+        done = _wait_done(jobs, "convert-job-1")
+        assert done["results"][0]["outputPath"] == "/library/one.mp3"
+        assert changed.wait(1)
+    finally:
+        jobs.close()
+
+
+def test_convert_job_refuses_lossy_source_to_lossless_target(monkeypatch):
+    import mornye.core.transcode as transcode
+
+    monkeypatch.setattr(transcode, "normalize_transcode_format", lambda value: value)
+    monkeypatch.setattr(transcode, "normalize_bitrate", lambda value: "192k")
+    monkeypatch.setattr(transcode, "normalize_dither", lambda value: "tpdf")
+    monkeypatch.setattr(transcode, "is_lossless", lambda _fmt: True)
+    monkeypatch.setattr(transcode, "ensure_ffmpeg_available", lambda _fmt: None)
+    monkeypatch.setattr(transcode, "source_is_lossless", lambda _path: False)
+    jobs, _api, _sent = _jobs()
+    try:
+        jobs.op(
+            "POST",
+            {
+                "id": "convert-job-2",
+                "action": "convert",
+                "songIds": ["l:one"],
+                "options": {"format": "flac"},
+            },
+            "phone",
+        )
+        done = _wait_done(jobs, "convert-job-2")
+        assert done["results"][0]["error"] == "lossy_source"
     finally:
         jobs.close()
 
@@ -214,7 +277,7 @@ def test_invalid_catalog_ids_and_unsupported_actions_are_rejected():
         with pytest.raises(CommandError):
             jobs.op(
                 "POST",
-                {"id": "bad-job-01", "action": "convert", "songIds": ["l:one"]},
+                {"id": "bad-job-01", "action": "runShell", "songIds": ["l:one"]},
                 "phone",
             )
         with pytest.raises(CommandError):
