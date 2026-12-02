@@ -146,7 +146,7 @@ completa è stata già lanciata dall'utente. Prova dal vivo fatta:
 | `/rest` OpenSubsonic con le chiavi dei dispositivi | sì | sì |
 | Comandi del player: `state`, `command`, `handoff/play\|append`, `queue/add`, `player/details`, `resolve`, `PUT files/` | sì | sì |
 | Profilo e impostazioni dell'app (`preferences/profile`, `preferences/app`) | sì | sì |
-| `handoff/current` | sì | da verificare |
+| `handoff/current` | sì | sì |
 | Raccolte: `collections` + `collections.changed` (loved, wishlist, playlist, playlistTrack, favoriteArtist) | sì | sì |
 | Cronologia: `history`, `history/artwork` | sì | sì |
 | Impostazioni audio: `POST preferences` (preset EQ, normalizzazione, AutoMix, offset dei testi per brano) | sì | sì |
@@ -359,6 +359,8 @@ Upstream: `link_library_jobs.dart`, `desktop/link_library_jobs_host.dart`,
   validazione hash/lingua/righe/allineamenti e limite frame di 128 KiB. La
   traduzione resta sul dispositivo che la richiede e usa la sua configurazione
   AI.
+- `handoff/current` era già implementata: restituisce la coda, l'indice, la
+  posizione e lo stato del dispositivo attivo o di quello richiesto.
 - Play together (`together/*`, `link_together_*.dart`): il server con le sue
   casse (HeadlessPlayer) o con un cast può seguire il telefono. È la parte più
   delicata (allineamento degli orologi, `link_clock_offset.dart`), per questo
