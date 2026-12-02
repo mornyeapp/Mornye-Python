@@ -637,6 +637,30 @@ function apiErrorText(e) {
   return text && text !== '[object Object]' ? text : 'The app did not answer.';
 }
 
+// Saves text as a file. In the desktop window an <a download> blob link is
+// not downloaded: WebKit opened the file in place of the app, with no way
+// back. There it goes through the native Save dialog (save_text_file in
+// app.py); in a browser it is an ordinary download.
+// Resolves to true when saved, false when cancelled; throws on an error.
+async function saveTextFile(name, text, type = 'text/plain') {
+  const native = !window.__mornyeWeb && window.pywebview?.api?.save_text_file;
+  if (native) {
+    const res = await window.pywebview.api.save_text_file(name, text);
+    if (res?.status === 'ok') return true;
+    if (res?.status === 'cancelled') return false;
+    if (res?.status !== 'unsupported') throw new Error(res?.error || `Could not save ${name}.`);
+  }
+  const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return true;
+}
+
 function apiSafe(call) {
   return Promise.resolve(call).catch((e) => {
     console.error('[api]', e);

@@ -1523,13 +1523,7 @@ async function exportPlayerPlaylist(id) {
       toastMgr.error(res?.error || 'Could not export the playlist.');
       return;
     }
-    const url = URL.createObjectURL(new Blob([res.text], { type: 'audio/x-mpegurl;charset=utf-8' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${res.name}.m3u8`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toastMgr.success('Playlist exported as M3U8.');
+    if (await saveTextFile(`${res.name}.m3u8`, res.text, 'audio/x-mpegurl')) toastMgr.success('Playlist exported as M3U8.');
   } catch (e) {
     toastMgr.error(e?.message || 'Could not export the playlist.');
   }

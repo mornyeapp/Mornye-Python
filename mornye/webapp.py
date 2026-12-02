@@ -483,6 +483,11 @@ EXTENSION_SETTINGS_ADMIN_METHODS = {
 #       Mornye Connect's server speaker (core/connect/speaker.py): off until
 #       an admin turns it on, and offered to admin accounts only.
 #
+#   save_text_file
+#       Opens the native Save dialog and writes the file on the machine
+#       running Mornye. Over --web that would write wherever a remote caller
+#       says; the browser downloads the file itself (saveTextFile in app.js).
+#
 #   read_clipboard
 #       Backs the desktop window's right-click Paste (js/menus.js). Over
 #       --web it would read the clipboard of the machine running Mornye; a

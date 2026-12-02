@@ -1189,15 +1189,14 @@ function concertIcs(c, artist) {
   return lines.join('\r\n');
 }
 
-function downloadConcertIcs(index) {
+async function downloadConcertIcs(index) {
   const c = g_artistConcerts[index];
   if (!c) return;
-  const blob = new Blob([concertIcs(c, $('album-title')?.textContent?.trim())], { type: 'text/calendar' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'concert.ics';
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  try {
+    await saveTextFile('concert.ics', concertIcs(c, $('album-title')?.textContent?.trim()), 'text/calendar');
+  } catch (e) {
+    toastMgr.error(e?.message || 'Could not save the concert.');
+  }
 }
 
 function openConcerts(artistName) {

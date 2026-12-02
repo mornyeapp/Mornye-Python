@@ -1526,6 +1526,41 @@ class MornyeAPI(
                 with contextlib.suppress(Exception):
                     self._push("updateFolderLabel", self.download_dir)
 
+    def save_text_file(self, name: str, text: str) -> dict:
+        """Desktop-only: asks where to save `text` with the native Save
+        dialog and writes it there.
+
+        The window's WebKit does not download an `<a download>` blob link: it
+        opened the file in place of the app, with no way back. The web build
+        does not expose this (webapp.py), and downloads in the browser.
+        """
+        if not self._window:
+            return {"status": "unsupported"}
+        dialog_type = getattr(webview, "FileDialog", None)
+        save_type = (
+            dialog_type.SAVE if dialog_type is not None else getattr(webview, "SAVE_DIALOG", None)
+        )
+        if save_type is None:
+            return {"status": "unsupported"}
+        filename = Path(str(name or "")).name or "Mornye.txt"
+        downloads = Path.home() / "Downloads"
+        try:
+            result = self._window.create_file_dialog(
+                save_type,
+                directory=str(downloads if downloads.is_dir() else Path.home()),
+                save_filename=filename,
+            )
+        except Exception as e:
+            return {"status": "error", "error": f"Could not open the Save dialog: {e}"}
+        if not result:
+            return {"status": "cancelled"}
+        target = Path(result if isinstance(result, str) else result[0])
+        try:
+            target.write_text(str(text), encoding="utf-8")
+        except OSError as e:
+            return {"status": "error", "error": f"Could not save {target.name}: {e}"}
+        return {"status": "ok", "path": str(target)}
+
     def get_home_dir(self) -> str:
         """Return the user's home dir for desktop and browser folder pickers."""
         return str(Path.home())
