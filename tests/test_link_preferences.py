@@ -66,6 +66,60 @@ def test_both_groups_are_off_until_turned_on(prefs):
         assert exc.value.code == "not_found"
 
 
+def test_sound_preferences_retain_and_forward_settings_and_tombstones(prefs):
+    reply = prefs.op(
+        "preferences",
+        "POST",
+        {
+            "device": "phone",
+            "items": [
+                item(
+                    "setting",
+                    "autoMixEffect",
+                    5_000,
+                    data={"value": "custom"},
+                ),
+                item(
+                    "songLyricOffset",
+                    " song | artist ",
+                    6_000,
+                    data={"offsetMs": 120},
+                ),
+                item("eqPreset", "Studio", 7_000, data={"settings": {"bands": [1, 2]}}),
+                item("songLyricOffset", "old song|artist", 8_000, deleted=True),
+            ],
+        },
+    )
+    assert reply["device"] == prefs.sound.device
+    assert len(reply["items"]) == 4
+    offset = next(i for i in reply["items"] if i["kind"] == "songLyricOffset")
+    assert offset["key"] == "song | artist"
+    assert prefs.sent == [("phone-1", {"type": "preferences.changed"})]
+
+
+def test_sound_preferences_use_lww_and_keep_state_after_restart(prefs, tmp_path):
+    first = prefs.op(
+        "preferences",
+        "POST",
+        {
+            "device": "phone-a",
+            "items": [item("setting", "autoMixDuration", 10, "phone-a", {"value": 12})],
+        },
+    )
+    prefs.op(
+        "preferences",
+        "POST",
+        {
+            "device": "phone-z",
+            "items": [item("setting", "autoMixDuration", 10, "phone-z", {"value": 20})],
+        },
+    )
+    again = lp.LinkPreferences(tmp_path)
+    held = again.op("preferences", "POST", {"items": [], "device": "other"})
+    assert held["device"] == first["device"]
+    assert held["items"][0]["data"] == {"value": 20}
+
+
 def test_a_phone_name_is_applied_and_returned(prefs):
     prefs.set_enabled("profile", True)
     reply = prefs.op(

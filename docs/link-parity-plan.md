@@ -130,6 +130,18 @@ completa è stata già lanciata dall'utente. Prova dal vivo fatta:
 - Verifica mirata: 122 test combinati delle fasi 1–2 passano; Ruff e
   `git diff --check` passano.
 
+### Fatto: fase 3 (impostazioni audio)
+
+- `POST preferences` sincronizza preset EQ, impostazioni di normalizzazione e
+  AutoMix e offset dei testi per brano, con validazione, limiti e conflitto LWW
+  per `updatedMs` e `origin`.
+- Store separato persistente; le impostazioni sono conservate e inoltrate ai
+  telefoni collegati. Il player del server non applica impostazioni audio che
+  non può rappresentare senza perdita.
+- Verifica mirata: 33 test Link preferences, router e connessione passano;
+  Ruff e `git diff --check` passano. La suite completa era già stata lanciata
+  dall'utente.
+
 ## Dove siamo oggi
 
 | Area | Upstream | Mornye-Python |
@@ -141,7 +153,7 @@ completa è stata già lanciata dall'utente. Prova dal vivo fatta:
 | `handoff/current` | sì | da verificare |
 | Raccolte: `collections` + `collections.changed` (loved, wishlist, playlist, playlistTrack, favoriteArtist) | sì | **no** (abbiamo solo l'estensione nostra `playlists`) |
 | Cronologia: `history`, `history/artwork` | sì | **no** |
-| Impostazioni audio: `POST preferences` (preset EQ, normalizzazione, AutoMix, offset dei testi per brano) | sì | **no** |
+| Impostazioni audio: `POST preferences` (preset EQ, normalizzazione, AutoMix, offset dei testi per brano) | sì | sì |
 | Download: `downloads`, `downloads.subscribe/changed/delta`; `open` | sì (feature `downloads`, `open`) | **no** |
 | Lavori sui file: `library/jobs`, `library.job` | sì (feature `library.jobs`) | **no** |
 | Trasferimenti: `transfers/offer`, `transfers.status/cancel` | sì | **no** |

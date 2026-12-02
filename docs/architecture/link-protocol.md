@@ -316,6 +316,22 @@ Tracks and artists absent from the local library remain in the journal and
 portable collection tables. Playlist `coverUrl` is kept only for external
 HTTP(S) hosts; local files and loopback URLs are dropped.
 
+## Sound preferences: `POST preferences`
+
+`POST /mornye/v1/preferences` accepts `{"device":"<device id>","items":[…]}`
+and returns the host's complete item set after merging. It synchronizes
+`eqPreset` items (named presets and their settings), supported `setting` items
+(normalization and AutoMix), and `songLyricOffset` items keyed by normalized
+`title|artist`. Lyric offsets are clamped to -2000…2000 ms; zero is omitted.
+
+Each item keeps its author and timestamp. The last writer wins per kind and
+key, ordered by `updatedMs` and then lexicographically by `origin`; deletion
+tombstones are retained up to the bounded tombstone limit. The server persists
+this store separately from profile and app preferences, then sends
+`{"type":"preferences.changed"}` to connected peers after a winning change.
+The host retains and forwards EQ presets and sound settings without applying
+them to its own player.
+
 ## `/mornye/local/*`: the terminal on the same machine (not for phones)
 
 `mornye link ...` (`tools/link_cli.py`) manages the running server through
