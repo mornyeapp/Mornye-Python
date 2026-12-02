@@ -103,8 +103,14 @@ def test_the_script_lays_out_the_tree_and_builds_the_bundle(tmp_path):
         assert '<release version="9.9.9"' in meta
         calls = log.read_text()
         # Flathub's builder: Ubuntu 22.04's still runs appstream-compose.
-        assert "flatpak install --user -y --noninteractive flathub org.flatpak.Builder" in calls
-        assert "flatpak run org.flatpak.Builder --user --install-deps-from=flathub" in calls
+        assert (
+            "flatpak install --user -y --noninteractive flathub org.flatpak.Builder"
+            in calls
+        )
+        assert (
+            "flatpak run org.flatpak.Builder --user --install-deps-from=flathub"
+            in calls
+        )
         assert "flatpak build-bundle --runtime-repo=" in calls and str(out) in calls
     finally:
         shutil.rmtree(ROOT / "build" / "flatpak", ignore_errors=True)
