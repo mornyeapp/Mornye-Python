@@ -108,6 +108,7 @@ class LinkConnect:
         from .link_collections import LinkCollections
         from .link_history import LinkHistory, LinkHistoryArtwork
         from .link_lyrics_translations import LinkLyricsTranslations
+        from .link_subsonic import LinkSubsonic
         from .link_phone_library import LinkPhoneLibrary
         from .link_together import LinkTogether
 
@@ -135,6 +136,7 @@ class LinkConnect:
             ),
             send,
         )
+        self.subsonic = LinkSubsonic(owner, catalog, self.collections, self.playlists)
         self.history = LinkHistory()
         self.history_artwork = LinkHistoryArtwork(
             lambda: self._received_dir().parent / "history-covers"
@@ -214,6 +216,18 @@ class LinkConnect:
             "POST",
             lambda _op, _method, args, device: self._subsonic_scrobble(args, device),
         )
+        for operation, method in {
+            "star": "POST", "unstar": "POST",
+            "getStarred": "GET", "getStarred2": "GET",
+            "getPlaylists": "GET", "getPlaylist": "GET",
+            "createPlaylist": "POST", "updatePlaylist": "POST",
+            "deletePlaylist": "POST",
+        }.items():
+            op = f"subsonic/{operation}"
+            self.router.register(
+                op, method,
+                lambda route, _method, args, device: self.subsonic.op(route, args, device),
+            )
         self.router.register(
             "history/artwork",
             ("GET", "POST"),

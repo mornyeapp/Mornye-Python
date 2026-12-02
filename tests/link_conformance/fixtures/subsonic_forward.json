@@ -1,0 +1,12 @@
+{
+  "star": {
+    "songs": [{"id": "l:1", "title": "Alpha", "artist": "Ann", "album": "One", "albumArtist": "Ann", "durationMs": 200000, "isrc": "", "matchKey": "", "path": "/music/alpha.flac"}],
+    "albums": [{"id": "al-1", "name": "One", "artist": "Ann"}],
+    "artists": [{"id": "ar-1", "name": "Ann"}]
+  },
+  "getStarred": {"songIds": ["l:1"], "albumIds": ["al-1"], "artistIds": ["ar-1"]},
+  "getPlaylists": {"playlists": [{"id": "p1", "name": "Road", "comment": "", "songIds": ["l:1"], "createdMs": 1000, "changedMs": 2000}]},
+  "createPlaylist": {"name": "Road", "comment": "", "songs": [{"id": "l:1", "title": "Alpha", "artist": "Ann", "album": "One", "albumArtist": "Ann", "durationMs": 200000, "isrc": "", "matchKey": "", "path": "/music/alpha.flac"}]},
+  "updatePlaylist": {"playlistId": "p1", "name": "Road", "comment": "", "songsToAdd": [], "songIndexesToRemove": [0]},
+  "deletePlaylist": {"id": "p1"}
+}
