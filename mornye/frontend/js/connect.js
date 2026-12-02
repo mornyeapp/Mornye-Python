@@ -128,6 +128,7 @@ function playerCastEngine(api, clock = () => performance.now()) {
         if (paused) { paused = false; ticking(true); emit('play'); }
       } else if (s.paused && !paused && clock() > guardUntil) {
         // Paused on the receiver itself (its remote, its own buttons).
+        playerBecause(`${snap.deviceName || 'the receiver'} paused on its own`);
         settle(s.time); paused = true; ticking(false); emit('pause');
       } else if (!s.buffering && paused) {
         settle(s.time);
@@ -156,7 +157,19 @@ function castSkipRefused() {
   return true;
 }
 
-window.app_cast_status = (snap) => playerCast?.receive(snap);
+// What a cast receiver reports, each change once, for Detailed logging.
+let castLastReport = '';
+function castLogStatus(snap) {
+  if (!playerDetailed() || !snap) return;
+  const state = !snap.connected ? 'disconnected'
+    : snap.failed ? 'could not play the song'
+    : snap.finished ? 'finished the song'
+    : ({ 1: 'idle', 2: 'playing', 3: 'paused', 4: 'buffering', 5: 'loading' })[snap.state] || `state ${snap.state}`;
+  if (state === castLastReport) return;
+  castLastReport = state;
+  playerLog(`${snap.deviceName || 'Cast receiver'}: ${state}`);
+}
+window.app_cast_status = (snap) => { castLogStatus(snap); playerCast?.receive(snap); };
 window.app_cast_devices = (list) => {
   castDevices = Array.isArray(list) ? list : [];
   // Redrawn only while the picker is still the open menu.
@@ -294,7 +307,7 @@ async function startCasting(device) {
   if (playerIndex >= 0) {
     castStartAt = at;
     await loadPlayerTrack(playerIndex);
-    if (!wasPlaying) playerEngine.pause();
+    if (!wasPlaying) { playerBecause('casting started while the music was paused'); playerEngine.pause(); }
   }
 }
 
@@ -319,7 +332,7 @@ async function stopCasting({ lost = false } = {}) {
   if (playerIndex >= 0) {
     await loadPlayerTrack(playerIndex);
     if (at > 1) playerEngine.currentTime = at;
-    if (!wasPlaying) playerEngine.pause();
+    if (!wasPlaying) { playerBecause(`casting to ${name} stopped while the music was paused`); playerEngine.pause(); }
   }
 }
 
@@ -609,6 +622,7 @@ async function connectLeaveRemote({ lost = false, keep = true } = {}) {
   if (keep && playerIndex >= 0 && playerQueue[playerIndex]?.path) {
     await loadPlayerTrack(playerIndex);
     if (at > 1) playerEngine.currentTime = at;
+    playerBecause(lost ? 'the device that was playing is gone' : 'playback came back to this computer');
     playerEngine.pause();
   } else if (keep) {
     playerIndex = -1;
@@ -694,6 +708,8 @@ async function connectSendRemote(action, args) {
 async function connectRun(action, args = {}) {
   const audio = playerEngine;
   if (audio.kind === 'remote' && action !== 'play_queue') return;
+  playerLog(`Connect: another device asked for ${action}`);
+  playerBecause(`Connect: another device asked for ${action}`);
   switch (action) {
     case 'play':
       if (audio.hasSource) { try { await audio.play(); } catch (e) { connectAutoplayBlocked(); } }
@@ -785,7 +801,7 @@ async function connectPlayQueue(args) {
   await loadPlayerTrack(first);
   const position = startAt === wanted ? (Number(args.positionMs) || 0) / 1000 : 0;
   if (position > 0) playerEngine.currentTime = position;
-  if (args.playing === false) playerEngine.pause();
+  if (args.playing === false) { playerBecause('another device sent its queue, paused'); playerEngine.pause(); }
   else if (playerEngine.paused) connectAutoplayBlocked();
   connectSchedule(true);
 }

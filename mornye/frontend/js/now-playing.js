@@ -146,6 +146,8 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
   const item = playerQueue[index];
   if (!item) return;
   listenFinish();
+  playerLog(`Loading "${item.title || item.path}"${advanced ? ' (the engine went on to it by itself)' : ''}`);
+  if (!playerWhy) playerBecause(advanced ? 'the next song started' : 'a song was started');
   playerIndex = index;
   if (playerOrder.length !== playerQueue.length) playerBuildOrder(index);
   else playerPos = playerOrder.indexOf(index);
@@ -301,8 +303,13 @@ function playerMediaAction(action, source, detail) {
   const handler = playerMediaHandlers()[action];
   if (!handler) return false;
   const now = performance.now();
-  if (playerMediaIsEcho(playerMediaLast, action, source, now)) return true;
+  if (playerMediaIsEcho(playerMediaLast, action, source, now)) {
+    playerLog(`Media button ${action}${source ? ` from ${source}` : ''} ignored: the same press arrived twice`);
+    return true;
+  }
   playerMediaLast = { family: playerMediaFamily(action), source, at: now };
+  playerLog(`Media button ${action}${source ? ` from ${source}` : ''}`);
+  playerBecause(`media button ${action}`);
   handler(detail);
   return true;
 }
@@ -369,6 +376,7 @@ document.addEventListener('keydown', (e) => {
 function playerToggle() {
   const audio = playerEngine;
   if (!audio.hasSource) return;
+  if (!playerWhy) playerBecause('the Play/Pause control');
   audio.paused ? audio.play() : audio.pause();
 }
 
@@ -383,12 +391,14 @@ function playerNext(auto) {
   }
 }
 function playerEnded() {
+  playerLog('Song ended');
   const heard = listenState;
   listenFinish({ ended: true });
   const audio = playerEngine;
   if (playerRepeat === 'one') {
     // The same song again is a new listen.
     if (heard) listenState = listenNew(heard.item, heard.quality);
+    playerBecause('Repeat One');
     audio.currentTime = 0; audio.play(); return;
   }
   playerNext(true);
@@ -524,6 +534,14 @@ playerEngine.addEventListener('warning', (d) => { if (d?.message) toastMgr.warni
   // Now Playing's cover steps back while the music is paused (css/views/player.css).
   audio.addEventListener('play', () => { icon.innerHTML = PAUSE; $('np-view').classList.remove('is-paused'); });
   audio.addEventListener('pause', () => { icon.innerHTML = PLAY; $('np-view').classList.add('is-paused'); });
+  // A change no command of Mornye's asked for came from the system, the
+  // output device or the engine itself: that is the automatic one.
+  for (const type of ['play', 'pause']) audio.addEventListener(type, () => {
+    if (!playerDetailed()) { playerWhy = null; return; }
+    const why = playerTakeReason();
+    const title = playerQueue[playerIndex]?.title || '';
+    playerLog(`${type === 'play' ? 'Playing' : 'Paused'}${title ? ` "${title}"` : ''}: ${why || 'automatically, not asked for by a control in Mornye'}`);
+  });
   audio.addEventListener('error', (d) => {
     if (d?.castRefused && playerCast && castSkipRefused()) {
       toastMgr.warning(`${d.message}. Playing the next song.`);
