@@ -1175,6 +1175,49 @@ function toggleFailedList() {
   }
 }
 
+// Rebuilds the rows of downloads the backend is still working through: in
+// --web mode a reload starts the page with an empty queue while the
+// persisted job queue keeps running (issue #309). Rows carry their job id;
+// a row whose job is no longer queued or running is closed here, as
+// app_background_download_finished cannot tell which rows were its own.
+async function restoreDownloadQueue(success = true) {
+  const api = window.pywebview?.api;
+  if (!api?.get_download_queue) return;
+  let jobs;
+  try {
+    jobs = (await api.get_download_queue())?.jobs;
+  } catch (e) {
+    console.warn('[queue] could not restore the download queue:', e);
+    return;
+  }
+  if (!Array.isArray(jobs)) return;
+  const live = new Set(jobs.map(j => j.id));
+  for (const q of queue) {
+    if (q.job && !live.has(q.job) && (q.status === 'waiting' || q.status === 'active')) {
+      q.status = success ? 'done' : 'error';
+      if (success) q.progress = 100;
+    }
+  }
+  const known = new Set(queue.map(q => q.spotify_id).filter(Boolean));
+  for (const job of jobs) {
+    job.tracks.forEach((t, n) => {
+      const id = t.id || `job-${job.id}-${n}`;
+      if (known.has(id)) return;
+      known.add(id);
+      queue.push({
+        id, spotify_id: id, source: '', list: null, index: n,
+        title: t.title, artist: t.artist, album: t.album,
+        status: 'waiting', progress: 0, file_path: '', file_size_mb: 0,
+        job: job.id,
+      });
+    });
+  }
+  if (jobs.length) isDownloading = true;
+  renderQueue();
+  const emptyMsg = $('queue-empty');
+  if (emptyMsg) emptyMsg.style.display = queue.length > 0 ? 'none' : 'flex';
+}
+
 async function retryFailedTracks(keys = null) {
   if (!window.pywebview?.api?.retry_failed_tracks) return;
   try {

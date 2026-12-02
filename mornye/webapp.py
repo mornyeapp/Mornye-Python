@@ -181,6 +181,7 @@ ALLOWED_METHODS: set[str] = {
     "fetch_metadata",
     "download_tracks",
     "stop_all_downloads",
+    "get_download_queue",
     "finish_current_downloads",
     "run_health_check",
     "scan_local",

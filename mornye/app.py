@@ -2414,6 +2414,39 @@ class MornyeAPI(
                 self._active_download_events.discard(stop_event)
                 self._active_finish_events.discard(finish_event)
 
+    def get_download_queue(self) -> dict:
+        """The downloads still waiting or running in the persisted queue.
+
+        A page reloaded in --web mode starts with an empty Queue while the
+        backend keeps working through these (issue #309); the page rebuilds
+        its rows from this. Only what a row shows goes out: the payload also
+        holds the download config, which the page has no use for here.
+        """
+        queue = self._download_queue
+        if queue is None:
+            return {"jobs": []}
+        jobs = []
+        for job in queue.list_for(getattr(self, "owner", "") or ""):
+            if job.status.value not in ("queued", "running"):
+                continue
+            tracks = []
+            for raw in job.payload.get("tracks") or []:
+                if not isinstance(raw, dict):
+                    continue
+                artists = raw.get("artists") or raw.get("artist") or ""
+                if isinstance(artists, list):
+                    artists = ", ".join(str(a) for a in artists)
+                tracks.append(
+                    {
+                        "id": str(raw.get("id") or raw.get("external_url") or ""),
+                        "title": str(raw.get("title") or ""),
+                        "artist": str(artists),
+                        "album": str(raw.get("album") or ""),
+                    }
+                )
+            jobs.append({"id": job.id, "status": job.status.value, "tracks": tracks})
+        return {"jobs": jobs}
+
     def stop_all_downloads(self) -> dict[str, int | bool]:
         """Stop current batches and cancel this account's queued downloads."""
         with self._active_download_events_lock:
