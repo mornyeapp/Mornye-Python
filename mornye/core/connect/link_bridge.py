@@ -97,6 +97,7 @@ class LinkConnect:
         #: Profile and settings sync (link_preferences.py), set by the server.
         self.preferences: Any = None
         from .link_playlists import PAGE_EVENT, LinkPlaylists
+        from .link_collections import LinkCollections
 
         self.playlists = LinkPlaylists(
             send,
@@ -107,15 +108,21 @@ class LinkConnect:
                 PAGE_EVENT, {"ids": ids, "deleted": deleted}
             ),
         )
+        self.collections = LinkCollections(
+            owner,
+            notify=lambda event, payload: [
+                self._send(device, {"type": event, **payload})
+                for device in self._connected()
+            ],
+            catalog=catalog,
+        )
         self.router = LinkHostRouter()
         self._register_ops()
 
     def _register_ops(self) -> None:
         """Install the desktop player operations in the shared host router."""
 
-        routes: dict[
-            str, tuple[str, Callable[[dict[str, Any], str], Any]]
-        ] = {
+        routes: dict[str, tuple[str, Callable[[dict[str, Any], str], Any]]] = {
             "state": ("GET", self._state),
             "devices": ("GET", lambda _a, device: self.devices_json(device)),
             "transfer": ("POST", self._transfer),
@@ -133,6 +140,11 @@ class LinkConnect:
                 method,
                 lambda _op, _method, args, device, fn=fn: fn(args, device),
             )
+        self.router.register(
+            "collections",
+            ("GET", "POST"),
+            lambda _op, method, args, device: self.collections.op(method, args, device),
+        )
         self.router.register_prefix(
             "playlists",
             lambda op, method, args, device: self.playlists.op(
@@ -334,6 +346,7 @@ class LinkConnect:
 
     def close(self) -> None:
         self.playlists.close()
+        self.collections.close()
         with self._lock:
             if self._beat is not None:
                 self._beat.cancel()

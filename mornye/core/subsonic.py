@@ -478,7 +478,7 @@ def lyrics_for(song: Song) -> tuple[bool, list[tuple[int, str]]] | None:
 # ---------------------------------------------------------------------------
 
 
-def starred(user: str) -> dict[str, float]:
+def starred(user: str, favorite_owner: str | None = None) -> dict[str, float]:
     rows = (
         db.connection()
         .execute(
@@ -487,11 +487,57 @@ def starred(user: str) -> dict[str, float]:
         )
         .fetchall()
     )
-    return {r["item_id"]: float(r["starred_at"]) for r in rows}
+    out = {r["item_id"]: float(r["starred_at"]) for r in rows}
+    if favorite_owner is not None:
+        from . import player_favorites
+
+        songs = {song.id: song for song in index().songs.values()}
+        existing = player_favorites.list_favorites(favorite_owner)
+        have = {favorite["path"] for favorite in existing}
+        legacy = [
+            songs[song_id].path
+            for song_id in out
+            if song_id in songs and songs[song_id].path not in have
+        ]
+        if legacy:
+            player_favorites.set_favorite(favorite_owner, legacy, True)
+            existing = player_favorites.list_favorites(favorite_owner)
+        legacy_song_ids = [song_id for song_id in out if song_id in songs]
+        if legacy_song_ids:
+            with db.transaction() as conn:
+                conn.executemany(
+                    "DELETE FROM subsonic_starred WHERE username=? AND item_id=?",
+                    [(user, song_id) for song_id in legacy_song_ids],
+                )
+        out = {song_id: stamp for song_id, stamp in out.items() if song_id not in songs}
+        by_path = {song.path: song.id for song in songs.values()}
+        for favorite in existing:
+            song_id = by_path.get(favorite["path"])
+            if song_id:
+                out[song_id] = float(favorite["added_at"])
+    return out
 
 
-def set_starred(user: str, ids: list[str], on: bool) -> None:
+def set_starred(
+    user: str, ids: list[str], on: bool, favorite_owner: str | None = None
+) -> None:
     now = time.time()
+    if favorite_owner is not None:
+        from . import player_favorites
+
+        idx = index()
+        songs = {song.id: song.path for song in idx.songs.values()}
+        paths = [songs[item] for item in ids if item in songs]
+        if paths:
+            player_favorites.set_favorite(favorite_owner, paths, on)
+            with db.transaction() as conn:
+                conn.executemany(
+                    "DELETE FROM subsonic_starred WHERE username=? AND item_id=?",
+                    [(user, item) for item in ids if item in songs],
+                )
+        ids = [item for item in ids if item not in songs]
+        if not ids:
+            return
     with db.transaction() as conn:
         for item in ids:
             if on:

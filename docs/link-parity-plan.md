@@ -93,10 +93,25 @@ completa è stata già lanciata dall'utente. Prova dal vivo fatta:
 - Verifica: 58 test Link mirati passano; lo script di deriva non trova
   cambiamenti upstream.
 
-### Prossimo passo
+### Fatto: fase 1 (raccolte)
 
-**Fase 1: raccolte** (`collections`, `collections.changed`), usando il journal
-SQLite comune e le stesse tabelle di Player e Subsonic.
+- `GET/POST collections` con cursori, paging, esclusione dell'autore,
+  tombstone e conflitto LWW (`updatedMs`, poi `origin`); frame
+  `collections.changed`.
+- Journal separato per account, con identità e sequenza comuni. Preferiti e
+  playlist del Player aggiornano il journal; i dati iniziali vengono seminati
+  alla prima lettura Link.
+- Le modifiche Link aggiornano preferiti e playlist Player quando la traccia
+  è disponibile. Wishlist, artisti e tracce non presenti in libreria restano
+  conservati per gli altri dispositivi.
+- Le operazioni Subsonic dei dispositivi abbinati usano le tabelle Player per
+  stelle e playlist; gli accessi Subsonic non abbinati mantengono il proprio
+  archivio.
+- Copertine playlist: si conservano soltanto URL HTTP(S) esterni, senza host
+  loopback.
+- Verifica mirata: 89 test Link, Player playlist e Subsonic passano; Ruff e
+  `git diff --check` passano. La suite completa era già stata lanciata
+  dall'utente.
 
 ## Dove siamo oggi
 

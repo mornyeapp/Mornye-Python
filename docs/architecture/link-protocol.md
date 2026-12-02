@@ -15,6 +15,9 @@ that uses it checks `features` first.
 | `playlists` | The Player's playlists, read and edited from the phone |
 | `pair.request` | Pairing without a PIN: allowed with a click, or trusted network |
 
+`collections` is part of Link protocol 1 and is available without a feature
+flag.
+
 Ops are `/mornye/v1/<op>` with `Authorization: Bearer <apiKey>`, JSON in and
 out, and the usual errors (`{"error": "<code>", "message": "…"}`: 400
 `invalid`, 404 `not_found`, 503 `unavailable`). A `GET` takes its arguments
@@ -252,6 +255,37 @@ Answers `{"playlist": {…with tracks…}}`.
 After every change to the account's playlists, wherever it was made (the
 Player page, this phone, another phone, the computer following a provider
 playlist). `deleted: true` when they are gone. Reload what is shown.
+
+## `collections`: offline-first collection sync
+
+`GET /mornye/v1/collections?since=<cursor>&device=<id>&limit=<n>` returns
+the next page:
+
+```json
+{"device":"<server sync id>","cursor":12,"latest":12,"more":false,
+ "changes":[{"kind":"loved","key":"l:<song id>","updatedMs":1764243600000,
+             "origin":"<device id>","deleted":false,
+             "data":{"track":{"title":"Song","artist":"Artist"},"addedMs":1764243500000}}]}
+```
+
+Send the next request with the returned `cursor` while `more` is true. If
+`since` is ahead of the server's latest sequence, the reply resets to the
+current cursor. The server omits changes authored by the requesting
+`device`.
+
+`POST /mornye/v1/collections` accepts
+`{"device":"<device id>","changes":[…]}`. Changes are retained by
+(`kind`, playlist id, key), including deletion tombstones. Concurrent edits
+use `updatedMs`, then lexicographically greater `origin` as the tie-break.
+Kinds are `loved`, `wishlist`, `playlist`, `playlistTrack`, and
+`favoriteArtist`; playlist tracks carry `playlistId`. The server sends a
+`{"type":"collections.changed"}` socket frame when the journal changes.
+
+Player favorites and playlists seed and update this journal. Paired
+Subsonic `star`/`unstar` and playlist operations use the same Player tables.
+Tracks and artists absent from the local library remain in the journal and
+portable collection tables. Playlist `coverUrl` is kept only for external
+HTTP(S) hosts; local files and loopback URLs are dropped.
 
 ## `/mornye/local/*`: the terminal on the same machine (not for phones)
 

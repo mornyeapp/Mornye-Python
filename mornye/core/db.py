@@ -567,6 +567,61 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
         "CREATE INDEX IF NOT EXISTS idx_link_sync_changes_seq "
         "ON link_sync_changes(seq)",
     ),
+    # v22 — a web database may hold several accounts, though one Link host
+    # serves one of them; keep each account's journal rows apart.
+    (
+        "ALTER TABLE link_sync_changes RENAME TO link_sync_changes_v21",
+        """
+        CREATE TABLE link_sync_changes (
+            kind       TEXT NOT NULL,
+            scope      TEXT NOT NULL DEFAULT '',
+            key        TEXT NOT NULL,
+            seq        INTEGER NOT NULL,
+            updated_ms INTEGER NOT NULL,
+            deleted    INTEGER NOT NULL DEFAULT 0,
+            origin     TEXT NOT NULL,
+            data       TEXT,
+            owner      TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (owner, kind, scope, key)
+        )
+        """,
+        "INSERT INTO link_sync_changes "
+        "(kind, scope, key, seq, updated_ms, deleted, origin, data, owner) "
+        "SELECT kind, scope, key, seq, updated_ms, deleted, origin, data, '' "
+        "FROM link_sync_changes_v21",
+        "DROP TABLE link_sync_changes_v21",
+        "CREATE INDEX IF NOT EXISTS idx_link_sync_changes_seq "
+        "ON link_sync_changes(seq)",
+        "CREATE INDEX IF NOT EXISTS idx_link_sync_changes_owner_seq "
+        "ON link_sync_changes(owner, seq)",
+        """
+        CREATE TABLE IF NOT EXISTS link_wishlist_tracks (
+            owner      TEXT NOT NULL DEFAULT '',
+            track_key  TEXT NOT NULL,
+            track_json TEXT NOT NULL,
+            added_at   REAL NOT NULL,
+            PRIMARY KEY (owner, track_key)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS link_favorite_artists (
+            owner       TEXT NOT NULL DEFAULT '',
+            artist_key  TEXT NOT NULL,
+            artist_json TEXT NOT NULL,
+            added_at    REAL NOT NULL,
+            PRIMARY KEY (owner, artist_key)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS link_remote_loved_tracks (
+            owner      TEXT NOT NULL DEFAULT '',
+            track_key  TEXT NOT NULL,
+            track_json TEXT NOT NULL,
+            added_at   REAL NOT NULL,
+            PRIMARY KEY (owner, track_key)
+        )
+        """,
+    ),
 )
 
 

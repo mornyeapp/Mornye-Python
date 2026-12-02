@@ -12,11 +12,14 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from mornye import webapp
 from mornye.core import player_library
 from mornye.core import subsonic as sub
+from mornye.core import player_playlists
+from mornye.webapi.subsonic import build_subsonic_router
 
 PASSWORD = "sesame"
 
@@ -326,6 +329,40 @@ def test_playlists(client, library):
 
     _get(client, "deletePlaylist", id=created["id"])
     assert _get(client, "getPlaylists")["playlists"] == {"playlist": []}
+
+
+def test_link_subsonic_stars_and_playlists_share_player_tables(library):
+    app = FastAPI()
+    app.include_router(
+        build_subsonic_router(
+            lambda: [],
+            authenticate=lambda _params: "paired",
+            favorite_owner=lambda: "",
+        )
+    )
+    link_client = TestClient(app)
+
+    def request(method: str, **params):
+        response = link_client.get(
+            f"/rest/{method}.view",
+            params={"f": "json", "u": "paired", **params},
+        )
+        assert response.status_code == 200
+        return response.json()["subsonic-response"]
+
+    song_id = next(
+        song.id for song in sub.index().songs.values() if song.title == "Candy Shop"
+    )
+    request("star", id=song_id)
+    assert request("getStarred2")["starred2"]["song"][0]["id"] == song_id
+
+    created = request("createPlaylist", name="Link playlist", songId=[song_id])[
+        "playlist"
+    ]
+    assert created["songCount"] == 1
+    assert player_playlists.get_playlist(created["id"], "") is not None
+    request("deletePlaylist", id=created["id"])
+    assert player_playlists.get_playlist(created["id"], "") is None
 
 
 def test_the_play_queue_carries_to_another_device(client, library):

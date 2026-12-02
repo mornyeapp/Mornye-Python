@@ -44,18 +44,51 @@ def test_incoming_conflicts_use_timestamp_then_origin():
     def mutate(change):
         applied.append(change)
 
-    assert store.apply(
-        [{"kind": "loved", "key": "track-a", "updatedMs": 5, "origin": "b", "data": {"n": 1}}],
-        mutate,
-    ) == 1
-    assert store.apply(
-        [{"kind": "loved", "key": "track-a", "updatedMs": 5, "origin": "a", "data": {"n": 2}}],
-        mutate,
-    ) == 0
-    assert store.apply(
-        [{"kind": "loved", "key": "track-a", "updatedMs": 5, "origin": "c", "data": {"n": 3}}],
-        mutate,
-    ) == 1
+    assert (
+        store.apply(
+            [
+                {
+                    "kind": "loved",
+                    "key": "track-a",
+                    "updatedMs": 5,
+                    "origin": "b",
+                    "data": {"n": 1},
+                }
+            ],
+            mutate,
+        )
+        == 1
+    )
+    assert (
+        store.apply(
+            [
+                {
+                    "kind": "loved",
+                    "key": "track-a",
+                    "updatedMs": 5,
+                    "origin": "a",
+                    "data": {"n": 2},
+                }
+            ],
+            mutate,
+        )
+        == 0
+    )
+    assert (
+        store.apply(
+            [
+                {
+                    "kind": "loved",
+                    "key": "track-a",
+                    "updatedMs": 5,
+                    "origin": "c",
+                    "data": {"n": 3},
+                }
+            ],
+            mutate,
+        )
+        == 1
+    )
     assert [item["origin"] for item in applied] == ["b", "c"]
     assert store.page(device="phone")["changes"][0]["origin"] == "c"
 
@@ -87,3 +120,29 @@ def test_generic_sql_triggers_record_insert_update_and_delete():
         conn.execute("DELETE FROM sync_fixture WHERE id='x'")
     delete = store.page(device="peer")["changes"][0]
     assert delete["deleted"] is True
+
+
+def test_generic_sql_triggers_separate_owner_scopes():
+    conn = db.connection()
+    with conn:
+        conn.execute(
+            "CREATE TABLE sync_owner_fixture (owner TEXT, id TEXT, label TEXT, "
+            "PRIMARY KEY(owner, id))"
+        )
+    store = LinkSyncStore()
+    store.install_triggers(
+        table="sync_owner_fixture",
+        kind="wishlist",
+        key_column="id",
+        data_columns=("label",),
+        owner_column="owner",
+    )
+    with conn:
+        conn.execute("INSERT INTO sync_owner_fixture VALUES ('alice', 'same', 'A')")
+        conn.execute("INSERT INTO sync_owner_fixture VALUES ('bob', 'same', 'B')")
+    assert store.page(owner="alice", device="peer")["changes"][0]["data"] == {
+        "label": "A"
+    }
+    assert store.page(owner="bob", device="peer")["changes"][0]["data"] == {
+        "label": "B"
+    }

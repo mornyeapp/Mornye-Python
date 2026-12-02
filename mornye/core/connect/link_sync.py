@@ -65,7 +65,9 @@ def _valid(change: Mapping[str, Any]) -> dict[str, Any] | None:
         "updated_ms": int(updated),
         "deleted": deleted,
         "origin": origin.strip(),
-        "data": None if deleted else json.dumps(data, ensure_ascii=False, separators=(",", ":")),
+        "data": None
+        if deleted
+        else json.dumps(data, ensure_ascii=False, separators=(",", ":")),
     }
 
 
@@ -73,14 +75,18 @@ class LinkSyncStore:
     """The process database's sync identity, journal, and conflict rules."""
 
     def identity(self) -> str:
-        return str(db.connection().execute(
-            "SELECT device_id FROM link_sync_state WHERE id = 1"
-        ).fetchone()[0])
+        return str(
+            db.connection()
+            .execute("SELECT device_id FROM link_sync_state WHERE id = 1")
+            .fetchone()[0]
+        )
 
     def latest(self) -> int:
-        return int(db.connection().execute(
-            "SELECT seq FROM link_sync_state WHERE id = 1"
-        ).fetchone()[0])
+        return int(
+            db.connection()
+            .execute("SELECT seq FROM link_sync_state WHERE id = 1")
+            .fetchone()[0]
+        )
 
     def record(
         self,
@@ -92,6 +98,7 @@ class LinkSyncStore:
         deleted: bool = False,
         origin: str | None = None,
         updated_ms: int | None = None,
+        owner: str = "",
     ) -> int:
         """Record one local or peer change, coalescing any earlier version."""
         if not kind or not key or (not deleted and data is None):
@@ -107,8 +114,8 @@ class LinkSyncStore:
             applied_origin = origin or state["apply_origin"] or state["device_id"]
             prior = conn.execute(
                 "SELECT updated_ms FROM link_sync_changes "
-                "WHERE kind=? AND scope=? AND key=?",
-                (kind, scope, key),
+                "WHERE owner=? AND kind=? AND scope=? AND key=?",
+                (owner, kind, scope, key),
             ).fetchone()
             applied_updated = (
                 updated_ms
@@ -120,9 +127,9 @@ class LinkSyncStore:
             conn.execute("UPDATE link_sync_state SET seq = ? WHERE id = 1", (seq,))
             conn.execute(
                 "INSERT INTO link_sync_changes "
-                "(kind, scope, key, seq, updated_ms, deleted, origin, data) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
-                "ON CONFLICT(kind, scope, key) DO UPDATE SET "
+                "(kind, scope, key, seq, updated_ms, deleted, origin, data, owner) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(owner, kind, scope, key) DO UPDATE SET "
                 "seq=excluded.seq, updated_ms=excluded.updated_ms, "
                 "deleted=excluded.deleted, origin=excluded.origin, data=excluded.data",
                 (
@@ -133,12 +140,22 @@ class LinkSyncStore:
                     int(applied_updated),
                     int(deleted),
                     str(applied_origin),
-                    None if deleted else json.dumps(data, ensure_ascii=False, separators=(",", ":")),
+                    None
+                    if deleted
+                    else json.dumps(data, ensure_ascii=False, separators=(",", ":")),
+                    owner,
                 ),
             )
         return seq
 
-    def page(self, since: int = 0, device: str = "", limit: int = PAGE_SIZE) -> dict[str, Any]:
+    def page(
+        self,
+        since: int = 0,
+        device: str = "",
+        limit: int = PAGE_SIZE,
+        *,
+        owner: str = "",
+    ) -> dict[str, Any]:
         """Return a cursor page, excluding changes authored by ``device``."""
         since = max(0, int(since))
         limit = min(PAGE_SIZE, max(1, int(limit)))
@@ -147,9 +164,9 @@ class LinkSyncStore:
         latest = self.latest()
         rows = conn.execute(
             "SELECT kind, scope, key, seq, updated_ms, deleted, origin, data "
-            "FROM link_sync_changes WHERE seq > ? AND origin != ? "
+            "FROM link_sync_changes WHERE owner=? AND seq > ? AND origin != ? "
             "ORDER BY seq LIMIT ?",
-            (since, device, limit + 1),
+            (owner, since, device, limit + 1),
         ).fetchall()
         more = len(rows) > limit
         rows = rows[:limit]
@@ -170,6 +187,8 @@ class LinkSyncStore:
         self,
         changes: Iterable[Mapping[str, Any]],
         mutate: Callable[[dict[str, Any]], None],
+        *,
+        owner: str = "",
     ) -> int:
         """Apply winning changes atomically and retain their author metadata.
 
@@ -184,8 +203,8 @@ class LinkSyncStore:
             for change in parsed:
                 current = conn.execute(
                     "SELECT updated_ms, origin FROM link_sync_changes "
-                    "WHERE kind = ? AND scope = ? AND key = ?",
-                    (change["kind"], change["scope"], change["key"]),
+                    "WHERE owner=? AND kind = ? AND scope = ? AND key = ?",
+                    (owner, change["kind"], change["scope"], change["key"]),
                 ).fetchone()
                 if current is not None and (
                     int(current["updated_ms"]) > change["updated_ms"]
@@ -204,7 +223,7 @@ class LinkSyncStore:
                     mutate(change)
                     # Record the canonical wire payload even when feature
                     # triggers recorded their local row representation.
-                    self._record_in_transaction(conn, change)
+                    self._record_in_transaction(conn, change, owner)
                 finally:
                     conn.execute(
                         "UPDATE link_sync_state SET apply_origin=NULL, "
@@ -214,37 +233,48 @@ class LinkSyncStore:
         return applied
 
     @staticmethod
-    def _record_in_transaction(conn: Any, change: dict[str, Any]) -> None:
+    def _record_in_transaction(
+        conn: Any, change: dict[str, Any], owner: str = ""
+    ) -> None:
         current = conn.execute(
-            "SELECT seq FROM link_sync_changes WHERE kind=? AND scope=? AND key=? "
+            "SELECT seq FROM link_sync_changes WHERE owner=? AND kind=? AND scope=? AND key=? "
             "AND origin=? AND updated_ms=? AND deleted=?",
             (
-                change["kind"], change["scope"], change["key"],
-                change["origin"], change["updated_ms"], int(change["deleted"]),
+                owner,
+                change["kind"],
+                change["scope"],
+                change["key"],
+                change["origin"],
+                change["updated_ms"],
+                int(change["deleted"]),
             ),
         ).fetchone()
         if current is not None:
             conn.execute(
-                "UPDATE link_sync_changes SET data=? WHERE kind=? AND scope=? AND key=?",
-                (change["data"], change["kind"], change["scope"], change["key"]),
+                "UPDATE link_sync_changes SET data=? WHERE owner=? AND kind=? AND scope=? AND key=?",
+                (change["data"], owner, change["kind"], change["scope"], change["key"]),
             )
             return
-        row = conn.execute(
-            "SELECT seq FROM link_sync_state WHERE id=1"
-        ).fetchone()
+        row = conn.execute("SELECT seq FROM link_sync_state WHERE id=1").fetchone()
         seq = int(row[0]) + 1
         conn.execute("UPDATE link_sync_state SET seq=? WHERE id=1", (seq,))
         conn.execute(
             "INSERT INTO link_sync_changes "
-            "(kind, scope, key, seq, updated_ms, deleted, origin, data) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(kind, scope, key) DO UPDATE SET "
+            "(kind, scope, key, seq, updated_ms, deleted, origin, data, owner) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(owner, kind, scope, key) DO UPDATE SET "
             "seq=excluded.seq, updated_ms=excluded.updated_ms, "
             "deleted=excluded.deleted, origin=excluded.origin, data=excluded.data",
             (
-                change["kind"], change["scope"], change["key"], seq,
-                change["updated_ms"], int(change["deleted"]), change["origin"],
+                change["kind"],
+                change["scope"],
+                change["key"],
+                seq,
+                change["updated_ms"],
+                int(change["deleted"]),
+                change["origin"],
                 change["data"],
+                owner,
             ),
         )
 
@@ -273,16 +303,15 @@ class LinkSyncStore:
         if not _IDENTIFIER.fullmatch(kind):
             raise ValueError("Invalid sync kind")
 
-        def expressions(alias: str) -> tuple[str, str, str]:
+        def expressions(alias: str) -> tuple[str, str, str, str]:
             scope = f"COALESCE({alias}.{scope_column}, '')" if scope_column else "''"
+            owner = f"COALESCE({alias}.{owner_column}, '')" if owner_column else "''"
             key = f"CAST({alias}.{key_column} AS TEXT)"
             cols = ", ".join(
                 "'" + name + "', " + f"{alias}.{name}" for name in data_columns
             )
             data = f"json_object({cols})" if cols else "'{}'"
-            if owner_column:
-                scope = f"CAST({alias}.{owner_column} AS TEXT)"
-            return scope, key, data
+            return scope, owner, key, data
 
         conn = db.connection()
         table_tag = f"link_sync_{kind}_{table}"
@@ -290,31 +319,29 @@ class LinkSyncStore:
             raise ValueError("Invalid sync trigger name")
 
         def body(alias: str, deleted: bool) -> str:
-            scope, key, data = expressions(alias)
+            scope, owner, key, data = expressions(alias)
             updated = (
-                "COALESCE(apply_updated_ms, MAX(" 
-                "CAST(strftime('%s','now') AS INTEGER)*1000, COALESCE((" 
+                "COALESCE(apply_updated_ms, MAX("
+                "CAST(strftime('%s','now') AS INTEGER)*1000, COALESCE(("
                 f"SELECT updated_ms+1 FROM link_sync_changes WHERE kind='{kind}' "
-                f"AND scope={scope} AND key={key}"
+                f"AND owner={owner} AND scope={scope} AND key={key}"
                 "), 0)))"
             )
             return f"""
                     UPDATE link_sync_state SET seq=seq+1 WHERE id=1;
                     INSERT INTO link_sync_changes
-                        (kind, scope, key, seq, updated_ms, deleted, origin, data)
+                        (kind, scope, key, seq, updated_ms, deleted, origin, data, owner)
                     SELECT '{kind}', {scope}, {key}, seq,
                            {updated},
                            {1 if deleted else 0}, COALESCE(apply_origin, device_id),
-                           {"NULL" if deleted else data}
+                           {"NULL" if deleted else data}, {owner}
                     FROM link_sync_state WHERE id=1
-                    ON CONFLICT(kind, scope, key) DO UPDATE SET
+                    ON CONFLICT(owner, kind, scope, key) DO UPDATE SET
                         seq=excluded.seq, updated_ms=excluded.updated_ms,
                         deleted=excluded.deleted, origin=excluded.origin, data=excluded.data;
             """
 
-        def statement(
-            trigger: str, event: str, sql: str, condition: str = ""
-        ) -> str:
+        def statement(trigger: str, event: str, sql: str, condition: str = "") -> str:
             return f"""
                 CREATE TRIGGER IF NOT EXISTS {table_tag}_{trigger}
                 AFTER {event} ON {table}

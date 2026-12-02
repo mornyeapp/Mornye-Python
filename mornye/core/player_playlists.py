@@ -234,6 +234,7 @@ def create_playlist(
     *,
     source_url: str = "",
     source_keys: Iterable[str] = (),
+    playlist_id: str | None = None,
 ) -> dict[str, Any]:
     """`source_url` is the provider playlist this one follows (see
     :func:`record_source_sync`), with `source_keys` the songs it listed."""
@@ -246,7 +247,9 @@ def create_playlist(
     entries = list(tracks)
     if len(entries) > MAX_TRACKS:
         raise ValueError(f"A playlist can contain at most {MAX_TRACKS} tracks.")
-    playlist_id = uuid.uuid4().hex
+    playlist_id = str(playlist_id or uuid.uuid4().hex).strip()
+    if not playlist_id or len(playlist_id) > 200:
+        raise ValueError("Playlist id must be between 1 and 200 characters.")
     now = time.time()
     with db.transaction() as conn:
         conn.execute(
