@@ -266,7 +266,8 @@ def test_playback_and_tags_use_a_local_copy(api, share):
     assert tags["status"] == "ok" and tags["tags"]["TITLE"] == "C"
 
     res = api.save_file_tags(key, {"TITLE": "C (edit)"})
-    assert res == {"status": "ok"}
+    # Not in the Edit History: the file was edited in a copy, not in place.
+    assert res == {"status": "ok", "edit_id": None}
     assert FLAC(root / "c.flac")["title"] == ["C (edit)"]
 
     played = api.prepare_playback(key, local_url=False, native=True)
