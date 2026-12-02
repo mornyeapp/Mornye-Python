@@ -443,7 +443,7 @@ jobs:
     - name: Package Flatpak (Linux)
       if: runner.os == 'Linux'
       run: |
-        sudo apt-get install -y --no-install-recommends flatpak flatpak-builder elfutils
+        sudo apt-get install -y --no-install-recommends flatpak elfutils
         # flatpak-builder clones libplacebo's submodules (glad, jinja,
         # Vulkan-Headers: needed to build it) from its own local mirror over
         # file://, which git >= 2.38.1 refuses ("transport 'file' not
