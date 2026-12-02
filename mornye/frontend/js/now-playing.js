@@ -2025,10 +2025,13 @@ function marqueeMeasure(el) {
 // artist with a page of their own opens it, anyone else (a featured artist
 // is rarely an album artist) opens the songs that name them; the album
 // opens its page.
+// Inline spans, not <button>s: a button is one unbreakable box, so a line
+// cut short with "…" (Reduce Motion, where it does not scroll) lost the whole
+// album and showed "Drake — …". A span is cut letter by letter.
 function npArtistLinks(names, fallback) {
   const list = names && names.length ? names : artistNames(fallback);
-  return list.map(name => `<button type="button" class="np-link" data-artist-name="${escHtml(name)}"
-    data-onclick="event.stopPropagation(); npGoArtist(this.dataset.artistName)">${escHtml(name)}</button>`).join(', ');
+  return list.map(name => `<span class="np-link" role="button" tabindex="0" data-activate data-artist-name="${escHtml(name)}"
+    data-onclick="event.stopPropagation(); npGoArtist(this.dataset.artistName)">${escHtml(name)}</span>`).join(', ');
 }
 
 // The line under a station, an episode or a book (country and genres, the
@@ -2056,7 +2059,7 @@ function npFillCredits(item, res) {
   const parts = [];
   const artists = npArtistLinks(names, item.artist);
   if (artists) parts.push(artists);
-  if (album) parts.push(`<button type="button" class="np-link" data-onclick="npGoAlbum()">${escHtml(album)}</button>`);
+  if (album) parts.push(`<span class="np-link" role="button" tabindex="0" data-activate data-onclick="npGoAlbum()">${escHtml(album)}</span>`);
   // The separator is drawn by CSS: " · " in the console look, " — " in music.
   $('np-artist').innerHTML = parts.join('<span class="np-sep" aria-hidden="true"></span>');
   marqueeFit($('np-artist'));
