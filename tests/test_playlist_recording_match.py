@@ -117,3 +117,16 @@ def test_playlist_import_links_the_library_file_across_spellings():
     assert index.match(remote)["path"] == "/m/halo.flac"
     assert index.match({**remote, "title": "Halo (Live)"}) is None
 
+
+def test_a_song_the_provider_lacks_is_only_a_warning():
+    from types import SimpleNamespace
+
+    from mornye.app import _only_not_found
+
+    def report(*reasons):
+        return SimpleNamespace(failed=[SimpleNamespace(reason=r) for r in reasons])
+
+    assert _only_not_found(report("Track not found for: https://x/1"))
+    assert _only_not_found(report("HTTP 404", "Not available in your region"))
+    assert not _only_not_found(report("Track not found", "Connection reset"))
+    assert not _only_not_found(report())

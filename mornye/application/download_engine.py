@@ -2965,7 +2965,14 @@ class MornyeDownloader:
                 try:
                     _name, tracks, _info = await self._resolve_metadata_async(url)
                 except MornyeError as exc:
-                    logger.error("[downloader] %s: %s", url, exc)
+                    # A song the catalogue no longer has is one song skipped,
+                    # not a failed batch: a warning, the rest carry on.
+                    log = (
+                        logger.warning
+                        if exc.kind is ErrorKind.TRACK_NOT_FOUND
+                        else logger.error
+                    )
+                    log("[downloader] %s: %s", url, exc)
                     return []
                 if not tracks:
                     logger.warning("[downloader] No track found at %s", url)

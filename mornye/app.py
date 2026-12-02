@@ -242,6 +242,20 @@ _quiet_log = logging.getLogger("mornye_gui.app")
 _push_guard = threading.local()
 
 
+def _only_not_found(report) -> bool:
+    """Whether every failure of a run is a song the provider does not have."""
+    failed = getattr(report, "failed", None) or []
+    return bool(failed) and all(
+        _NOT_FOUND_RE.search(str(getattr(f, "reason", "") or "")) for f in failed
+    )
+
+
+_NOT_FOUND_RE = re.compile(
+    r"track not found|not found|TRACK_NOT_FOUND|\b404\b|not available|no match",
+    re.IGNORECASE,
+)
+
+
 def _covers_whole_list(indices: list[int], listed: list) -> bool:
     """Whether `indices` select every track of `listed`.
 
@@ -3122,7 +3136,12 @@ class MornyeAPI(
                     else "no provider returned the track"
                 )
                 self.set_progress("Nothing downloaded.")
-                self.log(f"Nothing was downloaded — {reason}", "error")
+                # Songs the provider simply does not have are a warning: the
+                # batch did what it could, nothing broke.
+                self.log(
+                    f"Nothing was downloaded — {reason}",
+                    "warn" if _only_not_found(report) else "error",
+                )
                 with contextlib.suppress(Exception):
                     if announce:
                         self._push(
@@ -3144,7 +3163,12 @@ class MornyeAPI(
                 )
 
         except Exception as e:
-            self.log(f"Download error: {e!s}", "error")
+            from .core.errors import ErrorKind, MornyeError
+
+            not_found = (
+                isinstance(e, MornyeError) and e.kind is ErrorKind.TRACK_NOT_FOUND
+            )
+            self.log(f"Download error: {e!s}", "warn" if not_found else "error")
             if staging_dir is not None and staging_dir.exists():
                 self.log(
                     "Local staged files were retained for retry. "
@@ -3156,8 +3180,12 @@ class MornyeAPI(
             if announce:
                 self._push("app_download_finished", False, list(selected_indices))
             else:
+                # A song not found already said so as a warning; "Background
+                # download failed" on top would read as a broken run.
                 self._push(
-                    "app_background_download_finished", False, len(selected_indices)
+                    "app_background_download_finished",
+                    not_found,
+                    len(selected_indices),
                 )
             if destination_id and self._download_queue is not None:
                 raise
