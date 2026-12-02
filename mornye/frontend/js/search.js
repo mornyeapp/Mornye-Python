@@ -1317,38 +1317,78 @@ function startPlaylistSync() {
   if (!playlistSyncTimer) playlistSyncTimer = setInterval(() => syncFollowedPlaylists(), 60 * 60 * 1000);
 }
 
-// Songs a playlist lists as "Not downloaded" that are now in the library
-// are pointed at their file: same ISRC, else same title and a shared artist.
-let playlistLinkBusy = false;
-async function linkPlaylistTracksToLibrary() {
-  if (playlistLinkBusy || !lib.items.length || !lib.playlists.length) return;
-  const remote = lib.playlists.flatMap(p => p.tracks.filter(t => t.downloaded === false));
-  if (!remote.length) return;
+// A track link without the share junk (?si=…) two copies of it differ by:
+// host and path. '' when it is not a link.
+function playlistTrackLink(url) {
+  try {
+    const u = new URL(String(url || '').trim());
+    if (!/^https?:$/.test(u.protocol)) return '';
+    return u.host.toLowerCase() + u.pathname.replace(/\/+$/, '');
+  } catch (e) {
+    return '';
+  }
+}
+
+// The artists of a credit, folded like titles. "Unknown Artist" and the
+// like are what a list writes when it does not know: no artist at all.
+function playlistArtistNames(text) {
+  return new Set(String(text || '')
+    .split(/\s*(?:,|&|;|\/|\bfeat\.?|\bft\.?|\bx\b|\band\b)\s*/i)
+    .map(playlistMatchTitle)
+    .filter(n => n && !['unknown', 'unknown artist', 'various', 'various artists'].includes(n)));
+}
+
+// Which library files hold the not-downloaded playlist songs `remote`: the
+// file downloaded from the song's link (its URL tag), the same ISRC, else
+// the same title with an artist in common and a duration within 10 s. A
+// file with no tags shows its file name, "Title - Artist" in Mornye's
+// naming, so that name stands in for them. Returns [{ key, track }] for
+// link_player_playlist_tracks.
+function playlistLibraryLinks(remote, items) {
+  const byLink = new Map();
   const byIsrc = new Map();
   const byTitle = new Map();
-  for (const t of lib.items) {
+  for (const t of items) {
+    const link = playlistTrackLink(t.source_url);
+    if (link && !byLink.has(link)) byLink.set(link, t);
     if (t.isrc) byIsrc.set(String(t.isrc).toUpperCase(), t);
-    const key = playlistMatchTitle(t.title);
+    let title = t.title;
+    let artist = t.artist;
+    const stem = String(t.path || '').split(/[\\/]/).pop().replace(/\.[^.]*$/, '');
+    const cut = !artist && title === stem ? String(title || '').lastIndexOf(' - ') : -1;
+    if (cut > 0) { artist = title.slice(cut + 3); title = title.slice(0, cut); }
+    const key = playlistMatchTitle(title);
+    if (!key) continue;
     if (!byTitle.has(key)) byTitle.set(key, []);
-    byTitle.get(key).push(t);
+    byTitle.get(key).push({ t, names: playlistArtistNames(artist) });
   }
-  const names = s => new Set(String(s || '').split(/\s*(?:,|&|;|\/|feat\.?|ft\.?)\s*/i).map(playlistMatchTitle).filter(Boolean));
   const links = [];
   const seen = new Set();
   for (const t of remote) {
     if (seen.has(t.path)) continue;
     seen.add(t.path);
-    let hit = t.isrc ? byIsrc.get(String(t.isrc).toUpperCase()) : null;
-    if (!hit) {
-      const want = names(t.artist);
-      hit = (byTitle.get(playlistMatchTitle(t.title)) || []).find(c => {
-        const have = names(c.artist);
-        return (!want.size || [...want].some(n => have.has(n)))
-          && (!t.duration_s || !c.duration_s || Math.abs(c.duration_s - t.duration_s) <= 10);
-      });
+    let hit = byLink.get(playlistTrackLink(t.source_url))
+      || (t.isrc ? byIsrc.get(String(t.isrc).toUpperCase()) : null);
+    const key = playlistMatchTitle(t.title);
+    if (!hit && key && key !== 'unknown') {
+      const want = playlistArtistNames(t.artist);
+      hit = (byTitle.get(key) || []).find(({ t: c, names }) =>
+        (!want.size || [...want].some(n => names.has(n)))
+          && (!t.duration_s || !c.duration_s || Math.abs(c.duration_s - t.duration_s) <= 10))?.t;
     }
     if (hit) links.push({ key: t.path, track: { path: hit.path, title: hit.title, artist: hit.artist, album: hit.album, duration_s: hit.duration_s, isrc: hit.isrc || '' } });
   }
+  return links;
+}
+
+// Songs a playlist lists as "Not downloaded" that are now in the library
+// are pointed at their file (playlistLibraryLinks).
+let playlistLinkBusy = false;
+async function linkPlaylistTracksToLibrary() {
+  if (playlistLinkBusy || !lib.items.length || !lib.playlists.length) return;
+  const remote = lib.playlists.flatMap(p => p.tracks.filter(t => t.downloaded === false));
+  if (!remote.length) return;
+  const links = playlistLibraryLinks(remote, lib.items);
   if (!links.length) return;
   playlistLinkBusy = true;
   try {

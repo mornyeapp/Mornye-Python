@@ -108,6 +108,17 @@ def _total(number: str, total: str) -> int:
     return int(text) if text.isdigit() else 0
 
 
+def source_link(value: str) -> str:
+    """A URL tag kept as the file's source link, or "" when it is not a
+    web link."""
+    value = (value or "").strip()
+    return (
+        value
+        if value.startswith(("http://", "https://")) and len(value) <= 2048
+        else ""
+    )
+
+
 def read_track_row(path: Path) -> dict[str, Any]:
     """The row the Player shows for `path`. Never raises: an unreadable file
     still gets a row, named after the file."""
@@ -138,6 +149,9 @@ def read_track_row(path: Path) -> dict[str, Any]:
         # Lets a playlist imported from a provider find the file it lists
         # (api_mixins/player_playlists.py).
         "isrc": tags.get("ISRC", "").strip().upper(),
+        # The link the file was downloaded from (Mornye writes it as URL):
+        # the surest way to tell which playlist song it is.
+        "source_url": source_link(tags.get("URL", "")),
         "duration_s": duration_s,
         "format": path.suffix.lstrip(".").upper(),
         **quality,

@@ -19,6 +19,7 @@ import httpx
 
 from ..core import player_playlists, smart_playlists
 from ..core.errors import MornyeError
+from ..core.library_scan import source_link
 from ..core.m3u_source import read_m3u_text
 from ..core.playlist_sync import bare_title
 from ..core.tagger import SUPPORTED_SUFFIXES
@@ -234,35 +235,65 @@ def _norm_title(text: str) -> str:
     return bare_title(text)
 
 
+#: What a list writes for an artist it does not know: no artist at all.
+_PLACEHOLDER_NAMES = frozenset(
+    {"unknown", "unknown artist", "various", "various artists"}
+)
+
+
 def _artist_names(text: str) -> set[str]:
-    return {
-        _norm_title(name)
-        for name in _ARTIST_SPLIT.split(text or "")
-        if _norm_title(name)
-    }
+    names = {_norm_title(name) for name in _ARTIST_SPLIT.split(text or "")}
+    return names - _PLACEHOLDER_NAMES - {""}
+
+
+def _title_and_artist(track: dict[str, Any]) -> tuple[str, str]:
+    """The title and artist a library file is known by. A file with no
+    tags shows its file name, "Title - Artist" in Mornye's naming, so that
+    name stands in for them."""
+    title = str(track.get("title") or "")
+    artist = str(track.get("artist") or "")
+    if not artist and title == Path(str(track.get("path") or "")).stem:
+        head, separator, tail = title.rpartition(" - ")
+        if separator and head:
+            return head, tail
+    return title, artist
 
 
 class _LibraryIndex:
-    """Finds the library file for a provider track: the same ISRC, else the
-    same title with at least one artist in common (the closest duration
-    when several files qualify)."""
+    """Finds the library file for a provider track: the file downloaded
+    from its link (the URL tag), the same ISRC, else the same title with at
+    least one artist in common (the closest duration when several files
+    qualify)."""
 
     def __init__(self, tracks: list[dict[str, Any]]) -> None:
+        self.by_link: dict[str, dict[str, Any]] = {}
         self.by_isrc: dict[str, dict[str, Any]] = {}
-        self.by_title: dict[str, list[dict[str, Any]]] = {}
+        self.by_title: dict[str, list[tuple[dict[str, Any], set[str]]]] = {}
         for track in tracks:
+            link = _track_link(track.get("source_url") or "")
+            if link:
+                self.by_link.setdefault(link, track)
             if track.get("isrc"):
                 self.by_isrc.setdefault(track["isrc"], track)
-            self.by_title.setdefault(_norm_title(track["title"]), []).append(track)
+            title, artist = _title_and_artist(track)
+            self.by_title.setdefault(_norm_title(title), []).append(
+                (track, _artist_names(artist))
+            )
 
     def match(self, remote: dict[str, Any]) -> dict[str, Any] | None:
+        link = _track_link(remote["source_url"])
+        if link and link in self.by_link:
+            return self._local(self.by_link[link], remote)
         if remote["isrc"] and remote["isrc"] in self.by_isrc:
             return self._local(self.by_isrc[remote["isrc"]], remote)
+        title = _norm_title(remote["title"])
+        if not title or title in _PLACEHOLDER_NAMES:
+            return None
         artists = _artist_names(remote["artist"])
         candidates = [
             track
-            for track in self.by_title.get(_norm_title(remote["title"]), [])
-            if not artists or artists & _artist_names(track["artist"])
+            for track, names in self.by_title.get(title, [])
+            if not artists or artists & names
         ]
         if not candidates:
             return None
@@ -451,6 +482,7 @@ class PlayerPlaylistsMixin:
                     "album": str(item.get("album") or "")[:500],
                     "duration_s": duration,
                     "isrc": str(item.get("isrc") or "").strip().upper()[:32],
+                    "source_url": source_link(str(item.get("source_url") or "")),
                 }
             )
         return out

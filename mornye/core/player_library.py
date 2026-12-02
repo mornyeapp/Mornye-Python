@@ -28,7 +28,16 @@ from . import db
 logger = logging.getLogger(__name__)
 
 #: Fields added to the rows over time; see Stored.is_current.
-ROW_KEYS = ("genre", "isrc", "codec", "lossless", "bit_depth", "sample_rate", "bitrate")
+ROW_KEYS = (
+    "genre",
+    "isrc",
+    "codec",
+    "lossless",
+    "bit_depth",
+    "sample_rate",
+    "bitrate",
+    "source_url",
+)
 
 
 @dataclass(frozen=True)

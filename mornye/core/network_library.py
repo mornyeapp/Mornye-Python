@@ -415,7 +415,7 @@ def read_row(entry: RemoteFile, *, owner: str = "") -> dict[str, Any]:
 
     name = display_name(entry.key)
     stem, suffix = posixpath.splitext(name)
-    from .library_scan import quality_fields
+    from .library_scan import quality_fields, source_link
 
     tags: Any = None
     info: Any = None
@@ -441,6 +441,7 @@ def read_row(entry: RemoteFile, *, owner: str = "") -> dict[str, Any]:
         "year": date[:4],
         "genre": _text(tags, "genre"),
         "isrc": _text(tags, "isrc").upper(),
+        "source_url": source_link(_text(tags, "url")),
         "duration_s": round(length, 1),
         "format": suffix.lstrip(".").upper(),
         **quality_fields(info, suffix),

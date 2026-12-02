@@ -465,6 +465,57 @@ def test_collection_import_does_not_match_another_version_by_title(
     assert result["not_downloaded"] == 1
 
 
+def test_collection_import_finds_songs_listed_without_an_isrc(
+    tmp_path: Path,
+) -> None:
+    # A Spotify playlist lists its songs without ISRCs. These were counted
+    # as not downloaded though their files were in the library: the file a
+    # song was downloaded from has another length than the listing says,
+    # "Unknown Artist" was taken for an artist, and an untagged file is
+    # known only by its name.
+    api = _PlaylistApi(tmp_path)
+    downloaded = {
+        **_track(
+            tmp_path / "20 Collane - Sfera Ebbasta.m4a", "20 Collane", "Sfera Ebbasta"
+        ),
+        "duration_s": 160,
+        "source_url": "https://open.spotify.com/track/6cj01yz96YqEgsMX15H6FN",
+    }
+    tagged = _track(tmp_path / "Patatrac - MadMan.flac", "Patatrac", "MadMan")
+    untagged = {
+        **_track(
+            tmp_path / "Cuando Aparezca el Amor - La Sabrosura.flac",
+            "Cuando Aparezca el Amor - La Sabrosura",
+            "",
+        ),
+        "duration_s": 285,
+    }
+    unknown = _track(tmp_path / "Unknown.flac", "Unknown", "")
+
+    result = api.import_player_playlist_collection(
+        "Mix",
+        "",
+        "",
+        [
+            {
+                **_provider("20 Collane", "Sfera Ebbasta", isrc="", seconds=129),
+                "external_url": "https://open.spotify.com/track/6cj01yz96YqEgsMX15H6FN?si=x",
+            },
+            {**_provider("Patatrac", "Unknown Artist", isrc=""), "duration_ms": 0},
+            _provider("Cuando Aparezca el Amor", "La Sabrosura", isrc="", seconds=285),
+            {**_provider("Unknown", "Various Artists", isrc=""), "duration_ms": 0},
+        ],
+        [downloaded, tagged, untagged, unknown],
+    )
+
+    assert result["status"] == "ok", result
+    paths = [t["path"] for t in result["playlist"]["tracks"]]
+    assert paths[:3] == [downloaded["path"], tagged["path"], untagged["path"]]
+    # A placeholder title is no song's title.
+    assert paths[3].startswith(player_playlists.REMOTE_PREFIX)
+    assert result["not_downloaded"] == 1
+
+
 def test_collection_import_copies_the_cover(tmp_path: Path, monkeypatch) -> None:
     import mornye.api_mixins.player_playlists as playlist_api
 

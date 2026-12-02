@@ -151,6 +151,7 @@ def test_listing_and_rows_come_from_the_server(share) -> None:
         "year": "2021",
         "genre": "Rock",
         "isrc": "",
+        "source_url": "",
         "duration_s": 3.0,
         "format": "FLAC",
         "codec": "FLAC",
