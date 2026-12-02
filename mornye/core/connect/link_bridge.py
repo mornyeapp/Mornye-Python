@@ -20,6 +20,9 @@ the account's devices and a ``devices`` frame follows every change;
 ``command``, ``handoff/play``, ``handoff/current`` and ``queue/add`` take an
 optional ``target`` (a device id), else they reach what the phone sees as the
 desktop. A phone handed playback is that device for the other phones.
+
+Play together (`together/*`) lets this computer follow or lead one paired
+phone, with timed cues routed to the account's active player.
 """
 
 from __future__ import annotations
@@ -105,6 +108,7 @@ class LinkConnect:
         from .link_collections import LinkCollections
         from .link_history import LinkHistory, LinkHistoryArtwork
         from .link_lyrics_translations import LinkLyricsTranslations
+        from .link_together import LinkTogether
 
         self.playlists = LinkPlaylists(
             send,
@@ -122,6 +126,13 @@ class LinkConnect:
                 for device in self._connected()
             ],
             catalog=catalog,
+        )
+        self.together = LinkTogether(
+            self.target,
+            lambda _device, target, action, args: self.hub().command(
+                action, args, target=target
+            ),
+            send,
         )
         self.history = LinkHistory()
         self.history_artwork = LinkHistoryArtwork(
@@ -181,6 +192,7 @@ class LinkConnect:
                 method, args, device
             ),
         )
+        self.together.register(self.router)
         self.router.register(
             "collections",
             ("GET", "POST"),
@@ -326,6 +338,7 @@ class LinkConnect:
             self._last_sent.pop(device_id, None)
             self._saved_play_queues.pop(device_id, None)
         self._download_baselines.pop(device_id, None)
+        self.together.disconnected(device_id)
         if self.transfers is not None:
             self.transfers.disconnected(device_id)
         self.hub().unregister(phone_device_id(device_id))
@@ -685,6 +698,14 @@ class LinkConnect:
 
     # ── pushes ──
     def _on_hub(self, event: str, payload: dict[str, Any]) -> None:
+        together_phone = self.together.device_id
+        if (
+            self.together.active
+            and together_phone
+            and self.hub().active_id == phone_device_id(together_phone)
+        ):
+            self.together.left_for_phone()
+        self.together.on_change()
         if event == "devices":
             self.push_devices()
         self.schedule_push()
@@ -754,6 +775,7 @@ class LinkConnect:
         self.playlists.close()
         self.collections.close()
         self.lyrics_translations.close()
+        self.together.close()
         if self.transfers is not None:
             self.transfers.close()
         if self.library_jobs is not None:
