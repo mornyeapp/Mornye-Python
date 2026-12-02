@@ -31,7 +31,9 @@ def test_the_manifest_runs_the_launcher_and_ships_ffmpeg_and_libmpv():
     assert not libplacebo["sources"][0].get("disable-submodules", False)
     # flatpak-builder clones them from its local mirror over file://, which
     # git >= 2.38.1 refuses unless the release job allows it.
-    workflow = (ROOT / ".github" / "workflows" / "build-release.yml").read_text(encoding="utf-8")
+    workflow = (ROOT / ".github" / "workflows" / "build-release.yml").read_text(
+        encoding="utf-8"
+    )
     assert "protocol.file.allow always" in workflow
     for module in manifest["modules"]:
         for source in module["sources"]:
@@ -101,8 +103,16 @@ def test_the_script_lays_out_the_tree_and_builds_the_bundle(tmp_path):
         assert '<release version="9.9.9"' in meta
         calls = log.read_text()
         # Flathub's builder: Ubuntu 22.04's still runs appstream-compose.
-        assert "flatpak install --user -y --noninteractive flathub org.flatpak.Builder" in calls
-        assert "flatpak run org.flatpak.Builder --user --install-deps-from=flathub" in calls
+        assert (
+            "flatpak install --user -y --noninteractive flathub org.flatpak.Builder"
+            in calls
+        )
+        assert (
+            "flatpak run org.flatpak.Builder --user --install-deps-from=flathub"
+            in calls
+        )
+        # The runtime and SDK the manifest names, installed from the host.
+        assert "org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08" in calls
         assert "flatpak build-bundle --runtime-repo=" in calls and str(out) in calls
     finally:
         shutil.rmtree(ROOT / "build" / "flatpak", ignore_errors=True)
