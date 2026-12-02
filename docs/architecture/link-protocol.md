@@ -363,6 +363,12 @@ are scanned. `transfers.cancel` cancels a running or queued receive.
 Incoming transfer status is in memory and expires with the Link process; the
 audio files themselves are moved into the account's normal library folder.
 
+While Link is running, a `watchdog` observer watches the configured library
+roots (`MORNYE_DOWNLOAD_DIR` and `MORNYE_LIBRARY_SCAN_DIRS`) for audio and
+supported sidecar changes. It coalesces events, allows at least 30 seconds
+between scans, retries after 10 seconds if a scan is already active, and
+broadcasts `catalog.changed` when the scan completes.
+
 The Player's **Play on** panel also has **Send queue** for a connected phone.
 It offers local library tracks in batches of at most 1000, with Link library
 IDs (`l:<song id>`). The phone fetches audio and covers through its paired

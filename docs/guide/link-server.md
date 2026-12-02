@@ -58,8 +58,11 @@ Link is one host per process; its paired phones share that account's library.
 Mornye scans `MORNYE_DOWNLOAD_DIR` and each path in
 `MORNYE_LIBRARY_SCAN_DIRS`. The paths must exist inside the server/container
 and be readable by the user running Mornye. Mount additional Docker folders
-before listing their container paths. To rescan, use **Rescan** in a Subsonic
-app or call its `startScan` operation; new files then appear in Link's catalog.
+before listing their container paths. While Link is running, file changes in
+those roots trigger a scan and refresh the phone catalog. Scans are debounced
+and limited to one every 30 seconds; if another scan is running, the change is
+retried after 10 seconds. A Subsonic app's **Rescan** / `startScan` operation
+is still available for an immediate manual scan.
 
 ## Back up Link identity
 

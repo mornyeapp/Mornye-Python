@@ -259,6 +259,7 @@ class LinkServer:
             notify_pages=lambda group: self._emit_pages(PAGE_EVENT, {"group": group}),
         )
         self.connect.preferences = self.preferences
+        self._library_watcher: Any = None
 
     # -- Mornye Connect -------------------------------------------------------
 
@@ -394,6 +395,7 @@ class LinkServer:
                 self.port = 0
                 return self.status()
             self._write_control()
+            self._start_library_watcher()
             logger.info(
                 "[link] %s is listening on port %d (certificate %s)",
                 self.name,
@@ -471,6 +473,9 @@ class LinkServer:
             self.pairing.end()
             self.pair_requests.clear()
             self._unadvertise()
+            if self._library_watcher is not None:
+                self._library_watcher.close()
+                self._library_watcher = None
             if self._server is not None:
                 self._server.should_exit = True
             if self._thread is not None:
@@ -481,6 +486,27 @@ class LinkServer:
             self._remove_control()
             with self._clients_lock:
                 self.clients.clear()
+
+    def _start_library_watcher(self) -> None:
+        if self._library_watcher is not None:
+            return
+        try:
+            from .core.connect.library_watch import LinkLibraryWatcher
+
+            watcher = LinkLibraryWatcher(self.roots, self._request_library_scan)
+            watcher.start()
+            self._library_watcher = watcher
+        except Exception:
+            logger.warning("[link] library file watching is unavailable", exc_info=True)
+
+    def _request_library_scan(self) -> bool:
+        from .core import subsonic
+
+        return subsonic.start_scan(self.roots(), self._catalog_changed)
+
+    def _catalog_changed(self) -> None:
+        for device in self._connected_devices():
+            self._send_frame(device, {"type": "catalog.changed"})
 
     def set_enabled(self, on: bool) -> dict[str, Any]:
         self.store.set_enabled(bool(on))

@@ -375,7 +375,7 @@ Ogni punto della issue e dove si fa:
 | Richiesta della issue | Dove |
 |---|---|
 | Gira come servizio o in Docker (amd64 + arm64), configurato da file o env | 9.1 e 9.4 (systemd e immagini GHCR multi-arch già presenti; compose aggiornati) |
-| Libreria da una o più cartelle del server, nuove scansioni e controllo dei file | in parte: radici multiple e scansione Subsonic; monitoraggio automatico dei file ancora da fare |
+| Libreria da una o più cartelle del server, nuove scansioni e controllo dei file | sì: radici multiple, osservazione automatica e `catalog.changed` |
 | Hub di sync per raccolte, cronologia e impostazioni audio, anche con i telefoni non online insieme | fasi 1, 2, 3 |
 | Download e trasferimenti dal telefono che finiscono nella libreria del server | fasi 4 e 5 |
 | Abbinamento senza schermo: PIN nel log o pagina web minima, elenco e revoca dei dispositivi | 9.2 (la pagina web con elenco e revoca c'è già) |
@@ -392,11 +392,12 @@ Molto viene già dalle fasi 1–5. In più:
    finestra di abbinamento, e comandi CLI (`mornye link pair`, `mornye link
    devices`, `mornye link revoke <id>`) che parlano al processo in esecuzione.
    La pagina web resta la via principale.
-3. **Più cartelle della libreria e controllo dei file** (in parte): `roots`
+3. **Più cartelle della libreria e controllo dei file** (fatto): `roots`
    del `LinkServer` include `MORNYE_DOWNLOAD_DIR` e le cartelle in
-   `MORNYE_LIBRARY_SCAN_DIRS`; `startScan` e i lavori Link aggiornano il
-   catalogo. Manca l'osservazione automatica delle modifiche ai file e un
-   intervallo minimo tra le scansioni per i NAS lenti.
+   `MORNYE_LIBRARY_SCAN_DIRS`; `watchdog` osserva i file audio e i sidecar
+   supportati. Le modifiche vengono raggruppate; le scansioni hanno un minimo
+   di 30 secondi e riprovano dopo 10 secondi se ne è già attiva una. A scansione
+   completata i telefoni ricevono `catalog.changed`.
 4. **Immagine Docker pubblicata per amd64 e arm64** (fatto):
    `docker-publish.yml` usa Buildx e pubblica su GHCR; i compose d'esempio
    espongono Link su 47710/tcp e spiegano mDNS (`network_mode: host` o

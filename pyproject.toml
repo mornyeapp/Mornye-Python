@@ -54,6 +54,7 @@ dependencies = [
     # native bindings — pyobjc on macOS, GTK/Qt on Linux.
     "textual>=1.0",
     "aiofiles>=23.2.1",
+    "watchdog>=4.0.0",
     "tenacity>=8.3.0",
     "python-dotenv>=1.2.2",
     "requests>=2.33.0",

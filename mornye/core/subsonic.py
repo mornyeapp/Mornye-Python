@@ -29,6 +29,7 @@ import re
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -319,13 +320,19 @@ def scan_status() -> dict[str, Any]:
     return {"scanning": _scan_state["scanning"], "count": len(index().songs)}
 
 
-def start_scan(roots: list[str]) -> None:
-    """Syncs the stored library with `roots` in the background."""
+def start_scan(roots: list[str], on_complete: Callable[[], None] | None = None) -> bool:
+    """Syncs the stored library with `roots` in the background.
+
+    Returns false when another scan is running. ``on_complete`` runs after a
+    successful sync, on the scan thread.
+    """
 
     def run() -> None:
         try:
             result = player_library.sync(roots)
             logger.info("[subsonic] library synced: %s", result)
+            if on_complete is not None:
+                on_complete()
         except Exception:
             logger.warning("[subsonic] library scan failed", exc_info=True)
         finally:
@@ -334,9 +341,10 @@ def start_scan(roots: list[str]) -> None:
 
     with _scan_lock:
         if _scan_state["scanning"]:
-            return
+            return False
         _scan_state["scanning"] = True
     threading.Thread(target=run, name="subsonic-scan", daemon=True).start()
+    return True
 
 
 # ---------------------------------------------------------------------------
