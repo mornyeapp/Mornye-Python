@@ -1339,3 +1339,70 @@ async function saveAiConfig() {
     toastMgr.error(res?.error || 'Could not save the settings.');
   }
 }
+
+// ── Edit History (core/edit_history.py) ─────────────────────────────────────
+// Every tag, lyrics and cover change the tag editor and Fix Local Files made,
+// newest first, each with Undo while it is its file's latest change.
+async function openEditHistory() {
+  $('edit-history-modal').classList.remove('hidden');
+  await renderEditHistory();
+}
+
+function closeEditHistory() { $('edit-history-modal').classList.add('hidden'); }
+
+function editChangeText(value) {
+  return value === '' ? '—' : value;
+}
+
+async function renderEditHistory() {
+  const list = $('edit-history-list');
+  const res = await apiSafe(window.pywebview?.api?.get_library_edits?.('', 300));
+  if (!res || res.status !== 'ok') {
+    list.innerHTML = `<p class="u-c-muted u-fs-12_5">${escHtml(res?.error || 'Could not read the history.')}</p>`;
+    return;
+  }
+  const edits = res.edits || [];
+  $('edit-history-count').textContent = edits.length ? plural(edits.length, 'change') : '';
+  if (!edits.length) {
+    list.innerHTML = '<p class="u-c-muted u-fs-12_5">No changes yet. Tags you edit or fix from now on are listed here.</p>';
+    return;
+  }
+  list.innerHTML = edits.map(edit => {
+    const name = String(edit.path).split(/[\\/]/).pop();
+    const when = new Date(edit.at * 1000).toLocaleString();
+    const changes = (edit.changes || []).map(c =>
+      `<dt>${escHtml(c.field)}</dt><dd><del>${escHtml(editChangeText(c.before))}</del> → ${escHtml(editChangeText(c.after))}</dd>`).join('');
+    const action = edit.undone
+      ? '<span class="edit-row-note">Undone</span>'
+      : edit.can_undo
+        ? `<button type="button" class="act-btn secondary edit-row-action" data-undo-edit="${edit.id}">Undo</button>`
+        : `<span class="edit-row-note edit-row-action">${escHtml(edit.blocked)}</span>`;
+    return `<div class="edit-row${edit.undone ? ' undone' : ''}" role="listitem">
+      <div class="edit-row-file" title="${escHtml(edit.path)}">${escHtml(name)}</div>
+      ${action}
+      <div class="edit-row-meta">${escHtml(edit.source)} · ${escHtml(when)}</div>
+      <dl class="edit-row-changes">${changes}</dl>
+    </div>`;
+  }).join('');
+}
+
+async function undoLibraryEdit(id, button) {
+  if (button) button.disabled = true;
+  const res = await apiSafe(window.pywebview?.api?.undo_library_edit?.(Number(id)));
+  if (!res || res.status !== 'ok') {
+    toastMgr.error(res?.error || 'Could not undo this change.');
+    if (button) button.disabled = false;
+    return;
+  }
+  toastMgr.success(`Undone: ${res.summary} of ${String(res.path).split(/[\\/]/).pop()}.`);
+  await renderEditHistory();
+}
+
+(function initEditHistory() {
+  const list = $('edit-history-list');
+  if (!list) return;
+  list.addEventListener('click', e => {
+    const undo = e.target.closest('[data-undo-edit]');
+    if (undo) undoLibraryEdit(undo.dataset.undoEdit, undo);
+  });
+})();

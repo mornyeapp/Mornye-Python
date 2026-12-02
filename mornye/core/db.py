@@ -515,6 +515,28 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
     # v19 — smart playlists (core/smart_playlists.py): the JSON rule set
     # that chooses a playlist's songs; '' for an ordinary playlist.
     ("ALTER TABLE player_playlists ADD COLUMN smart TEXT NOT NULL DEFAULT ''",),
+    # v20 — the tags and covers changed in the library, so a change can be
+    # undone (core/edit_history.py). `before`/`after` are JSON snapshots
+    # with the cover as a hash; `mtime_ns`/`size` are the file after it.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS library_edits (
+            id       INTEGER PRIMARY KEY AUTOINCREMENT,
+            owner    TEXT NOT NULL DEFAULT '',
+            path     TEXT NOT NULL,
+            at       REAL NOT NULL,
+            source   TEXT NOT NULL DEFAULT '',
+            summary  TEXT NOT NULL DEFAULT '',
+            before   TEXT NOT NULL,
+            after    TEXT NOT NULL,
+            undone   INTEGER NOT NULL DEFAULT 0,
+            mtime_ns INTEGER NOT NULL DEFAULT 0,
+            size     INTEGER NOT NULL DEFAULT 0
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_library_edits_path "
+        "ON library_edits(owner, path, id)",
+    ),
 )
 
 

@@ -308,9 +308,14 @@ class LibraryToolsMixin:
                 return {"status": "error", "error": "The cover image is not valid"}
         from ..core import network_library
 
+        from ..core import edit_history
+
         remote = path if network_library.is_remote(path) else ""
         try:
             target = str(network_library.materialize(remote)) if remote else path
+            # Kept for Undo; a file read over the network is not (its copy
+            # here is not the file the change would be undone in).
+            before = None if remote else edit_history.capture(target)
             run_sync(
                 save_file_tags_async(
                     target,
@@ -327,7 +332,45 @@ class LibraryToolsMixin:
         except Exception as e:
             self.log(f"[tag-editor] {e}", "error")
             return {"status": "error", "error": str(e)}
-        return {"status": "ok"}
+        edit_id = edit_history.record(
+            getattr(self, "owner", "") or "", target, "Tag editor", before
+        )
+        return {"status": "ok", "edit_id": edit_id}
+
+    # ── Edit history: undo what the tag editor and Fix Local Files changed ──
+
+    def get_library_edits(self, path: str = "", limit: int = 200) -> dict:
+        """The tag and cover changes made in the library, newest first (of
+        one file with `path`), each saying whether it can be undone now."""
+        from ..core import edit_history
+
+        try:
+            edits = edit_history.entries(
+                getattr(self, "owner", "") or "", str(path or ""), int(limit or 200)
+            )
+        except (TypeError, ValueError) as e:
+            return {"status": "error", "error": str(e)}
+        return {"status": "ok", "edits": edits}
+
+    def undo_library_edit(self, edit_id: int) -> dict:
+        """Puts back the tags, lyrics and cover a file had before a change."""
+        from ..core import edit_history
+
+        try:
+            done = edit_history.undo(
+                getattr(self, "owner", "") or "",
+                int(edit_id),
+                lambda coro: run_sync(coro),
+            )
+        except edit_history.UndoError as e:
+            return {"status": "error", "error": str(e)}
+        except (TypeError, ValueError, OSError) as e:
+            return {"status": "error", "error": str(e)}
+        except Exception as e:
+            self.log(f"[edit-history] undo failed: {e}", "error")
+            return {"status": "error", "error": str(e)}
+        self._library_thumb_cache.clear()
+        return {"status": "ok", **done}
 
     # ── Audio analysis ──────────────────────────────────────────────────────
 

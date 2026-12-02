@@ -190,6 +190,8 @@ ALLOWED_METHODS: set[str] = {
     "read_file_tags",
     "fetch_file_lyrics",
     "save_file_tags",
+    "get_library_edits",
+    "undo_library_edit",
     "analyze_audio_file",
     "probe_audio_quality",
     "get_cli_command",

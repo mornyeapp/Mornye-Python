@@ -652,6 +652,10 @@
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M20 20l-2.5-2.5"/></svg>
             Find Duplicates
           </button>
+          <button class="act-btn secondary" data-onclick="openEditHistory()" id="btn-edit-history" title="The tags and covers changed here and in the tag editor: undo any of them">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+            Edit History
+          </button>
           <button class="act-btn primary" data-onclick="startLocalScan()" id="btn-scan-local">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
             Scan Folder
@@ -2502,6 +2506,24 @@
           <button class="act-btn secondary" type="button" data-onclick="closeReorganize()">Close</button>
           <button class="act-btn primary" type="button" data-onclick="applyReorganize()" id="reorg-apply-btn" disabled>Move files</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="edit-history-modal" class="api-modal hidden" role="dialog" aria-modal="true" aria-labelledby="edit-history-title">
+    <div class="api-modal-backdrop" data-onclick="closeEditHistory()"></div>
+    <div class="api-modal-card u-maxw-700">
+      <div class="api-modal-header">
+        <div id="edit-history-title" class="s-title">Edit History</div>
+        <button class="close-btn" type="button" data-onclick="closeEditHistory()" aria-label="Close">✕</button>
+      </div>
+      <div class="api-modal-body">
+        <div class="u-fs-12_5 u-c-muted u-mb-10">The tags, lyrics and covers changed by the tag editor and Fix Local Files. Undo puts back exactly what the file had; a file&rsquo;s changes are undone newest first.</div>
+        <div id="edit-history-list" class="edit-history-list" role="list"></div>
+      </div>
+      <div class="api-modal-actions">
+        <span class="u-fs-11_5 u-c-muted" id="edit-history-count"></span>
+        <button class="act-btn secondary" type="button" data-onclick="closeEditHistory()">Close</button>
       </div>
     </div>
   </div>
