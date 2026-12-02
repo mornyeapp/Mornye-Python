@@ -53,9 +53,22 @@ def test_link_env_reads_every_key():
             "MORNYE_LINK_PORT": "47710",
             "MORNYE_LINK_BIND": "192.168.1.5",
             "MORNYE_LINK_ACCOUNT": "bart",
+            "MORNYE_LINK_PUBLIC_URL": "https://link.example.org:5443",
         }
     )
-    assert env == LinkEnv(True, "NAS", 47710, "192.168.1.5", "bart")
+    assert env == LinkEnv(True, "NAS", 47710, "192.168.1.5", "bart", "https://link.example.org:5443")
+
+
+@pytest.mark.parametrize("value", ["link.example.org", "https://link.example.org:5443", "[2001:db8::1]:47710"])
+def test_link_public_url_accepts_supported_forms(value):
+    assert link_env({"MORNYE_LINK_PUBLIC_URL": value}).public_url.startswith("https://")
+
+
+@pytest.mark.parametrize("value", ["http://link.example.org", "https://u:p@host", "https://host/path", "host:99999"])
+def test_link_public_url_ignores_invalid_values(value, caplog):
+    with caplog.at_level(logging.WARNING):
+        assert link_env({"MORNYE_LINK_PUBLIC_URL": value}).public_url == ""
+    assert "MORNYE_LINK_PUBLIC_URL" in caplog.text
 
 
 def test_link_env_unset_leaves_the_saved_switch():

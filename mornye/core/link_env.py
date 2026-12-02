@@ -13,6 +13,8 @@ not with a click on the Link page:
 * ``MORNYE_LINK_BIND``: one address to listen on instead of every interface.
 * ``MORNYE_LINK_ACCOUNT``: in ``--web-multiuser``, the account whose
   library and players the phones see (default: the first admin).
+* ``MORNYE_LINK_PUBLIC_URL``: the public ``host[:port]`` or
+  ``https://host[:port]`` that forwards TCP without terminating TLS.
 
 A value that does not parse is ignored with a warning, as in env_settings.py.
 """
@@ -39,6 +41,7 @@ class LinkEnv:
     port: int = 0
     bind: str = ""
     account: str = ""
+    public_url: str = ""
 
 
 def link_env(environ: dict[str, str] | None = None) -> LinkEnv:
@@ -72,12 +75,41 @@ def link_env(environ: dict[str, str] | None = None) -> LinkEnv:
             logger.warning("Ignoring MORNYE_LINK_BIND=%r: not an IP address.", bind)
             bind = ""
 
+    public_url = text("MORNYE_LINK_PUBLIC_URL")
+    if public_url:
+        from urllib.parse import urlsplit
+
+        candidate = public_url if "://" in public_url else f"https://{public_url}"
+        try:
+            parsed = urlsplit(candidate)
+            valid = (
+                parsed.scheme == "https"
+                and bool(parsed.hostname)
+                and parsed.username is None
+                and parsed.password is None
+                and not parsed.path
+                and not parsed.query
+                and not parsed.fragment
+                and (parsed.port is None or 1 <= parsed.port <= 65535)
+            )
+            if not valid:
+                raise ValueError
+            host = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
+            public_url = f"https://{host}" + (f":{parsed.port}" if parsed.port else "")
+        except ValueError:
+            logger.warning(
+                "Ignoring MORNYE_LINK_PUBLIC_URL=%r: expected host[:port] or https://host[:port].",
+                public_url,
+            )
+            public_url = ""
+
     return LinkEnv(
         enabled=enabled,
         name=text("MORNYE_LINK_NAME")[:80],
         port=port,
         bind=bind,
         account=text("MORNYE_LINK_ACCOUNT"),
+        public_url=public_url,
     )
 
 

@@ -212,6 +212,7 @@ class LinkServer:
         advertise: bool = True,
         name: str | None = None,
         port: int = 0,
+        public_url: str = "",
     ) -> None:
         self.dir = directory or link.link_dir()
         self.store = link.LinkStore(self.dir)
@@ -224,6 +225,7 @@ class LinkServer:
         #: MORNYE_LINK_PORT: this port or none (see bind_listener).
         self.fixed_port = port
         self.name = name or computer_name()
+        self.public_url = public_url
         self.platform = host_platform()
         self.app_version = _app_version()
         self.identity: link.Identity | None = None
@@ -360,6 +362,7 @@ class LinkServer:
                 if running
                 else []
             ),
+            "publicAddress": self.public_url,
             "fingerprint": fp,
             # As the phone shows it next to the PIN.
             "shortFingerprint": f"{fp[:4]} {fp[4:8]}" if fp else "",
@@ -402,10 +405,11 @@ class LinkServer:
             self._write_control()
             self._start_library_watcher()
             logger.info(
-                "[link] %s is listening on port %d (certificate %s)",
+                "[link] %s is listening on port %d (certificate %s)%s",
                 self.name,
                 self.port,
                 self.status()["shortFingerprint"],
+                f"; public address {self.public_url}" if self.public_url else "",
             )
             if self.advertise:
                 # mDNS probes the name for a couple of seconds first; the
@@ -711,6 +715,7 @@ def get_link_server(roots: Callable[[], list[str]] | None = None) -> LinkServer:
                 bind=env.bind or None,
                 name=env.name or None,
                 port=env.port,
+                public_url=env.public_url,
             )
         elif roots is not None:
             _SERVER.roots = roots

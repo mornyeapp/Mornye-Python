@@ -167,6 +167,8 @@ def _print_pairing(status: dict[str, Any]) -> None:
     print(f"Certificate: {status.get('shortFingerprint') or '-'}")
     for address in status.get("addresses") or []:
         print(f"Address: {address}")
+    if status.get("publicAddress"):
+        print(f"Public address: {status['publicAddress']}")
     print(
         f"On the phone, pick {status.get('name')!r} (or add one of the addresses), "
         "check the certificate and type the PIN."
@@ -204,6 +206,8 @@ def _print_devices(devices: list[dict[str, Any]]) -> None:
 def _print_status(status: dict[str, Any]) -> None:
     print(f"Mornye Link: {status.get('name')}")
     print(f"Port: {status.get('port')}")
+    if status.get("publicAddress"):
+        print(f"Public address: {status['publicAddress']}")
     if not status.get("discovery"):
         reason = status.get("discoveryError") or "off"
         print(f"Found on the network (mDNS): no ({reason}); add the address by hand")

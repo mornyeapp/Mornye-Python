@@ -81,8 +81,64 @@ again. Do not put these files in a public backup or share them with a phone.
 
 ## Network access
 
-Keep Link on a trusted LAN or private VPN. The phone pins Link's self-signed
-certificate; a generic reverse proxy certificate is not accepted by current
-phone versions. Do not expose the Link port directly to the public internet.
+### Public TCP passthrough (works with the current phone app)
+
+For remote access, forward one public TCP port unchanged to Mornye Link's
+TLS port. The phone must see Link's own certificate, because the current app
+pins its SHA-256 fingerprint. Set `MORNYE_LINK_PUBLIC_URL` to the public
+hostname and optional port; Mornye shows it on the Link page, in
+`mornye link status`, and in the startup log. This is informational: create
+the DNS record and firewall/NAT forwarding yourself.
+
+```dotenv
+MORNYE_LINK_PUBLIC_URL=https://music.example.net:47710
+```
+
+Nginx can route the encrypted stream by SNI without decrypting it:
+
+```nginx
+stream {
+    upstream mornye_link { server 192.168.1.20:47710; }
+    server {
+        listen 47710;
+        ssl_preread on;
+        proxy_pass mornye_link;
+    }
+}
+```
+
+HAProxy TCP mode also preserves Link's TLS session:
+
+```haproxy
+frontend mornye_link_in
+    bind :47710
+    mode tcp
+    default_backend mornye_link_out
+
+backend mornye_link_out
+    mode tcp
+    server mornye 192.168.1.20:47710 check
+```
+
+With a generic TCP tunnel such as frp, configure a `tcp` proxy from the
+public port to the Mornye host and port. With rathole, configure a `type =
+"tcp"` service and a matching client, forwarding `127.0.0.1:47710` (or the
+reachable Mornye address) to the public listener. Do not configure an HTTP
+or HTTPS application tunnel.
+
+To add the host manually in the phone app, choose **Add computer**, enter
+the public DNS name (without `https://`) in **Host**, enter the public TCP
+port in **Port**, then confirm the certificate fingerprint shown by Link
+before entering the PIN. The app currently accepts a host and numeric port;
+the TLS scheme is fixed to HTTPS.
+
+Cloudflare Tunnel in HTTP mode and Caddy/nginx `http` reverse proxy mode
+terminate TLS and present their own certificate to the phone. They do **not**
+work with the current app. Use a raw TCP tunnel or wait for the experimental
+public-TLS client support described in the protocol documentation.
+
+Keep the Link port behind a firewall and expose only the intended TCP
+forward. The certificate and paired-device keys stay private; do not share
+them with a proxy provider.
 
 [Docker & headless automation](docker.md) · [The Player](player.md#mornye-link-on-a-server-with-no-screen)

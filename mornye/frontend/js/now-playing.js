@@ -1166,6 +1166,9 @@ function renderLink(s) {
   if (running) {
     $('link-address').innerHTML = (s.addresses || []).map(a => `<code>${escHtml(a)}</code>`).join('')
       || `<code>port ${escHtml(String(s.port))}</code>`;
+    if (s.publicAddress) {
+      $('link-address').innerHTML += `<br><span>Public passthrough: </span><code>${escHtml(s.publicAddress)}</code>`;
+    }
     $('link-address-hint').textContent = s.discovery
       ? 'The phone finds it on the same Wi-Fi; or add it by address'
       : s.discoveryError
