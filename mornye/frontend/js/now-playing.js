@@ -632,14 +632,14 @@ function npOptShowValue(name, value) {
 
 function npOptFill(options) {
   if (!options) return;
-  document.querySelectorAll('#tc-player [data-np-opt]').forEach(el => {
+  document.querySelectorAll('#tc-playback [data-np-opt]').forEach(el => {
     const name = el.dataset.npOpt;
     if (!(name in options)) return;
     if (el.type === 'checkbox') el.checked = !!options[name];
     else el.value = String(options[name]);
     if (el.type === 'range') { amPaint(el); npOptShowValue(name, options[name]); }
   });
-  document.querySelectorAll('#tc-player [data-np-spdif]').forEach(el => {
+  document.querySelectorAll('#tc-playback [data-np-spdif]').forEach(el => {
     el.checked = (options.spdif || []).includes(el.dataset.npSpdif);
   });
   document.querySelectorAll('#np-eq .np-eq-slider').forEach(el => {
@@ -659,8 +659,8 @@ const NP_PEQ_TYPES = [['peak', 'Peak'], ['lowshelf', 'Low shelf'], ['highshelf',
 
 function npPeqShowMode(mode) {
   const parametric = mode === 'parametric';
-  document.querySelectorAll('#tc-player .np-eq-graphic').forEach(el => el.classList.toggle('hidden', parametric));
-  document.querySelectorAll('#tc-player .np-eq-parametric').forEach(el => el.classList.toggle('hidden', !parametric));
+  document.querySelectorAll('#tc-playback .np-eq-graphic').forEach(el => el.classList.toggle('hidden', parametric));
+  document.querySelectorAll('#tc-playback .np-eq-parametric').forEach(el => el.classList.toggle('hidden', !parametric));
   const hint = $('np-eq-mode-hint');
   if (hint) hint.textContent = parametric
     ? 'Parametric: up to 20 filters, 20 Hz to 20 kHz, ±24 dB, Q 0.1 to 20.'
@@ -771,7 +771,7 @@ function npOptState(options) {
   else if ((options?.engine || st.options?.engine) === 'browser') message = 'The window\'s own engine is selected: the settings below apply when the native engine plays.';
   if (note) { note.textContent = message; note.classList.toggle('hidden', !message); }
   const off = !!window.__mornyeWeb || !st?.available;
-  document.querySelectorAll('#tc-player .np-native-only').forEach(sec => {
+  document.querySelectorAll('#tc-playback .np-native-only').forEach(sec => {
     sec.classList.toggle('np-disabled', off);
     sec.querySelectorAll('input, select, button, textarea').forEach(el => { el.disabled = off; });
   });
@@ -1124,7 +1124,7 @@ async function loadLinkSettings() {
   loadLinkComputers();
   if (!g_linkPoll) {
     g_linkPoll = setInterval(async () => {
-      if (!$('tc-player')?.classList.contains('active') || !$('view-settings')?.classList.contains('active')) {
+      if (!$('tc-connections')?.classList.contains('active') || !$('view-settings')?.classList.contains('active')) {
         stopLinkPolling();
         return;
       }
@@ -1426,7 +1426,7 @@ async function npOptFlush() {
 }
 
 (function initPlayerSettings() {
-  const pane = $('tc-player');
+  const pane = $('tc-playback');
   if (!pane) return;
   const onChange = (e, live) => {
     const el = e.target;

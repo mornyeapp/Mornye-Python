@@ -202,7 +202,7 @@ function switchView(name) {
   if (name === 'local') { loadNetworkShares(); loadLocalAutofix(); }
   if (name === 'queue') { loadStaged(); window.dismissDownloadToast?.(); }
   if (name === 'history') loadHistory();
-  if (name === 'settings' && $('tc-general')?.classList.contains('active')) loadStorageUsage();
+  if (name === 'settings' && $('tc-system')?.classList.contains('active')) loadStorageUsage();
   // Here, not only on the sidebar buttons: every other way in (the command
   // palette, the mobile nav) left these pages on "Loading…".
   if (name === 'following') { loadWeeklyReleases(false); loadSubscriptions(); }
@@ -305,13 +305,14 @@ function switchTab(name, btn) {
   document.querySelectorAll('.tc').forEach(c => c.classList.remove('active'));
   btn.classList.add('active');
   panel.classList.add('active');
-  if (name === 'status' && !extensionStatusChecking) {
+  if (name === 'system') {
     // Lists the installed extensions' checks without running them; Check
     // runs them. Re-read each time: an extension may have been installed.
-    loadExtensionStatusList();
+    if (!extensionStatusChecking) loadExtensionStatusList();
+    loadStorageUsage();
   }
-  if (name === 'general') loadStorageUsage();
-  if (name === 'player') { renderPlayerFolderSettings(); loadPlayerSettings(); loadLinkSettings(); loadConnectSettings(); loadIntegrationSettings(); }
+  if (name === 'playback') { renderPlayerFolderSettings(); loadPlayerSettings(); }
+  if (name === 'connections') { loadLinkSettings(); loadConnectSettings(); loadIntegrationSettings(); }
   else stopLinkPolling();
   if (name === 'extensions') {
     loadRegistries();

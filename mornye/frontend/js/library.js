@@ -155,7 +155,7 @@ function clearPlayerLibrary() {
 // The Library's Folders button and its empty state open the folder list.
 function openMusicFolderSettings() {
   switchView('settings');
-  switchTab('player');
+  switchTab('playback');
   // The folders are the tab's first section: show it from the top, so the
   // sticky tab strip does not cover its title.
   for (let el = $('player-source'); el; el = el.parentElement) {
@@ -164,7 +164,7 @@ function openMusicFolderSettings() {
   $('player-path-input')?.focus({ preventScroll: true });
 }
 
-// Called by switchTab('player'): the list as it is now, and a share mounted
+// Called by switchTab('playback'): the list as it is now, and a share mounted
 // since the page opened.
 function renderPlayerFolderSettings() {
   renderPlayerFolders();

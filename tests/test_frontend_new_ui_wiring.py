@@ -74,7 +74,7 @@ def test_animated_artwork_setting_is_in_metadata_enrichment(client) -> None:
     html = client.get("/").text
     assert 'id="config-animated-artwork"' in html
     assert html.index('id="config-animated-artwork"') > html.index(
-        "Metadata Enrichment"
+        '<div class="s-title">Extra metadata</div>'
     )
 
     app_js = app_source_over(client)
