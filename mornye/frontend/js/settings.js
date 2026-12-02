@@ -290,6 +290,101 @@ async function openReleasePage() {
   }
 }
 
+// ── Self-update (core/self_update.py) ──────────────────────────────────
+// The badge no longer only opens the release page: Mornye updates itself
+// the way it was installed, and says which way that is before it starts.
+const UPDATE_HOW = {
+  'macos-app': 'the new .dmg is downloaded and Mornye.app is replaced; Mornye then reopens.',
+  'windows-installer': 'the new installer runs over this copy; Mornye then reopens.',
+  'windows-exe': 'Mornye-Windows.exe is replaced with the new one; Mornye then reopens.',
+  'appimage': 'the AppImage is replaced with the new one; Mornye then reopens.',
+  'binary': 'this Mornye file is replaced with the new one.',
+  pip: 'pip upgrades the mornye package.',
+  pipx: 'pipx upgrades Mornye.',
+  uv: 'uv upgrades the Mornye tool.',
+};
+let updateToastId = null;
+let updateCanRestart = false;
+
+async function openUpdateDialog() {
+  const api = window.pywebview?.api;
+  if (!api?.get_update_info) { openReleasePage(); return; }
+  let info;
+  try {
+    info = await api.get_update_info();
+  } catch (e) {
+    openReleasePage();
+    return;
+  }
+  if (!info?.latest) { toastMgr.error(info?.error || 'Could not check for updates.'); return; }
+  if (!info.available) { toastMgr.info(`Mornye ${info.current} is up to date.`); return; }
+  if (!info.auto) {
+    if (await askConfirm(info.hint || 'Download it from the release page.',
+      { title: `Mornye ${info.latest} is available`, ok: 'Open release page' })) openReleasePage();
+    return;
+  }
+  updateCanRestart = !!info.can_restart;
+  const how = UPDATE_HOW[info.mode] || 'Mornye replaces itself with the new version.';
+  if (!(await askConfirm(`Installed as: ${info.label}. To update, ${how}`,
+    { title: `Update Mornye ${info.current} → ${info.latest}?`, ok: 'Update now' }))) return;
+  let res;
+  try {
+    res = await api.start_update();
+  } catch (e) {
+    res = { status: 'error', error: String(e?.message || e) };
+  }
+  if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Could not start the update.'); return; }
+  updateToastId = toastMgr.loading('Starting the update…', { title: 'Updating Mornye' });
+}
+
+window.app_update_progress = (p) => {
+  if (!p) return;
+  const text = p.percent >= 0 ? `${p.message} ${p.percent}%` : p.message;
+  const el = updateToastId && document.getElementById(updateToastId);
+  const msg = el && el.querySelector('.toast-message');
+  if (msg) msg.textContent = text;
+  else updateToastId = toastMgr.loading(text, { title: 'Updating Mornye' });
+};
+
+// Watchtower recreates the container this page talks to: wait until the
+// server has gone and answers again (or reports another version), then load
+// the new one. Ten minutes covers a slow image pull.
+async function waitForServerAndReload(message) {
+  const api = window.pywebview?.api;
+  const before = await api?.get_version?.().catch(() => '');
+  const toastId = toastMgr.loading(message, { title: 'Updating Mornye' });
+  let wentAway = false;
+  const deadline = Date.now() + 10 * 60 * 1000;
+  while (Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 3000));
+    let now = null;
+    try {
+      const res = await fetch('/api/get_version', { method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' }, body: '[]' });
+      if (res.ok) now = await res.json();
+    } catch (e) { /* server is down: the container is being replaced */ }
+    if (now === null) { wentAway = true; continue; }
+    const version = typeof now === 'object' && now !== null ? (now.result ?? now.version ?? '') : now;
+    if (wentAway || (version && before && version !== before)) { location.reload(); return; }
+  }
+  toastMgr.dismiss(toastId);
+  toastMgr.warning('Mornye did not come back yet. Reload the page in a while.');
+}
+
+window.app_update_finished = async (r) => {
+  if (updateToastId) toastMgr.dismiss(updateToastId);
+  updateToastId = null;
+  if (!r?.ok) { toastMgr.error(r?.message || 'The update failed.'); return; }
+  if (r.reload) { waitForServerAndReload(r.message); return; }
+  if (r.restart && updateCanRestart && window.pywebview?.api?.restart_after_update) {
+    if (await askConfirm(r.message, { title: 'Update installed', ok: 'Restart now', cancel: 'Later' })) {
+      window.pywebview.api.restart_after_update();
+    }
+    return;
+  }
+  toastMgr.success(r.message);
+};
+
 async function checkLatestVersion(currentVersion) {
   const normalizedCurrent = normalizeVersionString(currentVersion);
   if (!normalizedCurrent || normalizedCurrent === 'unknown' || normalizedCurrent === '...') return;

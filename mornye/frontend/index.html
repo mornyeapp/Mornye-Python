@@ -57,8 +57,8 @@
 
   <div id="tb-logo">
     <span>Mornye</span>
-    <span id="tb-version" class="clickable-version" role="link" tabindex="0" data-activate data-onclick="openReleasePage()">v...</span>
-    <span id="tb-update-badge" class="update-badge hidden" title="Update available" role="link" tabindex="0" data-activate aria-label="Update available" data-onclick="openReleasePage()">⬆️</span>
+    <span id="tb-version" class="clickable-version" role="link" tabindex="0" data-activate data-onclick="openUpdateDialog()">v...</span>
+    <span id="tb-update-badge" class="update-badge hidden" title="Update available" role="link" tabindex="0" data-activate aria-label="Update available" data-onclick="openUpdateDialog()">⬆️</span>
   </div>
 </div>
 
@@ -71,7 +71,7 @@
     <div class="sb-brand">
       <img src="assets/icons/logo-transparent.png" alt="" class="sb-logo">
       <span class="sb-name">Mornye</span>
-      <span id="sb-version" class="sb-version clickable-version" role="link" tabindex="0" data-activate data-onclick="openReleasePage()" title="Latest release on PyPI">v...</span>
+      <span id="sb-version" class="sb-version clickable-version" role="link" tabindex="0" data-activate data-onclick="openUpdateDialog()" title="Check for updates">v...</span>
     </div>
     <!-- The music look's search field (.m-only: hidden in the console look):
          a button that opens Home in search mode, see musicSearch(). -->
@@ -187,8 +187,8 @@
             </div>
             <div class="hero-main">
               <div class="hero-title">Mornye</div>
-              <span id="hero-version" class="hero-version clickable-version" role="link" tabindex="0" data-activate data-onclick="openReleasePage()">v...</span>
-              <span id="hero-update-badge" class="hero-update-badge hidden" title="Update available" role="link" tabindex="0" data-activate data-onclick="openReleasePage()">New version</span>
+              <span id="hero-version" class="hero-version clickable-version" role="link" tabindex="0" data-activate data-onclick="openUpdateDialog()">v...</span>
+              <span id="hero-update-badge" class="hero-update-badge hidden" title="Update available" role="link" tabindex="0" data-activate data-onclick="openUpdateDialog()">New version</span>
             </div>
           </div>
           <div class="hero-subtitle">Fetch Spotify track metadata and retrieve matching lossless audio through configurable Tidal, Qobuz & Amazon Music provider backends.</div>

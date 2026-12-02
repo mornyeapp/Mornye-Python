@@ -361,6 +361,8 @@ class MornyeAPI(
         # is what the download log is written under, which is what per-account
         # quotas count and what the dashboard reads back.
         self.owner = ""
+        self._update_lock = threading.Lock()
+        self._update_running = False
         self.current_tracks = []
         self.current_url = ""
         # The fetched collection's name when it is a playlist, else "": what
@@ -550,6 +552,112 @@ class MornyeAPI(
                 return {"version": ""}
 
         return run_sync(_inner())
+
+    # ── Self-update ─────────────────────────────────────────────────────
+    # The update follows the way this copy was installed (core/self_update.py):
+    # the .dmg swaps the app, the installer reinstalls, pip/pipx/uv upgrade the
+    # package, a single-file build replaces itself.
+
+    def get_update_info(self) -> dict:
+        """The latest release, whether it is newer, and how this copy updates."""
+        from .core import self_update
+
+        info = self_update.current_install()
+        self_update.cleanup_leftovers(info)
+        out = {
+            "current": str(self.app_version or ""),
+            "latest": "",
+            "available": False,
+            "mode": info.mode,
+            "label": info.label,
+            "auto": info.auto and not getattr(self, "owner", ""),
+            "hint": info.hint,
+            "release_url": self_update.RELEASES_PAGE,
+            # A web page cannot bring the server back once it has quit.
+            "can_restart": self._window is not None,
+        }
+        if getattr(self, "owner", ""):
+            out["hint"] = "Only the server's administrator can update Mornye."
+        try:
+            release = self_update.latest_release()
+        except Exception as exc:
+            out["error"] = f"Could not reach GitHub: {exc}"
+            return out
+        out["latest"] = release.version
+        out["available"] = self_update.is_newer(release.version, out["current"])
+        return out
+
+    def start_update(self) -> dict:
+        """Starts the update in the background; progress arrives as
+        app_update_progress(…) pushes and the outcome as app_update_finished."""
+        if getattr(self, "owner", ""):
+            return {"status": "error", "error": "Only the administrator can update."}
+        with self._update_lock:
+            if self._update_running:
+                return {"status": "error", "error": "An update is already running."}
+            self._update_running = True
+        threading.Thread(target=self._run_update, daemon=True).start()
+        return {"status": "ok"}
+
+    def _run_update(self) -> None:
+        from .core import self_update
+
+        def progress(stage: str, percent: int, message: str) -> None:
+            self._push(
+                "app_update_progress",
+                {"stage": stage, "percent": percent, "message": message},
+            )
+
+        try:
+            info = self_update.current_install()
+            progress("check", -1, "Looking for the new version…")
+            try:
+                release = self_update.latest_release()
+            except Exception as exc:
+                result = self_update.UpdateResult(
+                    False, f"Could not reach GitHub: {exc}"
+                )
+            else:
+                result = self_update.apply_update(
+                    info, release, progress, relaunch=self._window is not None
+                )
+            self.log(result.message, "ok" if result.ok else "error")
+            if result.output:
+                self.log(result.output.strip()[-4000:], "debug")
+            self._push(
+                "app_update_finished",
+                {
+                    "ok": result.ok,
+                    "message": result.message,
+                    "restart": result.restart,
+                    "quit": result.quit_now,
+                    "reload": result.reload_when_back,
+                },
+            )
+            if result.quit_now:
+                # Long enough for the page to show the message; the helper
+                # or installer waiting on this process takes over after.
+                threading.Timer(1.5, self.Quit).start()
+        finally:
+            with self._update_lock:
+                self._update_running = False
+
+    def restart_after_update(self) -> dict:
+        """Starts Mornye again, the updated one, and quits this one."""
+        if self._window is None:
+            return {"status": "error", "error": "Restart the Mornye server by hand."}
+        from .core import self_update
+
+        if getattr(sys, "frozen", False):
+            command = [sys.executable, *sys.argv[1:]]
+        else:
+            command = [sys.executable, "-m", "mornye", *sys.argv[1:]]
+        try:
+            self_update.spawn_detached(command)
+        except OSError as exc:
+            return {"status": "error", "error": str(exc)}
+        threading.Timer(0.5, self.Quit).start()
+        return {"status": "ok"}
 
     def _check_ffmpeg_startup(self) -> None:
         try:

@@ -163,7 +163,7 @@
   }
 
   const REMOTE_METHODS = [
-    'get_version', 'get_latest_version', 'get_pypi_version', 'get_network_shares', 'get_staged_queue', 'add_to_staged_queue', 'remove_staged_items', 'clear_staged_queue', 'retry_staged_items', 'start_staged_items', 'get_download_history', 'remove_download_history', 'clear_download_history', 'clear_fetch_history', 'get_artist_images', 'get_artist_overview', 'load_track_for_queue', 'get_ffmpeg_status', 'get_node_status',
+    'get_version', 'get_latest_version', 'get_pypi_version', 'get_update_info', 'start_update', 'get_network_shares', 'get_staged_queue', 'add_to_staged_queue', 'remove_staged_items', 'clear_staged_queue', 'retry_staged_items', 'start_staged_items', 'get_download_history', 'remove_download_history', 'clear_download_history', 'clear_fetch_history', 'get_artist_images', 'get_artist_overview', 'load_track_for_queue', 'get_ffmpeg_status', 'get_node_status',
     'save_settings', 'save_theme', 'load_settings', 'get_registries', 'add_registry', 'remove_registry',
     'get_history', 'get_profiles', 'load_profile_data', 'cache_image', 'get_home_feed_sources', 'get_extension_home_feed', 'check_track_quality', 'get_spotify_home_feed',
     'search_provider', 'search_provider_async', 'get_metadata_sources', 'remove_history_item',
@@ -336,7 +336,7 @@
   // checks the two agree; three names had already drifted out before it did.
   const ALLOWED_PUSH_FNS = new Set([
     '__set_version_label',
-    'app_background_download_finished',
+    'app_background_download_finished', 'app_update_progress', 'app_update_finished',
     'app_cover_download_finished',
     'app_csv_error',
     'app_csv_loaded',
