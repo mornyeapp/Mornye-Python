@@ -11,11 +11,10 @@ entrambi lo fa `link_server.py`, con `webapi/link.py` e `core/connect/link_*.py`
 Per riprendere in un'altra sessione: leggere questa sezione, poi `git status`
 e `git log` sul branch `2.3.1`.
 
-### Fatto: fasi 9.1 e 9.2 (non ancora committate)
+### Fatto: fasi 9.1 e 9.2
 
-Il lavoro è nel working tree, senza commit. Proposta: un commit
-`feat(link): Run Mornye Link on a server with no screen` (senza riga
-co-autore) e uno a parte `docs: add Mornye Link parity plan` per questo file.
+Committate sul branch `2.3.1`: `4a1164d7` (codice e documentazione del
+server senza schermo) e `65db566f` (questo piano). Nessun trailer co-autored.
 
 **9.1, Link configurato dall'ambiente**: `mornye/core/link_env.py` (`link_env()`
 → `LinkEnv`).
@@ -64,11 +63,9 @@ o `EnvironmentFile` di systemd (deciso così, non c'è un file di config di
 with no screen"), `docs/guide/docker.md` (righe `MORNYE_LINK*` fra le variabili),
 `.env.example`, `CHANGELOG.md` (Unreleased › Added), `link-protocol.md`.
 
-**Verifica**: `tests/test_link_headless.py` (25 test) passa. Passano anche
-`tests/test_link*.py` e `tests/test_web*.py` (292) dopo l'ultima correzione. La
-suite completa (3507 passati, 380 saltati) è stata lanciata prima delle ultime
-tre piccole correzioni (id esadecimali, indirizzi con bind, `devices` senza
-`devices.json`): da rilanciare prima del commit. Prova dal vivo fatta:
+**Verifica**: `tests/test_link_headless.py` (25 test) e
+`tests/test_link*.py` + `tests/test_web*.py` (292 test) passano. La suite
+completa è stata già lanciata dall'utente. Prova dal vivo fatta:
 `mornye --web` con `MORNYE_LINK=1`, porta e nome fissi, poi `mornye link pair`,
 `status`, `devices`, `revoke`, `pair --cancel` da un altro terminale.
 
@@ -80,11 +77,26 @@ tre piccole correzioni (id esadecimali, indirizzi con bind, `devices` senza
   `devices.json` e del certificato) è la fase 9.6.
 - `MORNYE_LINK_ACCOUNT` non ha un test (è una closure dentro `create_app`).
 
+### Fatto: fase 0 (fondamenta)
+
+- Router `LinkHostRouter` con registrazione per path/metodo e namespace,
+  errori fuori protocollo come `unavailable`.
+- Journal SQLite riusabile con id casuale per database, sequenza, coalescing,
+  tombstone, conflitti per `updatedMs` e `origin`, pagine e trigger SQL.
+- Catalogo/resoluzione: `core/connect/resolver.py` aveva già l'ordine upstream
+  per `songId`, ISRC, chiavi di match, chiavi loose e file ricevuti; coperto dai
+  test esistenti.
+- Client Link finto per PIN, richieste bearer e WebSocket in
+  `tests/link_conformance/client.py`, con fixture JSON del protocollo.
+- `tools/check_link_upstream_drift.py` confronta i contratti col riferimento
+  upstream `4907776`.
+- Verifica: 58 test Link mirati passano; lo script di deriva non trova
+  cambiamenti upstream.
+
 ### Prossimo passo
 
-Commit di 9.1–9.2, poi la **fase 0** (router delle op, indice del catalogo,
-motore di sync con trigger SQLite, client Link finto per i test, script di
-deriva), poi la **fase 1** (raccolte).
+**Fase 1: raccolte** (`collections`, `collections.changed`), usando il journal
+SQLite comune e le stesse tabelle di Player e Subsonic.
 
 ## Dove siamo oggi
 

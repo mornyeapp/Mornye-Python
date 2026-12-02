@@ -1,0 +1,26 @@
+[
+  {
+    "kind": "loved",
+    "key": "l:library-song-1",
+    "deleted": false,
+    "updatedMs": 1730000000000,
+    "origin": "4e8bd97b0ccfd38b",
+    "data": {
+      "track": {
+        "title": "A song",
+        "artist": "An artist",
+        "songId": "library-song-1",
+        "serverId": "host-a"
+      },
+      "addedMs": 1729999999000
+    }
+  },
+  {
+    "kind": "playlistTrack",
+    "playlistId": "playlist-1",
+    "key": "l:library-song-1",
+    "deleted": true,
+    "updatedMs": 1730000001000,
+    "origin": "4e8bd97b0ccfd38b"
+  }
+]

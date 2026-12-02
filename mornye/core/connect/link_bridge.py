@@ -43,6 +43,7 @@ from .model import (
     state_changed,
     validate_handoff,
 )
+from .router import LinkHostRouter
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +107,51 @@ class LinkConnect:
                 PAGE_EVENT, {"ids": ids, "deleted": deleted}
             ),
         )
+        self.router = LinkHostRouter()
+        self._register_ops()
+
+    def _register_ops(self) -> None:
+        """Install the desktop player operations in the shared host router."""
+
+        routes: dict[
+            str, tuple[str, Callable[[dict[str, Any], str], Any]]
+        ] = {
+            "state": ("GET", self._state),
+            "devices": ("GET", lambda _a, device: self.devices_json(device)),
+            "transfer": ("POST", self._transfer),
+            "command": ("POST", self._command),
+            "handoff/play": ("POST", self._handoff_play),
+            "handoff/append": ("POST", self._handoff_append),
+            "handoff/current": ("GET", self._handoff_current),
+            "queue/add": ("POST", self._queue_add),
+            "player/details": ("POST", self._details),
+            "resolve": ("POST", self._resolve),
+        }
+        for op, (method, fn) in routes.items():
+            self.router.register(
+                op,
+                method,
+                lambda _op, _method, args, device, fn=fn: fn(args, device),
+            )
+        self.router.register_prefix(
+            "playlists",
+            lambda op, method, args, device: self.playlists.op(
+                op, method, args, device
+            ),
+        )
+        self.router.register_prefix(
+            "preferences",
+            lambda op, method, args, device: self._preferences_op(
+                op, method, args, device
+            ),
+        )
+
+    def _preferences_op(
+        self, op: str, method: str, args: dict[str, Any], device_id: str
+    ) -> Any:
+        if self.preferences is None:
+            raise CommandError("not_found", f"No such op: {op}")
+        return self.preferences.op(op, method, args, device_id)
 
     # ── the hub ──
     def hub(self) -> ConnectHub:
@@ -300,26 +346,7 @@ class LinkConnect:
     # ── ops ──
     def op(self, op: str, method: str, args: dict[str, Any], device_id: str) -> Any:
         """One ``/mornye/v1/<op>``; raises CommandError with a Link code."""
-        if self.playlists.handles(op):
-            return self.playlists.op(op, method, args, device_id)
-        if self.preferences is not None and self.preferences.handles(op):
-            return self.preferences.op(op, method, args, device_id)
-        handlers: dict[tuple[str, str], Callable[[dict[str, Any], str], Any]] = {
-            ("state", "GET"): self._state,
-            ("devices", "GET"): lambda a, d: self.devices_json(d),
-            ("transfer", "POST"): self._transfer,
-            ("command", "POST"): self._command,
-            ("handoff/play", "POST"): self._handoff_play,
-            ("handoff/append", "POST"): self._handoff_append,
-            ("handoff/current", "GET"): self._handoff_current,
-            ("queue/add", "POST"): self._queue_add,
-            ("player/details", "POST"): self._details,
-            ("resolve", "POST"): self._resolve,
-        }
-        handler = handlers.get((op, method))
-        if handler is None:
-            raise CommandError("not_found", f"No such op: {op}")
-        return handler(args, device_id)
+        return self.router.dispatch(op, method, args, device_id)
 
     def _require_target(self, args: dict[str, Any], device_id: str) -> str:
         """The device an op is for: ``args["target"]`` when the phone names

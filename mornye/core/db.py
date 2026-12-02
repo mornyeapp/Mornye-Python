@@ -537,6 +537,36 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
         "CREATE INDEX IF NOT EXISTS idx_library_edits_path "
         "ON library_edits(owner, path, id)",
     ),
+    # v21 — the generic Link sync journal, shared by collections/history and
+    # kept in the same transaction as the rows that caused each change.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS link_sync_state (
+            id               INTEGER PRIMARY KEY CHECK (id = 1),
+            device_id        TEXT NOT NULL,
+            seq              INTEGER NOT NULL DEFAULT 0,
+            apply_origin     TEXT,
+            apply_updated_ms INTEGER
+        )
+        """,
+        "INSERT OR IGNORE INTO link_sync_state (id, device_id, seq) "
+        "VALUES (1, lower(hex(randomblob(16))), 0)",
+        """
+        CREATE TABLE IF NOT EXISTS link_sync_changes (
+            kind       TEXT NOT NULL,
+            scope      TEXT NOT NULL DEFAULT '',
+            key        TEXT NOT NULL,
+            seq        INTEGER NOT NULL,
+            updated_ms INTEGER NOT NULL,
+            deleted    INTEGER NOT NULL DEFAULT 0,
+            origin     TEXT NOT NULL,
+            data       TEXT,
+            PRIMARY KEY (kind, scope, key)
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_link_sync_changes_seq "
+        "ON link_sync_changes(seq)",
+    ),
 )
 
 

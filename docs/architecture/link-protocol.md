@@ -20,6 +20,22 @@ out, and the usual errors (`{"error": "<code>", "message": "…"}`: 400
 `invalid`, 404 `not_found`, 503 `unavailable`). A `GET` takes its arguments
 as query parameters.
 
+## Host dispatch and sync journal
+
+The host registers each operation with `LinkHostRouter` in
+`core/connect/router.py`; registrations may be exact paths or feature
+namespaces. A path with the wrong method returns `invalid`, an unknown path
+returns `not_found`, and an unexpected handler error is logged and returned
+as `unavailable`.
+
+The shared SQLite journal in `core/connect/link_sync.py` gives the database a
+random sync id and a sequence. It keeps the newest change per
+`(kind, scope, key)`, including deletion tombstones. Pages skip changes from
+the requesting sync id; peer changes keep their original `origin` and
+`updatedMs` when forwarded. The store can attach SQLite triggers to feature
+tables so writes from the web UI, Subsonic, or restore paths enter the same
+journal.
+
 ## `pair.request`: pairing without a PIN
 
 The PIN pairing (`POST pair`) stays. This is a second way, for the person who
