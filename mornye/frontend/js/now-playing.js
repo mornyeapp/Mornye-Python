@@ -1984,6 +1984,28 @@ function applyMovingBackground() {
   if (box) box.checked = on;
 }
 
+// Cover size (Settings › Player): Now Playing's cover from 60% to 100% of
+// the room it has, kept on this device.
+const NP_COVER_SIZE_KEY = 'mornye-np-cover-size';
+function coverSizePercent() {
+  let v = 100;
+  try { v = Number(localStorage.getItem(NP_COVER_SIZE_KEY)) || 100; } catch (e) {}
+  return Math.min(100, Math.max(60, Math.round(v / 5) * 5));
+}
+function setCoverSize(value) {
+  try { localStorage.setItem(NP_COVER_SIZE_KEY, String(value)); } catch (e) {}
+  applyCoverSize();
+}
+function applyCoverSize() {
+  const v = coverSizePercent();
+  document.documentElement.style.setProperty('--np-cover-scale', String(v / 100));
+  const input = $('np-cover-size');
+  if (input) { input.value = v; amPaint(input); }
+  const label = $('np-cover-size-value');
+  if (label) label.textContent = `${v}%`;
+}
+applyCoverSize();
+
 // A line in the player too long for its box scrolls slowly to its end and
 // back instead of being cut off with "…". The text is moved into an inner
 // span (the delegated data-onclick links keep working), and a ResizeObserver

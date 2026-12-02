@@ -312,6 +312,8 @@
  "np-canvas",
  "np-canvas-enabled",
  "np-cover",
+ "np-cover-size",
+ "np-cover-size-value",
  "np-cur",
  "np-engine-note",
  "np-eq-mode-hint",

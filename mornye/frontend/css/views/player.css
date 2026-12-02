@@ -30,7 +30,8 @@
    laptop at 125% scaling — a full 420px cover pushed the transport buttons
    half off the bottom edge. ~340px is everything below the cover plus the
    view's vertical padding. */
-.np-cover-wrap { aspect-ratio: 1; width: min(100%, max(160px, 100dvh - 340px)); align-self: center; overflow: hidden; background: rgba(var(--shade-rgb), .25); }
+/* --np-cover-scale is Settings › Player › Cover size (js/now-playing.js). */
+.np-cover-wrap { aspect-ratio: 1; width: calc(min(100%, max(160px, 100dvh - 340px)) * var(--np-cover-scale, 1)); align-self: center; overflow: hidden; background: rgba(var(--shade-rgb), .25); }
 .np-cover-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .np-cover-empty { display: none; width: 100%; height: 100%; align-items: center; justify-content: center; font-size: 80px; }
 .np-cover-wrap.empty img { display: none; }

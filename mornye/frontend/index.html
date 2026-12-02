@@ -1662,6 +1662,13 @@
               <span class="s-label">Moving background<small>The cover's colours drift slowly behind the player. Saved on this device.</small></span>
               <label class="toggle"><input type="checkbox" id="np-moving-bg-enabled" data-onchange="setMovingBackground(this.checked)"><span class="toggle-sl"></span></label>
             </div>
+            <div class="s-row">
+              <span class="s-label">Cover size<small>How large the cover is in Now Playing. Saved on this device.</small></span>
+              <div class="volume-control">
+                <input type="range" class="am-range" id="np-cover-size" min="60" max="100" step="5" value="100" data-oninput="setCoverSize(this.value)" aria-label="Cover size">
+                <span class="volume-value" id="np-cover-size-value">100%</span>
+              </div>
+            </div>
           </div>
           <div id="np-engine-note" class="s-section np-engine-note hidden" role="status"></div>
           <div class="s-section">
