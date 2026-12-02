@@ -11,6 +11,11 @@ on:
         description: 'Name of the version tag (es: v1.0.0)'
         required: false
         type: string
+      reuse_existing_tag:
+        description: 'Reuse an existing version tag without moving it'
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   lint-and-bump:
@@ -108,6 +113,7 @@ jobs:
           
           # 2. Calcolo del nuovo Tag (Manuale o Automatico)
           USER_INPUT="${{ github.event.inputs.version_tag }}"
+          REUSE_EXISTING_TAG="${{ github.event.inputs.reuse_existing_tag }}"
           if [[ -n "$USER_INPUT" ]]; then
             echo "Using manually provided tag: $USER_INPUT"
             NEW_TAG="$USER_INPUT"
@@ -132,14 +138,15 @@ jobs:
           
           # 3. Creazione e Push del Tag
           if git rev-parse "$NEW_TAG" >/dev/null 2>&1; then
-            # Deliberately a hard stop, not a force-push. A tag that already
-            # exists has been fetched by users, packaged by build-release and
-            # (once publish.yml is tag-driven) shipped to PyPI: moving it
-            # changes what "v1.2.3" means for everyone who already has it,
-            # while PyPI still serves the artifact built from the old commit.
-            # Pick the next version, or delete the tag deliberately by hand.
-            echo "::error::Tag $NEW_TAG already exists. Bump the version or remove the tag explicitly; this workflow will not move a published tag."
-            exit 1
+            if [[ "$REUSE_EXISTING_TAG" == "true" && -n "$USER_INPUT" ]] \
+              && git merge-base --is-ancestor "${NEW_TAG}^{commit}" HEAD; then
+              echo "Reusing existing tag $NEW_TAG without moving it."
+            else
+              # Never move an existing tag: published artifacts may already
+              # refer to the commit it currently identifies.
+              echo "::error::Tag $NEW_TAG already exists. Set reuse_existing_tag only to retry a tag that is an ancestor of this branch."
+              exit 1
+            fi
           else
             echo "Creating new tag: $NEW_TAG"
             git tag "$NEW_TAG"
