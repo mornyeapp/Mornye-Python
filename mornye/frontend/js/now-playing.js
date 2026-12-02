@@ -523,8 +523,9 @@ playerEngine.addEventListener('warning', (d) => { if (d?.message) toastMgr.warni
   for (const type of ['play', 'pause', 'ended']) audio.addEventListener(type, () => renderConnectPanel());
   const icon = $('pl-play-icon');
   const PLAY = '<path d="M8 5v14l11-7z"/>', PAUSE = '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>';
-  audio.addEventListener('play', () => { icon.innerHTML = PAUSE; });
-  audio.addEventListener('pause', () => { icon.innerHTML = PLAY; });
+  // Now Playing's cover steps back while the music is paused (css/views/player.css).
+  audio.addEventListener('play', () => { icon.innerHTML = PAUSE; $('np-view').classList.remove('is-paused'); });
+  audio.addEventListener('pause', () => { icon.innerHTML = PLAY; $('np-view').classList.add('is-paused'); });
   audio.addEventListener('error', (d) => {
     if (d?.castRefused && playerCast && castSkipRefused()) {
       toastMgr.warning(`${d.message}. Playing the next song.`);

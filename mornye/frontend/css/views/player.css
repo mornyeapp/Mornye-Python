@@ -1326,3 +1326,21 @@ html[data-style="music"] body.side-open :is(#player-bar, #queue-dock) {
 @media (max-width: 1099px) { .side-panel { display: none; } }
 .pl-disco-head .pl-round, html[data-style="music"] .pl-disco-head .pl-round { width: 32px; height: 32px; }
 .pl-disco-head .pl-round svg { width: 15px; height: 15px; }
+
+/* Now Playing on a computer slides up from the bottom and back down when it
+   closes (display and overlay hold it on screen until the slide ends). The
+   cover steps back a little while the music is paused, as the phone app's
+   does. Reduce Motion keeps both still. */
+#np-view {
+  transform: translateY(0);
+  transition: transform .42s cubic-bezier(.2, .8, .2, 1), display .42s allow-discrete, overlay .42s allow-discrete;
+}
+#np-view.hidden { transform: translateY(100%); transition-timing-function: cubic-bezier(.4, 0, .9, .4); }
+@starting-style { #np-view { transform: translateY(100%); } }
+.np-cover-wrap { transition: transform .5s cubic-bezier(.2, .8, .2, 1), box-shadow .5s ease; }
+#np-view.is-paused .np-cover-wrap { transform: scale(.84); }
+html[data-style="music"] #np-view.is-paused .np-cover-wrap { box-shadow: 0 14px 30px rgba(var(--shade-rgb), .3); }
+@media (prefers-reduced-motion: reduce) {
+  #np-view, #np-view.hidden { transform: none; transition: none; }
+  .np-cover-wrap { transition: none; }
+}
