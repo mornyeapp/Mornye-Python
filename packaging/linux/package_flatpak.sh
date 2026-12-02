@@ -5,7 +5,7 @@
 #
 # <dist-folder> is PyInstaller's dist/Mornye (packaging/mornye-desktop.spec),
 # <version> the release tag (v2.2.9) and <output.flatpak> the bundle to
-# write. Needs flatpak and flatpak-builder; the runtime and SDK come from
+# write. Needs flatpak; flatpak-builder, the runtime and the SDK come from
 # Flathub. Install the result with:
 #
 #   flatpak install --user Mornye-Linux-x86_64.flatpak
@@ -68,7 +68,17 @@ PY
 
 cp "$SRC/$APP_ID.yml" "$WORK/"
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse \
+# Flathub's own flatpak-builder, not the distribution's: the one Ubuntu
+# 22.04 ships (1.2) still runs appstream-compose, which the 24.08 SDK no
+# longer has ("execvp appstream-compose: No such file or directory").
+# FLATPAK_BUILDER picks another, e.g. FLATPAK_BUILDER=flatpak-builder.
+if [ -n "${FLATPAK_BUILDER:-}" ]; then
+  read -ra BUILDER <<<"$FLATPAK_BUILDER"
+else
+  flatpak install --user -y --noninteractive flathub org.flatpak.Builder
+  BUILDER=(flatpak run org.flatpak.Builder)
+fi
+"${BUILDER[@]}" --user --install-deps-from=flathub --disable-rofiles-fuse \
   --state-dir="$ROOT/build/flatpak-builder" --repo="$WORK/repo" --force-clean \
   "$WORK/app" "$WORK/$APP_ID.yml"
 mkdir -p "$(dirname "$OUTPUT")"
