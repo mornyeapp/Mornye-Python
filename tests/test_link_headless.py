@@ -80,7 +80,16 @@ def test_link_public_url_accepts_supported_forms(value):
 
 @pytest.mark.parametrize(
     "value",
-    ["http://link.example.org", "https://u:p@host", "https://host/path", "host:99999"],
+    [
+        "http://link.example.org",
+        "https://u:p@host",
+        "https://host/path",
+        "https://bad host",
+        "https://host:",
+        "https://host?",
+        "https://host#",
+        "host:99999",
+    ],
 )
 def test_link_public_url_ignores_invalid_values(value, caplog):
     with caplog.at_level(logging.WARNING):
@@ -98,6 +107,16 @@ def test_public_tls_requires_explicit_https_url(caplog):
         )
     assert env.public_tls is False
     assert "explicit https:// URL" in caplog.text
+
+
+def test_public_tls_accepts_an_explicit_https_url():
+    env = link_env(
+        {
+            "MORNYE_LINK_PUBLIC_URL": "https://link.example.org:5443",
+            "MORNYE_LINK_PUBLIC_TLS": "1",
+        }
+    )
+    assert env.public_tls is True
 
 
 def test_link_env_unset_leaves_the_saved_switch():
@@ -149,6 +168,16 @@ def test_name_from_the_environment_is_announced(server):
     with httpx.Client(verify=False, timeout=10) as http:
         info = http.get(f"https://127.0.0.1:{server.port}/mornye/v1/info").json()
     assert info["name"] == "NAS di casa"
+
+
+def test_public_address_is_in_link_status_and_cli(server, capsys):
+    server.public_url = "https://link.example.org:47710"
+    code, output, _ = _cli(server, capsys, "--json", "status")
+    assert code == 0
+    assert json.loads(output)["publicAddress"] == server.public_url
+    code, output, _ = _cli(server, capsys, "status")
+    assert code == 0
+    assert f"Public address: {server.public_url}" in output
 
 
 def test_autostart_follows_mornye_link(tmp_path, monkeypatch):

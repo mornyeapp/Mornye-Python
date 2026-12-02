@@ -57,7 +57,13 @@ port, set `MORNYE_LINK_PORT` to the same value inside and outside the
 container. `network_mode: host` also allows mDNS discovery on Linux, but then
 remove the `ports` mappings. Keep `MORNYE_DATA_DIR` mounted: it contains the
 Link server identity, certificate and paired-device keys.
-See [Mornye Link on a server](link-server.md) for pairing, library roots and backup details.
+For remote access, `MORNYE_LINK_PUBLIC_URL` advertises a public TCP
+passthrough address; the current phone app requires the Link certificate to
+pass through unchanged. `MORNYE_LINK_TRUSTED_PROXY` and
+`MORNYE_LINK_PLAIN_HTTP=1` configure an IP-restricted HTTP upstream for a
+TLS-terminating proxy. `MORNYE_LINK_PUBLIC_TLS=1` is provisional and does
+not enable that path in the current phone app. See
+[Mornye Link on a server](link-server.md) for working examples and limits.
 
 Two ready-made files live in the repository root:
 
@@ -180,7 +186,11 @@ Everything is optional except `MORNYE_REGISTRIES`. An empty value is the same as
 | `MORNYE_WEB_TOKEN` | none | Shared secret for the web GUI (same as `--web-token`) |
 | `MORNYE_CONNECT_SERVER_SPEAKER` | off | `1` lets Mornye Connect play through the server's own audio output (needs libmpv) — see [The Player](player.md#mornye-link-and-mornye-connect) |
 | `MORNYE_LINK` | the page's switch | `1` starts Mornye Link for the phone app with the container. Set `MORNYE_LINK_PORT` (e.g. `47710`) and publish it as `47710:47710/tcp`; the phone will not find the container by itself unless it uses `network_mode: host`, so add it by the server's address. Pair with `docker exec <container> mornye link pair` — see [Mornye Link on a server](player.md#mornye-link-on-a-server-with-no-screen) |
-| `MORNYE_LINK_NAME`, `MORNYE_LINK_PORT`, `MORNYE_LINK_BIND`, `MORNYE_LINK_ACCOUNT` | none | Name, fixed port, address and (multi-user) account of Mornye Link |
+| `MORNYE_LINK_NAME`, `MORNYE_LINK_PORT`, `MORNYE_LINK_BIND`, `MORNYE_LINK_ACCOUNT` | none | Name, fixed port, bind address and (multi-user) account of Mornye Link |
+| `MORNYE_LINK_PUBLIC_URL` | none | Public `host[:port]` / `https://host[:port]` shown by Link for TCP passthrough; does not configure DNS or port forwarding |
+| `MORNYE_LINK_TRUSTED_PROXY` | none | Comma-separated proxy IPs/CIDRs allowed to supply forwarding headers |
+| `MORNYE_LINK_PLAIN_HTTP` | off | `1` enables HTTP only when a trusted proxy list is configured; all other peers are rejected |
+| `MORNYE_LINK_PUBLIC_TLS` | off | Provisional `info` / `welcome` public TLS advertisement; requires an explicit HTTPS public URL and client support |
 | `MORNYE_LIBRARY_SCAN_DIRS` | none | Extra comma-separated library roots; add a volume for every container path you list |
 | `MORNYE_NOTIFY_URL`, `MORNYE_NOTIFY_TOKEN` | none | Fallbacks for `--notify-url` / `--notify-token` — see [Automation](automation.md) |
 | `MORNYE_LIBRARY_USER`, `MORNYE_LIBRARY_TOKEN` | none | Music-server credentials for `--library-rescan` — see [Automation](automation.md) |

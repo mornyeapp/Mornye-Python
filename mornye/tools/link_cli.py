@@ -167,7 +167,7 @@ def _print_pairing(status: dict[str, Any]) -> None:
     print(f"Certificate: {status.get('shortFingerprint') or '-'}")
     for address in status.get("addresses") or []:
         print(f"Address: {address}")
-    if status.get("publicAddress"):
+    if status.get("publicAddress") and not status.get("pairing"):
         print(f"Public address: {status['publicAddress']}")
     print(
         f"On the phone, pick {status.get('name')!r} (or add one of the addresses), "

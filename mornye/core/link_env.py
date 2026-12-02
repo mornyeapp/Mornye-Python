@@ -27,6 +27,7 @@ from __future__ import annotations
 import ipaddress
 import logging
 import os
+import re
 from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
@@ -89,19 +90,39 @@ def link_env(environ: dict[str, str] | None = None) -> LinkEnv:
         candidate = public_url if "://" in public_url else f"https://{public_url}"
         try:
             parsed = urlsplit(candidate)
+            hostname = parsed.hostname or ""
+            try:
+                ipaddress.ip_address(hostname)
+                valid_hostname = True
+            except ValueError:
+                labels = hostname.rstrip(".").split(".")
+                valid_hostname = (
+                    bool(hostname)
+                    and len(hostname) <= 254
+                    and all(
+                        len(label) <= 63
+                        and re.fullmatch(
+                            r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?", label
+                        )
+                        for label in labels
+                    )
+                )
             valid = (
                 parsed.scheme == "https"
-                and bool(parsed.hostname)
+                and valid_hostname
                 and parsed.username is None
                 and parsed.password is None
                 and not parsed.path
                 and not parsed.query
                 and not parsed.fragment
+                and "?" not in candidate
+                and "#" not in candidate
+                and not parsed.netloc.endswith(":")
                 and (parsed.port is None or 1 <= parsed.port <= 65535)
             )
             if not valid:
                 raise ValueError
-            host = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
+            host = f"[{hostname}]" if ":" in hostname else hostname
             public_url = f"https://{host}" + (f":{parsed.port}" if parsed.port else "")
         except ValueError:
             logger.warning(

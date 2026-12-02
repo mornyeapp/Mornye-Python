@@ -120,11 +120,54 @@ backend mornye_link_out
     server mornye 192.168.1.20:47710 check
 ```
 
-With a generic TCP tunnel such as frp, configure a `tcp` proxy from the
-public port to the Mornye host and port. With rathole, configure a `type =
-"tcp"` service and a matching client, forwarding `127.0.0.1:47710` (or the
-reachable Mornye address) to the public listener. Do not configure an HTTP
-or HTTPS application tunnel.
+With [frp](https://gofrp.org/en/docs/features/common/configure/), run `frps`
+on the public VPS and `frpc` on the home network. These minimal TOML files
+forward the Link byte stream unchanged:
+
+```toml
+# frps.toml on the public VPS
+bindPort = 7000
+```
+
+```toml
+# frpc.toml at home
+serverAddr = "relay.example.net"
+serverPort = 7000
+
+[[proxies]]
+name = "mornye-link"
+type = "tcp"
+localIP = "192.168.1.20"
+localPort = 47710
+remotePort = 47710
+```
+
+With [rathole](https://github.com/rathole-org/rathole), configure the
+matching service and a private token on the VPS and at home:
+
+```toml
+# server.toml on the public VPS
+[server]
+bind_addr = "0.0.0.0:2333"
+
+[server.services.mornye_link]
+token = "replace-with-a-long-random-token"
+bind_addr = "0.0.0.0:47710"
+```
+
+```toml
+# client.toml at home
+[client]
+remote_addr = "relay.example.net:2333"
+
+[client.services.mornye_link]
+token = "replace-with-a-long-random-token"
+local_addr = "192.168.1.20:47710"
+```
+
+In both cases, permit the tunnel's control port and public TCP 47710 on the
+VPS firewall. The public TCP port forwards raw bytes, so the phone still sees
+the Link certificate. Do not configure an HTTP or HTTPS application tunnel.
 
 To add the host manually in the phone app, choose **Add computer**, enter
 the public DNS name (without `https://`) in **Host**, enter the public TCP

@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Mornye Link remote access**: advertise a public TCP passthrough address and configure a trusted TLS-terminating proxy with client-IP forwarding, PIN attempt limits, and optional experimental public-TLS metadata. The current phone app still requires TLS passthrough; public-TLS client support is proposed upstream.
 - **Link collections sync**: paired phones exchange loved songs, wishlists, playlists, playlist tracks and favorite artists, with offline paging, deletion tombstones and deterministic conflict resolution. Player favorites, Player playlists and the paired Subsonic stars and playlists share the collection store; tracks missing from the library are retained for other devices.
 - **Link listening history sync**: playback totals from the Player, paired phones and forwarded Subsonic scrobbles merge by author and day without double-counting retries. Missing history covers can be requested as bounded thumbnails; each host stores received artwork locally.
 - **Link sound settings sync**: paired phones share EQ presets, playback normalization and AutoMix settings, and per-song lyric offsets. The hub retains and forwards settings even when its own player cannot apply them.

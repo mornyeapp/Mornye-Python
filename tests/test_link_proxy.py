@@ -59,18 +59,27 @@ def test_plain_http_listener_rejects_non_proxy_socket_peer(tmp_path):
 
 
 def test_fifth_bad_pin_is_followed_by_per_ip_429(tmp_path):
-    server = LinkServer(tmp_path, pair_interval_s=0)
+    server = LinkServer(
+        tmp_path,
+        pair_interval_s=0,
+        trusted_proxy=("127.0.0.1",),
+    )
     server.pairing.begin()
-    with _client(server) as http:
+    headers = {"X-Forwarded-For": "198.51.100.77"}
+    with _client(server, peer="127.0.0.1") as http:
         for _ in range(5):
             response = http.post(
                 "/mornye/v1/pair",
+                headers=headers,
                 json={"deviceId": "phone-1", "proof": _wrong_proof(server)},
             )
             assert response.status_code == 403
         response = http.post(
             "/mornye/v1/pair",
+            headers=headers,
             json={"deviceId": "phone-1", "proof": _wrong_proof(server)},
         )
     assert response.status_code == 429
     assert response.headers["Retry-After"].isdigit()
+    assert "198.51.100.77" in server._pin_failures
+    assert "127.0.0.1" not in server._pin_failures

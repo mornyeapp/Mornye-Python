@@ -18,7 +18,9 @@ server senza schermo), `65db566f` (questo piano), `92eb56ab` (fase 6),
 `35c61e94` (fase 7), `6b4b2ccf` (fase 8) e `84f57652` (op Subsonic).
 `33d9b66c` aggiunge il dispatch Web dell'evento di rimozione telefono.
 `e4b6de91` rende testabile la selezione di `MORNYE_LINK_ACCOUNT`.
-Nessun trailer co-autored.
+Fase 9.5 lato server: `e43c2f07` (indirizzo pubblico in passthrough),
+`7278d8ab` (proxy fidato e sicurezza) e `c0be0723` (annuncio TLS pubblico
+sperimentale). Nessun trailer co-autored.
 
 **9.1, Link configurato dall'ambiente**: `mornye/core/link_env.py` (`link_env()`
 → `LinkEnv`).
@@ -30,6 +32,10 @@ Nessun trailer co-autored.
 | `MORNYE_LINK_PORT` | unica porta: se è occupata, errore, nessun ripiego | `LinkServer(port=)` → `bind_listener(fixed=)` |
 | `MORNYE_LINK_BIND` | un solo indirizzo IP (aggiunta rispetto al piano) | `LinkServer(bind=)`; `status()["addresses"]` mostra solo quello |
 | `MORNYE_LINK_ACCOUNT` | in `--web-multiuser`, l'account dei telefoni; se non esiste, avviso una volta e si usa il primo admin | `webapp.py` `link_connect_owner` |
+| `MORNYE_LINK_PUBLIC_URL` | indirizzo pubblico `host[:porta]` o `https://host[:porta]`, mostrato accanto agli indirizzi locali; non configura DNS o NAT | status, CLI, GUI e log di `LinkServer` |
+| `MORNYE_LINK_TRUSTED_PROXY` | IP/CIDR separati da virgola; solo questi socket peer possono fornire header inoltrati | middleware Link |
+| `MORNYE_LINK_PLAIN_HTTP` | `1` abilita HTTP solo se è configurato un proxy fidato; ogni altro peer viene rifiutato | listener e middleware Link |
+| `MORNYE_LINK_PUBLIC_TLS` | flag provvisorio per `public.url`/`public.tls` in `info` e `welcome`; richiede un URL esplicito `https://` | `LinkServer.announce`; disattivato per default e non in `FEATURES` |
 
 Valori non validi: avviso nel log e variabile ignorata. Nessun file di
 configurazione dedicato: le chiavi arrivano da `.env`, `env_file` di Docker
@@ -146,6 +152,9 @@ caso controlla un solo avviso e il fallback al primo admin.
 | Area | Upstream | Mornye-Python |
 |---|---|---|
 | Abbinamento col PIN, mDNS, certificato fisso, `ws` | sì | sì |
+| Accesso remoto TCP passthrough con indirizzo pubblico | non richiede modifiche | sì; funziona con l'app attuale |
+| TLS terminato da reverse proxy con header fidati e HTTP upstream | no (client) | sì lato server; app attuale incompatibile |
+| Annuncio opzionale di TLS pubblico | proposta in attesa di accordo | sì, sperimentale e off per default |
 | `/rest` OpenSubsonic con le chiavi dei dispositivi | sì | sì |
 | Comandi del player: `state`, `command`, `handoff/play\|append`, `queue/add`, `player/details`, `resolve`, `PUT files/` | sì | sì |
 | Profilo e impostazioni dell'app (`preferences/profile`, `preferences/app`) | sì | sì |
@@ -408,16 +417,39 @@ Upstream: `desktop/link_phone_catalogs.dart`, `link_phone_sources.dart`,
 - Fixture JSON in `tests/link_conformance/fixtures/subsonic_forward.json` e
   test delle route/store in `tests/test_link_connect.py`.
 
-### Chiusura della parità lato server
+### Fase 9.5: accesso remoto lato server
 
-Completate le fasi 6, 7, 8 e le op Subsonic inoltrate. I test coprono anche
-`MORNYE_LINK_ACCOUNT`, cataloghi e file del telefono, sessioni Together, eventi
-del journal e le risposte Link per stelle e playlist. Rimane esclusivamente
-la 9.5: il client upstream accetta solo il certificato Link fisso; serve prima
-una modifica upstream per TLS pubblico dietro proxy o tunnel.
+**Fatto e compatibile con l'app attuale**: `MORNYE_LINK_PUBLIC_URL` compare
+nella pagina Link, nel CLI (anche `--json`) e nel log di avvio. Il telefono
+può inserire manualmente host e porta; un tunnel TCP in passthrough conserva
+il certificato Link che l'app verifica.
 
-Verifica finale: `tests/test_link*.py`, `tests/test_web*.py` e
-`tests/test_subsonic*.py` (401 passati), Ruff e `git diff --check`.
+**Server pronto, client upstream necessario**: `MORNYE_LINK_TRUSTED_PROXY`
+limita gli header inoltrati agli IP/CIDR configurati; `MORNYE_LINK_PLAIN_HTTP`
+abilita HTTP solo da quei peer. Il rate limit PIN usa l'IP client risolto e
+risponde `429` con `Retry-After`. Con proxy fidato `/mornye/local/*` è
+disabilitato sul listener pubblico: il proxy locale renderebbe le richieste
+remote indistinguibili dai client loopback, quindi anche il token CLI è
+rifiutato su quel listener.
+
+**Sperimentale, disattivato per default**: con
+`MORNYE_LINK_PUBLIC_TLS=1` e un `MORNYE_LINK_PUBLIC_URL=https://…` esplicito,
+`info` e `welcome` aggiungono `{ "public": { "url": "…", "tls": "public" } }`.
+È un campo top-level ignorabile dai client vecchi e non è una voce di
+`FEATURES`. La proposta per l'app è in
+`docs/upstream/link-public-tls-proposal.md` e non è stata pubblicata.
+
+**Ancora da fare upstream**: concordare il formato e aggiornare
+`link_client_pairing.dart` e l'apertura delle connessioni per usare CA e nome
+host TLS standard solo dopo un abbinamento valido, continuando a controllare
+server ID e impronta Link già abbinati. Fino a quel supporto, TLS terminato da
+Cloudflare Tunnel o da un proxy HTTP non funziona nell'app attuale.
+
+I test mirati coprono l'env, spoofing degli header, route locali attraverso
+proxy, HTTP in chiaro e rate limit PIN; fixture JSON verificano `info` e
+`welcome` con e senza l'estensione. Verifica finale sul branch:
+`tests/test_link*.py`, `tests/test_web*.py` e `tests/test_subsonic*.py` (421
+passati), Ruff e `git diff --check`.
 
 ## Fase 9: quello che chiede la issue
 
@@ -430,7 +462,7 @@ Ogni punto della issue e dove si fa:
 | Hub di sync per raccolte, cronologia e impostazioni audio, anche con i telefoni non online insieme | fasi 1, 2, 3 |
 | Download e trasferimenti dal telefono che finiscono nella libreria del server | fasi 4 e 5 |
 | Abbinamento senza schermo: PIN nel log o pagina web minima, elenco e revoca dei dispositivi | 9.2 (la pagina web con elenco e revoca c'è già) |
-| Accesso da fuori casa dietro reverse proxy o tunnel, con TLS standard | 9.5 (bloccata dalla verifica del certificato nell'app) |
+| Accesso da fuori casa dietro reverse proxy o tunnel, con TLS standard | 9.5: passthrough TCP pronto; TLS terminato sperimentale lato server, client upstream atteso |
 
 Molto viene già dalle fasi 1–5. In più:
 
@@ -453,12 +485,16 @@ Molto viene già dalle fasi 1–5. In più:
    `docker-publish.yml` usa Buildx e pubblica su GHCR; i compose d'esempio
    espongono Link su 47710/tcp e spiegano mDNS (`network_mode: host` o
    indirizzo manuale).
-5. **Dietro reverse proxy / tunnel**: lato server si può fare (Link in HTTP
-   dietro un proxy fidato, `X-Forwarded-*`, URL pubblico in `info`), ma **il
-   telefono oggi accetta solo il certificato fisso**. Serve una modifica
-   all'app: proporla upstream come estensione del protocollo (per esempio
-   `info.tls = "public"` con validazione standard) e implementarla qui solo
-   quando l'app la accetta. Fino ad allora: VPN.
+5. **Dietro reverse proxy / tunnel**: TCP passthrough e indirizzo pubblico
+   sono pronti e funzionano con l'app attuale; nginx `stream`, HAProxy TCP e
+   tunnel TCP mantengono il certificato Link. Il proxy TLS fidato e l'HTTP
+   upstream sono implementati; `MORNYE_LINK_PUBLIC_TLS=1` aggiunge un
+   annuncio sperimentale a `info` e `welcome`, senza modificare `FEATURES`.
+   L'app attuale rifiuta ancora il certificato TLS pubblico. Restano da
+   concordare upstream l'estensione e i cambi client per validare CA e hostname
+   mantenendo server ID e fingerprint Link abbinati. La bozza inglese è in
+   `docs/upstream/link-public-tls-proposal.md` e non è pubblicata. Cloudflare
+   Tunnel HTTP e proxy HTTP non funzionano con l'app attuale.
 6. **Documentazione** (fatto): [guida Mornye Link su un server](guide/link-server.md)
    con Docker, porte, abbinamento e backup di identità e credenziali.
 
@@ -477,7 +513,7 @@ Molto viene già dalle fasi 1–5. In più:
 | 6 Lavori sui file | parità | M |
 | 7 Resto del player, Play together | parità | L |
 | 8 Libreria del telefono | parità (facoltativa) | L |
-| 9.5 Reverse proxy | bloccata dalla verifica del certificato nell'app | non implementata |
+| 9.5 Reverse proxy | attesa modifica client per TLS terminato | passthrough pronto; trusted proxy implementato; annuncio public TLS sperimentale |
 
 Le fasi 9.1–9.2 sono piccole e indipendenti: si possono fare subito, prima
 della fase 1, per avere presto un server provabile.

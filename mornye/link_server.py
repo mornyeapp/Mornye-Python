@@ -666,6 +666,11 @@ class LinkServer:
     def record_pin_failure(self, client: str) -> None:
         now = __import__("time").monotonic()
         with self._pin_failures_lock:
+            self._pin_failures = {
+                address: [at for at in attempts if now - at < 600]
+                for address, attempts in self._pin_failures.items()
+                if any(now - at < 600 for at in attempts)
+            }
             self._pin_failures.setdefault(client, []).append(now)
 
     # -- WebSocket clients --------------------------------------------------
