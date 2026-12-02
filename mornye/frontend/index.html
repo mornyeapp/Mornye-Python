@@ -2576,7 +2576,19 @@
       </div>
     </div>
   </div>
-  </div>
+    <!-- Lyrics and Up Next beside the page on a computer (js/side-panel.js). -->
+  <aside id="side-panel" class="side-panel hidden" aria-label="Lyrics and Up Next">
+    <div class="sp-head">
+      <div class="sp-tabs" role="tablist">
+        <button type="button" id="sp-tab-lyrics" class="sp-tab" role="tab" aria-controls="sp-lyrics">Lyrics</button>
+        <button type="button" id="sp-tab-queue" class="sp-tab" role="tab" aria-controls="sp-queue">Up Next</button>
+      </div>
+      <button type="button" id="sp-close" class="sp-close" aria-label="Close" title="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
+    </div>
+    <div id="sp-lyrics" class="sp-lyrics" role="tabpanel" aria-labelledby="sp-tab-lyrics"></div>
+    <div id="sp-queue" class="sp-queue hidden" role="tabpanel" aria-labelledby="sp-tab-queue"></div>
+  </aside>
+</div>
   <!-- The download dock and its queue drawer live at body level, not
        inside #view-home. Two things went wrong while they were: the
        dock (and the drawer) disappeared the moment the user switched
@@ -2654,8 +2666,8 @@
     <span id="pl-dur" class="pl-time">0:00</span>
   </div>
   <!-- Music look only (.m-only): Lyrics and Queue open Now Playing on that pane; the speaker marks the volume. -->
-  <button type="button" class="pl-btn m-only" id="pl-lyrics-btn" data-onclick="openNowPlaying(); npShow('lyrics')" aria-label="Lyrics" title="Lyrics"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg></button>
-  <button type="button" class="pl-btn m-only" id="pl-queue-btn" data-onclick="openNowPlaying(); npShow('queue')" aria-label="Up next" title="Up next"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg></button>
+  <button type="button" class="pl-btn m-only" id="pl-lyrics-btn" data-onclick="playerSideToggle('lyrics')" aria-label="Lyrics" title="Lyrics" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg></button>
+  <button type="button" class="pl-btn m-only" id="pl-queue-btn" data-onclick="playerSideToggle('queue')" aria-label="Up next" title="Up next" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg></button>
   <svg class="pl-vol-icon m-only" width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
   <input type="range" id="pl-vol" class="pl-vol am-range" min="0" max="100" value="100" aria-label="Volume">
   <!-- Play on a DLNA/UPnP or FCast receiver (openCastPicker; desktop only). -->

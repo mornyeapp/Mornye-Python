@@ -22,6 +22,7 @@
     'js/now-playing.js',
     'js/library.js',
     'js/menus.js',
+    'js/side-panel.js',
     'js/following.js',
     'js/services.js',
     'js/radio.js',
