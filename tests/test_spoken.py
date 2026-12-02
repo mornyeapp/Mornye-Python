@@ -63,7 +63,19 @@ def test_a_page_that_is_not_a_feed_says_so():
 
 @pytest.mark.parametrize(
     ("text", "seconds"),
-    [("1:02:03", 3723), ("02:03", 123), ("95", 95), ("", 0), ("abc", 0), ("-1", 0)],
+    [
+        ("1:02:03", 3723),
+        ("02:03", 123),
+        ("95", 95),
+        ("", 0),
+        ("abc", 0),
+        ("-1", 0),
+        ("nan", 0),
+        ("inf", 0),
+        ("-inf", 0),
+        ("1:nan", 0),
+        ("1:inf:00", 0),
+    ],
 )
 def test_durations(text, seconds):
     assert spoken.parse_duration(text) == seconds

@@ -23,6 +23,7 @@ import hashlib
 import ipaddress
 import json
 import logging
+import math
 import random
 import re
 import shutil
@@ -391,7 +392,7 @@ def parse_duration(text: Any) -> float:
         parts = [float(p) for p in value.split(":")]
     except ValueError:
         return 0.0
-    if len(parts) > 3 or any(p < 0 for p in parts):
+    if len(parts) > 3 or any(not math.isfinite(p) or p < 0 for p in parts):
         return 0.0
     seconds = 0.0
     for p in parts:
