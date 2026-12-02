@@ -111,6 +111,8 @@ def parse_range(header: str | None, size: int) -> tuple[int, int] | None:
     first, last = match.groups()
     if not first and not last:
         return None
+    if size <= 0:  # no byte of an empty file can be asked for
+        raise ValueError("range not satisfiable")
     if not first:  # suffix: the last N bytes
         length = int(last)
         if length == 0:

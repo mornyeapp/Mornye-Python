@@ -581,3 +581,33 @@ def test_casting_a_file_to_a_dlna_renderer_end_to_end(tmp_path):
         controller.disconnect()
         renderer.close()
     assert any(name == "app_cast_status" for name, _ in pushed)
+
+
+@pytest.mark.parametrize(
+    ("header", "size", "expected"),
+    [
+        (None, 10, None),
+        ("bytes=0-", 10, (0, 9)),
+        ("bytes=2-4", 10, (2, 4)),
+        ("bytes=5-99", 10, (5, 9)),
+        ("bytes=-3", 10, (7, 9)),
+        ("bytes=-50", 10, (0, 9)),
+    ],
+)
+def test_byte_ranges(header, size, expected):
+    assert media_server.parse_range(header, size) == expected
+
+
+@pytest.mark.parametrize(
+    ("header", "size"),
+    [
+        ("bytes=-5", 0),
+        ("bytes=0-", 0),
+        ("bytes=0-0", 0),
+        ("bytes=-0", 10),
+        ("bytes=10-", 10),
+    ],
+)
+def test_unsatisfiable_byte_ranges(header, size):
+    with pytest.raises(ValueError):
+        media_server.parse_range(header, size)
