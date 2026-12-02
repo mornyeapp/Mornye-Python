@@ -70,7 +70,8 @@ modules:
         url: https://github.com/haasn/libplacebo.git
         tag: v7.387.0
         commit: 275f7dea27924cdd34ab2e6c20e448b6bc4fab65
-        disable-submodules: true
+        # Submodules stay on: glad, jinja and Vulkan-Headers are built from
+        # them (meson stops with "glad ... was not found" without them).
 
   - name: libmpv
     buildsystem: meson

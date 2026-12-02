@@ -27,7 +27,12 @@ def test_the_manifest_runs_the_launcher_and_ships_ffmpeg_and_libmpv():
     assert names[-1] == "mornye"
     assert {"ffmpeg", "libmpv"} <= set(names)
     libplacebo = next(m for m in manifest["modules"] if m["name"] == "libplacebo")
-    assert libplacebo["sources"][0]["disable-submodules"] is True
+    # libplacebo builds glad, jinja and Vulkan-Headers from its submodules.
+    assert not libplacebo["sources"][0].get("disable-submodules", False)
+    # flatpak-builder clones them from its local mirror over file://, which
+    # git >= 2.38.1 refuses unless the release job allows it.
+    workflow = (ROOT / ".github" / "workflows" / "build-release.yml").read_text(encoding="utf-8")
+    assert "protocol.file.allow always" in workflow
     for module in manifest["modules"]:
         for source in module["sources"]:
             if source["type"] == "archive":
