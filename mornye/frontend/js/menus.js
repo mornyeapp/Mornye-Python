@@ -394,6 +394,9 @@ function trackMenuItems(track, ctx = {}) {
   }
   items.push('-');
   if (playable && window.pywebview?.api?.reveal_in_folder) items.push({ label: revealLabel(), action: () => revealLibraryFile(t.path) });
+  if (String(t.path || '').startsWith('phone://') && window.pywebview?.api?.delete_phone_song) {
+    items.push({ label: 'Delete from Phone…', danger: true, action: () => deletePhoneLibrarySong(t) });
+  }
   items.push({ label: 'Share', submenu: () => shareMenuItems(t) });
   // Pin to Home: the song's genre and folder (they have no page of their
   // own to pin from).

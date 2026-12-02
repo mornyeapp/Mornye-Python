@@ -108,6 +108,7 @@ class LinkConnect:
         from .link_collections import LinkCollections
         from .link_history import LinkHistory, LinkHistoryArtwork
         from .link_lyrics_translations import LinkLyricsTranslations
+        from .link_phone_library import LinkPhoneLibrary
         from .link_together import LinkTogether
 
         self.playlists = LinkPlaylists(
@@ -139,6 +140,9 @@ class LinkConnect:
             lambda: self._received_dir().parent / "history-covers"
         )
         self.lyrics_translations = LinkLyricsTranslations(send, connected)
+        self.phone_library = LinkPhoneLibrary(
+            self._received_dir().parent, self._received_dir, send, connected
+        )
         self.download_queue: Any = None
         self.download_api: Callable[[str | None], Any] | None = None
         self._download_unlisten: Callable[[], None] | None = None
@@ -220,6 +224,12 @@ class LinkConnect:
         self.router.register_prefix(
             "playlists",
             lambda op, method, args, device: self.playlists.op(
+                op, method, args, device
+            ),
+        )
+        self.router.register_prefix(
+            "phone",
+            lambda op, method, args, device: self.phone_library.op(
                 op, method, args, device
             ),
         )
@@ -339,6 +349,7 @@ class LinkConnect:
             self._saved_play_queues.pop(device_id, None)
         self._download_baselines.pop(device_id, None)
         self.together.disconnected(device_id)
+        self.phone_library.disconnected(device_id)
         if self.transfers is not None:
             self.transfers.disconnected(device_id)
         self.hub().unregister(phone_device_id(device_id))
@@ -356,6 +367,8 @@ class LinkConnect:
         if self.library_jobs is not None and self.library_jobs.on_message(
             device_id, message
         ):
+            return
+        if self.phone_library.on_message(device_id, message):
             return
         if self.lyrics_translations.on_message(device_id, message):
             return
@@ -796,6 +809,21 @@ class LinkConnect:
     def op(self, op: str, method: str, args: dict[str, Any], device_id: str) -> Any:
         """One ``/mornye/v1/<op>``; raises CommandError with a Link code."""
         return self.router.dispatch(op, method, args, device_id)
+
+    def phone_library_rows(self) -> list[dict[str, Any]]:
+        return self.phone_library.rows()
+
+    def resolve_phone_song(self, path: str) -> Path:
+        return self.phone_library.resolve(path)
+
+    def phone_song_lyrics(self, path: str) -> str:
+        return self.phone_library.lyrics(path)
+
+    def phone_song_cover_path(self, path: str) -> Path | None:
+        return self.phone_library.cover_path(path)
+
+    def delete_phone_song(self, path: str) -> bool:
+        return self.phone_library.delete(path)
 
     def _subsonic_scrobble(
         self, args: dict[str, Any], device_id: str

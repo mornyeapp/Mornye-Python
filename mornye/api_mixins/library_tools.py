@@ -225,6 +225,18 @@ class LibraryToolsMixin:
         )
         from ..core.tag_editor import read_file_tags
 
+        phone = self._phone_link_connect()
+        if phone is not None and phone.phone_library.source(path):
+            lyrics = phone.phone_song_lyrics(path)
+            return (
+                {"status": "ok", "lyrics": lyrics, "provider": "Phone"}
+                if lyrics
+                else {
+                    "status": "error",
+                    "error": "No embedded lyrics are available on the phone.",
+                }
+            )
+
         if not self._is_approved_path(path):
             return {"status": "error", "error": "Path is outside approved directories"}
         path, copy_error = self._local_copy(path)
@@ -283,6 +295,16 @@ class LibraryToolsMixin:
             "lyrics": text,
             "provider": lyrics_provider_label(found_on),
         }
+
+    def delete_phone_song(self, path: str) -> dict:
+        """Ask the owning phone to delete one catalog song, with confirmation."""
+        connect = self._phone_link_connect()
+        if connect is None or not connect.phone_library.source(path):
+            return {"status": "error", "error": "That is not a phone library song."}
+        if not connect.delete_phone_song(path):
+            return {"status": "error", "error": "The phone did not confirm deletion."}
+        self._push("app_library_phone_removed", {"path": path})
+        return {"status": "ok"}
 
     def save_file_tags(
         self,
@@ -498,7 +520,25 @@ class LibraryToolsMixin:
 
         from ..core import cue_play
 
-        if not self._is_approved_path(path):
+        phone = self._phone_link_connect()
+        if phone is not None and phone.phone_library.source(path):
+            try:
+                received = phone.resolve_phone_song(path)
+                from ..core.paths import cache_path
+
+                cache = cache_path("playback") / "phone" / Path(path).name
+                cache.parent.mkdir(parents=True, exist_ok=True)
+                if (
+                    not cache.is_file()
+                    or cache.stat().st_size != received.stat().st_size
+                ):
+                    import shutil
+
+                    shutil.copy2(received, cache)
+                path = str(cache)
+            except Exception as e:
+                return {"status": "error", "error": str(e)}
+        elif not self._is_approved_path(path):
             return {"status": "error", "error": "Path is outside approved directories"}
         # A track of a .cue sheet plays from its own stretch of the album's
         # file, decoded once to a FLAC (core/cue_play.py).
@@ -677,6 +717,9 @@ class LibraryToolsMixin:
         from ..core import cue_play, db, network_library, player_library
         from ..core.library_scan import iter_audio_files, read_track_row
 
+        phone_source = "phone://catalog" in roots
+        file_roots = [root for root in roots if root != "phone://catalog"]
+
         def current() -> bool:
             return scan_id == self._library_scan_id  # a newer scan replaces this
 
@@ -704,7 +747,7 @@ class LibraryToolsMixin:
 
         to_store: list = []
         try:
-            stored = player_library.stored_rows(roots)
+            stored = player_library.stored_rows(file_roots)
             if stored:
                 rows = sorted(
                     (player_library.with_added(s) for s in stored.values()),
@@ -724,11 +767,24 @@ class LibraryToolsMixin:
                             "total": len(rows),
                         },
                     )
+                phone_rows = self._phone_library_rows() if phone_source else []
+                for start in range(0, len(phone_rows), 500):
+                    if not current():
+                        return
+                    self._push(
+                        "app_library_scan_chunk",
+                        {
+                            "scan": scan_id,
+                            "items": phone_rows[start : start + 500],
+                            "done": len(rows) + min(start + 500, len(phone_rows)),
+                            "total": len(rows) + len(phone_rows),
+                        },
+                    )
                 self._push(
                     "app_library_scan_finished",
                     {
                         "scan": scan_id,
-                        "total": len(rows),
+                        "total": len(rows) + len(phone_rows),
                         "folder": roots[0],
                         "folders": roots,
                         "stored": True,
@@ -744,7 +800,7 @@ class LibraryToolsMixin:
             def found(n: int) -> None:
                 progress("listing", offset + n, 0)
 
-            for root in roots:
+            for root in file_roots:
                 if not current():
                     return
                 offset = len(listed)
@@ -851,17 +907,28 @@ class LibraryToolsMixin:
                     "app_library_scan_delta",
                     {"scan": scan_id, "items": batch, "removed": removed},
                 )
-                self._push("app_library_scan_synced", {"scan": scan_id, "total": total})
+                phone_rows = self._phone_library_rows() if phone_source else []
+                self._push(
+                    "app_library_scan_synced",
+                    {"scan": scan_id, "total": total + len(phone_rows)},
+                )
             else:
+                phone_rows = self._phone_library_rows() if phone_source else []
+                batch.extend(phone_rows)
                 self._push(
                     "app_library_scan_chunk",
-                    {"scan": scan_id, "items": batch, "done": done, "total": total},
+                    {
+                        "scan": scan_id,
+                        "items": batch,
+                        "done": done + len(phone_rows),
+                        "total": total + len(phone_rows),
+                    },
                 )
                 self._push(
                     "app_library_scan_finished",
                     {
                         "scan": scan_id,
-                        "total": total,
+                        "total": total + len(phone_rows),
                         "folder": roots[0],
                         "folders": roots,
                     },
@@ -898,6 +965,10 @@ class LibraryToolsMixin:
         # reads and forgets rows under the folders it does walk.
         skipped: list[dict[str, str]] = []
         for item in raw:
+            if str(item).strip() == "phone://catalog":
+                if "phone://catalog" not in roots:
+                    roots.append("phone://catalog")
+                continue
             local, error = self._library_root(str(item))
             if not error and not _is_direct(local):
                 if not self._is_approved_path(local):
@@ -975,13 +1046,22 @@ class LibraryToolsMixin:
         """
         from ..core.library_scan import THUMB_PX
 
-        if not self._is_approved_path(path):
+        phone = self._phone_link_connect()
+        phone_source = phone is not None and phone.phone_library.source(path)
+        thumbnail_source = path
+        if phone_source:
+            cover_path = phone.phone_song_cover_path(path)
+            if cover_path is None:
+                return ""
+            thumbnail_source = str(cover_path)
+        elif not self._is_approved_path(path):
             return ""
-        from ..core.cue_play import source_of
+        if not phone_source:
+            from ..core.cue_play import source_of
 
-        source = source_of(path)
-        if source is not None:
-            return self.get_track_thumb(str(source), size)
+            source = source_of(path)
+            if source is not None:
+                return self.get_track_thumb(str(source), size)
         try:
             px = int(size or 0)
         except (TypeError, ValueError):
@@ -991,7 +1071,7 @@ class LibraryToolsMixin:
         cache = self._library_thumb_cache
         if key in cache:
             return cache[key]
-        raw = _cached_thumbnail(path, px)
+        raw = _cached_thumbnail(thumbnail_source, px)
         url = (
             "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")
             if raw
@@ -1019,6 +1099,64 @@ class LibraryToolsMixin:
         with ThreadPoolExecutor(max_workers=min(8, len(wanted))) as pool:
             urls = list(pool.map(lambda p: self.get_track_thumb(p, size), wanted))
         return dict(zip(wanted, urls, strict=True))
+
+    @staticmethod
+    def _phone_link_connect():
+        try:
+            from ..link_server import get_link_server
+
+            return get_link_server().connect
+        except Exception:
+            return None
+
+    def _phone_library_rows(self) -> list[dict]:
+        """Rows from the paired phones explicitly added as a Player source."""
+        connect = self._phone_link_connect()
+        if connect is None:
+            return []
+        try:
+            from ..core import player_library
+
+            local = [row for _path, _size, row in player_library.all_rows()]
+
+            def key(value: str) -> str:
+                return "".join(c for c in value.casefold() if c.isalnum())
+
+            local_isrc = {str(row.get("isrc") or "").strip().upper() for row in local}
+            local_recordings: dict[tuple[str, str], list[int]] = {}
+            for row in local:
+                recording = (
+                    key(str(row.get("title") or "")),
+                    key(str(row.get("artist") or "")),
+                )
+                if all(recording):
+                    local_recordings.setdefault(recording, []).append(
+                        int(row.get("duration_s") or 0)
+                    )
+            out = []
+            for row in connect.phone_library_rows():
+                isrc = str(row.get("isrc") or "").strip().upper()
+                if isrc and isrc in local_isrc:
+                    continue
+                recording = (
+                    key(str(row.get("title") or "")),
+                    key(str(row.get("artist") or "")),
+                )
+                durations = local_recordings.get(recording, [])
+                duration = int(row.get("duration_s") or 0)
+                if durations and (
+                    not duration
+                    or any(
+                        not local_duration or abs(local_duration - duration) <= 2
+                        for local_duration in durations
+                    )
+                ):
+                    continue
+                out.append(row)
+            return out
+        except Exception:
+            self.log("[player] could not read phone music catalogs", "debug")
+            return []
 
     def get_artist_photos(self, names: list) -> dict:
         """The artists' own photos for the Player's artist cards and header:

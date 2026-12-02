@@ -192,6 +192,7 @@ ALLOWED_METHODS: set[str] = {
     "convert_local_files",
     "read_file_tags",
     "fetch_file_lyrics",
+    "delete_phone_song",
     "save_file_tags",
     "get_library_edits",
     "undo_library_edit",

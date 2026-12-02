@@ -1154,7 +1154,7 @@
           <div class="s-section player-source" id="player-source">
             <div class="s-title">Music library folders</div>
             <div class="psrc-head">
-              <span class="psrc-hint">Every folder is scanned into one library, and the library is scanned again when you add or remove one. A network share works too — type <code>smb://nas/Music</code> or a WebDAV URL, or pick it below. Saved in <button type="button" class="psrc-link" data-onclick="switchTab('files')">Library &amp; Files ▸ Network destinations</button>, it opens without Finder: Mornye mounts it, or reads it directly.</span>
+              <span class="psrc-hint">Every folder is scanned into one library, and the library is scanned again when you add or remove one. A network share works too — type <code>smb://nas/Music</code> or a WebDAV URL, or pick it below. Saved in <button type="button" class="psrc-link" data-onclick="switchTab('files')">Library &amp; Files ▸ Network destinations</button>, it opens without Finder: Mornye mounts it, or reads it directly. Add music from a paired phone with the button below; phone tracks are requested when you play them.</span>
             </div>
             <ul id="player-folder-list" class="psrc-list" aria-label="Folders in the library"></ul>
             <div class="psrc-add">
@@ -1162,6 +1162,7 @@
                      data-onkeydown="if(event.key==='Enter') addPlayerFolderFromInput()">
               <button class="act-btn secondary" type="button" data-onclick="openPlayerFolderBrowser()">Choose folder</button>
               <button class="act-btn primary" type="button" data-onclick="addPlayerFolderFromInput()">Add</button>
+              <button class="act-btn secondary" type="button" data-onclick="addPlayerPhoneLibrary()">Add phone library</button>
             </div>
             <div id="player-network" class="share-chips hidden" aria-label="Mounted network shares"></div>
             <div id="player-recent" class="share-chips hidden" aria-label="Recent folders"></div>

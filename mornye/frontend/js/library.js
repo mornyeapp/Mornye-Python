@@ -21,6 +21,7 @@ function libWriteList(key, list) {
 function libRecent() { return libReadList(LIB_FOLDERS_KEY); }
 function libFolders() { return libReadList(LIB_LIBRARY_KEY); }
 function libFolderName(f) {
+  if (f === 'phone://catalog') return 'Phone library';
   const m = /^(?:smb|cifs|afp|nfs|https?):\/\/([^/]+)\/?(.*)$/i.exec(f);
   if (m) {
     const last = m[2].split('/').filter(Boolean).pop();
@@ -125,6 +126,10 @@ function addPlayerFolderFromInput() {
   input.value = '';
   if (addPlayerFolder(path)) playerFoldersChanged();
   else toastMgr.info('That folder is already in the library.');
+}
+
+function addPlayerPhoneLibrary() {
+  if (addPlayerFolder('phone://catalog')) playerFoldersChanged();
 }
 
 // The folders are edited in Settings ▸ Player and saved at once (not with
@@ -456,6 +461,22 @@ window.app_library_scan_synced = function(p) {
   filterPlayerLibrary(true);  // counts that wait for the scan to end
   linkPlaylistTracksToLibrary();
 };
+
+window.app_library_phone_removed = function(p) {
+  if (!p?.path) return;
+  lib.items = lib.items.filter(t => t.path !== p.path);
+  if (!lib.raf) lib.raf = requestAnimationFrame(() => { lib.raf = 0; filterPlayerLibrary(true); });
+  linkPlaylistTracksToLibrary();
+};
+
+async function deletePhoneLibrarySong(track) {
+  const res = await apiSafe(window.pywebview?.api?.delete_phone_song?.(track.path));
+  if (!res || res.status !== 'ok') {
+    toastMgr.error(res?.error || 'The phone did not confirm deletion.');
+    return;
+  }
+  toastMgr.success('Song deleted from the phone.');
+}
 
 window.app_library_scan_error = function(p) {
   if (p && p.scan != null && !libAccept(p)) return;
