@@ -495,8 +495,6 @@ playerEngine.addEventListener('output', playerShowQuality);
 // The Canvas moves only while the music does, as in Spotify.
 playerEngine.addEventListener('play', () => npCanvasSync());
 playerEngine.addEventListener('pause', () => npCanvasSync());
-{ const box = $('np-canvas-enabled'); if (box) box.checked = canvasEnabled(); }
-applyMovingBackground();
 playerEngine.addEventListener('warning', (d) => { if (d?.message) toastMgr.warning(d.message); });
 
 (function initPlayer() {
@@ -1983,6 +1981,9 @@ function applyMovingBackground() {
   const box = $('np-moving-bg-enabled');
   if (box) box.checked = on;
 }
+// After NP_MOVING_BG_KEY: called with the player's other start-up calls,
+// before the key existed, it read the saved choice as off.
+applyMovingBackground();
 
 // Cover size (Settings › Player): Now Playing's cover from 60% to 100% of
 // the room it has, kept on this device.
@@ -2141,6 +2142,8 @@ function setCanvasEnabled(on) {
   try { localStorage.setItem(NP_CANVAS_KEY, on ? 'on' : 'off'); } catch (e) {}
   npShowCanvas(npCanvasRes);
 }
+// After NP_CANVAS_KEY: read before it, the switch always showed on.
+{ const box = $('np-canvas-enabled'); if (box) box.checked = canvasEnabled(); }
 function npCanvasUrl(res) {
   if (!res?.canvas_path && !res?.canvas_url) return '';
   return res.canvas_url || ('/api/media?path=' + encodeURIComponent(res.canvas_path));
