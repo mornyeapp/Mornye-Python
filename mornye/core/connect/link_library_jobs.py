@@ -71,6 +71,7 @@ RE_ENRICH_GROUPS = {
     "release_info": ("release_date", "genre", "isrc"),
     "extra": ("composer", "label", "copyright"),
 }
+RE_ENRICH_FIELDS = {*RE_ENRICH_GROUPS, "isrc", "cover", "lyrics"}
 RE_ENRICH_TAGS = {
     "track_name": "TITLE",
     "artist_name": "ARTIST",
@@ -408,7 +409,7 @@ class LinkLibraryJobs:
             )
             return {} if result.get("status") == "ok" else {"error": "metadata_failed"}
         if action == "reEnrichPreview":
-            return self._preview_re_enrich(job, song_id, path, api)
+            return self._preview_re_enrich(job, song_id, path, api, song)
         if action == "reEnrich":
             return self._apply_re_enrich(job, song_id, path, api)
         if action == "replayGain":
@@ -521,7 +522,7 @@ class LinkLibraryJobs:
         return {"error": "unsupported_action"}
 
     def _preview_re_enrich(
-        self, job: dict[str, Any], song_id: str, path: Path, api: Any
+        self, job: dict[str, Any], song_id: str, path: Path, api: Any, song: Any
     ) -> dict[str, Any]:
         options = job["options"]
         mode = options.get("mode")
@@ -566,11 +567,13 @@ class LinkLibraryJobs:
                     if not str(tags.get(tag) or "").strip()
                     or str(tags.get(tag) or "").strip().lower().startswith("unknown")
                 ]
+                if not current.get("cover"):
+                    selected.append("cover")
             else:
                 raw_fields = options.get("fields", [])
                 if not isinstance(raw_fields, list) or any(
                     not isinstance(field, str)
-                    or field not in {*RE_ENRICH_GROUPS, "isrc"}
+                    or field not in RE_ENRICH_FIELDS
                     for field in raw_fields
                 ):
                     return {"error": "invalid_fields"}
@@ -579,28 +582,76 @@ class LinkLibraryJobs:
                     for field in raw_fields
                     for value in RE_ENRICH_GROUPS.get(field, (field,))
                 ]
-            if any(field not in RE_ENRICH_TAGS for field in selected):
+            if any(
+                field not in RE_ENRICH_TAGS and field not in {"cover", "lyrics"}
+                for field in selected
+            ):
                 return {"error": "unsupported_fields"}
-            candidates = self._metadata_candidates(path)
-            if not candidates:
+            needs_match = any(field not in {"lyrics"} for field in selected)
+            candidates = self._metadata_candidates(path) if needs_match else []
+            if not candidates and any(
+                field not in {"cover", "lyrics"} for field in selected
+            ):
                 return {"changes": [], "match": "none"}
-            metadata = candidates[0]
+            metadata = candidates[0] if candidates else None
             proposed = {
                 field: self._candidate_value(metadata, field)
                 for field in selected
-                if self._candidate_value(metadata, field)
+                if field in RE_ENRICH_TAGS
+                and self._candidate_value(metadata, field)
             }
+            cover_url = str(getattr(metadata, "cover_url_hd", "") or "")
+            if "cover" in selected and cover_url:
+                proposed["cover"] = cover_url
+            if "lyrics" in selected:
+                lyrics = self._fetch_re_enrich_lyrics(song, tags)
+                if lyrics:
+                    proposed["lyrics"] = lyrics
         edits = {
             RE_ENRICH_TAGS[field]: str(value)
             for field, value in proposed.items()
-            if str(value) != str(tags.get(RE_ENRICH_TAGS[field], ""))
+            if field in RE_ENRICH_TAGS
+            and str(value) != str(tags.get(RE_ENRICH_TAGS[field], ""))
         }
+        cover = proposed.get("cover", "")
+        lyrics = proposed.get("lyrics")
+        changes = [
+            {
+                "field": field,
+                "oldValue": str(tags.get(tag, "")),
+                "newValue": value,
+            }
+            for field, tag in RE_ENRICH_TAGS.items()
+            if (value := edits.get(tag)) is not None
+        ]
+        if cover:
+            changes.append(
+                {
+                    "field": "cover_url",
+                    "oldValue": "__has_cover__" if current.get("cover") else "",
+                    "newValue": cover_url,
+                }
+            )
+        if lyrics:
+            changes.append(
+                {
+                    "field": "lyrics",
+                    "oldValue": (
+                        "__has_lyrics__"
+                        if tags.get("LYRICS") or current.get("lyrics")
+                        else ""
+                    ),
+                    "newValue": "__refresh_online__",
+                }
+            )
         stat = path.stat()
         preview = {
             "path": str(path),
             "mtimeNs": stat.st_mtime_ns,
             "size": stat.st_size,
             "edits": edits,
+            "coverUrl": str(cover) if cover else "",
+            "lyrics": lyrics,
         }
         with self.lock:
             key = (job["deviceId"], job["id"], song_id)
@@ -608,17 +659,98 @@ class LinkLibraryJobs:
             while len(self.previews) > 800:
                 self.previews.pop(next(iter(self.previews)))
         return {
-            "changes": [
-                {
-                    "field": field,
-                    "oldValue": str(tags.get(tag, "")),
-                    "newValue": value,
-                }
-                for field, tag in RE_ENRICH_TAGS.items()
-                if (value := edits.get(tag)) is not None
-            ],
+            "changes": changes,
             "match": "manual" if mode == "manualValues" else "matched",
         }
+
+    def _fetch_re_enrich_lyrics(self, song: Any, tags: dict[str, Any]) -> str:
+        title = str(tags.get("TITLE") or getattr(song, "title", "") or "")
+        artist = str(tags.get("ARTIST") or getattr(song, "artist", "") or "")
+        if not title or not artist:
+            return ""
+        from ..lyrics import fetch_lyrics_async
+        from ..loop_runner import run_sync
+
+        lyrics, _provider = run_sync(
+            fetch_lyrics_async(
+                title,
+                artist,
+                album_name=str(tags.get("ALBUM") or getattr(song, "album", "") or ""),
+                duration_s=int(getattr(song, "duration", 0) or 0),
+                isrc=str(tags.get("ISRC") or getattr(song, "isrc", "") or ""),
+            ),
+            timeout=180,
+        )
+        return lyrics if isinstance(lyrics, str) else ""
+
+    @staticmethod
+    def _download_cover(url: str) -> str:
+        from urllib.parse import urlsplit
+
+        parsed = urlsplit(url)
+        if parsed.scheme not in {"https", "http"} or not parsed.hostname:
+            return ""
+        try:
+            from ..http import NetworkManager
+            from ..loop_runner import run_sync
+
+            async def fetch() -> str:
+                import base64
+
+                client = await NetworkManager.get_async_client_safe()
+                async with client.stream("GET", url, timeout=15) as response:
+                    if not response.is_success:
+                        return ""
+                    content_type = (
+                        response.headers.get("content-type", "")
+                        .split(";", 1)[0]
+                        .lower()
+                    )
+                    if content_type not in {
+                        "image/jpeg",
+                        "image/png",
+                        "image/webp",
+                        "image/gif",
+                    }:
+                        return ""
+                    chunks = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        chunks.extend(chunk)
+                        if len(chunks) > 5 * 1024 * 1024:
+                            return ""
+                    if not chunks:
+                        return ""
+                    payload = bytes(chunks)
+                    signatures = (
+                        (b"\xff\xd8\xff", "image/jpeg"),
+                        (b"\x89PNG\r\n\x1a\n", "image/png"),
+                        (b"GIF87a", "image/gif"),
+                        (b"GIF89a", "image/gif"),
+                    )
+                    image_type = next(
+                        (
+                            mime
+                            for signature, mime in signatures
+                            if payload.startswith(signature)
+                        ),
+                        "",
+                    )
+                    is_webp = (
+                        payload.startswith(b"RIFF") and payload[8:12] == b"WEBP"
+                    )
+                    if not image_type and is_webp:
+                        image_type = "image/webp"
+                    if image_type != content_type:
+                        return ""
+                    return (
+                        f"data:{image_type};base64,"
+                        + base64.b64encode(payload).decode("ascii")
+                    )
+
+            return run_sync(fetch(), timeout=30)
+        except Exception:
+            logger.debug("[link] could not fetch re-enrichment cover", exc_info=True)
+            return ""
 
     def _metadata_candidates(self, path: Path) -> list[Any]:
         from ..local_processor import scan_and_match_files_async
@@ -672,7 +804,17 @@ class LinkLibraryJobs:
             return {"error": "not_found"}
         if stat.st_size != preview["size"] or stat.st_mtime_ns != preview["mtimeNs"]:
             return {"error": "file_changed"}
-        result = api.save_file_tags(str(path), preview["edits"])
+        cover_data_url = ""
+        if preview.get("coverUrl"):
+            cover_data_url = self._download_cover(str(preview["coverUrl"]))
+            if not cover_data_url:
+                return {"error": "cover_missing"}
+        result = api.save_file_tags(
+            str(path),
+            preview["edits"],
+            lyrics=preview.get("lyrics"),
+            cover_data_url=cover_data_url,
+        )
         if result.get("status") != "ok":
             return {"error": "metadata_failed"}
         return {"updated": len(preview["edits"])}

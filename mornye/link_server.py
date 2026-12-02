@@ -28,9 +28,12 @@ The phone app's Link protocol (version 1), as the Rust desktop serves it
 - ``preferences/profile`` and ``preferences/app``: the profile and the app
   settings synced with the phone, while their switches on the Link page are
   on (core/connect/link_preferences.py);
+- ``together/time``, ``together/start``, ``together/align`` and
+  ``together/stop``: the computer follows or leads a phone's playback session
+  (core/connect/link_together.py);
 - any other ``/mornye/v1/<op>``: ``404 not_found``. ``features`` in ``info``
-  and ``welcome`` lists what came after protocol 1 (FEATURES); there are no
-  downloads, open or library jobs here, and the player ops need no flag.
+  and ``welcome`` lists what came after protocol 1 (FEATURES); downloads,
+  open and library jobs are advertised when their handlers are ready.
 - ``_mornye._tcp`` over mDNS (``zeroconf``) with TXT ``v``, ``id``, ``fp``
   and ``pf``, so the phone finds the computer on the same Wi-Fi; where
   multicast is blocked the phone adds it by its address.
@@ -314,6 +317,8 @@ class LinkServer:
         features = list(FEATURES)
         if self.connect.download_queue is not None:
             features.extend(("downloads", "open"))
+        if self.connect.library_jobs is not None:
+            features.append("library.jobs")
         body["features"] = features
         return body
 
