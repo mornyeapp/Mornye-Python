@@ -1818,10 +1818,18 @@ function npTechLabel(res) {
   const i = res.info || {};
   // Lossy (no badge tier, no bit depth: core/audio_analysis.is_lossy): its
   // codec and bitrate, "AAC · 128 kbps". Its 44.1 kHz read as CD quality.
+  // A Dolby stream by its codec, not its container, with its channel
+  // layout: "AC-3 · 5.1 · 640 kbps" is not mistaken for a stereo M4A.
   if (!res.tier && !i.bit_depth) {
     const codec = String(i.codec_name || '').toLowerCase();
-    const name = /^(mp4a|aac)/.test(codec) ? 'AAC' : (i.format || codec).toUpperCase();
-    return [name, i.bitrate ? `${Math.round(i.bitrate / 1000)} kbps` : ''].filter(Boolean).join(' · ');
+    const name = /^(mp4a|aac)/.test(codec) ? 'AAC'
+      : /^(eac3|ec-3)/.test(codec) ? 'E-AC-3'
+      : /^(ac3|ac-3)/.test(codec) ? 'AC-3'
+      : /^(ac4|ac-4)/.test(codec) ? 'AC-4'
+      : (i.format || codec).toUpperCase();
+    const ch = Number(i.channels) || 0;
+    const layout = ch > 2 ? ({ 6: '5.1', 8: '7.1' }[ch] || `${ch} ch`) : '';
+    return [name, layout, i.bitrate ? `${Math.round(i.bitrate / 1000)} kbps` : ''].filter(Boolean).join(' · ');
   }
   const parts = [(i.format || '').toUpperCase()];
   if (i.bit_depth) parts.push(`${i.bit_depth}-bit`);
