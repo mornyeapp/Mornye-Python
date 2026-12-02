@@ -357,6 +357,7 @@
     'app_library_scan_finished',
     'app_library_scan_progress',
     'app_library_scan_synced',
+    'app_library_phone_removed',
     'app_local_apply_error',
     'app_local_apply_finished',
     'app_local_apply_progress',
