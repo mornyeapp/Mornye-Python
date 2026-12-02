@@ -29,6 +29,7 @@ import logging
 import secrets
 import threading
 import time
+from urllib.parse import urlsplit
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -121,6 +122,10 @@ class LinkConnect:
         self.history_artwork = LinkHistoryArtwork(
             lambda: self._received_dir().parent / "history-covers"
         )
+        self.download_queue: Any = None
+        self.download_api: Callable[[str | None], Any] | None = None
+        self._download_unlisten: Callable[[], None] | None = None
+        self._download_baselines: dict[str, list[dict[str, Any]] | None] = {}
         self.router = LinkHostRouter()
         self._register_ops()
 
@@ -145,6 +150,14 @@ class LinkConnect:
                 method,
                 lambda _op, _method, args, device, fn=fn: fn(args, device),
             )
+        self.router.register(
+            "downloads",
+            ("GET", "POST"),
+            lambda _op, method, args, device: self._downloads(method, args, device),
+        )
+        self.router.register(
+            "open", "POST", lambda _op, _method, args, device: self._open(args)
+        )
         self.router.register(
             "collections",
             ("GET", "POST"),
@@ -288,11 +301,18 @@ class LinkConnect:
     def phone_disconnected(self, device_id: str) -> None:
         with self._lock:
             self._last_sent.pop(device_id, None)
+        self._download_baselines.pop(device_id, None)
         self.hub().unregister(phone_device_id(device_id))
 
     def phone_message(self, device_id: str, message: Any) -> None:
-        """A frame from a phone: its own ``player.state`` is kept."""
-        if not isinstance(message, dict) or message.get("type") != "player.state":
+        """A frame from a phone: its player state or download subscription."""
+        if not isinstance(message, dict):
+            return
+        if message.get("type") == "downloads.subscribe":
+            self._download_baselines[device_id] = None
+            self._send_download_snapshot(device_id)
+            return
+        if message.get("type") != "player.state":
             return
         state = PlayerState.from_json(message.get("state"))
         if state is None:
@@ -301,6 +321,210 @@ class LinkConnect:
             self.hub().report_state(phone_device_id(device_id), state.at(), claim=False)
         except CommandError:
             pass
+
+    def configure_download_queue(
+        self,
+        queue: Any,
+        api_for: Callable[[str | None], Any],
+    ) -> None:
+        """Connect Link downloads to the web app's persistent job queue."""
+        if self._download_unlisten is not None:
+            self._download_unlisten()
+        self.download_queue = queue
+        self.download_api = api_for
+        listener = getattr(queue, "add_change_listener", None)
+        if callable(listener):
+            self._download_unlisten = listener(self._download_queue_changed)
+
+    def _download_queue_changed(self, owner: str) -> None:
+        if str(self._owner() or "") != str(owner or ""):
+            return
+        self._send_download_snapshot()
+
+    def _download_snapshot(self, owner: str | None) -> dict[str, Any]:
+        queue = self.download_queue
+        if queue is None:
+            raise CommandError("unavailable", "Downloads are not available")
+        entries = []
+        for job in queue.list_for(str(owner or "")):
+            status = {
+                "queued": "queued",
+                "running": "downloading",
+                "done": "completed",
+                "failed": "failed",
+            }.get(job.status.value, job.status.value)
+            tracks = job.payload.get("tracks") or []
+            for index, raw in enumerate(tracks):
+                if not isinstance(raw, dict):
+                    continue
+                artists = raw.get("artists") or raw.get("artist") or ""
+                if isinstance(artists, list):
+                    artists = ", ".join(str(artist) for artist in artists)
+                entries.append(
+                    {
+                        "id": f"{job.id}:{index}",
+                        "title": str(raw.get("title") or raw.get("name") or ""),
+                        "artist": str(artists),
+                        "status": status,
+                        "progress": 1.0 if status == "completed" else 0.0,
+                    }
+                )
+        return {"items": entries[-200:]}
+
+    def _send_download_snapshot(self, device_id: str | None = None) -> None:
+        try:
+            snapshot = self._download_snapshot(self._owner())
+        except CommandError:
+            return
+        items = snapshot["items"]
+        recipients = [device_id] if device_id else self._connected()
+        for recipient in recipients:
+            if recipient in self._connected():
+                before = self._download_baselines.get(recipient)
+                if before is None:
+                    message = {"type": "downloads.changed", "items": items}
+                else:
+                    old = {item["id"]: item for item in before}
+                    ids = [item["id"] for item in items]
+                    changed = [item for item in items if old.get(item["id"]) != item]
+                    removed = [item_id for item_id in old if item_id not in ids]
+                    order_changed = list(old) != ids
+                    if not changed and not removed and not order_changed:
+                        continue
+                    message = {
+                        "type": "downloads.delta",
+                        "items": changed,
+                        "removed": removed,
+                    }
+                    if order_changed:
+                        message["order"] = ids
+                self._send(recipient, message)
+                self._download_baselines[recipient] = list(items)
+
+    def _downloads(
+        self, method: str, args: dict[str, Any], device_id: str
+    ) -> dict[str, Any]:
+        if self.download_queue is None or self.download_api is None:
+            raise CommandError("not_found", "Downloads are not available")
+        owner = str(self._owner() or "")
+        if method == "GET":
+            return self._download_snapshot(owner)
+        url = args.get("url")
+        if isinstance(url, str) and url.strip():
+            from ..extension_metadata import (
+                ExtensionMetadataClient,
+                parse_catalogue_url,
+            )
+
+            async def resolve() -> Any:
+                link = parse_catalogue_url(url.strip())
+                if link is not None:
+                    client = ExtensionMetadataClient.for_url(url.strip())
+                    name, resolved_tracks, cover = await client.get_url_async(
+                        url.strip()
+                    )
+                    return name, resolved_tracks, cover, link.kind
+                from ..spotify_metadata import SpotifyMetadataClient, parse_spotify_url
+
+                if await asyncio.to_thread(parse_spotify_url, url.strip()) is None:
+                    raise ValueError("unsupported link")
+                (
+                    name,
+                    resolved_tracks,
+                    cover,
+                    _info,
+                ) = await SpotifyMetadataClient().get_url_async(url.strip())
+                return name, resolved_tracks, cover, "spotify"
+
+            try:
+                _name, tracks, _cover, kind = asyncio.run(resolve())
+            except Exception as exc:
+                raise CommandError("not_found", "Could not resolve that link") from exc
+            playlist_name = _name if kind == "playlist" else ""
+        else:
+            raw_tracks = args.get("tracks")
+            if not isinstance(raw_tracks, list) or not raw_tracks:
+                raise CommandError("invalid", "Pass url or tracks")
+            if len(raw_tracks) > 500:
+                raise CommandError("invalid", "Too many tracks in one request")
+            from ..models import TrackMetadata
+
+            tracks = []
+            for raw in raw_tracks:
+                if not isinstance(raw, dict):
+                    raise CommandError("invalid", "Malformed track")
+                normalized = {
+                    **raw,
+                    "title": raw.get("title") or raw.get("name"),
+                    "artists": raw.get("artists")
+                    or raw.get("artistName")
+                    or raw.get("artist"),
+                    "album": raw.get("album") or raw.get("albumName") or "",
+                    "duration_ms": raw.get("duration_ms") or raw.get("durationMs") or 0,
+                    "album_artist": raw.get("album_artist")
+                    or raw.get("albumArtist")
+                    or raw.get("artists")
+                    or raw.get("artistName")
+                    or raw.get("artist")
+                    or "",
+                }
+                try:
+                    tracks.append(TrackMetadata.model_validate(normalized))
+                except Exception as exc:
+                    raise CommandError("invalid", "Malformed track") from exc
+            playlist_name = str(args.get("playlistName") or "")[:200]
+        if not tracks:
+            raise CommandError("invalid", "No tracks to queue")
+        api = self.download_api(owner or None)
+        quality = args.get("quality")
+        config: dict[str, Any] = {}
+        if isinstance(quality, str) and quality.strip():
+            config["quality"] = quality.strip()[:40]
+        service = args.get("service")
+        if isinstance(service, str) and service.strip():
+            chosen_service = service.strip()[:80]
+            config.update(services=[chosen_service], preferred_service=chosen_service)
+        payload = {
+            "owner": owner,
+            "indices": list(range(len(tracks))),
+            "tracks": [track.model_dump(mode="json") for track in tracks],
+            "source_url": url.strip() if isinstance(url, str) else "",
+            "whole": True,
+            "playlist_name": playlist_name,
+            "collection_name": playlist_name,
+            "config": config,
+            "session": getattr(api, "_session_id", ""),
+        }
+        try:
+            self.download_queue.submit(owner, payload)
+        except Exception as exc:
+            from ..job_queue import QueueFullError
+
+            if isinstance(exc, QueueFullError):
+                raise CommandError("unavailable", "Download queue is full") from exc
+            raise
+        return {"queued": len(tracks)}
+
+    def _open(self, args: dict[str, Any]) -> dict[str, bool]:
+        url = args.get("url")
+        if not isinstance(url, str) or not url.strip():
+            raise CommandError("invalid", "url is required")
+        parsed = urlsplit(url.strip())
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            raise CommandError("invalid", "Unsupported link")
+        if self.download_api is None:
+            raise CommandError("not_found", "Link opening is not available")
+        api = self.download_api(self._owner())
+        try:
+            api.open_url(url.strip())
+        except Exception as exc:
+            raise CommandError("unavailable", "Could not open that link") from exc
+        return {"ok": True}
 
     # ── pushes ──
     def _on_hub(self, event: str, payload: dict[str, Any]) -> None:

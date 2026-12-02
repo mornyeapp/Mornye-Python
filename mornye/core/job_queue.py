@@ -152,6 +152,7 @@ class JobQueue:
         # pairs can interleave so an evicted job is deleted before its own
         # write lands, leaving an orphan row that nothing ever cleans up.
         self._persist_lock = threading.Lock()
+        self._change_listeners: list[Callable[[str], None]] = []
 
         # Restore before the workers start, so a recovered job cannot be
         # picked up while the rest of the backlog is still being read.
@@ -280,6 +281,29 @@ class JobQueue:
         except Exception:
             logger.debug("[JobQueue] Could not evict persisted jobs", exc_info=True)
 
+    def add_change_listener(
+        self, listener: Callable[[str], None]
+    ) -> Callable[[], None]:
+        """Listen for queue state changes; callbacks receive the job owner."""
+        with self._lock:
+            self._change_listeners.append(listener)
+
+        def remove() -> None:
+            with self._lock:
+                if listener in self._change_listeners:
+                    self._change_listeners.remove(listener)
+
+        return remove
+
+    def _notify_changed(self, owner: str) -> None:
+        with self._lock:
+            listeners = list(self._change_listeners)
+        for listener in listeners:
+            try:
+                listener(owner)
+            except Exception:
+                logger.debug("[JobQueue] Change listener failed", exc_info=True)
+
     def submit(
         self, owner: str, payload: dict, *, enforce_pending_limit: bool = True
     ) -> Job:
@@ -322,6 +346,7 @@ class JobQueue:
             self._write(job)
             self._forget(evicted)
         self._queue.put(job.id)
+        self._notify_changed(owner)
         return job
 
     def _evict_finished_locked(self) -> list[str]:
@@ -381,6 +406,8 @@ class JobQueue:
         with self._persist_lock:
             for job in cancelled:
                 self._write(job)
+        for job in cancelled:
+            self._notify_changed(job.owner)
         return len(cancelled)
 
     def _worker_loop(self) -> None:
@@ -394,6 +421,7 @@ class JobQueue:
                     job.status = JobStatus.RUNNING
                     job.started_at = time.time()
                 self._write(job)
+                self._notify_changed(job.owner)
 
                 result = error = None
                 status = JobStatus.DONE
@@ -419,6 +447,7 @@ class JobQueue:
                 with self._persist_lock:
                     self._write(job)
                     self._forget(evicted)
+                self._notify_changed(job.owner)
             finally:
                 self._queue.task_done()
                 from . import db

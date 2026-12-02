@@ -32,6 +32,17 @@ def test_job_runs_and_records_result():
     assert done.finished_at is not None
 
 
+def test_change_listener_receives_each_owner_transition():
+    changes = []
+    q = JobQueue(handler=lambda payload: payload)
+    q.add_change_listener(changes.append)
+    job = q.submit("alice", {"x": 1})
+
+    _wait_until(lambda: q.get(job.id).status == JobStatus.DONE)
+    _wait_until(lambda: changes.count("alice") >= 3)
+    assert set(changes) == {"alice"}
+
+
 def test_job_failure_is_captured_not_raised():
     def handler(_payload):
         raise RuntimeError("boom")

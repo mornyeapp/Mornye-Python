@@ -169,6 +169,99 @@ def test_commands_reach_the_page_that_plays(bridge):
     assert err.value.code == "not_found"
 
 
+def test_link_downloads_queue_tracks_and_publish_snapshots(bridge):
+    from types import SimpleNamespace
+
+    class Queue:
+        def __init__(self):
+            self.jobs = []
+
+        def list_for(self, owner):
+            assert owner == ""
+            return self.jobs
+
+        def submit(self, owner, payload):
+            assert owner == ""
+            self.jobs.append(
+                SimpleNamespace(
+                    id="job1",
+                    status=SimpleNamespace(value="queued"),
+                    payload=payload,
+                )
+            )
+
+    queue = Queue()
+    bridge.configure_download_queue(
+        queue, lambda _owner: SimpleNamespace(_session_id="s")
+    )
+    assert _op(bridge, "downloads", "GET") == {"items": []}
+    result = _op(
+        bridge,
+        "downloads",
+        args={
+            "tracks": [
+                {
+                    "id": "track-1",
+                    "name": "Alpha",
+                    "artistName": "Ann",
+                    "albumName": "Album",
+                    "durationMs": 200_000,
+                }
+            ],
+            "quality": "LOSSLESS",
+        },
+    )
+    assert result == {"queued": 1}
+    assert _op(bridge, "downloads", "GET")["items"] == [
+        {
+            "id": "job1:0",
+            "title": "Alpha",
+            "artist": "Ann",
+            "status": "queued",
+            "progress": 0.0,
+        }
+    ]
+    bridge.phones.append("p1")
+    bridge.phone_message("p1", {"type": "downloads.subscribe", "deltas": 1})
+    assert bridge.frames[-1] == (
+        "p1",
+        {
+            "type": "downloads.changed",
+            "items": _op(bridge, "downloads", "GET")["items"],
+        },
+    )
+    queue.jobs[0].status.value = "running"
+    bridge._download_queue_changed("")
+    assert bridge.frames[-1][1] == {
+        "type": "downloads.delta",
+        "items": [
+            {
+                "id": "job1:0",
+                "title": "Alpha",
+                "artist": "Ann",
+                "status": "downloading",
+                "progress": 0.0,
+            }
+        ],
+        "removed": [],
+    }
+
+
+def test_link_open_forwards_only_http_links_to_host(bridge):
+    from types import SimpleNamespace
+
+    opened = []
+    bridge.configure_download_queue(
+        SimpleNamespace(),
+        lambda _owner: SimpleNamespace(open_url=opened.append),
+    )
+    assert _op(bridge, "open", args={"url": "https://example.com/song"}) == {"ok": True}
+    assert opened == ["https://example.com/song"]
+    with pytest.raises(CommandError) as err:
+        _op(bridge, "open", args={"url": "file:///etc/passwd"})
+    assert err.value.code == "invalid"
+
+
 def test_handoff_check_then_play_then_append(bridge, tmp_path):
     queue = [
         {"title": "Alpha", "artist": "Ann"},

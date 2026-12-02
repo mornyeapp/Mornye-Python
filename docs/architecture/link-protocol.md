@@ -14,6 +14,7 @@ that uses it checks `features` first.
 | `connect.devices` | The account's devices; "Play on" from the phone |
 | `playlists` | The Player's playlists, read and edited from the phone |
 | `pair.request` | Pairing without a PIN: allowed with a click, or trusted network |
+| `downloads`, `open` | Queue downloads on the host and open an HTTP(S) link in its browser |
 
 `collections` is part of Link protocol 1 and is available without a feature
 flag.
@@ -331,6 +332,22 @@ this store separately from profile and app preferences, then sends
 `{"type":"preferences.changed"}` to connected peers after a winning change.
 The host retains and forwards EQ presets and sound settings without applying
 them to its own player.
+
+## `downloads` and `open`
+
+These features are announced when the web app has connected Link to its
+persistent download queue. `GET /mornye/v1/downloads` returns the newest 200
+queue tracks as `{"items":[{"id","title","artist","status","progress"}]}`.
+`POST downloads` accepts either `{"tracks":[…],"quality":"…",
+"playlistName":"…"}` or a supported Spotify/catalogue `{"url":"…"}`. Jobs use the
+same account queue and download worker as the web app. Status changes reach
+connected phones as full `downloads.changed` snapshots; phones that send
+`downloads.subscribe` receive an initial snapshot and subsequent
+`downloads.delta` frames. The host bounds each request to 500 tracks and each
+snapshot to 200 entries.
+
+`POST /mornye/v1/open` accepts `{"url":"https://…"}` and opens an HTTP(S)
+link with the host's browser handler. Other schemes are rejected.
 
 ## `/mornye/local/*`: the terminal on the same machine (not for phones)
 

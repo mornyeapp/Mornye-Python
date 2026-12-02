@@ -310,7 +310,10 @@ class LinkServer:
         # None of the phone's LinkHostFeatures (downloads, open, library.jobs);
         # the player ops (Mornye Connect) need no flag. What came after them
         # does, so an app knows this computer answers it (see FEATURES).
-        body["features"] = list(FEATURES)
+        features = list(FEATURES)
+        if self.connect.download_queue is not None:
+            features.extend(("downloads", "open"))
+        body["features"] = features
         return body
 
     def info(self) -> dict[str, Any]:

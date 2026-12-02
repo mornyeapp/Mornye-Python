@@ -151,10 +151,10 @@ completa è stata già lanciata dall'utente. Prova dal vivo fatta:
 | Comandi del player: `state`, `command`, `handoff/play\|append`, `queue/add`, `player/details`, `resolve`, `PUT files/` | sì | sì |
 | Profilo e impostazioni dell'app (`preferences/profile`, `preferences/app`) | sì | sì |
 | `handoff/current` | sì | da verificare |
-| Raccolte: `collections` + `collections.changed` (loved, wishlist, playlist, playlistTrack, favoriteArtist) | sì | **no** (abbiamo solo l'estensione nostra `playlists`) |
-| Cronologia: `history`, `history/artwork` | sì | **no** |
+| Raccolte: `collections` + `collections.changed` (loved, wishlist, playlist, playlistTrack, favoriteArtist) | sì | sì |
+| Cronologia: `history`, `history/artwork` | sì | sì |
 | Impostazioni audio: `POST preferences` (preset EQ, normalizzazione, AutoMix, offset dei testi per brano) | sì | sì |
-| Download: `downloads`, `downloads.subscribe/changed/delta`; `open` | sì (feature `downloads`, `open`) | **no** |
+| Download: `downloads`, `downloads.subscribe/changed/delta`; `open` | sì (feature `downloads`, `open`) | sì |
 | Lavori sui file: `library/jobs`, `library.job` | sì (feature `library.jobs`) | **no** |
 | Trasferimenti: `transfers/offer`, `transfers.status/cancel` | sì | **no** |
 | Libreria del telefono sul computer: `phone/catalog`, `phone/covers`, `files.request/sending/failed/lyrics/delete` | sì | **no** |
@@ -263,11 +263,26 @@ Upstream: `desktop/link_downloads.dart`, `features/link_downloads.dart`.
   (accodare tracce, servizio facoltativo), `downloads.subscribe` →
   snapshot completo poi `downloads.delta`; `downloads.changed` per i client
   vecchi.
-- `open`: risolvere un link condiviso con le estensioni (`link_resolver.py`)
-  e restituire tracce e playlist.
+- `open`: aprire un link HTTP(S) nel browser del server, come fa il desktop
+  upstream. Le richieste `downloads` da URL usano il client metadata delle
+  estensioni per ricavare le tracce.
 - Collegato a `application/queue_service.py`. I file finiscono nella cartella
   di download dell'account Link.
 - Solo alla fine: `downloads` e `open` in `FEATURES`.
+
+### Fatto: fase 4 (download e link condivisi)
+
+- `GET/POST downloads`: snapshot degli ultimi 200 brani, aggiunta di tracce o
+  risoluzione di URL Spotify e catalogo supportati dalle estensioni, con
+  accodamento nella coda persistente `--web` dell'account Link.
+- `downloads.subscribe` manda lo snapshot iniziale; le transizioni della coda
+  mandano `downloads.delta` ai telefoni sottoscritti e snapshot
+  `downloads.changed` agli altri client. Limite 500 tracce per richiesta.
+- `POST open` apre nel browser del server solo URL HTTP(S). Le feature
+  `downloads` e `open` sono annunciate quando il web host ha collegato la coda.
+- Verifica mirata: 83 test tra coda, Link e isolamento web passano; Ruff e
+  `git diff --check` passano. La suite completa era già stata lanciata
+  dall'utente.
 
 ## Fase 5: trasferimenti e aggiornamento metadati
 

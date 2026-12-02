@@ -1786,6 +1786,13 @@ def create_app(token: str | None = None, multiuser: bool = False) -> FastAPI:
         # subscription is checked, and downloaded, by its own account's Api
         # instance — into that account's folder.
         # Mornye Link (link_server.py): back on if it was left on.
+        from .link_server import get_link_server
+
+        link_server = get_link_server()
+        link_server.connect.configure_download_queue(
+            job_queue if multiuser else download_queue,
+            lambda owner: registry.get(owner) if multiuser else api,
+        )
         api._link_autostart()
         scheduler = api._start_subscription_scheduler(
             (lambda owner: registry.get(owner or None)) if multiuser else None
