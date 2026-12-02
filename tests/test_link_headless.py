@@ -54,17 +54,34 @@ def test_link_env_reads_every_key():
             "MORNYE_LINK_BIND": "192.168.1.5",
             "MORNYE_LINK_ACCOUNT": "bart",
             "MORNYE_LINK_PUBLIC_URL": "https://link.example.org:5443",
+            "MORNYE_LINK_TRUSTED_PROXY": "127.0.0.1, 10.0.0.0/8",
+            "MORNYE_LINK_PLAIN_HTTP": "1",
         }
     )
-    assert env == LinkEnv(True, "NAS", 47710, "192.168.1.5", "bart", "https://link.example.org:5443")
+    assert env == LinkEnv(
+        True,
+        "NAS",
+        47710,
+        "192.168.1.5",
+        "bart",
+        "https://link.example.org:5443",
+        ("127.0.0.1/32", "10.0.0.0/8"),
+        True,
+    )
 
 
-@pytest.mark.parametrize("value", ["link.example.org", "https://link.example.org:5443", "[2001:db8::1]:47710"])
+@pytest.mark.parametrize(
+    "value",
+    ["link.example.org", "https://link.example.org:5443", "[2001:db8::1]:47710"],
+)
 def test_link_public_url_accepts_supported_forms(value):
     assert link_env({"MORNYE_LINK_PUBLIC_URL": value}).public_url.startswith("https://")
 
 
-@pytest.mark.parametrize("value", ["http://link.example.org", "https://u:p@host", "https://host/path", "host:99999"])
+@pytest.mark.parametrize(
+    "value",
+    ["http://link.example.org", "https://u:p@host", "https://host/path", "host:99999"],
+)
 def test_link_public_url_ignores_invalid_values(value, caplog):
     with caplog.at_level(logging.WARNING):
         assert link_env({"MORNYE_LINK_PUBLIC_URL": value}).public_url == ""
@@ -74,6 +91,13 @@ def test_link_public_url_ignores_invalid_values(value, caplog):
 def test_link_env_unset_leaves_the_saved_switch():
     assert link_env({}) == LinkEnv()
     assert link_env({"MORNYE_LINK": "0"}).enabled is False
+
+
+def test_plain_http_requires_a_trusted_proxy(caplog):
+    with caplog.at_level(logging.WARNING):
+        env = link_env({"MORNYE_LINK_PLAIN_HTTP": "1"})
+    assert env.plain_http is False
+    assert "MORNYE_LINK_TRUSTED_PROXY is required" in caplog.text
 
 
 @pytest.mark.parametrize(

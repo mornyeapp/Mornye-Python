@@ -54,6 +54,106 @@ def _peer(request: Request) -> str:
     return request.client.host if request.client else ""
 
 
+def _socket_peer(request: Request) -> str:
+    """The actual TCP peer, kept separately from a trusted forwarded client."""
+    return str(request.scope.get("mornye.socket_peer") or _peer(request))
+
+
+def _forwarded_ip(value: str) -> str | None:
+    import ipaddress
+
+    value = value.strip().strip('"')
+    if value.lower().startswith("for="):
+        value = value[4:].strip().strip('"')
+    if value.startswith("[") and "]" in value:
+        value = value[1 : value.index("]")]
+    elif value.count(":") == 1 and value.rsplit(":", 1)[1].isdigit():
+        value = value.rsplit(":", 1)[0]
+    try:
+        return str(ipaddress.ip_address(value.split("%", 1)[0]))
+    except ValueError:
+        return None
+
+
+def _forwarded_parameters(headers: Any) -> dict[str, str]:
+    forwarded = headers.get("forwarded", "")
+    if forwarded:
+        result: dict[str, str] = {}
+        for item in forwarded.split(",", 1)[0].split(";"):
+            key, sep, value = item.strip().partition("=")
+            if sep:
+                result[key.lower()] = value.strip().strip('"')
+        return result
+    result = {}
+    for key in ("for", "proto", "host"):
+        value = headers.get(f"x-forwarded-{key}", "")
+        if value:
+            result[key] = value.split(",", 1)[0].strip()
+    return result
+
+
+class _TrustedProxyMiddleware:
+    """Resolve client metadata only when the immediate socket peer is trusted."""
+
+    def __init__(self, app: Any, *, server: LinkServer) -> None:
+        self.app = app
+        self.server = server
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope["type"] not in {"http", "websocket"}:
+            await self.app(scope, receive, send)
+            return
+        from starlette.datastructures import Headers
+
+        client = scope.get("client")
+        socket_peer = client[0] if client else ""
+        scope["mornye.socket_peer"] = socket_peer
+        trusted = self.server.proxy_trusts(socket_peer)
+        if self.server.plain_http and not trusted:
+            if scope["type"] == "websocket":
+                await send({"type": "websocket.close", "code": 1008})
+            else:
+                response = _error(403, "proxy_required")
+                await response(scope, receive, send)
+            return
+        if trusted:
+            headers = Headers(scope=scope)
+            forwarded = _forwarded_parameters(headers)
+            import ipaddress
+
+            chain = [
+                parsed
+                for part in headers.get("x-forwarded-for", "").split(",")
+                if (parsed := _forwarded_ip(part))
+            ]
+            if not chain and forwarded.get("for"):
+                parsed = _forwarded_ip(forwarded["for"])
+                if parsed:
+                    chain = [parsed]
+            peer = socket_peer
+            for candidate in reversed(chain):
+                if self.server.proxy_trusts(peer):
+                    peer = candidate
+                else:
+                    break
+            try:
+                ip = ipaddress.ip_address(peer.split("%", 1)[0])
+                scope["client"] = (str(ip), client[1] if client else 0)
+            except ValueError:
+                pass
+            proto = forwarded.get("proto", "").lower()
+            if proto in {"http", "https", "ws", "wss"}:
+                scope["scheme"] = proto
+            host = forwarded.get("host", "")
+            if host and "\r" not in host and "\n" not in host:
+                scope["headers"] = [
+                    (key, value)
+                    for key, value in scope.get("headers", [])
+                    if key.lower() != b"host"
+                ] + [(b"host", host.encode("latin-1", errors="ignore"))]
+        await self.app(scope, receive, send)
+
+
 async def _receive_file(
     server: LinkServer, request: Request, name: str
 ) -> JSONResponse:
@@ -97,6 +197,7 @@ async def _receive_file(
 
 def build_link_app(server: LinkServer) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(_TrustedProxyMiddleware, server=server)
 
     # -- Subsonic, opened by the paired devices' keys ------------------------
 
@@ -126,6 +227,14 @@ def build_link_app(server: LinkServer) -> FastAPI:
 
     @app.post("/mornye/v1/pair")
     async def pair(request: Request) -> JSONResponse:
+        client = _peer(request)
+        retry_after = server.pin_rate_limit(client)
+        if retry_after is not None:
+            return JSONResponse(
+                {"error": "rate_limited"},
+                status_code=429,
+                headers={"Retry-After": str(retry_after)},
+            )
         declared = request.headers.get("content-length", "")
         if declared.isdigit() and int(declared) > MAX_BODY:
             return _error(413, "too_large")
@@ -149,13 +258,16 @@ def build_link_app(server: LinkServer) -> FastAPI:
         platform = text("platform") or "unknown"
         try:
             record = server.pairing.attempt(
-                _peer(request),
+                client,
                 server.fingerprint,
                 device_id,
                 proof,
                 lambda: server.store.upsert(device_id, name, platform),
             )
         except link.PairError as exc:
+            if exc.code == "bad_proof":
+                server.record_pin_failure(client)
+                logger.warning("[link] incorrect pairing PIN from %s", client)
             status = {"rate_limited": 429, "pairing_closed": 403, "bad_proof": 403}.get(
                 exc.code, 500
             )
@@ -163,8 +275,16 @@ def build_link_app(server: LinkServer) -> FastAPI:
                 # Unexpected: the detail goes to the log, not to the client.
                 logger.warning("[link] pairing failed: %s", exc)
                 return _error(500, exc.code, "Pairing failed on this computer")
+            if exc.code == "rate_limited":
+                return JSONResponse(
+                    {"error": exc.code},
+                    status_code=status,
+                    headers={
+                        "Retry-After": str(max(1, int(server.pairing.interval_s)))
+                    },
+                )
             return _error(status, exc.code)
-        logger.info("[link] paired %s (%s)", name, platform)
+        logger.info("[link] paired %s (%s) from %s", name, platform, client)
         return JSONResponse(
             {
                 "apiKey": record.apiKey,
@@ -375,7 +495,7 @@ def build_link_app(server: LinkServer) -> FastAPI:
         from ..link_server import CONTROL_HEADER
 
         if not server.control_allowed(
-            request.headers.get(CONTROL_HEADER), _peer(request)
+            request.headers.get(CONTROL_HEADER), _socket_peer(request)
         ):
             return _error(401, "unauthorized")
         body = await _json_body(request) if request.method == "POST" else {}

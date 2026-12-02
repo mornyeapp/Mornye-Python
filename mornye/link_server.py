@@ -47,6 +47,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import errno
+import ipaddress
 import logging
 import platform as _platform
 import socket
@@ -213,6 +214,8 @@ class LinkServer:
         name: str | None = None,
         port: int = 0,
         public_url: str = "",
+        trusted_proxy: tuple[str, ...] = (),
+        plain_http: bool = False,
     ) -> None:
         self.dir = directory or link.link_dir()
         self.store = link.LinkStore(self.dir)
@@ -226,6 +229,12 @@ class LinkServer:
         self.fixed_port = port
         self.name = name or computer_name()
         self.public_url = public_url
+        self.trusted_proxy = tuple(
+            ipaddress.ip_network(value, strict=False) for value in trusted_proxy
+        )
+        self.plain_http = bool(plain_http and self.trusted_proxy)
+        self._pin_failures: dict[str, list[float]] = {}
+        self._pin_failures_lock = threading.Lock()
         self.platform = host_platform()
         self.app_version = _app_version()
         self.identity: link.Identity | None = None
@@ -405,9 +414,12 @@ class LinkServer:
             self._write_control()
             self._start_library_watcher()
             logger.info(
-                "[link] %s is listening on port %d (certificate %s)%s",
+                "[link] %s is listening on port %d (%s %s)%s",
                 self.name,
                 self.port,
+                "plain HTTP behind trusted proxy"
+                if self.plain_http
+                else "TLS certificate",
                 self.status()["shortFingerprint"],
                 f"; public address {self.public_url}" if self.public_url else "",
             )
@@ -432,8 +444,8 @@ class LinkServer:
         config = uvicorn.Config(
             build_link_app(self),
             ws=ws,
-            ssl_certfile=str(self.identity.cert_path),
-            ssl_keyfile=str(self.identity.key_path),
+            ssl_certfile=None if self.plain_http else str(self.identity.cert_path),
+            ssl_keyfile=None if self.plain_http else str(self.identity.key_path),
             log_level="warning",
             access_log=False,
             # Protocol-level pings; a client silent past the timeout is dropped.
@@ -617,7 +629,9 @@ class LinkServer:
         import hmac
         import ipaddress
 
-        if not self.control_token or not token:
+        # A local reverse proxy makes every forwarded request appear to come
+        # from loopback. Keep the token control API off this public listener.
+        if self.trusted_proxy or not self.control_token or not token:
             return False
         address = peer.removeprefix("::ffff:")
         try:
@@ -627,6 +641,28 @@ class LinkServer:
         if not local and address != self.control_host():
             return False
         return hmac.compare_digest(token.encode(), self.control_token.encode())
+
+    def proxy_trusts(self, address: str) -> bool:
+        try:
+            ip = ipaddress.ip_address(address.split("%", 1)[0])
+            if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+                ip = ip.ipv4_mapped
+            return any(ip in network for network in self.trusted_proxy)
+        except ValueError:
+            return False
+
+    def pin_rate_limit(self, client: str) -> int | None:
+        """Return Retry-After seconds once this client failed five PINs in 10m."""
+        now = __import__("time").monotonic()
+        with self._pin_failures_lock:
+            recent = [at for at in self._pin_failures.get(client, []) if now - at < 600]
+            self._pin_failures[client] = recent
+            return max(1, int(600 - (now - recent[0]))) if len(recent) >= 5 else None
+
+    def record_pin_failure(self, client: str) -> None:
+        now = __import__("time").monotonic()
+        with self._pin_failures_lock:
+            self._pin_failures.setdefault(client, []).append(now)
 
     # -- WebSocket clients --------------------------------------------------
 
@@ -716,6 +752,8 @@ def get_link_server(roots: Callable[[], list[str]] | None = None) -> LinkServer:
                 name=env.name or None,
                 port=env.port,
                 public_url=env.public_url,
+                trusted_proxy=env.trusted_proxy,
+                plain_http=env.plain_http,
             )
         elif roots is not None:
             _SERVER.roots = roots

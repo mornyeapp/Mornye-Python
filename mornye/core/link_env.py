@@ -15,6 +15,9 @@ not with a click on the Link page:
   library and players the phones see (default: the first admin).
 * ``MORNYE_LINK_PUBLIC_URL``: the public ``host[:port]`` or
   ``https://host[:port]`` that forwards TCP without terminating TLS.
+* ``MORNYE_LINK_TRUSTED_PROXY``: comma-separated proxy IPs/CIDRs allowed to
+  supply forwarding headers; ``MORNYE_LINK_PLAIN_HTTP=1`` permits HTTP only
+  from those proxies.
 
 A value that does not parse is ignored with a warning, as in env_settings.py.
 """
@@ -42,6 +45,8 @@ class LinkEnv:
     bind: str = ""
     account: str = ""
     public_url: str = ""
+    trusted_proxy: tuple[str, ...] = ()
+    plain_http: bool = False
 
 
 def link_env(environ: dict[str, str] | None = None) -> LinkEnv:
@@ -103,6 +108,36 @@ def link_env(environ: dict[str, str] | None = None) -> LinkEnv:
             )
             public_url = ""
 
+    trusted_proxy: list[str] = []
+    raw = text("MORNYE_LINK_TRUSTED_PROXY")
+    if raw:
+        try:
+            trusted_proxy = [
+                str(ipaddress.ip_network(part.strip(), strict=False))
+                for part in raw.split(",")
+                if part.strip()
+            ]
+            if not trusted_proxy:
+                raise ValueError
+        except ValueError:
+            logger.warning(
+                "Ignoring MORNYE_LINK_TRUSTED_PROXY=%r: expected comma-separated IPs/CIDRs.",
+                raw,
+            )
+            trusted_proxy = []
+
+    plain_http = False
+    raw = text("MORNYE_LINK_PLAIN_HTTP").lower()
+    if raw in _TRUE:
+        if trusted_proxy:
+            plain_http = True
+        else:
+            logger.warning(
+                "Ignoring MORNYE_LINK_PLAIN_HTTP: MORNYE_LINK_TRUSTED_PROXY is required."
+            )
+    elif raw and raw not in _FALSE:
+        logger.warning("Ignoring MORNYE_LINK_PLAIN_HTTP=%r: expected 1 or 0.", raw)
+
     return LinkEnv(
         enabled=enabled,
         name=text("MORNYE_LINK_NAME")[:80],
@@ -110,6 +145,8 @@ def link_env(environ: dict[str, str] | None = None) -> LinkEnv:
         bind=bind,
         account=text("MORNYE_LINK_ACCOUNT"),
         public_url=public_url,
+        trusted_proxy=tuple(trusted_proxy),
+        plain_http=plain_http,
     )
 
 

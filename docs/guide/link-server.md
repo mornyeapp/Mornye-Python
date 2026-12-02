@@ -137,6 +137,51 @@ terminate TLS and present their own certificate to the phone. They do **not**
 work with the current app. Use a raw TCP tunnel or wait for the experimental
 public-TLS client support described in the protocol documentation.
 
+### TLS-terminating reverse proxy (server-side plumbing)
+
+Link can also accept HTTP from an explicitly trusted proxy while the proxy
+serves public HTTPS. This mode is intended for clients that support the
+experimental public-TLS advertisement; the current phone app still pins the
+Link certificate and therefore cannot pair through a TLS-terminating proxy.
+Restrict the upstream listener with a firewall as well as the source-IP
+check. Set the proxy list to the actual addresses the Link process sees:
+
+```dotenv
+MORNYE_LINK_TRUSTED_PROXY=127.0.0.1,::1
+MORNYE_LINK_PLAIN_HTTP=1
+```
+
+For example, nginx can terminate HTTPS and forward the request to a Link
+listener bound to loopback:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name music.example.net;
+    ssl_certificate /etc/letsencrypt/live/music.example.net/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/music.example.net/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:47710;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+Set `MORNYE_LINK_BIND=127.0.0.1` and `MORNYE_LINK_PORT=47710` for this
+example. Link trusts forwarding headers only when the socket peer matches
+`MORNYE_LINK_TRUSTED_PROXY`; it resolves client IPs from those headers for
+pairing limits and logs. Plain HTTP requests from any other socket peer are
+rejected. `MORNYE_LINK_PLAIN_HTTP=1` without a valid trusted-proxy list is
+ignored, so Link keeps TLS enabled.
+
+When trusted-proxy mode is configured, Link disables `/mornye/local/*` on
+that listener. A local proxy makes outside requests appear to originate from
+loopback, so the CLI control token is not accepted through it. Manage Link
+from the UI or restart/configure it through the host process instead.
+
 Keep the Link port behind a firewall and expose only the intended TCP
 forward. The certificate and paired-device keys stay private; do not share
 them with a proxy provider.
