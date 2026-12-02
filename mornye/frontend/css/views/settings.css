@@ -1061,3 +1061,15 @@ input[type="password"].full { width: 100%; }
   width: 36px; height: 36px; flex: none; border-radius: 50%; background: var(--rule) center / cover no-repeat;
   display: inline-flex; align-items: center; justify-content: center; color: var(--text-muted); font-weight: 600;
 }
+
+/* Settings › Metadata Priority (js/search.js): up and down beside each source. */
+#metadata-priority-list .sort-item { display: flex; align-items: center; gap: 10px; }
+#metadata-priority-list .svc-name { flex: 1; min-width: 0; }
+.mp-moves { display: inline-flex; gap: 2px; }
+.mp-move {
+  width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text-2); font: inherit; cursor: pointer;
+}
+.mp-move:hover:not(:disabled) { background: var(--raised); color: var(--text); }
+.mp-move:disabled { opacity: .3; cursor: default; }
+.mp-move:focus-visible { outline: 2px solid var(--signal); outline-offset: 1px; }

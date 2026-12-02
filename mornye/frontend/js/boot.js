@@ -90,11 +90,17 @@ async function refreshExploreSources() {
   if (!select || typeof api?.get_home_feed_sources !== 'function') {
     return wanted.startsWith('ext:') ? 'spotify' : wanted;
   }
+  // Picked by hand on Home, or else the first source of Settings › Metadata
+  // Priority that has a feed (js/search.js), or else the default.
+  let picked = null;
+  try { picked = localStorage.getItem(EXPLORE_SOURCE_KEY); } catch (e) { /* private mode */ }
   try {
-    const sources = (await api.get_home_feed_sources())?.sources || [];
+    let sources = (await api.get_home_feed_sources())?.sources || [];
     if (sources.length) {
+      sources = byMetadataPriority(sources, (s) => s.id.replace(/^ext:/, ''));
       select.innerHTML = sources.map((s) =>
         `<option value="${escHtml(s.id)}">${escHtml(s.label)}</option>`).join('');
+      if (!picked && metadataPriority().length) wanted = sources[0].id;
     }
   } catch (e) { /* keep what is there */ }
   if (![...select.options].some((o) => o.value === wanted)) wanted = 'spotify';
