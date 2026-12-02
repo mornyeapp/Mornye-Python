@@ -102,6 +102,7 @@ class LinkConnect:
         from .link_playlists import PAGE_EVENT, LinkPlaylists
         from .link_collections import LinkCollections
         from .link_history import LinkHistory, LinkHistoryArtwork
+        from .link_lyrics_translations import LinkLyricsTranslations
 
         self.playlists = LinkPlaylists(
             send,
@@ -124,6 +125,7 @@ class LinkConnect:
         self.history_artwork = LinkHistoryArtwork(
             lambda: self._received_dir().parent / "history-covers"
         )
+        self.lyrics_translations = LinkLyricsTranslations(send, connected)
         self.download_queue: Any = None
         self.download_api: Callable[[str | None], Any] | None = None
         self._download_unlisten: Callable[[], None] | None = None
@@ -336,6 +338,8 @@ class LinkConnect:
         if self.library_jobs is not None and self.library_jobs.on_message(
             device_id, message
         ):
+            return
+        if self.lyrics_translations.on_message(device_id, message):
             return
         if message.get("type") != "player.state":
             return
@@ -682,6 +686,7 @@ class LinkConnect:
     def close(self) -> None:
         self.playlists.close()
         self.collections.close()
+        self.lyrics_translations.close()
         if self.transfers is not None:
             self.transfers.close()
         if self.library_jobs is not None:

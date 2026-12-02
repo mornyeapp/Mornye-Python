@@ -156,7 +156,7 @@ completa è stata già lanciata dall'utente. Prova dal vivo fatta:
 | Libreria del telefono sul computer: `phone/catalog`, `phone/covers`, `files.request/sending/failed/lyrics/delete` | sì | **no** |
 | Play together: `together/start\|align\|stop\|time`, `together.state/action` | sì | **no** |
 | Op Subsonic inoltrate: `getPlayQueue`, `savePlayQueue`, `star`, `getStarred`, `scrobble`, playlist | sì | in parte (via `/rest`, non via lo store di sync) |
-| `lyrics.translation(.request)` sul socket | sì | **no** |
+| `lyrics.translation(.request)` sul socket | sì | sì (relay/cache limitata; validazione del payload) |
 | Abbinamento senza PIN, `connect.devices`, più computer abbinati fra loro | no | **sì** (estensioni nostre) |
 | Funzionamento senza interfaccia, Docker, più account, casse del server, cast | no | **sì** |
 
@@ -352,7 +352,11 @@ Upstream: `link_library_jobs.dart`, `desktop/link_library_jobs_host.dart`,
 - `subsonic/getPlayQueue`, `subsonic/savePlayQueue` inoltrati, condivisi con
   la coda di `/rest`.
 - `handoff/current` (verificare cosa c'è già).
-- `lyrics.translation` e `lyrics.translation.request` con `lyrics_translate.py`.
+- `lyrics.translation` e `lyrics.translation.request`: relay tra telefoni,
+  cache degli ultimi 50 risultati per le richieste dopo riconnessione, con
+  validazione hash/lingua/righe/allineamenti e limite frame di 128 KiB. La
+  traduzione resta sul dispositivo che la richiede e usa la sua configurazione
+  AI.
 - Play together (`together/*`, `link_together_*.dart`): il server con le sue
   casse (HeadlessPlayer) o con un cast può seguire il telefono. È la parte più
   delicata (allineamento degli orologi, `link_clock_offset.dart`), per questo
