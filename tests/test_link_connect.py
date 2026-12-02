@@ -262,6 +262,52 @@ def test_link_open_forwards_only_http_links_to_host(bridge):
     assert err.value.code == "invalid"
 
 
+def test_phone_transfer_offer_waits_for_upload_then_reports_status(bridge, tmp_path):
+    import time
+    from types import SimpleNamespace
+
+    bridge.phones.append("p1")
+    bridge.configure_download_queue(
+        SimpleNamespace(list_for=lambda _owner: [], submit=lambda *_args: None),
+        lambda _owner: SimpleNamespace(_session_id="s"),
+    )
+    bridge.transfers.scan = lambda: None
+    bridge.transfers._save_song = lambda *_args: "saved"
+    received = bridge._received_dir()
+    received.mkdir(parents=True)
+    file_id = "cd" * 16
+    result = _op(
+        bridge,
+        "transfers/offer",
+        args={
+            "transferId": "ab" * 16,
+            "songs": [
+                {
+                    "fileId": file_id,
+                    "suffix": "flac",
+                    "title": "Alpha",
+                    "artist": "Ann",
+                }
+            ],
+        },
+    )
+    assert result == {"accepted": 1}
+    (received / f"{file_id}.flac").write_bytes(b"audio")
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline and not any(
+        message.get("type") == "catalog.changed" for _, message in bridge.frames
+    ):
+        time.sleep(0.01)
+    statuses = [
+        message
+        for _, message in bridge.frames
+        if message.get("type") == "transfers.status"
+    ]
+    assert statuses[-1]["state"] == "done"
+    assert statuses[-1]["index"] == 1
+    assert any(message.get("type") == "catalog.changed" for _, message in bridge.frames)
+
+
 def test_handoff_check_then_play_then_append(bridge, tmp_path):
     queue = [
         {"title": "Alpha", "artist": "Ann"},

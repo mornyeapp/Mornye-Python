@@ -156,7 +156,7 @@ completa è stata già lanciata dall'utente. Prova dal vivo fatta:
 | Impostazioni audio: `POST preferences` (preset EQ, normalizzazione, AutoMix, offset dei testi per brano) | sì | sì |
 | Download: `downloads`, `downloads.subscribe/changed/delta`; `open` | sì (feature `downloads`, `open`) | sì |
 | Lavori sui file: `library/jobs`, `library.job` | sì (feature `library.jobs`) | **no** |
-| Trasferimenti: `transfers/offer`, `transfers.status/cancel` | sì | **no** |
+| Trasferimenti: `transfers/offer`, `transfers.status/cancel` | sì | in parte (ricezione dal telefono) |
 | Libreria del telefono sul computer: `phone/catalog`, `phone/covers`, `files.request/sending/failed/lyrics/delete` | sì | **no** |
 | Play together: `together/start\|align\|stop\|time`, `together.state/action` | sì | **no** |
 | Op Subsonic inoltrate: `getPlayQueue`, `savePlayQueue`, `star`, `getStarred`, `scrobble`, playlist | sì | in parte (via `/rest`, non via lo store di sync) |
@@ -300,6 +300,19 @@ Upstream: `link_transfers.dart`, `desktop/link_desktop_transfers.dart`,
 - Pagina "Trasferimenti" nel web.
 - Aggiornamento metadati: i brani salvati da un dispositivo ricevono le
   modifiche ai tag fatte dopo.
+
+### In corso: ricezione dei trasferimenti dal telefono
+
+- `POST transfers/offer` accetta fino a 1000 brani; `PUT files/<id>.<ext>`
+  aggiorna il trasferimento in corso. Il server valida i file, applica i tag
+  forniti dal telefono, usa il layout sicuro della cartella dell'account e
+  avvia una scansione dopo il salvataggio.
+- `transfers.status` mostra avanzamento, brani saltati/errori e annullamento;
+  lo stato del trasferimento vive in memoria, mentre i file completati restano
+  nella libreria.
+- Verifica mirata: 59 test Link, router e headless passano; Ruff e
+  `git diff --check` passano. Invio server→telefono, pagina Trasferimenti e
+  aggiornamenti successivi dei metadati restano da fare.
 
 ## Fase 6: lavori sui file (`library/jobs`)
 

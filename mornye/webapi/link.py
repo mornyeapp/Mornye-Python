@@ -71,6 +71,7 @@ async def _receive_file(
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".upload-")
     size = 0
+    last_reported = 0
     try:
         with os.fdopen(fd, "wb") as out:
             async for chunk in request.stream():
@@ -78,7 +79,11 @@ async def _receive_file(
                 if size > MAX_UPLOAD:
                     raise OverflowError
                 out.write(chunk)
+                if size - last_reported >= 1 << 20:
+                    server.connect.file_progress(name, size)
+                    last_reported = size
         os.replace(tmp, target)
+        server.connect.file_progress(name, size, final=True)
     except OverflowError:
         with contextlib.suppress(OSError):
             os.unlink(tmp)

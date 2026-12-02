@@ -349,6 +349,20 @@ snapshot to 200 entries.
 `POST /mornye/v1/open` accepts `{"url":"https://…"}` and opens an HTTP(S)
 link with the host's browser handler. Other schemes are rejected.
 
+## Incoming transfers: `transfers/offer`
+
+`POST /mornye/v1/transfers/offer` accepts a 32-character lowercase hex
+`transferId` and up to 1000 song records (`fileId`, `suffix`, `title` and
+metadata). The host replies with `accepted`, then waits for each audio file at
+`PUT /mornye/v1/files/<fileId>.<suffix>`. Uploaded tracks are tagged from the
+offer, placed under the Link account's download/library folder using the
+configured safe output layout, and trigger a library scan. The socket receives
+`transfers.status` progress and a `catalog.changed` frame after saved files
+are scanned. `transfers.cancel` cancels a running or queued receive.
+
+Incoming transfer status is in memory and expires with the Link process; the
+audio files themselves are moved into the account's normal library folder.
+
 ## `/mornye/local/*`: the terminal on the same machine (not for phones)
 
 `mornye link ...` (`tools/link_cli.py`) manages the running server through

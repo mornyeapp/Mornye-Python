@@ -55,7 +55,9 @@ HEARTBEAT_S = 15.0
 #: An uploaded song may be at most this big.
 MAX_UPLOAD = 1 << 30
 AUDIO_EXTENSIONS = {
-    "flac", "mp3", "m4a", "mp4", "aac", "ogg", "opus", "wav", "aiff", "aif", "wv", "alac",
+    "flac", "mp3", "m4a", "mp4", "aac", "ogg", "oga", "opus", "wav",
+    "aiff", "aif", "aifc", "wv", "ape", "dsf", "dff", "mka", "wma",
+    "webm", "alac",
 }  # fmt: skip
 
 PHONE_PREFIX = "phone:"
@@ -126,6 +128,7 @@ class LinkConnect:
         self.download_api: Callable[[str | None], Any] | None = None
         self._download_unlisten: Callable[[], None] | None = None
         self._download_baselines: dict[str, list[dict[str, Any]] | None] = {}
+        self.transfers: Any = None
         self.router = LinkHostRouter()
         self._register_ops()
 
@@ -157,6 +160,12 @@ class LinkConnect:
         )
         self.router.register(
             "open", "POST", lambda _op, _method, args, device: self._open(args)
+        )
+        self.router.register_prefix(
+            "transfers",
+            lambda op, method, args, device: self._transfers_op(
+                op, method, args, device
+            ),
         )
         self.router.register(
             "collections",
@@ -302,6 +311,8 @@ class LinkConnect:
         with self._lock:
             self._last_sent.pop(device_id, None)
         self._download_baselines.pop(device_id, None)
+        if self.transfers is not None:
+            self.transfers.disconnected(device_id)
         self.hub().unregister(phone_device_id(device_id))
 
     def phone_message(self, device_id: str, message: Any) -> None:
@@ -311,6 +322,8 @@ class LinkConnect:
         if message.get("type") == "downloads.subscribe":
             self._download_baselines[device_id] = None
             self._send_download_snapshot(device_id)
+            return
+        if self.transfers is not None and self.transfers.on_message(device_id, message):
             return
         if message.get("type") != "player.state":
             return
@@ -332,6 +345,17 @@ class LinkConnect:
             self._download_unlisten()
         self.download_queue = queue
         self.download_api = api_for
+        from .link_transfers import LinkTransfers
+
+        self.transfers = LinkTransfers(
+            self._send,
+            self._connected,
+            self._received_dir,
+            self._owner,
+            api_for,
+            self._catalog,
+            self._scan_library_after_transfer,
+        )
         listener = getattr(queue, "add_change_listener", None)
         if callable(listener):
             self._download_unlisten = listener(self._download_queue_changed)
@@ -340,6 +364,23 @@ class LinkConnect:
         if str(self._owner() or "") != str(owner or ""):
             return
         self._send_download_snapshot()
+
+    def _transfers_op(
+        self, op: str, method: str, args: dict[str, Any], device_id: str
+    ) -> Any:
+        if op != "transfers/offer" or self.transfers is None:
+            raise CommandError("not_found", "Transfer operation not found")
+        return self.transfers.op(method, args, device_id)
+
+    def _scan_library_after_transfer(self) -> None:
+        from .. import subsonic
+        from ...link_server import get_link_server
+
+        subsonic.start_scan(get_link_server().roots())
+
+    def file_progress(self, name: str, received: int, *, final: bool = False) -> None:
+        if self.transfers is not None:
+            self.transfers.file_progress(name, received, final=final)
 
     def _download_snapshot(self, owner: str | None) -> dict[str, Any]:
         queue = self.download_queue
@@ -595,6 +636,11 @@ class LinkConnect:
     def close(self) -> None:
         self.playlists.close()
         self.collections.close()
+        if self.transfers is not None:
+            self.transfers.close()
+        if self._download_unlisten is not None:
+            self._download_unlisten()
+            self._download_unlisten = None
         with self._lock:
             if self._beat is not None:
                 self._beat.cancel()
