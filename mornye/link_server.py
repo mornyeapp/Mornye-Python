@@ -216,6 +216,7 @@ class LinkServer:
         public_url: str = "",
         trusted_proxy: tuple[str, ...] = (),
         plain_http: bool = False,
+        public_tls: bool = False,
     ) -> None:
         self.dir = directory or link.link_dir()
         self.store = link.LinkStore(self.dir)
@@ -229,6 +230,7 @@ class LinkServer:
         self.fixed_port = port
         self.name = name or computer_name()
         self.public_url = public_url
+        self.public_tls = bool(public_tls and public_url.startswith("https://"))
         self.trusted_proxy = tuple(
             ipaddress.ip_network(value, strict=False) for value in trusted_proxy
         )
@@ -331,6 +333,8 @@ class LinkServer:
         if self.connect.library_jobs is not None:
             features.append("library.jobs")
         body["features"] = features
+        if self.public_tls:
+            body["public"] = {"url": self.public_url, "tls": "public"}
         return body
 
     def info(self) -> dict[str, Any]:
@@ -754,6 +758,7 @@ def get_link_server(roots: Callable[[], list[str]] | None = None) -> LinkServer:
                 public_url=env.public_url,
                 trusted_proxy=env.trusted_proxy,
                 plain_http=env.plain_http,
+                public_tls=env.public_tls,
             )
         elif roots is not None:
             _SERVER.roots = roots

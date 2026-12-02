@@ -88,6 +88,18 @@ def test_link_public_url_ignores_invalid_values(value, caplog):
     assert "MORNYE_LINK_PUBLIC_URL" in caplog.text
 
 
+def test_public_tls_requires_explicit_https_url(caplog):
+    with caplog.at_level(logging.WARNING):
+        env = link_env(
+            {
+                "MORNYE_LINK_PUBLIC_URL": "link.example.org",
+                "MORNYE_LINK_PUBLIC_TLS": "1",
+            }
+        )
+    assert env.public_tls is False
+    assert "explicit https:// URL" in caplog.text
+
+
 def test_link_env_unset_leaves_the_saved_switch():
     assert link_env({}) == LinkEnv()
     assert link_env({"MORNYE_LINK": "0"}).enabled is False

@@ -47,6 +47,7 @@ class LinkEnv:
     public_url: str = ""
     trusted_proxy: tuple[str, ...] = ()
     plain_http: bool = False
+    public_tls: bool = False
 
 
 def link_env(environ: dict[str, str] | None = None) -> LinkEnv:
@@ -81,6 +82,7 @@ def link_env(environ: dict[str, str] | None = None) -> LinkEnv:
             bind = ""
 
     public_url = text("MORNYE_LINK_PUBLIC_URL")
+    raw_public_url = public_url
     if public_url:
         from urllib.parse import urlsplit
 
@@ -138,6 +140,18 @@ def link_env(environ: dict[str, str] | None = None) -> LinkEnv:
     elif raw and raw not in _FALSE:
         logger.warning("Ignoring MORNYE_LINK_PLAIN_HTTP=%r: expected 1 or 0.", raw)
 
+    public_tls = False
+    raw = text("MORNYE_LINK_PUBLIC_TLS").lower()
+    if raw in _TRUE:
+        if raw_public_url.startswith("https://") and public_url:
+            public_tls = True
+        else:
+            logger.warning(
+                "Ignoring MORNYE_LINK_PUBLIC_TLS: set MORNYE_LINK_PUBLIC_URL to an explicit https:// URL."
+            )
+    elif raw and raw not in _FALSE:
+        logger.warning("Ignoring MORNYE_LINK_PUBLIC_TLS=%r: expected 1 or 0.", raw)
+
     return LinkEnv(
         enabled=enabled,
         name=text("MORNYE_LINK_NAME")[:80],
@@ -147,6 +161,7 @@ def link_env(environ: dict[str, str] | None = None) -> LinkEnv:
         public_url=public_url,
         trusted_proxy=tuple(trusted_proxy),
         plain_http=plain_http,
+        public_tls=public_tls,
     )
 
 

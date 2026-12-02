@@ -19,6 +19,32 @@ that uses it checks `features` first.
 `collections` is part of Link protocol 1 and is available without a feature
 flag.
 
+## Experimental public TLS endpoint
+
+The Python host has an opt-in, provisional advertisement for a public HTTPS
+endpoint. It is an additive top-level object in both `info` and `welcome`:
+
+```json
+{"public": {"url": "https://music.example.net", "tls": "public"}}
+```
+
+The host emits it only with `MORNYE_LINK_PUBLIC_TLS=1` and an explicit
+`https://` `MORNYE_LINK_PUBLIC_URL`. This is experimental and is not a
+`FEATURES` entry; the client proposal lives in
+`docs/upstream/link-public-tls-proposal.md`. Older clients ignore the unknown
+top-level field and keep using their saved address.
+
+Pairing still happens over the LAN (or through TCP passthrough), where the
+phone sees and checks the Link certificate fingerprint before it sends the
+PIN. The Link fingerprint and server ID recorded during pairing remain the
+host identity. A future client may use the advertised URL only for later
+connections, after validating the public TLS certificate chain and hostname
+and confirming the endpoint reports the already-paired Link identity. Public
+TLS authenticates the public endpoint; it does not replace the Link identity
+check or retroactively make an unverified first contact safe. The current
+phone client does not understand this extension and continues to pin the Link
+certificate for every request.
+
 Ops are `/mornye/v1/<op>` with `Authorization: Bearer <apiKey>`, JSON in and
 out, and the usual errors (`{"error": "<code>", "message": "…"}`: 400
 `invalid`, 404 `not_found`, 503 `unavailable`). A `GET` takes its arguments
