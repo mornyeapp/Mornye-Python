@@ -512,6 +512,7 @@ def build_filename(
     )
 
     if "{" in fmt:
+        has_track_placeholder = "{track}" in fmt
         result = (
             fmt.replace("{title}", title)
             .replace("{artist}", artist)
@@ -531,6 +532,8 @@ def build_filename(
             result = result.replace("{track}", f"{metadata.track_number:02d}")
         else:
             result = re.sub(r"\{track\}[\.\s-]*", "", result)
+        if include_track_number and not has_track_placeholder and track_number > 0:
+            result = f"{track_number:02d}. {result}"
     else:
         if fmt == "artist-title":
             result = f"{artist} - {title}"

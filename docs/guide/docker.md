@@ -149,6 +149,11 @@ When `$HOME` is not writable (a read-only root, or a UID other than 1000) the en
 
 Everything is optional except `MORNYE_REGISTRIES`. An empty value is the same as unset, so a compose file can pass `"${NAME:-}"` for all of them.
 
+For settings exposed as `MORNYE_<SETTING>`, the environment value takes
+precedence over saved GUI settings in `--web` mode. Recreate the container
+after changing Compose values; the persistent settings volume will not revert
+them.
+
 **Container**
 
 | Variable | Default | Purpose |

@@ -1125,13 +1125,12 @@ class MornyeAPI(
                 settings.setdefault("animated_artwork_api_url", artwork_api_url())
                 settings.setdefault("sound_enabled", True)
                 settings.setdefault("notification_sound", True)
-                # MORNYE_<SETTING> environment variables (core/env_settings):
-                # the page shows them until something is saved from it.
-                from .core.env_settings import gui_env_defaults
+                # Container environment settings are authoritative over this
+                # persisted file; operators configure the running service
+                # through Compose, not a stale GUI settings volume.
+                from .core.env_settings import merge_gui_settings
 
-                for key, value in gui_env_defaults().items():
-                    settings.setdefault(key, value)
-                return settings
+                return merge_gui_settings(settings)
         except Exception as e:
             self.log(f"Failed to load settings: {e}", "error")
         return {}
@@ -2539,13 +2538,12 @@ class MornyeAPI(
             if stop_event.is_set() or finish_event.is_set():
                 self.log("Download stopped before it started.", "warning")
                 return
-            # Settings the page does not send (timeout_s, save_lrc, …) come
-            # from MORNYE_<SETTING> when the container sets them; whatever
-            # the page did send wins (core/env_settings.py).
+            # Environment values remain authoritative even when a page sends
+            # stale settings it loaded before the container was reconfigured.
             if isinstance(config, dict):
-                from .core.env_settings import gui_env_defaults
+                from .core.env_settings import merge_gui_settings
 
-                config = {**gui_env_defaults(), **config}
+                config = merge_gui_settings(config)
             self._run_download_batch(
                 selected_indices,
                 config,

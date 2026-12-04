@@ -154,9 +154,7 @@ def test_unset_and_unknown_variables_change_nothing() -> None:
     assert env_defaults({"MORNYE_NOT_A_SETTING": "1", "HOME": "/x"}) == {}
 
 
-def test_the_page_shows_the_environment_until_something_is_saved(
-    monkeypatch, tmp_path
-) -> None:
+def test_gui_environment_values_override_saved_settings(monkeypatch, tmp_path) -> None:
     from mornye import app as app_module
     from mornye.app import MornyeAPI
 
@@ -172,7 +170,9 @@ def test_the_page_shows_the_environment_until_something_is_saved(
     assert settings["lyrics"] is False
 
     settings_file.write_text('{"quality": "LOSSLESS"}', encoding="utf-8")
-    assert api.load_settings()["quality"] == "LOSSLESS"
+    settings = api.load_settings()
+    assert settings["quality"] == "HI_RES_LOSSLESS"
+    assert settings["lyrics"] is False
 
 
 def test_the_cli_reads_the_environment_below_its_flags(monkeypatch) -> None:
@@ -189,3 +189,15 @@ def test_the_cli_reads_the_environment_below_its_flags(monkeypatch) -> None:
     monkeypatch.setattr("sys.argv", ["mornye", url, "-q", "LOSSLESS"])
     flagged = launcher.parse_args(profile_defaults={**env_defaults()})
     assert flagged.quality == "LOSSLESS"
+
+
+def test_gui_config_merge_does_not_allow_stale_submitted_values_to_win(
+    monkeypatch,
+) -> None:
+    from mornye.core.env_settings import merge_gui_settings
+
+    monkeypatch.setenv("MORNYE_USE_ALBUM_SUBFOLDERS", "false")
+
+    assert merge_gui_settings(
+        {"use_album_subfolders": True, "filename_format": "{title}"}
+    ) == {"use_album_subfolders": False, "filename_format": "{title}"}

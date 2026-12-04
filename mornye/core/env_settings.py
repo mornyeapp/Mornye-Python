@@ -5,11 +5,14 @@ line or a GUI click: every setting below can be given as ``MORNYE_`` plus its
 name in capitals — ``MORNYE_SERVICES=tidal,qobuz``, ``MORNYE_QUALITY=
 HI_RES_LOSSLESS``, ``MORNYE_SAVE_LRC=true`` (issue #254).
 
-They are *defaults*, never overrides:
+They are defaults for the CLI:
 
 * CLI: below ``--profile`` and the flags, above the config file;
-* GUI / ``--web``: below what has been saved from the page — the page shows
-  the environment's value until somebody changes it there.
+
+In the GUI and ``--web`` mode, explicitly supplied environment values take
+precedence over saved page settings. This lets container operators manage
+configuration in Compose without stale values in ``gui-settings.json``
+silently overriding it.
 
 Value syntax: booleans accept ``1/true/yes/on`` and ``0/false/no/off``;
 lists are comma-separated; ``MORNYE_EXTENSION_QUALITY`` is
@@ -150,3 +153,10 @@ def gui_env_defaults(environ: dict[str, str] | None = None) -> dict[str, Any]:
         GUI_KEYS.get(setting, setting): value
         for setting, value in env_defaults(environ).items()
     }
+
+
+def merge_gui_settings(
+    settings: dict[str, Any], environ: dict[str, str] | None = None
+) -> dict[str, Any]:
+    """Apply explicit environment settings over persisted or submitted GUI values."""
+    return {**settings, **gui_env_defaults(environ)}
