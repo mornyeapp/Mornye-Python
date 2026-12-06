@@ -512,7 +512,8 @@ def build_filename(
     )
 
     if "{" in fmt:
-        has_track_placeholder = "{track}" in fmt
+        # The format already numbers the file: the option adds no second one.
+        has_track_placeholder = "{track}" in fmt or "{position}" in fmt
         result = (
             fmt.replace("{title}", title)
             .replace("{artist}", artist)

@@ -59,6 +59,15 @@ def test_track_number_option_prefixes_template_filenames_without_track_placehold
         )
         == "07 - Song.flac"
     )
+    assert (
+        build_filename(
+            track,
+            "{position} - {title}",
+            position=3,
+            include_track_number=True,
+        )
+        == "03 - Song.flac"
+    )
 
 
 def test_cut_on_character_boundary_and_keep_extension():
