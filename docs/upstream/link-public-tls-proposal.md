@@ -1,5 +1,9 @@
 # Proposal: support a public TLS endpoint for Mornye Link
 
+> Status: implemented by the app in 5.5.1 (`LinkPublicEndpoint`,
+> `suggestedPublicAddress`, `identity_mismatch`). Kept for the rationale;
+> docs/architecture/link-protocol.md describes the behaviour.
+
 ## Problem
 
 Mornye Link currently pins the Link host's self-signed certificate. This is

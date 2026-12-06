@@ -19,19 +19,18 @@ that uses it checks `features` first.
 `collections` is part of Link protocol 1 and is available without a feature
 flag.
 
-## Experimental public TLS endpoint
+## Public TLS endpoint
 
-The Python host has an opt-in, provisional advertisement for a public HTTPS
-endpoint. It is an additive top-level object in both `info` and `welcome`:
+The Python host has an opt-in advertisement for a public HTTPS endpoint. It is an additive top-level object in both `info` and `welcome`:
 
 ```json
 {"public": {"url": "https://music.example.net", "tls": "public"}}
 ```
 
 The host emits it only with `MORNYE_LINK_PUBLIC_TLS=1` and an explicit
-`https://` `MORNYE_LINK_PUBLIC_URL`. This is experimental and is not a
-`FEATURES` entry; the client proposal lives in
-`docs/upstream/link-public-tls-proposal.md`. Older clients ignore the unknown
+`https://` `MORNYE_LINK_PUBLIC_URL`. It is not a `FEATURES` entry. The app
+reads it since 5.5.1 (`LinkPublicEndpoint` in `link_protocol.dart`) and
+offers it as `suggestedPublicAddress`; older clients ignore the unknown
 top-level field and keep using their saved address.
 
 Pairing still happens over the LAN (or through TCP passthrough), where the
@@ -41,9 +40,14 @@ host identity. A future client may use the advertised URL only for later
 connections, after validating the public TLS certificate chain and hostname
 and confirming the endpoint reports the already-paired Link identity. Public
 TLS authenticates the public endpoint; it does not replace the Link identity
-check or retroactively make an unverified first contact safe. The current
-phone client does not understand this extension and continues to pin the Link
-certificate for every request.
+check or retroactively make an unverified first contact safe.
+
+Once the person saves the public address, the app checks it on every
+connection: `GET info` through it must answer the paired `serverId` and the
+Link certificate `fingerprint` (not the public certificate's), and the
+`welcome` the paired `serverId`. Otherwise the app reports
+`identity_mismatch`, stops using that address and goes back to the LAN one.
+A reverse proxy must therefore reach this host's own `info` and socket.
 
 Ops are `/mornye/v1/<op>` with `Authorization: Bearer <apiKey>`, JSON in and
 out, and the usual errors (`{"error": "<code>", "message": "…"}`: 400
@@ -178,7 +182,10 @@ phone becomes the active device, so a Mornye window opened then shows
 Keep sending `player.state` while playing, and once more when it pauses.
 
 Also send one with `"playing": false` as soon as playback leaves the phone
-("Play on" another device, the phone becoming a remote). A phone still
+("Play on" another device, the phone becoming a remote). A connected phone
+that said it plays and then sends nothing for 45 s is shown paused where it
+stopped: a phone paired with several computers reports only to the one it
+uses. A phone still
 reported as playing becomes the active device again the moment the one it
 handed playback to pauses, and that device loses its own controls (pause,
 skip, volume) to the phone. The computers do the same with each other.
