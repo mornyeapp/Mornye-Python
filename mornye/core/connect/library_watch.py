@@ -7,6 +7,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger(__name__)
 MIN_SCAN_INTERVAL_S = 30.0
@@ -21,7 +22,7 @@ class LinkLibraryWatcher:
         self.roots = roots
         self.scan = scan
         self.lock = threading.RLock()
-        self.observer = None
+        self.observer: Any = None
         self.timer: threading.Timer | None = None
         self.last_scan = 0.0
         self.closed = False
