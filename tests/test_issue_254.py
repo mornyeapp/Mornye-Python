@@ -201,3 +201,27 @@ def test_gui_config_merge_does_not_allow_stale_submitted_values_to_win(
     assert merge_gui_settings(
         {"use_album_subfolders": True, "filename_format": "{title}"}
     ) == {"use_album_subfolders": False, "filename_format": "{title}"}
+
+
+def test_an_empty_value_is_unset_and_never_blanks_a_saved_setting(monkeypatch) -> None:
+    from mornye.core.env_settings import merge_gui_settings
+
+    # docs/guide/docker.md: a compose file passes "${NAME:-}" for all of them.
+    empty = {env_name("filename_format"): "", env_name("transcode_to"): "  "}
+    assert env_defaults(empty) == {}
+    monkeypatch.setenv(env_name("filename_format"), "")
+    assert merge_gui_settings({"filename_format": "{title}"}) == {
+        "filename_format": "{title}"
+    }
+
+
+def test_the_command_preview_uses_the_environment_over_the_page(monkeypatch) -> None:
+    from mornye.app import MornyeAPI
+
+    monkeypatch.setenv(env_name("quality"), "HI_RES_LOSSLESS")
+    api = MornyeAPI.__new__(MornyeAPI)
+    api.download_dir = "/music"
+    url = "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"
+    result = MornyeAPI.get_cli_command(api, url, {"quality": "LOSSLESS"})
+    assert result["status"] == "ok"
+    assert "HI_RES_LOSSLESS" in result["command"]

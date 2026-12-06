@@ -482,15 +482,15 @@ class MornyeAPI(
         """The CLI command equivalent to downloading `url` with the GUI's
         current settings (N2): what the TUI's Command panel shows."""
         from .core.cli_preview import gui_command
-        from .core.env_settings import gui_env_defaults
+        from .core.env_settings import merge_gui_settings
 
         url = str(url or "").strip()
         if not url:
             return {"status": "error", "error": "No link to turn into a command."}
         try:
-            # Same layering as a GUI download (_queue_download_batch): the
-            # MORNYE_<SETTING> defaults, then what the page sends.
-            merged = {**gui_env_defaults(), **dict(config or {})}
+            # Same layering as a GUI download: what the page sends, then the
+            # MORNYE_<SETTING> values over it.
+            merged = merge_gui_settings(dict(config or {}))
             command = gui_command(url, merged, str(self.download_dir))
         except Exception as e:
             return {"status": "error", "error": str(e)}

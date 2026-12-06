@@ -138,7 +138,9 @@ def env_defaults(environ: dict[str, str] | None = None) -> dict[str, Any]:
     found: dict[str, Any] = {}
     for setting, kind in SETTINGS.items():
         raw = source.get(env_name(setting))
-        if raw is None or (kind != "str" and not raw.strip()):
+        # Empty is unset, for text too: a compose file passes "${NAME:-}" for
+        # every setting, and the environment now wins over the page's value.
+        if raw is None or not raw.strip():
             continue
         try:
             found[setting] = _parse(kind, raw)

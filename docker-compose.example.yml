@@ -69,8 +69,8 @@ services:
       # MORNYE_NOTIFY_TOKEN: ""
       # MORNYE_NOTIFY_CHAT_ID: ""        # Telegram only
       # MORNYE_NOTIFY_ON: "summary"      # summary, success, failure, both
-      # Download settings: any of them as MORNYE_<SETTING>. Defaults only —
-      # a value saved from the web page wins. Booleans: true/false; lists:
+      # Download settings: any of them as MORNYE_<SETTING>. A value set here
+      # wins over the one saved from the web page. Booleans: true/false; lists:
       # comma-separated. See mornye/core/env_settings.py for the full list.
       # MORNYE_SERVICES: "tidal,qobuz,deezer"
       # MORNYE_QUALITY: "HI_RES_LOSSLESS"
