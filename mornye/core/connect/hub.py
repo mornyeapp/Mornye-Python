@@ -33,7 +33,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from .model import (
@@ -56,6 +56,13 @@ KINDS = ("window", "browser", "phone", "cast", "server", "mornye")
 #: A page that stops reporting for this long is gone (it reports at least
 #: every 15 s while playing; a remote's ``/ws`` keeps it present otherwise).
 STALE_AFTER_S = 45.0
+
+#: Kinds that play on their own and report through a Link socket: a phone
+#: resends its state every 15 s while it plays. One that stops doing so while
+#: still connected has moved its playback elsewhere (a phone paired with
+#: several computers reports only to the one it uses; mornyeapp/Mornye#1046),
+#: so after STALE_AFTER_S it is shown paused instead of playing forever.
+SELF_REPORTING_KINDS = ("phone", "mornye")
 
 
 @dataclass
@@ -188,6 +195,7 @@ class ConnectHub:
 
     def device(self, device_id: str) -> Device | None:
         with self._lock:
+            self._settle_silent()
             return self._devices.get(device_id)
 
     @property
@@ -216,6 +224,7 @@ class ConnectHub:
         pauses: list[Device] = []
         active_changed = False
         with self._lock:
+            self._settle_silent()
             device = self._require(device_id)
             device.seen = self._clock()
             changed = state_changed(device.state, state) or (
@@ -267,6 +276,7 @@ class ConnectHub:
     ) -> tuple[str | None, PlayerState | None]:
         """The active device and its state as read now (fresh ``updatedMs``)."""
         with self._lock:
+            self._settle_silent()
             device = self._devices.get(self._active or "")
             if device is None or device.state is None:
                 return self._active, None
@@ -279,6 +289,7 @@ class ConnectHub:
         """Routes a remote's command to ``target`` (default: the active
         device), checked against the state that device last reported."""
         with self._lock:
+            self._settle_silent()
             device_id = target or self._active
             if not device_id:
                 raise CommandError("unavailable", "Nothing is playing")
@@ -301,6 +312,7 @@ class ConnectHub:
         is paused. ``handoff`` replaces the queue the hub knows (a page sends
         its whole queue, not the 200-entry window)."""
         with self._lock:
+            self._settle_silent()
             target = self._require(target_id)
             if not target.can_play:
                 raise CommandError("invalid", f"{target.name} cannot play")
@@ -331,10 +343,27 @@ class ConnectHub:
     def snapshot(self) -> dict[str, Any]:
         at = now_ms()
         with self._lock:
+            self._settle_silent()
             devices = [d.to_json(self._active, at) for d in self._devices.values()]
             return {"activeId": self._active, "devices": devices}
 
     # ── internals ──
+    def _settle_silent(self) -> None:
+        """Shows as paused, where they stopped, the phones and computers
+        still connected that said they play but stopped reporting it (see
+        SELF_REPORTING_KINDS). Called with the lock held."""
+        silent_s = self._clock() - STALE_AFTER_S
+        for device in self._devices.values():
+            state = device.state
+            if (
+                device.kind in SELF_REPORTING_KINDS
+                and state is not None
+                and state.playing
+                and device.seen < silent_s
+            ):
+                heard_ms = now_ms() - int((self._clock() - device.seen) * 1000)
+                device.state = replace(state.at(heard_ms), playing=False)
+
     def _plays(self, device_id: str | None) -> bool:
         device = self._devices.get(device_id or "")
         return device is not None and device.state is not None and device.state.playing
