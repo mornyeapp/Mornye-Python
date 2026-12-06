@@ -46,7 +46,14 @@ def _valid(change: Mapping[str, Any]) -> dict[str, Any] | None:
     origin = change.get("origin")
     updated = change.get("updatedMs")
     deleted = change.get("deleted") is True
-    if not all(isinstance(v, str) and v.strip() for v in (kind, key, origin)):
+    if not (
+        isinstance(kind, str)
+        and isinstance(key, str)
+        and isinstance(origin, str)
+        and kind.strip()
+        and key.strip()
+        and origin.strip()
+    ):
         return None
     if kind not in {"loved", "wishlist", "playlist", "playlistTrack", "favoriteArtist"}:
         return None

@@ -57,13 +57,19 @@ def _parse_event(raw: Mapping[str, Any], fallback_origin: str) -> dict[str, Any]
         return None
     if not isinstance(key, str) or not key.strip() or len(key) > 4096:
         return None
-    if any(isinstance(v, bool) or not isinstance(v, int) for v in (ms, plays)):
+    if (
+        isinstance(ms, bool)
+        or not isinstance(ms, int)
+        or isinstance(plays, bool)
+        or not isinstance(plays, int)
+    ):
         return None
     if not (0 <= ms <= _MAX_COUNTER and 0 <= plays <= _MAX_COUNTER):
         return None
-    title = raw.get("title") if isinstance(raw.get("title"), str) else ""
-    artist = raw.get("artist") if isinstance(raw.get("artist"), str) else ""
-    album = raw.get("album") if isinstance(raw.get("album"), str) else ""
+    title, artist, album = (
+        value if isinstance(value := raw.get(field), str) else ""
+        for field in ("title", "artist", "album")
+    )
     if max(map(len, (title, artist, album))) > 4096:
         return None
     return {
@@ -446,7 +452,8 @@ class LinkHistoryArtwork:
         try:
             from PIL import Image
 
-            with Image.open(io.BytesIO(raw)) as image:
+            with Image.open(io.BytesIO(raw)) as opened:
+                image: Image.Image = opened
                 image.thumbnail((256, 256))
                 if image.mode not in {"RGB", "L"}:
                     image = image.convert("RGB")
@@ -520,7 +527,7 @@ class LinkHistoryArtwork:
                     continue
                 try:
                     source = base64.b64decode(encoded, validate=True)
-                except (ValueError, base64.binascii.Error):
+                except ValueError:  # binascii.Error is one
                     continue
                 if len(source) > self.MAX_COVER_BYTES:
                     continue

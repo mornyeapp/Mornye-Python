@@ -613,8 +613,8 @@ class LinkLibraryJobs:
             if field in RE_ENRICH_TAGS
             and str(value) != str(tags.get(RE_ENRICH_TAGS[field], ""))
         }
-        cover = proposed.get("cover", "")
-        lyrics = proposed.get("lyrics")
+        cover = str(proposed.get("cover") or "")
+        lyrics = str(proposed.get("lyrics") or "")
         changes = [
             {
                 "field": field,
@@ -753,7 +753,7 @@ class LinkLibraryJobs:
         from ..local_processor import scan_and_match_files_async
         from ..loop_runner import run_sync
 
-        batches = []
+        batches: list[Any] = []
         run_sync(
             scan_and_match_files_async(
                 [str(path)],

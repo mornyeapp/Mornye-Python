@@ -421,13 +421,14 @@ class LinkPhoneLibrary:
                         .split(";", 1)[0]
                         .lower()
                     )
-                    suffix = {
+                    found = {
                         "image/jpeg": ".jpg",
                         "image/png": ".png",
                         "image/webp": ".webp",
                     }.get(mime)
-                    if not suffix:
+                    if not found:
                         return None
+                    suffix = found
                     body = bytearray()
                     for chunk in response.iter_bytes():
                         body.extend(chunk)
@@ -496,7 +497,7 @@ class LinkPhoneLibrary:
             raise CommandError("unavailable", "That phone is not connected")
         name = f"{file_id}.{ext}"
         key = (device_id, "file", name)
-        waiter = {"event": threading.Event(), "error": "", "name": name}
+        waiter: dict[str, Any] = {"event": threading.Event(), "error": "", "name": name}
         with self.lock:
             self.waiters[key] = waiter
         deadline = time.monotonic() + timeout
@@ -532,7 +533,11 @@ class LinkPhoneLibrary:
             return ""
         request_id = secrets.token_hex(16)
         key = (device_id, "lyrics", request_id)
-        waiter = {"event": threading.Event(), "lyrics": "", "name": f"{file_id}.{ext}"}
+        waiter: dict[str, Any] = {
+            "event": threading.Event(),
+            "lyrics": "",
+            "name": f"{file_id}.{ext}",
+        }
         with self.lock:
             self.waiters[key] = waiter
         try:
@@ -567,7 +572,11 @@ class LinkPhoneLibrary:
             return False
         request_id = secrets.token_hex(16)
         key = (device_id, "delete", request_id)
-        waiter = {"event": threading.Event(), "name": name, "deleted": False}
+        waiter: dict[str, Any] = {
+            "event": threading.Event(),
+            "name": name,
+            "deleted": False,
+        }
         with self.lock:
             self.waiters[key] = waiter
         try:

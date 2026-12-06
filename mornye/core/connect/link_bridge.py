@@ -47,7 +47,7 @@ from .model import (
     state_changed,
     validate_handoff,
 )
-from .router import LinkHostRouter
+from .router import Handler, LinkHostRouter
 
 logger = logging.getLogger(__name__)
 
@@ -171,12 +171,12 @@ class LinkConnect:
             "player/details": ("POST", self._details),
             "resolve": ("POST", self._resolve),
         }
+
+        def handler(fn: Callable[[dict[str, Any], str], Any]) -> Handler:
+            return lambda _op, _method, args, device: fn(args, device)
+
         for op, (method, fn) in routes.items():
-            self.router.register(
-                op,
-                method,
-                lambda _op, _method, args, device, fn=fn: fn(args, device),
-            )
+            self.router.register(op, method, handler(fn))
         self.router.register(
             "downloads",
             ("GET", "POST"),

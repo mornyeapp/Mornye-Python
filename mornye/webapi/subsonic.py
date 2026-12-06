@@ -741,6 +741,8 @@ def _annotate(name: str, params: dict[str, list[str]], view: _View) -> Any:
                     tracks=tracks,
                     owner=player_owner,
                 )
+            if playlist is None:
+                raise _Fail(70, "Playlist not found")
             return {"playlist": _player_playlist_head(view, playlist, full=True)}
         existing = _one(params, "playlistId")
         songs = params.get("songId", [])

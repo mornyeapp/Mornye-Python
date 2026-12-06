@@ -203,7 +203,8 @@ class LinkTransfers:
     def on_message(self, device_id: str, message: Any) -> bool:
         if not isinstance(message, dict):
             return False
-        transfer_id = message.get("transferId")
+        raw_id = message.get("transferId")
+        transfer_id = raw_id if isinstance(raw_id, str) else ""
         if message.get("type") == "transfers.status":
             with self.lock:
                 outgoing = self.outgoing.get(transfer_id)
@@ -240,15 +241,14 @@ class LinkTransfers:
             return True
         if message.get("type") != "transfers.cancel":
             return False
+        cancelled: dict[str, Any] | None = None
         with self.lock:
             outgoing = self.outgoing.get(transfer_id)
             if outgoing is not None and outgoing["device"] == device_id:
                 outgoing.update(state="cancelled", updatedMs=int(time.time() * 1000))
-                snapshot = self._public_status(outgoing)
-            else:
-                snapshot = None
-        if snapshot is not None:
-            self._notify(snapshot)
+                cancelled = self._public_status(outgoing)
+        if cancelled is not None:
+            self._notify(cancelled)
             return True
         with self.lock:
             transfer = self.transfers.get(transfer_id)

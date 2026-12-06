@@ -340,6 +340,8 @@ class LinkCollections:
                 f"DELETE FROM {table} WHERE owner=? AND {key_column}=?", (owner, key)
             )
             return
+        if not isinstance(data, dict):
+            return
         item = data.get("track" if kind != "favoriteArtist" else "artist", data)
         if not isinstance(item, dict):
             return

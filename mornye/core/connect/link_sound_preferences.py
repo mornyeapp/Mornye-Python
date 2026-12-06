@@ -126,7 +126,7 @@ def parse_item(raw: Any, fallback_origin: str = "") -> dict[str, Any] | None:
             return None
         if not deleted:
             value = data.get("offsetMs") if isinstance(data, dict) else None
-            if not _number(value):
+            if not isinstance(value, (int, float)) or not _number(value):
                 return None
             offset = max(-2000, min(2000, _round(value)))
             if offset == 0:
@@ -211,7 +211,8 @@ class LinkSoundPreferences:
             raise CommandError("invalid", "items must be a list")
         if len(raw) > MAX_ITEMS:
             raise CommandError("invalid", "Too many sound settings in one request")
-        sender = args.get("device") if isinstance(args.get("device"), str) else device
+        named = args.get("device")
+        sender = named if isinstance(named, str) else device
         incoming = [item for value in raw if (item := parse_item(value, sender))]
         winners = []
         with self.lock:
