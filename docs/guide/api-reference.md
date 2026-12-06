@@ -23,7 +23,7 @@
 | `use_artist_subfolders` | `bool` | `False` | Automatically organizes downloaded files into subfolders by artist. |
 | `use_album_subfolders` | `bool` | `False` | Automatically organizes downloaded files into subfolders by album. |
 | `album_folder_year` | `bool` | `False` | Names album subfolders `Album [2017]` when the release year is known, so two editions do not share a folder. |
-| `create_playlist_subfolders` | `bool` | `False` | Creates a subfolder per playlist/album when downloading a collection, in addition to any artist/album subfolders. |
+| `create_playlist_subfolders` | `bool` | `False` | Creates a subfolder per playlist when downloading one, in addition to any artist/album subfolders. Album downloads get an album folder only from `use_album_subfolders`. |
 | `first_artist_only` | `bool` | `False` | Uses only the first artist in tags and filename. |
 | `artist_separator` | `str` | `None` | Custom separator (e.g. `", "` or `" / "`) to join multiple artists into a single string in tags, instead of using standard multi-value fields. Useful for players like Rekordbox. |
 | `include_featuring` | `bool` | `False` | When downloading an artist discography, also includes tracks where the artist appears as a featured artist. |
