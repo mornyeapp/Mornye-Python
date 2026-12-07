@@ -156,7 +156,13 @@ def test_a_long_playlist_batch_writes_the_list_once_and_journals_each_change(
         )[1],
     )
 
-    _post(api, [_track_change(f"remote:isrc:USAA1{i:06d}", f"Song {i}", 10 + i) for i in range(50)])
+    _post(
+        api,
+        [
+            _track_change(f"remote:isrc:USAA1{i:06d}", f"Song {i}", 10 + i)
+            for i in range(50)
+        ],
+    )
 
     titles = [t["title"] for t in player_playlists.get_playlist("pl-1", "")["tracks"]]
     assert titles == [f"Song {i}" for i in range(50)]
@@ -185,7 +191,9 @@ def test_peer_track_deletes_and_empty_tracks_in_a_batch():
     )
     unusable = _track_change("remote:isrc:USAA10000002", "", 6)
     unusable["data"] = {"track": {}}
-    _post(api, [_track_change("remote:isrc:USAA10000001", "", 5, deleted=True), unusable])
+    _post(
+        api, [_track_change("remote:isrc:USAA10000001", "", 5, deleted=True), unusable]
+    )
 
     titles = [t["title"] for t in player_playlists.get_playlist("pl-1", "")["tracks"]]
     assert titles == ["Two"]
@@ -209,7 +217,9 @@ def test_a_local_playlist_edit_is_still_journalled_after_a_peer_batch():
         ],
     )
     before = api.store.latest()
-    player_playlists.update_playlist("pl-1", "", name="Renamed", description="", cover="")
+    player_playlists.update_playlist(
+        "pl-1", "", name="Renamed", description="", cover=""
+    )
     page = api.op("GET", {"since": before, "device": "phone"}, "phone")
     kinds = {c["kind"] for c in page["changes"]}
     assert "playlist" in kinds

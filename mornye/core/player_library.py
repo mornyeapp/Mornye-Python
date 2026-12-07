@@ -44,6 +44,7 @@ def _wrote() -> None:
     with _version_lock:
         _writes += 1
 
+
 #: Fields added to the rows over time; see Stored.is_current.
 ROW_KEYS = (
     "genre",
