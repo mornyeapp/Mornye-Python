@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -11,13 +13,17 @@ import pytest
 from mornye.core.connect.link_library_jobs import ACTIONS, LinkLibraryJobs
 from mornye.core.connect.model import CommandError
 
+# What the job resolves song paths to: on Windows "/library" becomes
+# "D:\\library", so every path the tests compare is derived from it.
+LIBRARY = Path("/library").resolve()
+ONE = str(LIBRARY / "one.flac")
+ONE_MP3 = str(LIBRARY / "one.mp3")
+
 
 class _Catalog:
     def __init__(self):
         self.index = SimpleNamespace(
-            songs={
-                "one": SimpleNamespace(id="one", path="/library/one.flac", title="One")
-            }
+            songs={"one": SimpleNamespace(id="one", path=ONE, title="One")}
         )
 
 
@@ -26,10 +32,10 @@ class _API:
         self.saved = []
 
     def _is_approved_path(self, path):
-        return path.startswith("/library/")
+        return path.startswith(str(LIBRARY) + os.sep)
 
     def read_file_tags(self, path):
-        assert path == "/library/one.flac"
+        assert path == ONE
         return {"status": "ok", "tags": {"TITLE": "One"}, "lyrics": ""}
 
     def save_file_tags(self, path, edits, **kwargs):
@@ -79,10 +85,10 @@ def test_convert_job_uses_shared_transcoder_and_notifies_catalog_change(monkeypa
     import mornye.core.transcode as transcode
 
     async def convert(path, **options):
-        assert str(path) == "/library/one.flac"
+        assert str(path) == ONE
         assert options["fmt"] == "mp3"
         assert options["keep_original"] is True
-        return "/library/one.mp3"
+        return ONE_MP3
 
     monkeypatch.setattr(transcode, "normalize_transcode_format", lambda value: value)
     monkeypatch.setattr(transcode, "normalize_bitrate", lambda value: "192k")
@@ -105,7 +111,7 @@ def test_convert_job_uses_shared_transcoder_and_notifies_catalog_change(monkeypa
             "phone",
         )
         done = _wait_done(jobs, "convert-job-1")
-        assert done["results"][0]["outputPath"] == "/library/one.mp3"
+        assert done["results"][0]["outputPath"] == ONE_MP3
         assert changed.wait(1)
     finally:
         jobs.close()
