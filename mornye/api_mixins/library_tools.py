@@ -699,6 +699,22 @@ class LibraryToolsMixin:
             if album is not None and album.cover:
                 b64 = base64.b64encode(album.cover).decode("ascii")
                 out["cover"] = f"data:{album.cover_mime};base64,{b64}"
+        # A song without its own cover shows its album's, as its thumbnail
+        # does (core/library_scan.py): a picture in its folder, else another
+        # song of the album there.
+        if not out["cover"]:
+            from ..core import network_library
+            from ..core.library_scan import album_cover
+
+            if not network_library.is_remote(path):
+                try:
+                    found = album_cover(path, out["album"])
+                except Exception:
+                    found = None
+                if found is not None:
+                    picture, mime = found
+                    b64 = base64.b64encode(picture).decode("ascii")
+                    out["cover"] = f"data:{mime};base64,{b64}"
         # A .mlrc (Mornye's lyrics file, with translations) before a .lrc.
         from ..core.lyric_tags import sidecar_lyrics
 

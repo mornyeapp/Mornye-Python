@@ -239,7 +239,22 @@ def _cover_data(path: Path) -> bytes | None:
     emb = read_embedded_tags(path, include_cover=True)
     if emb.cover_data:
         return emb.cover_data
-    source = _album_cover_source(path, _album_key(emb.tags))
+    return _album_cover_of(path, emb.tags)
+
+
+def album_cover(path: str | Path, album: str) -> tuple[bytes, str] | None:
+    """(picture, MIME type) of the album `path` belongs to, for a song with
+    no cover of its own (the Player's Now Playing): a picture in its folder,
+    else another song of the same album there. None when there is none."""
+    data = _album_cover_of(Path(path), {"ALBUM": album})
+    if not data:
+        return None
+    mime = "image/png" if data.startswith(b"\x89PNG") else "image/jpeg"
+    return data, mime
+
+
+def _album_cover_of(path: Path, tags: dict[str, str]) -> bytes | None:
+    source = _album_cover_source(path, _album_key(tags))
     if source is None:
         return None
     where, is_picture = source

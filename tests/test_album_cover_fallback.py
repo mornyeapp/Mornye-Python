@@ -87,3 +87,38 @@ def test_the_album_is_looked_up_once(album) -> None:
     # Each song reads itself; the siblings are searched only for the first.
     searched = album.reads.count("b.m4a") + album.reads.count("c.m4a")
     assert searched <= 4
+
+
+def test_album_cover_says_its_type(album, tmp_path) -> None:
+    song = album("a.m4a", "X", None)
+    album("b.m4a", "X", RED)
+    assert library_scan.album_cover(song, "X") == (RED, "image/jpeg")
+    png = io.BytesIO()
+    Image.new("RGB", (8, 8), "blue").save(png, format="PNG")
+    (tmp_path / "cover.png").write_bytes(png.getvalue())
+    library_scan._album_cover_sources.clear()
+    assert library_scan.album_cover(song, "X") == (png.getvalue(), "image/png")
+    assert library_scan.album_cover(song, "Nothing") is not None  # the folder's
+    (tmp_path / "cover.png").unlink()
+    library_scan._album_cover_sources.clear()
+    assert library_scan.album_cover(song, "Nothing") is None
+
+
+def test_the_player_shows_the_album_cover(album, monkeypatch) -> None:
+    import base64
+    from types import SimpleNamespace
+
+    from mornye.api_mixins.library_tools import LibraryToolsMixin
+    from mornye.core import tag_editor
+
+    song = album("a.m4a", "X", None)
+    album("b.m4a", "X", RED)
+    monkeypatch.setattr(
+        tag_editor,
+        "read_file_tags",
+        lambda path: SimpleNamespace(
+            tags={"TITLE": "A", "ALBUM": "X"}, lyrics="", cover=None, cover_mime=""
+        ),
+    )
+    out = LibraryToolsMixin._now_playing(object(), str(song), {})
+    assert out["cover"] == "data:image/jpeg;base64," + base64.b64encode(RED).decode()
