@@ -1031,7 +1031,14 @@ async function connectSaveName(value) {
   if (!name || !connect.ready) return;
   try { localStorage.setItem(CONNECT_NAME_KEY, name); } catch (e) {}
   const res = await connectApi()?.connect_rename(connect.id, name);
-  if (res?.status === 'ok') { connect.name = name; connectDevices(res); toastMgr.success('Name saved.'); }
+  // The desktop window's name is this computer's Link name too; with
+  // MORNYE_LINK_NAME set that one stays, and the field shows it.
+  const saved = res?.devices?.find(d => d.id === connect.id)?.name || name;
+  if (res?.status === 'ok') {
+    connect.name = saved; connectDevices(res);
+    if ($('connect-name')) $('connect-name').value = saved;
+    toastMgr.success('Name saved.');
+  }
 }
 
 async function connectToggleSpeaker(on) {

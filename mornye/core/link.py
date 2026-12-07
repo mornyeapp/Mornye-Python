@@ -256,6 +256,7 @@ class LinkStore:
                 "name": str(raw.get("name") or ""),
                 "enabled": bool(raw.get("enabled", False)),
                 "trustNetwork": bool(raw.get("trustNetwork", False)),
+                "chosenName": str(raw.get("chosenName") or ""),
             }
         else:
             self._server = {
@@ -317,6 +318,19 @@ class LinkStore:
         with self._lock:
             if self._server.get("trustNetwork", False) != on:
                 self._server["trustNetwork"] = on
+                self._save_server()
+
+    @property
+    def chosen_name(self) -> str:
+        """The name chosen for this computer in the desktop window (Settings
+        › Mornye Connect), which the Link server goes by too; empty when
+        none was chosen. ``name`` is the one last advertised."""
+        return self._server.get("chosenName", "")
+
+    def set_chosen_name(self, name: str) -> None:
+        with self._lock:
+            if self._server.get("chosenName", "") != name:
+                self._server["chosenName"] = name
                 self._save_server()
 
     def set_server(self, port: int, name: str) -> None:

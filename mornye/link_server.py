@@ -228,7 +228,9 @@ class LinkServer:
         self.advertise = advertise
         #: MORNYE_LINK_PORT: this port or none (see bind_listener).
         self.fixed_port = port
-        self.name = name or computer_name()
+        #: MORNYE_LINK_NAME, which no name chosen in the window overrides.
+        self.fixed_name = name or ""
+        self.name = self.fixed_name or self.store.chosen_name or computer_name()
         self.public_url = public_url
         self.public_tls = bool(public_tls and public_url.startswith("https://"))
         self.trusted_proxy = tuple(
@@ -436,6 +438,30 @@ class LinkServer:
                     target=self._advertise, name="mornye-link-mdns", daemon=True
                 ).start()
             return self.status()
+
+    def set_name(self, name: str) -> bool:
+        """Goes by ``name`` from now on: the name chosen for this computer in
+        the desktop window. The window and the server had a name each (the
+        chosen one, and the host name), and the phone listed the computer
+        once under each. Kept across launches and advertised again at once;
+        MORNYE_LINK_NAME still wins. Returns whether the name changed."""
+        name = " ".join((name or "").split())[:80]
+        if not name or self.fixed_name:
+            return False
+        with self._life:
+            self.store.set_chosen_name(name)
+            if name == self.name:
+                return False
+            self.name = name
+            if self.running():
+                self.store.set_server(self.port, self.name)
+                if self._zeroconf:
+                    self._unadvertise()
+                    threading.Thread(
+                        target=self._advertise, name="mornye-link-mdns", daemon=True
+                    ).start()
+        logger.info("[link] this computer is now called %s", name)
+        return True
 
     def _serve(self, sock: socket.socket) -> None:
         import uvicorn
