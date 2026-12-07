@@ -350,3 +350,26 @@ def test_cancel_is_reachable_from_the_web_ui():
         encoding="utf-8"
     )
     assert "'cancel_music_library_scan'" in src
+
+
+def test_version_is_kept_until_the_library_is_written(monkeypatch):
+    from mornye.core import db, player_library
+
+    player_library.store([("/m/a.flac", 1, 10, {"title": "a"})])
+    first = player_library.version()
+    assert first[0] == 1
+
+    # A write that bypasses store() (another process) waits for the TTL...
+    db.connection().execute(
+        "INSERT INTO player_library (path, mtime_ns, size, row, scanned_at)"
+        " VALUES ('/m/b.flac', 1, 10, '{}', 1)"
+    )
+    db.connection().commit()
+    assert player_library.version() == first
+    monkeypatch.setattr(player_library, "VERSION_TTL_S", 0.0)
+    assert player_library.version()[0] == 2
+
+    # ...while this process's own writes show at once.
+    monkeypatch.setattr(player_library, "VERSION_TTL_S", 3600.0)
+    player_library.forget(["/m/a.flac"])
+    assert player_library.version()[0] == 1
