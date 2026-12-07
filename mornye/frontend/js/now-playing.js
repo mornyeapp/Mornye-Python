@@ -1218,6 +1218,8 @@ function renderLink(s) {
     </div>`).join('');
   $('link-trust-row').classList.toggle('hidden', !on);
   $('link-trust').checked = !!s.trustNetwork;
+  $('link-send-format-row').classList.toggle('hidden', !on);
+  $('link-send-format').value = s.sendFormat || '';
 
   $('link-devices').innerHTML = (s.devices || []).map(d => `
     <div class="link-device">
@@ -1316,6 +1318,12 @@ async function toggleLinkTrust(on) {
     if (!ok) { $('link-trust').checked = false; return; }
   }
   const status = await linkCall('link_set_trust_network', !!on);
+  if (status) renderLink(status);
+}
+
+// Lossless unless a smaller format is chosen (core/connect/link_send_format.py).
+async function setLinkSendFormat(fmt) {
+  const status = await linkCall('link_set_send_format', fmt || '');
   if (status) renderLink(status);
 }
 

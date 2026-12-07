@@ -386,6 +386,7 @@ class LinkServer:
             "pairing": self.pairing.current() if running else None,
             "requests": self.pair_requests.pending() if running else [],
             "trustNetwork": self.store.trust_network,
+            "sendFormat": self.store.send_format,
             "pairingEnded": self.pairing.last_ended,
             "devices": [
                 d.public(d.deviceId in connected) for d in self.store.devices()
@@ -620,6 +621,12 @@ class LinkServer:
 
     def set_trust_network(self, on: bool) -> dict[str, Any]:
         self.store.set_trust_network(bool(on))
+        return self.status()
+
+    def set_send_format(self, fmt: str) -> dict[str, Any]:
+        from .core.connect.link_send_format import normalize
+
+        self.store.set_send_format(normalize(fmt))
         return self.status()
 
     def revoke(self, device_id: str) -> dict[str, Any]:

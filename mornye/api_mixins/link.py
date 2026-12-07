@@ -89,6 +89,11 @@ class LinkMixin:
         """Devices on the local network connect without a PIN or a click."""
         return self._link().set_trust_network(bool(on))
 
+    def link_set_send_format(self, fmt: str) -> dict[str, Any]:
+        """The format songs are sent in: "" (as stored, lossless), "aac",
+        "opus" or "mp3" (core/connect/link_send_format.py)."""
+        return self._link().set_send_format(str(fmt or ""))
+
     # -- profile and settings sync (core/connect/link_preferences.py) -------
 
     def link_sync_status(self) -> dict[str, Any]:

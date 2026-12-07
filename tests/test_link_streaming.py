@@ -1,6 +1,7 @@
-"""Hand-offs that start before the song is whole: a song a phone is still
-sending plays while it arrives (webapi/link._receive_file →
-LinkConnect.growing_file → the media server)."""
+"""Hand-offs that start before the song is whole, and the smaller format
+songs can be sent in: a song a phone is still sending plays while it arrives
+(webapi/link._receive_file → LinkConnect.growing_file → the media server),
+and this computer can send a lossy copy (core/connect/link_send_format.py)."""
 
 from __future__ import annotations
 
@@ -8,11 +9,13 @@ import http.client
 import struct
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from mornye.core import media_server, playback
+from mornye.core.connect import link_send_format
 from mornye.core.connect.hub import reset_connect_hubs
 from mornye.core.connect.link_bridge import ARRIVING_PREFIX, LinkConnect
 from mornye.core.media_server import GrowingFile, MediaServer
@@ -209,3 +212,78 @@ def test_prepare_playback_streams_an_arriving_song_on_the_window_engine(
         assert waited == [str(final)]
     finally:
         served.close()
+
+
+# ── sending a smaller copy ──
+
+
+def test_send_format_is_off_unless_chosen(tmp_path, monkeypatch):
+    from mornye.core import link
+
+    store = link.LinkStore(tmp_path)
+    assert store.send_format == ""
+    store.set_send_format("aac")
+    assert link.LinkStore(tmp_path).send_format == "aac"
+    assert link_send_format.normalize("AAC") == "aac"
+    assert link_send_format.normalize("wma") == ""
+    monkeypatch.setattr(link_send_format.shutil, "which", lambda _n: "/bin/ffmpeg")
+    assert link_send_format.converts(Path("/m/a.flac"), "aac")
+    assert not link_send_format.converts(Path("/m/a.flac"), "")
+    assert not link_send_format.converts(Path("/m/a.mp3"), "aac")
+    monkeypatch.setattr(link_send_format.shutil, "which", lambda _n: None)
+    assert not link_send_format.converts(Path("/m/a.flac"), "aac")
+
+
+def test_a_phone_is_offered_and_sent_the_smaller_copy(tmp_path, monkeypatch):
+    from mornye.core.connect.link_transfers import LinkTransfers
+
+    song_file = tmp_path / "a.flac"
+    song_file.write_bytes(b"fLaC" * 100)
+    copy = tmp_path / "copy.m4a"
+    copy.write_bytes(b"m4a")
+    song = SimpleNamespace(
+        id="s1",
+        path=str(song_file),
+        suffix="flac",
+        title="Alpha",
+        artist="Ann",
+        album="",
+        album_artists=[],
+        track=0,
+        disc=0,
+        year=0,
+        genre="",
+        genre_tag="",
+        duration=0,
+        isrc="",
+    )
+    catalog = SimpleNamespace(
+        index=SimpleNamespace(songs={"s1": song}), song_for_path=lambda p: None
+    )
+    frames: list = []
+    transfers = LinkTransfers(
+        lambda device, message: frames.append(message),
+        lambda: ["p1"],
+        lambda: tmp_path / "received",
+        lambda: None,
+        lambda owner: None,
+        lambda: catalog,
+        lambda: None,
+    )
+    monkeypatch.setattr(link_send_format, "current", lambda: "aac")
+    monkeypatch.setattr(link_send_format, "converts", lambda path, fmt: True)
+    monkeypatch.setattr(link_send_format, "send_copy", lambda path, fmt: copy)
+    try:
+        transfers.send_to_phone("p1", ["l:s1"])
+        (offered,) = frames[-1]["songs"]
+        assert offered["suffix"] == "m4a" and "size" not in offered
+        assert transfers.download_copy("l:s1") == copy
+        # Lossless again: offered and downloaded as stored.
+        monkeypatch.setattr(link_send_format, "current", lambda: "")
+        monkeypatch.setattr(link_send_format, "converts", lambda path, fmt: False)
+        transfers.send_to_phone("p1", ["l:s1"])
+        (offered,) = frames[-1]["songs"]
+        assert offered["suffix"] == "flac" and offered["size"] == 400
+        assert transfers.download_copy("l:s1") is None
+    finally:
+        transfers.close()

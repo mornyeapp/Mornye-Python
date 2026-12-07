@@ -23,6 +23,7 @@ from urllib.parse import parse_qsl
 from xml.etree import ElementTree as ET
 
 from fastapi import APIRouter, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from ..core import subsonic as sub
@@ -989,6 +990,7 @@ def build_subsonic_router(
     authenticate: Callable[[dict[str, str]], str] | None = None,
     on_demand: OnDemand | None = None,
     favorite_owner: Callable[[], str | None] | None = None,
+    download_copy: Callable[[str], Path | None] | None = None,
 ) -> APIRouter:
     """The /rest routes. `roots` names the folders a scan syncs.
 
@@ -998,7 +1000,11 @@ def build_subsonic_router(
     and plays a request sees, or raises `sub.AuthError`.
 
     `on_demand` adds the Spotify tracks the library lacks to searches and
-    downloads them when played (webapi/subsonic_on_demand.py)."""
+    downloads them when played (webapi/subsonic_on_demand.py).
+
+    `download_copy`: the file a ``download`` of a song id gets in place of
+    the song as stored (Mornye Link sends a phone a smaller copy when the
+    settings say so), or None; it may raise OSError."""
     router = APIRouter(prefix="/rest", include_in_schema=False)
     first_scan = {"done": False}
 
@@ -1051,6 +1057,20 @@ def build_subsonic_router(
                 and is_remote(_one(params, "id"))
             ):
                 return await _remote(name, params, on_demand)
+            if name == "download" and download_copy is not None:
+                try:
+                    copy = await run_in_threadpool(
+                        download_copy, _required(params, "id")
+                    )
+                except OSError as exc:
+                    raise _Fail(0, str(exc)) from None
+                if copy is not None:
+                    return FileResponse(
+                        copy,
+                        media_type=sub.content_type(copy.suffix.lstrip(".")),
+                        filename=copy.name,
+                        content_disposition_type="attachment",
+                    )
             if name in ("stream", "download", "getCoverArt"):
                 return _media(name, params)
             body = handle(name, params, user)

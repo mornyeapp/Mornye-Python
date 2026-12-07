@@ -240,11 +240,16 @@ def build_link_app(server: LinkServer) -> FastAPI:
         # stars and plays as the person using it.
         return sub.username()
 
+    def _download_copy(song_id: str) -> Any:
+        transfers = getattr(server.connect, "transfers", None)
+        return transfers.download_copy(song_id) if transfers is not None else None
+
     app.include_router(
         build_subsonic_router(
             lambda: server.roots(),
             authenticate,
             favorite_owner=lambda: server.connect_owner() or "",
+            download_copy=_download_copy,
         )
     )
 

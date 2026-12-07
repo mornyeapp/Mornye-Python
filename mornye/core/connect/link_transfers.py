@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from . import link_send_format
 from .model import CommandError
 
 logger = logging.getLogger(__name__)
@@ -104,6 +105,9 @@ class LinkTransfers:
         self.transfers: dict[str, _Transfer] = {}
         self.outgoing: dict[str, dict[str, Any]] = {}
         self.by_file: dict[str, str] = {}
+        #: Library song id → the smaller format it was offered to a phone
+        #: in (Settings › Mornye Link), which its download is then served as.
+        self.send_formats: dict[str, str] = {}
 
     def op(self, method: str, args: dict[str, Any], device_id: str) -> dict[str, Any]:
         if method != "POST":
@@ -279,10 +283,11 @@ class LinkTransfers:
             raise CommandError("not_found", "No selected songs are in this library")
         offered = []
         transfer_ids = []
+        fmt = link_send_format.current()
         for start in range(0, len(selected), MAX_SONGS):
             songs = selected[start : start + MAX_SONGS]
             transfer_id = secrets.token_hex(16)
-            wire_songs = [self._outgoing_song(song) for song in songs]
+            wire_songs = [self._outgoing_song(song, fmt) for song in songs]
             record = {
                 "transferId": transfer_id,
                 "direction": "outgoing",
@@ -318,16 +323,29 @@ class LinkTransfers:
             "skipped": len(song_ids) - len(offered),
         }
 
-    @staticmethod
-    def _outgoing_song(song: Any) -> dict[str, Any]:
+    def _outgoing_song(
+        self, song: Any, fmt: str = link_send_format.LOSSLESS
+    ) -> dict[str, Any]:
         path = Path(song.path)
         try:
             size = path.stat().st_size
         except OSError:
             size = 0
+        suffix = str(song.suffix or path.suffix.lstrip(".")).lower()
+        if link_send_format.converts(path, fmt):
+            # Sent as a smaller copy, made when the phone downloads it: its
+            # size is not known yet.
+            suffix, size = link_send_format.extension(fmt), 0
+            with self.lock:
+                self.send_formats[song.id] = fmt
+                while len(self.send_formats) > 20000:
+                    self.send_formats.pop(next(iter(self.send_formats)))
+        else:
+            with self.lock:
+                self.send_formats.pop(song.id, None)
         return {
             "songId": f"l:{song.id}",
-            "suffix": str(song.suffix or path.suffix.lstrip(".")).lower(),
+            "suffix": suffix,
             "title": str(song.title or path.stem),
             "artist": str(song.artist or ""),
             **({"size": size} if size > 0 else {}),
@@ -344,6 +362,20 @@ class LinkTransfers:
             **({"durationMs": song.duration * 1000} if song.duration > 0 else {}),
             **({"isrc": song.isrc} if song.isrc else {}),
         }
+
+    def download_copy(self, song_id: str) -> Path | None:
+        """The file a phone's Subsonic ``download`` of ``song_id`` gets when
+        it was offered in a smaller format (send_formats); None for the
+        song as stored. Raises OSError when the copy cannot be made: the
+        phone named the song for that format, so the original will not do."""
+        song_id = song_id.removeprefix("l:")
+        with self.lock:
+            fmt = self.send_formats.get(song_id)
+        catalog = self.catalog() if fmt else None
+        song = catalog.index.songs.get(song_id) if catalog is not None else None
+        if song is None:
+            return None
+        return link_send_format.send_copy(Path(song.path), fmt)
 
     def list_status(self) -> dict[str, Any]:
         with self.lock:

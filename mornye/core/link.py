@@ -256,6 +256,7 @@ class LinkStore:
                 "name": str(raw.get("name") or ""),
                 "enabled": bool(raw.get("enabled", False)),
                 "trustNetwork": bool(raw.get("trustNetwork", False)),
+                "sendFormat": str(raw.get("sendFormat") or ""),
                 "chosenName": str(raw.get("chosenName") or ""),
             }
         else:
@@ -318,6 +319,18 @@ class LinkStore:
         with self._lock:
             if self._server.get("trustNetwork", False) != on:
                 self._server["trustNetwork"] = on
+                self._save_server()
+
+    @property
+    def send_format(self) -> str:
+        """The format songs are sent in to phones and other computers
+        (core/connect/link_send_format.py): "" sends them as stored."""
+        return self._server.get("sendFormat", "")
+
+    def set_send_format(self, fmt: str) -> None:
+        with self._lock:
+            if self._server.get("sendFormat", "") != fmt:
+                self._server["sendFormat"] = fmt
                 self._save_server()
 
     @property

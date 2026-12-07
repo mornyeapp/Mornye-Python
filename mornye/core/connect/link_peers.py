@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import link
+from . import link_send_format
 from .model import CommandError, PlayerState, TrackRef, now_ms, state_changed
 
 logger = logging.getLogger(__name__)
@@ -656,10 +657,17 @@ class PeerLink:
             return ""
         if ext not in AUDIO_EXTENSIONS or stat.st_size > MAX_UPLOAD:
             return ""
-        file_id = hashlib.md5(
-            f"{path}:{stat.st_size}:{stat.st_mtime_ns}".encode(),
-            usedforsecurity=False,
-        ).hexdigest()
+        identity = f"{path}:{stat.st_size}:{stat.st_mtime_ns}"
+        # Settings › Mornye Link may send a smaller copy (lossless otherwise).
+        fmt = link_send_format.current()
+        if link_send_format.converts(path, fmt):
+            try:
+                path = link_send_format.send_copy(path, fmt)
+                ext = link_send_format.extension(fmt)
+                identity += f":{fmt}"
+            except OSError as exc:
+                logger.info("[link] %s: sending it as it is: %s", self.peer.name, exc)
+        file_id = hashlib.md5(identity.encode(), usedforsecurity=False).hexdigest()
         with (
             path.open("rb") as handle,
             self._client(timeout=httpx.Timeout(30, write=600)) as http,

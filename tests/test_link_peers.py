@@ -219,6 +219,49 @@ def test_it_plays_there_before_the_songs_after_it_are_sent(pair_of):
     assert sent == ["Alpha", "Later"]
 
 
+def test_a_smaller_copy_is_sent_when_the_settings_choose_one(
+    pair_of, tmp_path, monkeypatch
+):
+    from mornye.core.connect import link_send_format
+
+    env = pair_of
+    server_id = _pair(env)
+    copy = tmp_path / "copy.m4a"
+    copy.write_bytes(b"smaller")
+    asked: list[tuple[Path, str]] = []
+
+    def send_copy(path: Path, fmt: str) -> Path:
+        asked.append((path, fmt))
+        return copy
+
+    monkeypatch.setattr(link_send_format, "current", lambda: "aac")
+    monkeypatch.setattr(link_send_format, "converts", lambda path, fmt: True)
+    monkeypatch.setattr(link_send_format, "send_copy", send_copy)
+    track = {
+        "title": "Alpha",
+        "artist": "Ann",
+        "songId": subsonic._id("so-", str(env["song"])),
+        "serverId": A_ID,
+    }
+    env["hub_a"].report_state(
+        "a-win",
+        {
+            "track": track,
+            "playing": True,
+            "positionMs": 0,
+            "queue": [track],
+            "index": 0,
+        },
+    )
+    env["hub_a"].transfer(peer_device_id(server_id))
+    assert _until(lambda: _commands(env["events_b"], "b-win"))
+    ((action, args),) = _commands(env["events_b"], "b-win")
+    file_id = args["queue"][0]["fileId"]
+    received = env["b"].dir / "received" / f"{file_id}.m4a"
+    assert received.read_bytes() == b"smaller"
+    assert asked == [(env["song"], "aac")]
+
+
 def test_the_other_computer_can_hand_playback_back(pair_of):
     env = pair_of
     _pair(env)

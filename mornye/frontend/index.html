@@ -1887,6 +1887,15 @@
                 <span class="toggle-sl"></span>
               </label>
             </div>
+            <div class="s-row hidden" id="link-send-format-row">
+              <span class="s-label">Send songs as<small>How songs go to your phones and other computers: a hand-off or "Send to phone". Lossless sends them as they are; a smaller format starts a hand-off sooner and takes less space on the phone. Only lossless songs are converted.</small></span>
+              <select id="link-send-format" class="u-maxw-210" aria-label="Format songs are sent in" data-onchange="setLinkSendFormat(this.value)">
+                <option value="">Lossless (as stored)</option>
+                <option value="aac">AAC 256 kbps (.m4a)</option>
+                <option value="opus">Opus 192 kbps</option>
+                <option value="mp3">MP3 320 kbps</option>
+              </select>
+            </div>
             <div id="link-devices" class="link-devices hidden"></div>
             <div class="s-section" id="link-transfers-section">
               <div class="s-title">Transfers</div>
