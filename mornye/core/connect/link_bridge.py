@@ -60,6 +60,9 @@ MAX_UPLOAD = 1 << 30
 #: A song still arriving for a hand-off that receives nothing for this long
 #: is given up on: its player stops waiting for it.
 ARRIVAL_STALL_S = 20.0
+#: A song being received is written to ``.arriving-<name>`` beside where it
+#: ends up, so a hand-off can start playing it while it grows.
+ARRIVING_PREFIX = ".arriving-"
 AUDIO_EXTENSIONS = {
     "flac", "mp3", "m4a", "mp4", "aac", "ogg", "oga", "opus", "wav",
     "aiff", "aif", "aifc", "wv", "ape", "dsf", "dff", "mka", "wma",
@@ -106,6 +109,8 @@ class LinkConnect:
         #: Songs a phone announced with a hand-off (``arriving``) and is
         #: still sending: name → when bytes of it last arrived.
         self._arrivals: dict[str, float] = {}
+        #: Their announced sizes: name → bytes.
+        self._arrival_sizes: dict[str, int] = {}
         self._arrived = threading.Condition()
         self._saved_play_queues: dict[str, dict[str, Any]] = {}
         self._desktop_queue_changed_ms = 0
@@ -553,6 +558,7 @@ class LinkConnect:
             if name in self._arrivals:
                 if final:
                     del self._arrivals[name]
+                    self._arrival_sizes.pop(name, None)
                 else:
                     self._arrivals[name] = time.monotonic()
                 self._arrived.notify_all()
@@ -571,6 +577,9 @@ class LinkConnect:
                     continue
                 if not path.is_file():
                     self._arrivals[path.name] = now
+                    size = a.get("size")
+                    if isinstance(size, int) and size > 0:
+                        self._arrival_sizes[path.name] = size
 
     def arriving_files(self) -> dict[str, str]:
         """fileId → path of the songs a hand-off announced that are still
@@ -580,6 +589,45 @@ class LinkConnect:
         return {
             name.split(".", 1)[0]: str(self._received_dir() / name) for name in names
         }
+
+    def incoming_path(self, name: str) -> Path:
+        """Where ``PUT files/<name>`` writes while the song arrives: readable
+        as it grows (growing_file), renamed to upload_path once whole."""
+        target = self.upload_path(name)
+        return target.with_name(ARRIVING_PREFIX + target.name)
+
+    def upload_aborted(self, name: str) -> None:
+        """An upload ended before the song was whole: a player waiting for
+        it stops waiting."""
+        try:
+            name = self.upload_path(name).name
+        except CommandError:
+            return
+        with self._arrived:
+            if self._arrivals.pop(name, None) is not None:
+                self._arrival_sizes.pop(name, None)
+                self._arrived.notify_all()
+
+    def growing_file(self, path: str) -> Any:
+        """A :class:`GrowingFile` for ``path`` when it is a song a hand-off
+        announced that is still arriving and already partly here, so it can
+        play while it grows; None otherwise (it is whole, or not one)."""
+        from ..media_server import GrowingFile
+
+        target = Path(path)
+        try:
+            if target.parent.resolve() != self._received_dir().resolve():
+                return None
+        except OSError:
+            return None
+        with self._arrived:
+            if target.name not in self._arrivals:
+                return None
+            size = self._arrival_sizes.get(target.name, 0)
+        partial = target.with_name(ARRIVING_PREFIX + target.name)
+        if size <= 0 or target.is_file() or not partial.is_file():
+            return None
+        return GrowingFile(path=partial, size=size, stall_s=ARRIVAL_STALL_S)
 
     def wait_for_arrival(self, path: str, stall_s: float = ARRIVAL_STALL_S) -> None:
         """Returns once ``path``, a song still being sent for a hand-off, is
@@ -597,6 +645,7 @@ class LinkConnect:
                 quiet = time.monotonic() - self._arrivals[name]
                 if quiet >= stall_s:
                     self._arrivals.pop(name, None)
+                    self._arrival_sizes.pop(name, None)
                     return
                 self._arrived.wait(min(1.0, stall_s - quiet))
 

@@ -29,7 +29,9 @@ import mimetypes
 import re
 import secrets
 import threading
+import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
@@ -40,6 +42,23 @@ _CHUNK = 64 * 1024
 _MAX_REGISTERED = 4096  # files remembered at once; the oldest is forgotten
 _RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 _NPT_FROM_START_RE = re.compile(r"^npt=0[0:.]*-$", re.IGNORECASE)
+#: How often a read waiting for a growing file's next bytes looks again.
+_GROWING_POLL_S = 0.05
+
+
+@dataclass(frozen=True)
+class GrowingFile:
+    """A song still being written (a Link hand-off sends it while it plays,
+    LinkConnect.growing_file): served as if it were whole, at its announced
+    ``size``, a read waiting for bytes not there yet. ``path`` is where it is
+    being written; it is gone once the song is whole (renamed to the file
+    the URL names) or its upload failed. A read that sees no new byte for
+    ``stall_s`` gives up."""
+
+    path: Path
+    size: int
+    stall_s: float = 20.0
+
 
 _EXTRA_TYPES = {
     ".flac": "audio/flac",
@@ -146,6 +165,8 @@ class MediaServer:
         self._token = secrets.token_urlsafe(18)
         self._paths: dict[str, Path] = {}
         self._keys: dict[Path, str] = {}
+        #: Files whose URL was handed out while they were still arriving.
+        self._growing: dict[Path, GrowingFile] = {}
         self._paths_lock = threading.Lock()
         outer = self
 
@@ -171,13 +192,57 @@ class MediaServer:
                     # Still checked against the approved folders at serve
                     # time: a folder removed since the URL was minted stops
                     # being served.
-                    allowed = outer._is_allowed(path) and path.is_file()
+                    allowed = outer._is_allowed(path) and (
+                        path.is_file() or outer._arriving(path) is not None
+                    )
                 except (OSError, RuntimeError, ValueError):
                     allowed = False
                 if not allowed:
                     self.send_error(404)
                     return None
                 return path
+
+            def _send_growing(
+                self, path: Path, growing: GrowingFile, start: int, end: int
+            ) -> None:
+                """Bytes start..end of `path`, still being written at
+                ``growing.path``, each sent as soon as it is there."""
+                try:
+                    fh = growing.path.open("rb", buffering=0)
+                except FileNotFoundError:
+                    # Whole just now (renamed to `path`), or given up on.
+                    try:
+                        fh = path.open("rb", buffering=0)
+                    except OSError:
+                        self.close_connection = True
+                        return
+                with fh:
+                    fh.seek(start)
+                    remaining = end - start + 1
+                    last = time.monotonic()
+                    while remaining > 0:
+                        chunk = fh.read(min(_CHUNK, remaining))
+                        if chunk:
+                            self.wfile.write(chunk)
+                            remaining -= len(chunk)
+                            last = time.monotonic()
+                            continue
+                        if not growing.path.exists():
+                            # Renamed (whole) or removed (failed): the open
+                            # file holds all it will ever hold.
+                            chunk = fh.read(min(_CHUNK, remaining))
+                            if not chunk:
+                                # Shorter than announced: the answer ends
+                                # here, and so does the connection.
+                                self.close_connection = True
+                                return
+                            self.wfile.write(chunk)
+                            remaining -= len(chunk)
+                            continue
+                        if time.monotonic() - last >= growing.stall_s:
+                            self.close_connection = True
+                            return
+                        time.sleep(_GROWING_POLL_S)
 
             def _dlna_extra(self, mime: str) -> dict[str, str]:
                 asked = any(
@@ -199,7 +264,8 @@ class MediaServer:
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
-                size = path.stat().st_size
+                growing = outer._arriving(path)
+                size = growing.size if growing is not None else path.stat().st_size
                 try:
                     rng = parse_range(self.headers.get("Range"), size)
                 except ValueError:
@@ -227,6 +293,8 @@ class MediaServer:
                 if head_only or size == 0:
                     return
                 try:
+                    if growing is not None:
+                        return self._send_growing(path, growing, start, end)
                     with path.open("rb") as fh:
                         fh.seek(start)
                         remaining = end - start + 1
@@ -264,9 +332,27 @@ class MediaServer:
         with self._paths_lock:
             return self._paths.get(key)
 
-    def url_for(self, path: str | Path) -> str:
+    def _arriving(self, path: Path) -> GrowingFile | None:
+        """The growing file `path` still is, or None once it is whole."""
+        with self._paths_lock:
+            growing = self._growing.get(path)
+        if growing is None:
+            return None
+        if path.is_file() or not growing.path.is_file():
+            with self._paths_lock:
+                self._growing.pop(path, None)
+            return None
+        return growing
+
+    def url_for(self, path: str | Path, *, growing: GrowingFile | None = None) -> str:
+        """The URL of `path`. `growing`: it is still being written there
+        (see :class:`GrowingFile`) and is served while it grows."""
         resolved = Path(path).resolve()
         with self._paths_lock:
+            if growing is not None:
+                self._growing[resolved] = growing
+            else:
+                self._growing.pop(resolved, None)
             key = self._keys.get(resolved)
             if key is None:
                 key = secrets.token_hex(8)

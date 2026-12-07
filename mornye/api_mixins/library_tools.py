@@ -526,6 +526,7 @@ class LibraryToolsMixin:
             plays_on_system_engine,
             quality_label,
             quality_tier,
+            streams_while_arriving,
             system_engine_has_dolby,
         )
 
@@ -533,8 +534,20 @@ class LibraryToolsMixin:
 
         phone = self._phone_link_connect()
         if phone is not None:
-            # A song a phone is still sending with a hand-off: it plays
-            # once whole.
+            # A song a phone is still sending with a hand-off plays while it
+            # arrives, on the window's engine through the media server (the
+            # desktop window only: casting, a remote and the web UI read the
+            # file itself), when its format can start from the bytes already
+            # here. Anything else plays once whole.
+            growing = phone.growing_file(path)
+            if (
+                growing is not None
+                and local_url
+                and (not native or system_dolby)
+                and self._is_approved_path(path)
+                and streams_while_arriving(growing.path)
+            ):
+                return self._prepare_arriving(path, growing)
             phone.wait_for_arrival(path)
         if phone is not None and phone.phone_library.source(path):
             try:
@@ -615,6 +628,40 @@ class LibraryToolsMixin:
             "canvas_path": str(canvas) if canvas else "",
             "canvas_url": canvas_url,
             **self._now_playing(path, info, cover_from=beside),
+        }
+
+    def _prepare_arriving(self, path: str, growing: Any) -> dict:
+        """prepare_playback for a song still arriving (see GrowingFile): the
+        window's engine streams it, untouched, from the media server, which
+        waits for each byte; label and tags come from what is already here."""
+        from ..core.audio_analysis import probe_audio
+        from ..core.media_server import get_media_server
+        from ..core.playback import quality_label, quality_tier
+
+        suffix = Path(path).suffix
+        try:
+            info = probe_audio(growing.path)
+        except Exception:
+            info = {}
+        info.update(file=Path(path).name, size_bytes=growing.size)
+        try:
+            label = quality_label(info, "original", suffix)
+        except Exception:
+            label = ""
+        url = get_media_server(self._is_media_path).url_for(path, growing=growing)
+        return {
+            "status": "ok",
+            "path": path,
+            "url": url,
+            "mode": "original",
+            "engine": "browser",
+            "quality": label,
+            "tier": quality_tier(info, suffix),
+            "motion_path": "",
+            "motion_url": "",
+            "canvas_path": "",
+            "canvas_url": "",
+            **self._now_playing(str(growing.path), info),
         }
 
     def _track_canvas(self, path: str) -> Path | None:

@@ -64,6 +64,50 @@ def _mp4_is_alac(path: Path) -> bool:
         return False
 
 
+def _mp4_moov_first(path: Path) -> bool:
+    """Whether an MPEG-4 file describes its tracks (``moov``) before its
+    audio (``mdat``): only then can it play from its first bytes."""
+    import struct
+
+    try:
+        with path.open("rb") as fh:
+            while True:
+                head = fh.read(8)
+                if len(head) < 8:
+                    return False
+                size, kind = struct.unpack(">I4s", head)
+                if kind == b"moov":
+                    return True
+                if kind == b"mdat":
+                    return False
+                if size == 1:
+                    size = struct.unpack(">Q", fh.read(8))[0] - 8
+                elif size < 8:
+                    return False
+                fh.seek(size - 8, 1)
+    except OSError:
+        return False
+
+
+def streams_while_arriving(partial: Path) -> bool:
+    """Whether the window's engine can start `partial`, a song still being
+    written, from the bytes already there, untouched: the formats it plays
+    as they are (FLAC, MP3, Ogg, Opus, WAV, AAC), and AAC in an MPEG-4 that
+    describes itself first. Anything else waits until it is whole."""
+    suffix = partial.suffix.lower()
+    if suffix in DIRECT_SUFFIXES:
+        return True
+    if suffix in MP4_SUFFIXES and _mp4_moov_first(partial):
+        try:
+            from mutagen.mp4 import MP4
+
+            codec = str(getattr(MP4(str(partial)).info, "codec", "")).lower()
+        except Exception:
+            return False
+        return codec.startswith("mp4a")
+    return False
+
+
 def system_engine_has_dolby() -> bool:
     """Whether the desktop window's engine decodes Dolby itself and keeps
     Atmos: WKWebView on macOS. WebView2 and WebKitGTK are not counted on."""

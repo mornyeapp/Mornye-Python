@@ -154,6 +154,28 @@ class _TrustedProxyMiddleware:
         await self.app(scope, receive, send)
 
 
+def _open_incoming(path: Any) -> tuple[int, str]:
+    """(fd, path) of a new file at ``path``, the known place a song being
+    received is read from while it grows (a hand-off plays it from there:
+    LinkConnect.growing_file); (-1, "") when another upload of the same song
+    is writing it. One left behind by a crash is replaced."""
+    import os
+
+    for _ in range(2):
+        try:
+            return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644), str(path)
+        except FileExistsError:
+            try:
+                if time.time() - os.stat(path).st_mtime < 60:
+                    return -1, ""
+                os.unlink(path)
+            except OSError:
+                return -1, ""
+        except OSError:
+            return -1, ""
+    return -1, ""
+
+
 async def _receive_file(
     server: LinkServer, request: Request, name: str
 ) -> JSONResponse:
@@ -169,7 +191,10 @@ async def _receive_file(
     if declared.isdigit() and int(declared) > MAX_UPLOAD:
         return _error(413, "too_large")
     target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".upload-")
+    fd, tmp = _open_incoming(server.connect.incoming_path(name))
+    growing = fd >= 0
+    if not growing:
+        fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".upload-")
     size = 0
     last_reported = 0
     try:
@@ -187,10 +212,14 @@ async def _receive_file(
     except OverflowError:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
+        if growing:
+            server.connect.upload_aborted(name)
         return _error(413, "too_large")
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
+        if growing:
+            server.connect.upload_aborted(name)
         raise
     return JSONResponse({"name": target.name, "size": size})
 
