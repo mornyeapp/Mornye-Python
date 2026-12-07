@@ -371,8 +371,10 @@ class LinkTransfers:
         song_id = song_id.removeprefix("l:")
         with self.lock:
             fmt = self.send_formats.get(song_id)
-        catalog = self.catalog() if fmt else None
-        song = catalog.index.songs.get(song_id) if catalog is not None else None
+        if fmt is None:
+            return None
+        catalog = self.catalog()
+        song = catalog.index.songs.get(song_id)
         if song is None:
             return None
         return link_send_format.send_copy(Path(song.path), fmt)
