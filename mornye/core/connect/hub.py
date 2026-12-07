@@ -253,11 +253,20 @@ class ConnectHub:
                 not claim
                 and state.playing
                 and self._active != device_id
-                and not self._plays(self._active)
+                and (
+                    not self._plays(self._active)
+                    or (started and self._self_reporting(self._active))
+                )
             ):
                 # A phone or another computer playing on its own pauses
                 # nothing, but when nothing else plays it is what the pages
                 # show (a page opened now follows it), as in Spotify Connect.
+                # One that starts while another phone or computer is the
+                # active one takes its place too: the music moved there
+                # ("Play on" from a phone paired with several computers,
+                # which then stops reporting here, so it would still read as
+                # playing until it went silent). What plays on this
+                # computer is never displaced.
                 self._active = device_id
                 active_changed = True
             is_active = self._active == device_id
@@ -367,6 +376,10 @@ class ConnectHub:
     def _plays(self, device_id: str | None) -> bool:
         device = self._devices.get(device_id or "")
         return device is not None and device.state is not None and device.state.playing
+
+    def _self_reporting(self, device_id: str | None) -> bool:
+        device = self._devices.get(device_id or "")
+        return device is not None and device.kind in SELF_REPORTING_KINDS
 
     def _require(self, device_id: str) -> Device:
         device = self._devices.get(device_id)
