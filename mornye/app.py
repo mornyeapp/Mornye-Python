@@ -3698,10 +3698,22 @@ def run_gui() -> None:
     with contextlib.suppress(Exception):
         Path(storage_path).mkdir(parents=True, exist_ok=True)
 
+    # A stable origin also means the web view's HTTP cache outlives an
+    # update: the window kept running the previous version's frontend.
+    # The server now sends it as never cached, and a cache filled before
+    # the frontend changed is dropped here (gui_http.py).
+    from . import __version__
+    from .gui_http import NoStoreBottleServer, clear_stale_webview_cache
+
+    with contextlib.suppress(Exception):
+        if clear_stale_webview_cache(storage_path, html_path, __version__):
+            _quiet_log.info("frontend changed: cleared the window's HTTP cache")
+
     try:
         webview.start(
             http_server=True,
             http_port=_pick_gui_port(),
+            server=NoStoreBottleServer,
             private_mode=False,
             storage_path=storage_path,
             icon=window_icon,
