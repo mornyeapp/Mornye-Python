@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import ipaddress
+import threading
 import time
 from collections.abc import Mapping
 from typing import Any
@@ -15,6 +16,11 @@ from .model import CommandError
 
 PAGE_EVENT = "collections.changed"
 _KINDS = {"loved", "wishlist", "playlist", "playlistTrack", "favoriteArtist"}
+
+# Set while a peer's change is written to the playlists: the change is
+# journalled as it came, so no listener (every account's LinkCollections
+# hears every playlist) may journal the whole playlist again in its name.
+_projecting = threading.local()
 
 
 def _web_cover(value: Any) -> bool:
@@ -49,6 +55,9 @@ class LinkCollections:
         self.notify = notify
         self.catalog = catalog
         self.store = LinkSyncStore()
+        # Peers' batches are applied one at a time: a phone that retries a
+        # slow post must not start a second copy of the same work.
+        self._apply_lock = threading.Lock()
         self._unlisten_favorites = player_favorites.add_change_listener(
             self._favorites_changed
         )
@@ -106,8 +115,9 @@ class LinkCollections:
         self, changed_owner: str, ids: list[str], deleted: bool
     ) -> None:
         owner = str(self.owner() or "")
-        if changed_owner != owner:
+        if changed_owner != owner or getattr(_projecting, "on", False):
             return
+        catalog = self.catalog()
         touched = False
         for playlist_id in ids:
             playlist = player_playlists.get_playlist(playlist_id, owner)
@@ -152,7 +162,7 @@ class LinkCollections:
             )
             live: set[str] = set()
             for item in playlist["tracks"]:
-                ref = self._ref_for_item(item)
+                ref = catalog.ref_for_item(item) if catalog is not None else None
                 if ref is None:
                     continue
                 key = _track_key(ref, player_playlists.remote_key(item))
@@ -280,30 +290,51 @@ class LinkCollections:
                     change["data"].pop("coverUrl", None)
             normalized.append(change)
 
-        before = self.store.latest()
-        try:
-            self.store.apply(
-                normalized, lambda change: self._project(change, owner), owner=owner
-            )
-        except (ValueError, TypeError) as exc:
-            raise CommandError("invalid", "Invalid collection change") from exc
-        latest = self.store.latest()
+        with self._apply_lock:
+            before = self.store.latest()
+            pending: dict[str, list[dict[str, Any]]] = {}
+            try:
+                self.store.apply(
+                    normalized,
+                    lambda change: self._project(change, owner, pending),
+                    owner=owner,
+                    finish=lambda: self._flush_playlist_tracks(pending, owner),
+                )
+            except (ValueError, TypeError) as exc:
+                raise CommandError("invalid", "Invalid collection change") from exc
+            latest = self.store.latest()
         if latest != before:
             self.notify(PAGE_EVENT, {"latest": latest})
         return {"device": self.store.identity(), "latest": latest}
 
-    def _project(self, change: dict[str, Any], owner: str) -> None:
-        """Keep portable track/artist values for items absent from this library."""
+    def _project(
+        self,
+        change: dict[str, Any],
+        owner: str,
+        pending: dict[str, list[dict[str, Any]]] | None = None,
+    ) -> None:
+        """Keep portable track/artist values for items absent from this library.
+
+        Playlist tracks are gathered in ``pending`` and written once per
+        playlist by _flush_playlist_tracks: a phone sends a long playlist
+        one track per change, and rewriting the list for each would make
+        the batch quadratic. Without ``pending`` they are written at once.
+        """
         kind, key, data = change["kind"], change["key"], change.get("data") or "{}"
         if isinstance(data, str):
             data = json.loads(data)
         if kind == "playlist":
+            if pending is not None and key in pending:
+                # Tracks sent before their playlist's own change land first.
+                self._flush_playlist_tracks({key: pending.pop(key)}, owner)
             self._project_playlist(key, data, owner, change["deleted"])
             return
         if kind == "playlistTrack":
-            self._project_playlist_track(
-                change["scope"], key, data, owner, change["deleted"]
-            )
+            item = {"key": key, "data": data, "deleted": change["deleted"]}
+            if pending is None:
+                self._flush_playlist_tracks({change["scope"]: [item]}, owner)
+            else:
+                pending.setdefault(change["scope"], []).append(item)
             return
         if kind == "loved":
             data = change.get("data")
@@ -388,56 +419,70 @@ class LinkCollections:
                 cover=cover,
             )
 
-    def _project_playlist_track(
-        self,
-        playlist_id: str,
-        key: str,
-        data: dict[str, Any],
-        owner: str,
-        deleted: bool,
+    def _flush_playlist_tracks(
+        self, pending: dict[str, list[dict[str, Any]]], owner: str
     ) -> None:
-        playlist = player_playlists.get_playlist(playlist_id, owner)
-        if playlist is None:
-            return
-        tracks = list(playlist["tracks"])
-
-        def item_key(item: dict[str, Any]) -> str:
-            ref = self._ref_for_item(item)
-            return (
-                _track_key(ref, player_playlists.remote_key(item))
-                if ref
-                else player_playlists.remote_key(item)
-            )
-
-        tracks = [item for item in tracks if item_key(item) != key]
-        if not deleted:
-            raw_ref = data.get("track") if isinstance(data, dict) else None
-            ref = TrackRef.from_json(raw_ref)
-            if ref is None:
-                return
-            catalog = self.catalog()
-            song = catalog.song_for_ref(ref) if catalog is not None else None
-            if song is not None:
-                tracks.append(
-                    {
-                        "path": song.path,
-                        "title": song.title,
-                        "artist": song.artist,
-                        "album": song.album,
-                        "isrc": song.isrc or "",
-                    }
+        """Write gathered peer track changes, one list rewrite per playlist."""
+        catalog = self.catalog()
+        for playlist_id, changes in pending.items():
+            playlist = player_playlists.get_playlist(playlist_id, owner)
+            if playlist is None or not changes:
+                continue
+            tracks = [
+                (self._item_key(catalog, item), item) for item in playlist["tracks"]
+            ]
+            for change in changes:
+                key = change["key"]
+                item = None
+                if not change["deleted"]:
+                    item = self._item_for_ref(catalog, key, change["data"])
+                    if item is None:
+                        continue  # no usable track: leave the list as it is
+                tracks = [entry for entry in tracks if entry[0] != key]
+                if item is not None:
+                    tracks.append((key, item))
+            _projecting.on = True
+            try:
+                player_playlists.set_tracks(
+                    playlist_id, owner, [item for _, item in tracks]
                 )
-            else:
-                tracks.append(
-                    {
-                        "path": f"{player_playlists.REMOTE_PREFIX}{key}",
-                        "title": ref.title,
-                        "artist": ref.artist,
-                        "album": ref.album or "",
-                        "isrc": ref.isrc or "",
-                    }
-                )
-        player_playlists.set_tracks(playlist_id, owner, tracks)
+            finally:
+                _projecting.on = False
+        pending.clear()
+
+    @staticmethod
+    def _item_key(catalog: Any, item: dict[str, Any]) -> str:
+        ref = catalog.ref_for_item(item) if catalog is not None else None
+        return (
+            _track_key(ref, player_playlists.remote_key(item))
+            if ref
+            else player_playlists.remote_key(item)
+        )
+
+    @staticmethod
+    def _item_for_ref(catalog: Any, key: str, data: Any) -> dict[str, Any] | None:
+        """The playlist entry for a peer's track: the local file when the
+        library has it, a remote entry otherwise."""
+        raw_ref = data.get("track") if isinstance(data, dict) else None
+        ref = TrackRef.from_json(raw_ref)
+        if ref is None:
+            return None
+        song = catalog.song_for_ref(ref) if catalog is not None else None
+        if song is not None:
+            return {
+                "path": song.path,
+                "title": song.title,
+                "artist": song.artist,
+                "album": song.album,
+                "isrc": song.isrc or "",
+            }
+        return {
+            "path": f"{player_playlists.REMOTE_PREFIX}{key}",
+            "title": ref.title,
+            "artist": ref.artist,
+            "album": ref.album or "",
+            "isrc": ref.isrc or "",
+        }
 
 
 def _int_arg(value: Any, default: int) -> int:

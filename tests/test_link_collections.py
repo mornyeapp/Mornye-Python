@@ -103,3 +103,113 @@ def test_playlist_cover_urls_are_limited_to_external_web_urls():
     )
     page = api.op("GET", {"device": "peer"}, "peer")
     assert "coverUrl" not in page["changes"][0]["data"]
+
+
+def _track_change(key: str, title: str, updated: int, *, deleted: bool = False):
+    change = {
+        "kind": "playlistTrack",
+        "key": key,
+        "playlistId": "pl-1",
+        "updatedMs": updated,
+        "origin": "mac",
+    }
+    if deleted:
+        change["deleted"] = True
+    else:
+        # The key a playlist entry without a local file is known by.
+        isrc = key.rsplit(":", 1)[-1]
+        change["data"] = {"track": {"title": title, "artist": "A", "isrc": isrc}}
+    return change
+
+
+def _post(api: LinkCollections, changes: list[dict]) -> dict:
+    return api.op("POST", {"device": "mac", "changes": changes}, "mac")
+
+
+def test_a_long_playlist_batch_writes_the_list_once_and_journals_each_change(
+    monkeypatch,
+):
+    from mornye.core import player_playlists
+
+    api = LinkCollections(lambda: "", lambda *_: None)
+    _post(
+        api,
+        [
+            {
+                "kind": "playlist",
+                "key": "pl-1",
+                "updatedMs": 1,
+                "origin": "mac",
+                "data": {"name": "Mix"},
+            }
+        ],
+    )
+    before = api.store.latest()
+    writes: list[int] = []
+    real = player_playlists.set_tracks
+    monkeypatch.setattr(
+        player_playlists,
+        "set_tracks",
+        lambda pid, owner, tracks, **kw: (
+            writes.append(len(list(tracks := list(tracks)))),
+            real(pid, owner, tracks, **kw),
+        )[1],
+    )
+
+    _post(api, [_track_change(f"remote:isrc:USAA1{i:06d}", f"Song {i}", 10 + i) for i in range(50)])
+
+    titles = [t["title"] for t in player_playlists.get_playlist("pl-1", "")["tracks"]]
+    assert titles == [f"Song {i}" for i in range(50)]
+    assert writes == [50]
+    # One journal entry per peer change: the playlist is not journalled again.
+    assert api.store.latest() - before == 50
+
+
+def test_peer_track_deletes_and_empty_tracks_in_a_batch():
+    from mornye.core import player_playlists
+
+    api = LinkCollections(lambda: "", lambda *_: None)
+    _post(
+        api,
+        [
+            {
+                "kind": "playlist",
+                "key": "pl-1",
+                "updatedMs": 1,
+                "origin": "mac",
+                "data": {"name": "Mix"},
+            },
+            _track_change("remote:isrc:USAA10000001", "One", 2),
+            _track_change("remote:isrc:USAA10000002", "Two", 3),
+        ],
+    )
+    unusable = _track_change("remote:isrc:USAA10000002", "", 6)
+    unusable["data"] = {"track": {}}
+    _post(api, [_track_change("remote:isrc:USAA10000001", "", 5, deleted=True), unusable])
+
+    titles = [t["title"] for t in player_playlists.get_playlist("pl-1", "")["tracks"]]
+    assert titles == ["Two"]
+
+
+def test_a_local_playlist_edit_is_still_journalled_after_a_peer_batch():
+    from mornye.core import player_playlists
+
+    api = LinkCollections(lambda: "", lambda *_: None)
+    _post(
+        api,
+        [
+            {
+                "kind": "playlist",
+                "key": "pl-1",
+                "updatedMs": 1,
+                "origin": "mac",
+                "data": {"name": "Mix"},
+            },
+            _track_change("remote:isrc:USAA10000001", "One", 2),
+        ],
+    )
+    before = api.store.latest()
+    player_playlists.update_playlist("pl-1", "", name="Renamed", description="", cover="")
+    page = api.op("GET", {"since": before, "device": "phone"}, "phone")
+    kinds = {c["kind"] for c in page["changes"]}
+    assert "playlist" in kinds

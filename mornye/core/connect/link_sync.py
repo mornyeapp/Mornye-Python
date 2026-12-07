@@ -202,12 +202,14 @@ class LinkSyncStore:
         mutate: Callable[[dict[str, Any]], None],
         *,
         owner: str = "",
+        finish: Callable[[], None] | None = None,
     ) -> int:
         """Apply winning changes atomically and retain their author metadata.
 
         ``mutate`` writes the feature's underlying rows on the current thread
         connection. Feature triggers can observe ``apply_origin`` and
-        ``apply_updated_ms`` while they do so.
+        ``apply_updated_ms`` while they do so. ``finish`` runs once after the
+        last change, in the same transaction, for writes ``mutate`` gathered.
         """
         conn = db.connection()
         parsed = [item for raw in changes if (item := _valid(raw)) is not None]
@@ -243,6 +245,8 @@ class LinkSyncStore:
                         "apply_updated_ms=NULL WHERE id=1"
                     )
                 applied += 1
+            if finish is not None:
+                finish()
         return applied
 
     @staticmethod
