@@ -8,6 +8,7 @@ playback to the other.
 
 from __future__ import annotations
 
+import threading
 import time
 from pathlib import Path
 
@@ -172,6 +173,50 @@ def test_play_on_the_other_computer_sends_the_song_it_lacks(pair_of):
     )
     env["hub_a"].command("pause", target=peer_device_id(server_id))
     assert _until(lambda: ("pause", {}) in _commands(env["events_b"], "b-win"))
+
+
+def test_it_plays_there_before_the_songs_after_it_are_sent(pair_of):
+    env = pair_of
+    server_id = _pair(env)
+    link = env["a"].connection(server_id)
+    sent: list[str] = []
+    gate = threading.Event()
+    upload = link.upload
+
+    def slow_upload(raw):
+        sent.append(raw["title"])
+        if raw["title"] == "Later":
+            gate.wait(10)
+        return upload(raw)
+
+    link.upload = slow_upload
+    track = {
+        "title": "Alpha",
+        "artist": "Ann",
+        "songId": subsonic._id("so-", str(env["song"])),
+        "serverId": A_ID,
+    }
+    later = {**track, "title": "Later"}
+    env["hub_a"].report_state(
+        "a-win",
+        {
+            "track": track,
+            "playing": True,
+            "positionMs": 0,
+            "queue": [track, later],
+            "index": 0,
+        },
+    )
+    env["hub_a"].transfer(peer_device_id(server_id))
+    # It plays there with the song it has, while the next one is sent.
+    assert _until(lambda: _commands(env["events_b"], "b-win"))
+    ((action, args),) = _commands(env["events_b"], "b-win")
+    assert action == "play_queue" and [q["title"] for q in args["queue"]] == ["Alpha"]
+    gate.set()
+    assert _until(lambda: len(_commands(env["events_b"], "b-win")) == 2)
+    action, args = _commands(env["events_b"], "b-win")[1]
+    assert action == "queue_add" and args["queue"][0]["title"] == "Later"
+    assert sent == ["Alpha", "Later"]
 
 
 def test_the_other_computer_can_hand_playback_back(pair_of):

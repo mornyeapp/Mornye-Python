@@ -327,6 +327,8 @@ class PeerLink:
     _report_timer: threading.Timer | None = None
     _last_report: PlayerState | None = None
     _report_lock: threading.Lock = field(default_factory=threading.Lock)
+    #: Counts hand-offs: songs still being sent for an older one stop.
+    _handoff_run: int = 0
 
     @property
     def device_id(self) -> str:
@@ -579,14 +581,60 @@ class PeerLink:
         queue = list(args.get("queue") or [])
         raw_index = args.get("index")
         index = raw_index if isinstance(raw_index, int) else 0
+        self._handoff_run += 1
+        run = self._handoff_run
         check = self.op("handoff/play", {**args, "check": True})
         missing = set(check.get("missing") or [])
-        for i in range(index, min(len(queue), index + UPLOAD_AHEAD + 1)):
-            if i in missing:
-                file_id = self.upload(queue[i])
+        ahead = [
+            i
+            for i in range(index + 1, min(len(queue), index + UPLOAD_AHEAD + 1))
+            if i in missing
+        ]
+        if index in missing:
+            file_id = self.upload(queue[index])
+            if file_id:
+                queue[index] = {**queue[index], "fileId": file_id}
+            else:
+                ahead = []  # It cannot start there: send what it has, whole.
+        # It plays as soon as the current song is there: the queue up to the
+        # next song it lacks goes now, the rest once those songs are sent.
+        cut = ahead[0] if ahead else len(queue)
+        answer = self.op("handoff/play", {**args, "queue": queue[:cut]})
+        handoff_id = answer.get("handoffId") if isinstance(answer, dict) else None
+        if cut < len(queue) and isinstance(handoff_id, str):
+            threading.Thread(
+                target=self._send_later,
+                args=(run, handoff_id, queue, cut, set(ahead)),
+                name="mornye-peer-handoff",
+                daemon=True,
+            ).start()
+
+    def _send_later(
+        self,
+        run: int,
+        handoff_id: str,
+        queue: list[Any],
+        start: int,
+        upload: set[int],
+    ) -> None:
+        """Sends the songs the other computer lacks after the current one,
+        in order, each followed by the queue up to the next one it lacks
+        (``handoff/append``). A later hand-off ends it."""
+        try:
+            while start < len(queue) and run == self._handoff_run:
+                file_id = self.upload(queue[start]) if start in upload else ""
                 if file_id:
-                    queue[i] = {**queue[i], "fileId": file_id}
-        self.op("handoff/play", {**args, "queue": queue})
+                    queue[start] = {**queue[start], "fileId": file_id}
+                end = next((i for i in sorted(upload) if i > start), len(queue))
+                if run != self._handoff_run:
+                    return
+                self.op(
+                    "handoff/append",
+                    {"handoffId": handoff_id, "queue": queue[start:end]},
+                )
+                start = end
+        except Exception as exc:
+            logger.info("[link] %s: the rest of the queue: %s", self.peer.name, exc)
 
     def upload(self, raw: Any) -> str:
         """Sends the file of a queue entry this library has; its file id,
