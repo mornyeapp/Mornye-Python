@@ -57,6 +57,9 @@ PUSH_DEBOUNCE_S = 0.25
 HEARTBEAT_S = 15.0
 #: An uploaded song may be at most this big.
 MAX_UPLOAD = 1 << 30
+#: A song still arriving for a hand-off that receives nothing for this long
+#: is given up on: its player stops waiting for it.
+ARRIVAL_STALL_S = 20.0
 AUDIO_EXTENSIONS = {
     "flac", "mp3", "m4a", "mp4", "aac", "ogg", "oga", "opus", "wav",
     "aiff", "aif", "aifc", "wv", "ape", "dsf", "dff", "mka", "wma",
@@ -100,6 +103,10 @@ class LinkConnect:
         self._beat: threading.Timer | None = None
         self._handoff_id = ""
         self._handoff_target = ""
+        #: Songs a phone announced with a hand-off (``arriving``) and is
+        #: still sending: name → when bytes of it last arrived.
+        self._arrivals: dict[str, float] = {}
+        self._arrived = threading.Condition()
         self._saved_play_queues: dict[str, dict[str, Any]] = {}
         self._desktop_queue_changed_ms = 0
         #: Profile and settings sync (link_preferences.py), set by the server.
@@ -542,8 +549,56 @@ class LinkConnect:
             self._send(device, {"type": "catalog.changed"})
 
     def file_progress(self, name: str, received: int, *, final: bool = False) -> None:
+        with self._arrived:
+            if name in self._arrivals:
+                if final:
+                    del self._arrivals[name]
+                else:
+                    self._arrivals[name] = time.monotonic()
+                self._arrived.notify_all()
         if self.transfers is not None:
             self.transfers.file_progress(name, received, final=final)
+
+    # ── songs still arriving ──
+    def _expect_arrivals(self, arriving: list[dict[str, Any]] | None) -> None:
+        now = time.monotonic()
+        with self._arrived:
+            for a in arriving or []:
+                name = str(a.get("name", ""))
+                try:
+                    path = self.upload_path(name)
+                except CommandError:
+                    continue
+                if not path.is_file():
+                    self._arrivals[path.name] = now
+
+    def arriving_files(self) -> dict[str, str]:
+        """fileId → path of the songs a hand-off announced that are still
+        being sent: they play as soon as they are whole (wait_for_arrival)."""
+        with self._arrived:
+            names = list(self._arrivals)
+        return {
+            name.split(".", 1)[0]: str(self._received_dir() / name) for name in names
+        }
+
+    def wait_for_arrival(self, path: str, stall_s: float = ARRIVAL_STALL_S) -> None:
+        """Returns once ``path``, a song still being sent for a hand-off, is
+        whole, or its upload went quiet for ``stall_s`` (it then fails to
+        play as any missing file does). Any other path returns at once."""
+        target = Path(path)
+        try:
+            if target.parent.resolve() != self._received_dir().resolve():
+                return
+        except OSError:
+            return
+        name = target.name
+        with self._arrived:
+            while name in self._arrivals and not target.is_file():
+                quiet = time.monotonic() - self._arrivals[name]
+                if quiet >= stall_s:
+                    self._arrivals.pop(name, None)
+                    return
+                self._arrived.wait(min(1.0, stall_s - quiet))
 
     def _download_snapshot(self, owner: str | None) -> dict[str, Any]:
         queue = self.download_queue
@@ -999,6 +1054,7 @@ class LinkConnect:
         if clean.get("check") or out["resolved"] == 0:
             return out
         target = self._require_target(args, device_id)
+        self._expect_arrivals(clean.get("arriving"))
         handoff = {
             k: v for k, v in args.items() if k not in ("check", "arriving", "target")
         }

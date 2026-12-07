@@ -532,6 +532,10 @@ class LibraryToolsMixin:
         from ..core import cue_play
 
         phone = self._phone_link_connect()
+        if phone is not None:
+            # A song a phone is still sending with a hand-off: it plays
+            # once whole.
+            phone.wait_for_arrival(path)
         if phone is not None and phone.phone_library.source(path):
             try:
                 received = phone.resolve_phone_song(path)

@@ -338,6 +338,11 @@ class ConnectMixin:
                 for q in (queue if isinstance(queue, list) else [])
             ]
             received = received_files(link_dir() / "received")
+            # A song a phone is still sending plays once it is whole
+            # (prepare_playback waits for it).
+            bridge = getattr(self, "_phone_link_connect", lambda: None)()
+            if bridge is not None:
+                received = {**bridge.arriving_files(), **received}
             resolved = self._connect_catalog().resolve(refs, received)
             # Only what this account may play (the same rule prepare_playback
             # applies): in multi-user mode the library index is machine-wide.

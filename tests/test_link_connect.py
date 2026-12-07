@@ -544,6 +544,45 @@ def test_handoff_check_then_play_then_append(bridge, tmp_path):
         _op(bridge, "handoff/append", args={"handoffId": "old", "queue": []})
 
 
+def test_a_song_still_arriving_plays_once_whole(bridge, tmp_path):
+    import threading
+
+    name = f"{FILE_ID}.flac"
+    queue = [{"title": "Phone only", "fileId": FILE_ID}]
+    out = _op(
+        bridge,
+        "handoff/play",
+        args={
+            "queue": queue,
+            "index": 0,
+            "playing": True,
+            "arriving": [{"name": name, "size": 3 << 20}],
+        },
+    )
+    assert out["resolved"] == 1 and out["handoffId"]
+    path = tmp_path / "received" / name
+    # The page finds it before it is whole, and its player waits for it.
+    assert bridge.arriving_files() == {FILE_ID: str(path)}
+    waited = threading.Event()
+
+    def play() -> None:
+        bridge.wait_for_arrival(str(path))
+        waited.set()
+
+    threading.Thread(target=play, daemon=True).start()
+    bridge.file_progress(name, 1 << 20)
+    assert not waited.wait(0.3)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"x")
+    bridge.file_progress(name, 3 << 20, final=True)
+    assert waited.wait(5)
+    assert bridge.arriving_files() == {}
+    # One that stops arriving is given up on; any other path never waits.
+    bridge._arrivals["0" * 32 + ".flac"] = 0.0
+    bridge.wait_for_arrival(str(tmp_path / "received" / ("0" * 32 + ".flac")), 0.1)
+    bridge.wait_for_arrival("/m/a.flac")
+
+
 def test_nothing_resolved_hands_nothing_over(bridge):
     out = _op(bridge, "handoff/play", args={"queue": [{"title": "Nope"}], "index": 0})
     assert out == {"resolved": 0, "missing": [0]}
