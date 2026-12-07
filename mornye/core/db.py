@@ -63,6 +63,9 @@ DB_PATH_ENV = "MORNYE_DB_PATH"
 DEFAULT_DB_PATH = data_path("mornye.db")
 
 _local = threading.local()
+
+#: Bytes the WAL is cut back to after a checkpoint (PRAGMA journal_size_limit).
+WAL_SIZE_LIMIT = 8 * 1024 * 1024
 _init_lock = threading.Lock()
 #: Paths whose schema has already been brought up to date in this process.
 #: Migration is idempotent, but doing it on every connection in every thread
@@ -744,6 +747,10 @@ def _new_connection(path: Path) -> sqlite3.Connection:
     with_wal = str(path) != ":memory:"
     if with_wal:
         conn.execute("PRAGMA journal_mode=WAL")
+        # A checkpoint leaves the WAL at its largest size; past this it is
+        # cut back, so one long write does not keep a file as big as the
+        # database beside it.
+        conn.execute(f"PRAGMA journal_size_limit={WAL_SIZE_LIMIT}")
     conn.execute("PRAGMA synchronous=NORMAL")
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
