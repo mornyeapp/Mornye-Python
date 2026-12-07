@@ -2471,8 +2471,11 @@ function applyLyricsSize() {
 applyLyricsBlur();
 applyLyricsSize();
 const NP_SCROLL_S = 0.55, NP_TOTAL_S = 0.8;
-const npCrit = s => 1 - (1 + 14 * s) * Math.exp(-14 * s);              // stiffness 196, ratio 1
-const npScrollCurve = u => npCrit(u * NP_SCROLL_S) / npCrit(NP_SCROLL_S);
+// The list scroll to a new line, as in the mobile app: two critically damped
+// springs in a row, so speed and acceleration both start at zero. A single
+// spring accelerates hardest on its first frame, which read as a jerk.
+const npSoftSpring = s => { const x = 20 * s; return 1 - Math.exp(-x) * (1 + x + x * x / 2); };
+const npScrollCurve = u => npSoftSpring(u * NP_SCROLL_S) / npSoftSpring(NP_SCROLL_S);
 const npSoft = s => {                                                  // stiffness 121, ratio .85
   if (s <= 0) return 0;
   const w = 11, z = 0.85, wd = w * Math.sqrt(1 - z * z);
@@ -2676,17 +2679,57 @@ function npUpdate(time, force) {
   box.addEventListener('touchmove', hold, { passive: true });
 })();
 
+// The lyric clock, as in the mobile app. The reported position lands a few
+// tens of milliseconds either side of the real one; read as it is, a report
+// just behind the end of a line lit that line again and scrolled back and
+// forward. While playing the clock runs on its own and closes the gap to the
+// report by running a little slow or fast over NP_CATCHUP_S, so it only
+// moves forward; a gap of NP_SEEK_S or more is a seek and applies at once.
+// It also runs two frames ahead, the time a frame takes to reach the screen.
+const NP_SEEK_S = 0.75, NP_CATCHUP_S = 2;
+const NP_CLOCK = { pos: 0, at: 0, rate: 1, frame: 1000 / 60, lastFrame: 0 };
+function npClockTime() {
+  const audio = playerEngine;
+  const reported = audio.currentTime;
+  if (audio.paused || (typeof playerSeeking !== 'undefined' && playerSeeking)) {
+    NP_CLOCK.at = 0;
+    return reported;
+  }
+  const now = performance.now();
+  const r = Number(audio.playbackRate);
+  const speed = Number.isFinite(r) && r > 0 ? r : 1;
+  if (!NP_CLOCK.at) {
+    NP_CLOCK.pos = reported; NP_CLOCK.rate = 1;
+  } else {
+    const predicted = NP_CLOCK.pos + (now - NP_CLOCK.at) / 1000 * speed * NP_CLOCK.rate;
+    const drift = reported - predicted;
+    if (Math.abs(drift) >= NP_SEEK_S) {
+      NP_CLOCK.pos = reported; NP_CLOCK.rate = 1;
+    } else {
+      NP_CLOCK.pos = predicted;
+      NP_CLOCK.rate = Math.min(1.5, Math.max(0.5, 1 + drift / NP_CATCHUP_S));
+    }
+  }
+  NP_CLOCK.at = now;
+  const lead = Math.min(0.04, Math.max(0.008, 2 * NP_CLOCK.frame / 1000));
+  return NP_CLOCK.pos + lead * speed;
+}
+
 // Once per frame while playing.
 let npRaf = 0;
-function npTick() {
+function npTick(now) {
   npRaf = 0;
   const audio = playerEngine;
-  if (audio.paused || $('np-view').classList.contains('hidden')) return;
-  npUpdate(npLyricsTime(audio.currentTime));
+  if (audio.paused || $('np-view').classList.contains('hidden')) { NP_CLOCK.at = 0; NP_CLOCK.lastFrame = 0; return; }
+  // The display's frame time, for the clock's lead.
+  const dt = NP_CLOCK.lastFrame ? now - NP_CLOCK.lastFrame : 0;
+  if (dt > 4 && dt < 50) NP_CLOCK.frame += (dt - NP_CLOCK.frame) * 0.05;
+  NP_CLOCK.lastFrame = now;
+  npUpdate(npLyricsTime(npClockTime()));
   npRaf = requestAnimationFrame(npTick);
 }
-function npStartTick() { if (!npRaf) npRaf = requestAnimationFrame(npTick); }
-function npSyncLyrics(time) { npUpdate(npLyricsTime(time)); }
+function npStartTick() { if (!npRaf) { NP_CLOCK.at = 0; NP_CLOCK.lastFrame = 0; npRaf = requestAnimationFrame(npTick); } }
+function npSyncLyrics(time) { npUpdate(npLyricsTime(playerEngine.paused ? time : npClockTime())); }
 
 function npRenderQueue() {
   const rows = playerQueue.length ? [`<div class="np-queue-head"><span>Up Next</span>
