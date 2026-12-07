@@ -23,7 +23,11 @@ def data_dir(tmp_path, monkeypatch):
 
 
 def _song(tmp_path: Path, name: str) -> Path:
-    path = tmp_path / name
+    # Apart from the data folder: the cache key includes the song's folder
+    # (its album's cover may be a picture there), which the cache would
+    # otherwise change by creating its own folder in it.
+    path = tmp_path / "music" / name
+    path.parent.mkdir(exist_ok=True)
     path.write_bytes(b"not really audio")
     return path
 

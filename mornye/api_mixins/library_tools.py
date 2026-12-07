@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import hashlib
 import os
 import threading
@@ -72,10 +73,20 @@ def _thumb_cache_file(path: str, px: int) -> Path | None:
     version = _file_version(path)
     if version is None:
         return None
+    from ..core import network_library
     from ..core.paths import data_path
 
+    # The folder's mtime too, for a local song: one without its own cover
+    # takes its album's from the folder (core/library_scan.py), which can
+    # change (a cover.jpg added) without the song changing.
+    folder = 0
+    if not network_library.is_remote(path):
+        with contextlib.suppress(OSError):
+            folder = os.stat(os.path.dirname(path)).st_mtime_ns
     digest = hashlib.sha1(
-        f"{path}\0{version[0]}\0{version[1]}\0{px}".encode("utf-8", "surrogatepass")
+        f"{path}\0{version[0]}\0{version[1]}\0{px}\0{folder}".encode(
+            "utf-8", "surrogatepass"
+        )
     ).hexdigest()
     return data_path(_THUMB_DIR_NAME, digest[:2], digest + ".jpg")
 
