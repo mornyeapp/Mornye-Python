@@ -157,13 +157,15 @@ def test_fallback_on_goes_back_to_the_first_service_for_lossless(
 
     result = _run(tmp_path, providers, quality="HI_RES_LOSSLESS", allow_fallback=True)
 
+    # The Lossless pass goes back to the first service's file — the 16-bit
+    # one it already served in the Hi-Res pass, kept rather than downloaded
+    # again (see download_engine._HeldFile).
     assert result.success
     assert result.provider == "ext:svc1"
     assert log == [
         ("ext:svc1", "HI_RES_LOSSLESS"),
         ("ext:svc2", "HI_RES_LOSSLESS"),
         ("ext:svc3", "HI_RES_LOSSLESS"),
-        ("ext:svc1", "LOSSLESS"),
     ]
 
 
@@ -192,9 +194,13 @@ def test_a_service_with_no_hi_res_option_waits_for_the_lossless_pass(
         tmp_path, [no_hi_res, hi_res], quality="HI_RES_LOSSLESS", allow_fallback=True
     )
 
+    # The Hi-Res pass skips the service that declares no Hi-Res; the 16-bit
+    # file the other one served there is kept, and the Lossless pass takes
+    # it instead of downloading the same song again (download_engine
+    # ._HeldFile).
     assert result.success
-    assert result.provider == "ext:no-hi-res"
-    assert log == [("ext:hi-res", "HI_RES_LOSSLESS"), ("ext:no-hi-res", "LOSSLESS")]
+    assert result.provider == "ext:hi-res"
+    assert log == [("ext:hi-res", "HI_RES_LOSSLESS")]
 
 
 def test_a_lossless_request_is_still_a_single_pass(tmp_path, monkeypatch) -> None:
@@ -364,8 +370,9 @@ def test_atmos_without_fallback_rejects_a_stereo_file(tmp_path, monkeypatch) -> 
 
 
 def test_atmos_with_fallback_still_asks_every_provider(tmp_path, monkeypatch) -> None:
-    # No Atmos option: left out of the Atmos pass, then asked for Hi-Res
-    # (its 16-bit file is refused there) and finally for Lossless.
+    # No Atmos option: left out of the Atmos pass, then asked for Hi-Res.
+    # Its 16-bit file is refused there but kept, and the Lossless pass takes
+    # it rather than asking again.
     _isolate(monkeypatch, {"q.flac": ("LOSSLESS", "16-bit/44.1 kHz stereo")})
     qobuz = _ExtProvider("ext:qobuz-web", tmp_path / "q.flac", _QOBUZ_OPTIONS)
 
@@ -373,7 +380,7 @@ def test_atmos_with_fallback_still_asks_every_provider(tmp_path, monkeypatch) ->
 
     assert result.success
     assert result.provider == "ext:qobuz-web"
-    assert qobuz.calls == ["HI_RES_LOSSLESS", "LOSSLESS"]
+    assert qobuz.calls == ["HI_RES_LOSSLESS"]
 
 
 def test_an_amazon_override_to_flac_is_not_atmos() -> None:
