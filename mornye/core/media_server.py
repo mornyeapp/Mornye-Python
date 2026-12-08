@@ -23,17 +23,21 @@ sent to it.
 
 from __future__ import annotations
 
+import errno
 import hmac
 import logging
 import mimetypes
+import os
 import re
 import secrets
+import sys
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import BinaryIO
 from urllib.parse import quote, unquote, urlsplit
 
 logger = logging.getLogger(__name__)
@@ -44,6 +48,42 @@ _RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 _NPT_FROM_START_RE = re.compile(r"^npt=0[0:.]*-$", re.IGNORECASE)
 #: How often a read waiting for a growing file's next bytes looks again.
 _GROWING_POLL_S = 0.05
+
+
+def _open_renamable(path: Path) -> BinaryIO:
+    """`path` open for reading, unbuffered, while it may still be renamed
+    or removed: always so on Linux and macOS, but on Windows only when the
+    file is opened sharing delete, which Python's open does not ask for.
+    Without it, the receiver could not rename a song that is being played
+    as it arrives."""
+    if sys.platform != "win32":
+        return path.open("rb", buffering=0)
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    create = ctypes.WinDLL("kernel32", use_last_error=True).CreateFileW
+    create.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    create.restype = wintypes.HANDLE
+    generic_read, share_all, open_existing, normal = 0x80000000, 0x7, 3, 0x80
+    handle = create(
+        str(path), generic_read, share_all, None, open_existing, normal, None
+    )
+    if handle is None or handle == ctypes.c_void_p(-1).value:
+        error = ctypes.get_last_error()
+        if error in {2, 3}:  # file or folder not found
+            raise FileNotFoundError(errno.ENOENT, "No such file", str(path))
+        raise ctypes.WinError(error)
+    fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    return os.fdopen(fd, "rb", buffering=0)
 
 
 @dataclass(frozen=True)
@@ -208,7 +248,7 @@ class MediaServer:
                 """Bytes start..end of `path`, still being written at
                 ``growing.path``, each sent as soon as it is there."""
                 try:
-                    fh = growing.path.open("rb", buffering=0)
+                    fh = _open_renamable(growing.path)
                 except FileNotFoundError:
                     # Whole just now (renamed to `path`), or given up on.
                     try:
