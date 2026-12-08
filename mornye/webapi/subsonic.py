@@ -24,9 +24,11 @@ from xml.etree import ElementTree as ET
 
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
+from ..core import stream_transcode as st
 from ..core import subsonic as sub
+from ..core.media_server import parse_range
 from .subsonic_on_demand import OnDemand, is_remote
 
 logger = logging.getLogger(__name__)
@@ -419,6 +421,8 @@ def _system(name: str, params: dict[str, list[str]], user: str, roots) -> Any:
                 {"name": "formPost", "versions": [1]},
                 {"name": "songLyrics", "versions": [1, 2]},
                 {"name": "apiKeyAuthentication", "versions": [1]},
+                # stream answers timeOffset with a transcode from there.
+                {"name": "transcodeOffset", "versions": [1]},
             ]
         }
     if name == "getMusicFolders":
@@ -900,6 +904,72 @@ _EMPTY: dict[str, dict[str, Any]] = {
 }
 
 
+#: How long a new transcode may take to write its first bytes before the
+#: song is sent as it is stored.
+_FIRST_BYTES_S = 20.0
+
+
+def _transcoded(
+    params: dict[str, list[str]], range_header: str | None
+) -> Response | None:
+    """The ``stream`` of a song converted as the request asks
+    (core/stream_transcode.py), or None to send the file as it is."""
+    song = sub.index().songs.get(_one(params, "id").removeprefix("l:"))
+    if song is None or not Path(song.path).is_file() or not st.available():
+        return None
+    try:
+        offset = float(_one(params, "timeOffset", "0") or 0)
+    except ValueError:
+        offset = 0.0
+    plan = st.plan(
+        song.suffix,
+        st.source_kbps(song.size, song.duration),
+        _one(params, "format"),
+        _int(params, "maxBitRate", 0, 100_000),
+        offset,
+    )
+    if plan is None:
+        return None
+    src = Path(song.path)
+    media_type = plan.codec.content_type
+    if plan.offset > 0:
+        return StreamingResponse(
+            st.live(src, plan), media_type=media_type, headers={"Accept-Ranges": "none"}
+        )
+    job = st.job_for(src, plan)
+    if job is None:
+        copy = st.cache_path(src, plan)
+        st.touch(copy)
+        return FileResponse(copy, media_type=media_type)
+    st.wait_for_size(job, 1, _FIRST_BYTES_S)
+    if job.finished.is_set() and not job.ok:
+        return None
+    if job.finished.is_set():
+        return FileResponse(job.dest, media_type=media_type)
+    size = st.estimated_size(song.duration, plan)
+    if not size:
+        return StreamingResponse(
+            st.read_growing(job, 0, None),
+            media_type=media_type,
+            headers={"Accept-Ranges": "none"},
+        )
+    # Still being written: an estimated length, so the player can seek.
+    try:
+        part = parse_range(range_header, size)
+    except ValueError:
+        return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
+    start, end = part or (0, size - 1)
+    headers = {"Accept-Ranges": "bytes", "Content-Length": str(end - start + 1)}
+    if part is not None:
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+    return StreamingResponse(
+        st.read_growing(job, start, end),
+        status_code=206 if part is not None else 200,
+        media_type=media_type,
+        headers=headers,
+    )
+
+
 def _media(name: str, params: dict[str, list[str]]) -> Response:
     idx = sub.index()
     if name in ("stream", "download"):
@@ -1071,6 +1141,12 @@ def build_subsonic_router(
                         filename=copy.name,
                         content_disposition_type="attachment",
                     )
+            if name == "stream":
+                converted = await run_in_threadpool(
+                    _transcoded, params, request.headers.get("range")
+                )
+                if converted is not None:
+                    return converted
             if name in ("stream", "download", "getCoverArt"):
                 return _media(name, params)
             body = handle(name, params, user)
