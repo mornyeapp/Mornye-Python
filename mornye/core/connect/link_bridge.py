@@ -328,7 +328,27 @@ class LinkConnect:
         """``GET state``: read now, so ``updatedMs`` is fresh (the phone
         estimates the clock offset from it)."""
         _, state = self.target(viewer)
-        return (state or PlayerState(updatedMs=now_ms())).to_json()
+        out = (state or PlayerState(updatedMs=now_ms())).to_json()
+        track = out.get("track")
+        if state is not None and state.track is not None and isinstance(track, dict):
+            cover = self._cover_song_id(state.track)
+            if cover:
+                out["track"] = {**track, "coverSongId": cover}
+        return out
+
+    def _cover_song_id(self, ref: TrackRef) -> str | None:
+        """This computer's catalog song for [ref] when another computer
+        plays it from its own catalog (two computers sharing a NAS folder):
+        the phone's system player, which reaches only this computer, loads
+        the cover by that id."""
+        catalog = self._catalog()
+        if catalog is None or not ref.serverId or ref.serverId == catalog.server_id:
+            return None
+        try:
+            song = catalog.song_for_ref(ref)
+        except Exception:
+            return None
+        return song.id if song is not None else None
 
     def devices_json(self, viewer: str | None = None) -> dict[str, Any]:
         """``GET devices``: every device of the account, as "Play on" lists
