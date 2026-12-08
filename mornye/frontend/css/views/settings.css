@@ -1033,6 +1033,7 @@ input[type="password"].full { width: 100%; }
 .link-direct-row > .s-label { flex: 1 1 100%; }
 .link-direct-form { flex: 1 1 100%; justify-content: flex-end; flex-wrap: wrap; }
 .link-direct-form #link-source-url { width: 210px; }
+.link-direct-form #link-source-external-url { width: 280px; }
 .link-direct-form #link-source-mount { width: 210px; }
 .link-direct-form #link-source-key { width: 150px; }
 .link-direct-form #link-serve-port { width: 84px; font-variant-numeric: tabular-nums; }

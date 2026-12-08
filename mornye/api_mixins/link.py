@@ -100,15 +100,19 @@ class LinkMixin:
         return self._link().set_send_format(str(fmt or ""))
 
     def link_set_direct_source(
-        self, url: str, mount: str, secret: str = ""
+        self, url: str, mount: str, secret: str = "", external_url: str = ""
     ) -> dict[str, Any]:
         """Phones fetch songs under `mount` straight from `url`, a device
-        serving that library (core/connect/link_direct.py), with its key;
-        "" turns it off. A wrong value comes back as ``directSourceError``."""
+        serving that library (core/connect/link_direct.py), with its key,
+        and from `external_url` (optional) away from home; "" turns it off.
+        A wrong value comes back as ``directSourceError``."""
         server = self._link()
         try:
             return server.set_direct_source(
-                str(url or ""), str(mount or ""), str(secret or "")
+                str(url or ""),
+                str(mount or ""),
+                str(secret or ""),
+                str(external_url or ""),
             )
         except ValueError as exc:
             return {**server.status(), "directSourceError": str(exc)}

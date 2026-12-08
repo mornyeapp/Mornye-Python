@@ -653,11 +653,12 @@ class LinkServer:
         return self.status()
 
     def set_direct_source(
-        self, url: str, mount: str, secret: str = ""
+        self, url: str, mount: str, secret: str = "", external_url: str = ""
     ) -> dict[str, Any]:
         """Let phones fetch songs under `mount` from `url`: a device with
-        "Serve this library to phones" on, whose key is `secret`. An empty
-        url turns it off; without a secret, the one saved is kept."""
+        "Serve this library to phones" on, whose key is `secret`, and away
+        from home from `external_url` (optional). An empty url turns it
+        off; without a secret, the one saved is kept."""
         from .core.connect import link_direct
 
         if not str(url or "").strip():
@@ -669,6 +670,11 @@ class LinkServer:
             raise ValueError("The address must be an http(s) url")
         if not clean_mount:
             raise ValueError("The library folder must be an absolute path")
+        clean_external = ""
+        if str(external_url or "").strip():
+            clean_external = link_direct.normalize_url(external_url)
+            if not clean_external:
+                raise ValueError("The address from outside must be an http(s) url")
         secret = str(secret or "").strip()
         if secret and len(secret) < 32:
             raise ValueError("The key must be at least 32 characters")
@@ -677,7 +683,12 @@ class LinkServer:
         if not secret:
             raise ValueError("Paste the key shown on the device that serves it")
         self.store.set_direct_source(
-            {"url": clean_url, "mount": clean_mount, "secret": secret}
+            {
+                "url": clean_url,
+                "mount": clean_mount,
+                "secret": secret,
+                **({"externalUrl": clean_external} if clean_external else {}),
+            }
         )
         return self.status()
 

@@ -48,9 +48,15 @@ URL_TTL_S = 24 * 3600
 
 @dataclass(frozen=True)
 class DirectSource:
+    """The server a phone fetches songs from: ``url`` at home, and
+    ``external_url`` (optional) from outside, e.g. a domain behind HTTPS or
+    a VPN address. A signature covers the path, not the host, so one url's
+    signature is good on both."""
+
     url: str
     mount: str
     secret: str
+    external_url: str = ""
 
     @classmethod
     def parse(cls, raw: Any) -> DirectSource | None:
@@ -62,20 +68,37 @@ class DirectSource:
         secret = str(raw.get("secret") or "")
         if not url or not mount or len(secret) < 32:
             return None
-        return cls(url, mount, secret)
+        external = normalize_url(raw.get("externalUrl"))
+        return cls(url, mount, secret, external if external != url else "")
 
     def public(self) -> dict[str, Any]:
         """As the settings show it: never the secret."""
-        return {"url": self.url, "mount": self.mount}
+        return {
+            "url": self.url,
+            "mount": self.mount,
+            **({"externalUrl": self.external_url} if self.external_url else {}),
+        }
 
-    def url_for(self, path: Path | str, now: float | None = None) -> str | None:
-        """The signed url of `path`, or None when it is not under the mount."""
+    def bases(self) -> list[str]:
+        """The server's addresses, in the order a phone tries them."""
+        return [self.url, *([self.external_url] if self.external_url else [])]
+
+    def urls_for(self, path: Path | str, now: float | None = None) -> list[str]:
+        """The signed urls of `path` on each address (home first); none
+        when it is not under the mount."""
         relative = relative_path(path, self.mount)
         if relative is None:
-            return None
+            return []
         expires = int(now if now is not None else time.time()) + URL_TTL_S
         signature = sign(self.secret, relative, expires)
-        return f"{self.url}/{quote(relative, safe='/')}?e={expires}&s={signature}"
+        tail = f"/{quote(relative, safe='/')}?e={expires}&s={signature}"
+        return [base + tail for base in self.bases()]
+
+    def url_for(self, path: Path | str, now: float | None = None) -> str | None:
+        """The signed url of `path` at home, or None when it is not under
+        the mount."""
+        urls = self.urls_for(path, now)
+        return urls[0] if urls else None
 
 
 def normalize_url(value: Any) -> str:
@@ -332,37 +355,53 @@ def _first_song(folder: str, limit: int = 2000) -> Path | None:
     return None
 
 
-def check(source: DirectSource, timeout: float = 5.0) -> dict[str, Any]:
-    """Whether a phone could fetch a song from `source` now: a signed HEAD
-    of a song under the mount, as this computer sees it."""
+def _head(url: str, timeout: float) -> tuple[bool, str]:
+    """Whether a signed HEAD of `url` is answered with the song, and why not."""
     import urllib.error
     import urllib.request
 
-    song = _first_song(source.mount)
-    if song is None:
-        return {"ok": False, "message": f"No songs found in {source.mount}"}
-    url = source.url_for(song)
-    if url is None:
-        return {"ok": False, "message": "That song is not in the library folder"}
     request = urllib.request.Request(url, method="HEAD")  # noqa: S310
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
             ok = response.status in {200, 206}
     except urllib.error.HTTPError as exc:
         if exc.code == 403:
-            return {"ok": False, "message": "The server refused the key"}
+            return False, "the server refused the key"
         if exc.code == 404:
-            return {
-                "ok": False,
-                "message": "The server does not have that song: check the folder",
-            }
-        return {"ok": False, "message": f"The server answered {exc.code}"}
+            return False, "the server does not have that song: check the folder"
+        return False, f"the server answered {exc.code}"
     except (OSError, ValueError) as exc:
         reason = getattr(exc, "reason", exc)
-        return {"ok": False, "message": f"Could not reach the server: {reason}"}
+        return False, f"could not reach the server: {reason}"
     if not ok:
-        return {"ok": False, "message": "The server did not send the song"}
-    return {"ok": True, "message": f"Reached: {song.name} is served"}
+        return False, "the server did not send the song"
+    return True, "reached"
+
+
+def check(source: DirectSource, timeout: float = 5.0) -> dict[str, Any]:
+    """Whether a phone could fetch a song from `source` now: a signed HEAD
+    of a song under the mount on each address, as this computer sees it.
+    ``ok`` is the home address's answer; ``outside`` the other one's, which
+    from home may fail where a phone outside would not (a router that does
+    not loop its own public address back)."""
+    song = _first_song(source.mount)
+    if song is None:
+        return {"ok": False, "message": f"No songs found in {source.mount}"}
+    urls = source.urls_for(song)
+    if not urls:
+        return {"ok": False, "message": "That song is not in the library folder"}
+    ok, why = _head(urls[0], timeout)
+    result: dict[str, Any] = {
+        "ok": ok,
+        "message": f"Reached: {song.name} is served" if ok else why.capitalize(),
+    }
+    if len(urls) > 1:
+        outside_ok, outside_why = _head(urls[1], timeout)
+        result["outside"] = {
+            "ok": outside_ok,
+            "message": "Reached" if outside_ok else outside_why.capitalize(),
+        }
+    return result
 
 
 def current() -> DirectSource | None:

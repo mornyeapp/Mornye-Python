@@ -1351,14 +1351,18 @@ function renderLinkDirect(s) {
   $('link-source-row').classList.toggle('hidden', !on);
   $('link-source-on-row').classList.toggle('hidden', !on || !source);
   const url = $('link-source-url');
+  const external = $('link-source-external-url');
   const mount = $('link-source-mount');
-  if (source && document.activeElement !== url && document.activeElement !== mount) {
+  const editing = [url, external, mount].includes(document.activeElement);
+  if (source && !editing) {
     url.value = source.url;
+    external.value = source.externalUrl || '';
     mount.value = source.mount;
   }
   $('link-source-key').placeholder = source ? 'Key (unchanged)' : 'Key';
   if (source && !$('link-source-status').dataset.checked) {
-    $('link-source-status').textContent = `Songs under ${source.mount} go from ${source.url}`;
+    const from = source.externalUrl ? `${source.url}, or ${source.externalUrl} from outside` : source.url;
+    $('link-source-status').textContent = `Songs under ${source.mount} go from ${from}`;
   }
   if (s.directSourceError) showToast(s.directSourceError, 'error');
 }
@@ -1384,7 +1388,8 @@ async function saveLinkSource() {
   const url = $('link-source-url').value.trim();
   const mount = $('link-source-mount').value.trim();
   if (!url || !mount) { showToast('Type the server address and the library folder', 'info'); return; }
-  const status = await linkCall('link_set_direct_source', url, mount, $('link-source-key').value.trim());
+  const external = $('link-source-external-url').value.trim();
+  const status = await linkCall('link_set_direct_source', url, mount, $('link-source-key').value.trim(), external);
   if (!status) return;
   if (!status.directSourceError) {
     $('link-source-key').value = '';
@@ -1402,15 +1407,19 @@ async function checkLinkSource() {
   const result = await linkCall('link_check_direct_source');
   btn.disabled = false;
   out.dataset.checked = '1';
-  out.textContent = result
-    ? `${result.ok ? '✓' : '✗'} ${result.message}`
-    : '✗ Could not check';
+  if (!result) { out.textContent = '✗ Could not check'; return; }
+  const home = `${result.ok ? '✓' : '✗'} ${result.message}`;
+  // From home, the outside address may fail where a phone away would not.
+  out.textContent = result.outside
+    ? `At home: ${home} · From outside: ${result.outside.ok ? '✓' : '✗'} ${result.outside.message}${result.outside.ok ? '' : ' (from here: a phone away from home may still reach it)'}`
+    : home;
 }
 
 async function clearLinkSource() {
   const status = await linkCall('link_set_direct_source', '', '', '');
   if (!status) return;
   $('link-source-url').value = '';
+  $('link-source-external-url').value = '';
   $('link-source-mount').value = '';
   delete $('link-source-status').dataset.checked;
   renderLink(status);

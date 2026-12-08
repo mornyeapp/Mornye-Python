@@ -1915,9 +1915,10 @@
               </div>
             </div>
             <div class="s-row link-direct-row hidden" id="link-source-row">
-              <span class="s-label">Phones download from a server<small id="link-source-hint">When your library is on another device serving it (a NAS with Mornye and "Serve this library to phones" on): its address, the folder it is mounted at here, and its key.</small></span>
+              <span class="s-label">Phones download from a server<small id="link-source-hint">When your library is on another device serving it (a NAS with Mornye and "Serve this library to phones" on): its address at home, the folder it is mounted at here, and its key. An address from outside (a domain behind HTTPS, or a VPN address) is tried when the phone is away from home.</small></span>
               <div class="link-pair link-computer-form link-direct-form">
                 <input type="text" id="link-source-url" placeholder="http://192.168.1.3:8765" inputmode="url" autocomplete="off" spellcheck="false" aria-label="Server address">
+                <input type="text" id="link-source-external-url" placeholder="From outside (optional): https://music.example.com" inputmode="url" autocomplete="off" spellcheck="false" aria-label="Server address from outside">
                 <input type="text" id="link-source-mount" placeholder="/Volumes/musica" autocomplete="off" spellcheck="false" aria-label="Library folder here">
                 <input type="password" id="link-source-key" placeholder="Key" autocomplete="off" spellcheck="false" aria-label="Server key" data-onkeydown="if(event.key==='Enter') saveLinkSource()">
                 <button class="act-btn" type="button" data-onclick="saveLinkSource()">Save</button>

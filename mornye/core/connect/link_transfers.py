@@ -336,7 +336,7 @@ class LinkTransfers:
         except OSError:
             size = 0
         suffix = str(song.suffix or path.suffix.lstrip(".")).lower()
-        url = None
+        urls: list[str] = []
         if link_send_format.converts(path, fmt):
             # Sent as a smaller copy, made when the phone downloads it: its
             # size is not known yet.
@@ -350,7 +350,8 @@ class LinkTransfers:
                 self.send_formats.pop(song.id, None)
             # As stored: the phone may fetch it straight from the library's
             # server (link_direct), else through this computer as before.
-            url = direct.url_for(path) if direct is not None else None
+            # ``urls`` in the order to try: home, then from outside.
+            urls = direct.urls_for(path) if direct is not None else []
         return {
             "songId": f"l:{song.id}",
             "suffix": suffix,
@@ -369,7 +370,7 @@ class LinkTransfers:
             **({"genre": song.genre_tag or song.genre} if song.genre else {}),
             **({"durationMs": song.duration * 1000} if song.duration > 0 else {}),
             **({"isrc": song.isrc} if song.isrc else {}),
-            **({"url": url} if url else {}),
+            **({"url": urls[0], "urls": urls} if urls else {}),
         }
 
     def download_copy(self, song_id: str) -> Path | None:

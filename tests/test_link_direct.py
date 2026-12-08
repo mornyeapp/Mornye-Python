@@ -304,3 +304,95 @@ def test_check_tells_what_is_wrong(nas, tmp_path):
         timeout=2,
     )
     assert not unreachable["ok"] and "reach" in unreachable["message"]
+
+
+def test_one_signature_is_good_at_home_and_from_outside():
+    source = link_direct.DirectSource.parse(
+        {
+            "url": "http://192.168.1.3:8765",
+            "externalUrl": "https://music.example.com/",
+            "mount": "/Volumes/musica",
+            "secret": SECRET,
+        }
+    )
+    assert source.public()["externalUrl"] == "https://music.example.com"
+    home, outside = source.urls_for("/Volumes/musica/Ann/a.flac", now=1000)
+    assert home.startswith("http://192.168.1.3:8765/Ann/a.flac?")
+    assert outside.startswith("https://music.example.com/Ann/a.flac?")
+    assert home.split("?")[1] == outside.split("?")[1]
+    assert source.url_for("/Volumes/musica/Ann/a.flac", now=1000) == home
+    # The same address twice, or a bad one, is no second address.
+    for bad in ("http://192.168.1.3:8765", "ftp://x"):
+        again = link_direct.DirectSource.parse(
+            {
+                "url": "http://192.168.1.3:8765",
+                "externalUrl": bad,
+                "mount": "/m",
+                "secret": SECRET,
+            }
+        )
+        assert again.bases() == ["http://192.168.1.3:8765"]
+        assert "externalUrl" not in again.public()
+
+
+def test_the_outside_address_is_saved_and_offered(tmp_path, monkeypatch):
+    from mornye.core.connect.link_transfers import LinkTransfers
+    from mornye.link_server import LinkServer
+
+    server = _link_server(tmp_path)
+    monkeypatch.setattr(LinkServer, "status", lambda self: {})
+    with pytest.raises(ValueError):
+        server.set_direct_source("http://nas:8765", "/m", SECRET, "music.example.com")
+    server.set_direct_source(
+        "http://nas:8765", str(tmp_path / "m"), SECRET, "https://music.example.com"
+    )
+    source = server.store.direct_source
+    assert source.external_url == "https://music.example.com"
+    # Saved again without it: home only.
+    server.set_direct_source("http://nas:8765", str(tmp_path / "m"))
+    assert server.store.direct_source.external_url == ""
+
+    (tmp_path / "m").mkdir()
+    song_file = tmp_path / "m" / "a.mp3"
+    song_file.write_bytes(b"ID3")
+    catalog = SimpleNamespace(
+        index=SimpleNamespace(songs={"s1": _song(song_file)}),
+        song_for_path=lambda p: None,
+    )
+    frames: list = []
+    transfers = LinkTransfers(
+        lambda device, message: frames.append(message),
+        lambda: ["p1"],
+        lambda: tmp_path / "received",
+        lambda: None,
+        lambda owner: None,
+        lambda: catalog,
+        lambda: None,
+    )
+    monkeypatch.setattr(link_direct, "current", lambda: source)
+    monkeypatch.setattr(link_send_format, "current", lambda: "")
+    try:
+        transfers.send_to_phone("p1", ["l:s1"])
+        (offered,) = frames[-1]["songs"]
+        home, outside = offered["urls"]
+        assert offered["url"] == home and home.startswith("http://nas:8765/a.mp3?")
+        assert outside.startswith("https://music.example.com/a.mp3?")
+    finally:
+        transfers.close()
+
+
+def test_check_tries_the_outside_address_too(nas):
+    root, port = nas
+    base = f"http://127.0.0.1:{port}"
+    both = link_direct.check(
+        link_direct.DirectSource(base, str(root), SECRET, f"http://localhost:{port}")
+    )
+    assert both["ok"] and both["outside"]["ok"]
+    unreachable = f"http://127.0.0.1:{_free_port()}"
+    away = link_direct.check(
+        link_direct.DirectSource(base, str(root), SECRET, unreachable), timeout=2
+    )
+    assert away["ok"] and not away["outside"]["ok"]
+    assert "reach" in away["outside"]["message"]
+    home_only = link_direct.check(link_direct.DirectSource(base, str(root), SECRET))
+    assert "outside" not in home_only
