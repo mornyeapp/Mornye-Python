@@ -346,6 +346,12 @@ class LinkServer:
         body["features"] = features
         if self.public_tls:
             body["public"] = {"url": self.public_url, "tls": "public"}
+        # Another computer sharing this library (the same NAS folder) says
+        # the same: a phone paired with both scans it once.
+        catalog = self._connect_catalog()
+        library_id = getattr(catalog, "library_id", "") if catalog else ""
+        if library_id:
+            body["libraryId"] = library_id
         return body
 
     def info(self) -> dict[str, Any]:
