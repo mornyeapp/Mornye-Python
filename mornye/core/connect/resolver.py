@@ -19,10 +19,12 @@ The library is the Subsonic index (``core/subsonic.index()``), so a song's
 
 from __future__ import annotations
 
+import hashlib
 import threading
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any
 
 from .model import (
@@ -61,6 +63,24 @@ class Resolved:
         return out
 
 
+def library_id(files: Iterable[tuple[str, int]]) -> str:
+    """A digest of ``(path, size)`` pairs that leaves out where the library
+    is mounted: each file counts by its folder, its name and its size.
+    Names are compared in NFC, since macOS may hand them over decomposed."""
+    keys = sorted(
+        f"{size}\0{unicodedata.normalize('NFC', PurePath(path).parent.name)}"
+        f"/{unicodedata.normalize('NFC', PurePath(path).name)}"
+        for path, size in files
+    )
+    if not keys:
+        return ""
+    digest = hashlib.sha256()
+    for key in keys:
+        digest.update(key.encode("utf-8", "surrogatepass"))
+        digest.update(b"\n")
+    return digest.hexdigest()[:32]
+
+
 def _duration_ms(song: Any) -> int | None:
     seconds = getattr(song, "duration", 0) or 0
     return int(seconds) * 1000 if seconds else None
@@ -88,6 +108,19 @@ class Catalog:
             loose = loose_key(song.title, song.artist)
             if loose:
                 self._by_loose.setdefault(loose, []).append(song)
+        self._library_id: str | None = None
+
+    @property
+    def library_id(self) -> str:
+        """The same value on every computer whose library holds the same
+        files, wherever each mounts them (``/Volumes/Music`` on a Mac,
+        ``/mnt/nas/Music`` on Linux): a phone paired with both scans one.
+        Empty for an empty library."""
+        if self._library_id is None:
+            self._library_id = library_id(
+                (song.path, song.size) for song in self.index.songs.values()
+            )
+        return self._library_id
 
     # ── refs out ──
     def song_for_path(self, path: str) -> Any:
