@@ -1105,65 +1105,65 @@ html[data-style="music"] .player-grid:has(> .pl-card.artist) { grid-template-col
 /* Each list is its own panel under a section title; the run button and
    the overall readout sit on the first title's line as plain text; each
    source is a row with its logo, its name and a coloured dot + word. */
-html[data-style="music"] #tc-status .status-panel {
+html[data-style="music"] #tc-system .status-panel {
   padding: 0; border: 0; background: transparent; margin-top: 30px;
 }
-html[data-style="music"] #tc-status .status-panel-header {
+html[data-style="music"] #tc-system .status-panel-header {
   position: absolute; top: -6px; right: 4px; margin: 0;
 }
-html[data-style="music"] #tc-status .status-panel-header > div:first-child { display: none; }
-html[data-style="music"] #tc-status .status-toolbar { gap: 12px; flex-wrap: nowrap; }
-html[data-style="music"] #tc-status .status-check-all {
+html[data-style="music"] #tc-system .status-panel-header > div:first-child { display: none; }
+html[data-style="music"] #tc-system .status-toolbar { gap: 12px; flex-wrap: nowrap; }
+html[data-style="music"] #tc-system .status-check-all {
   height: auto; padding: 0; border: 0; background: transparent;
   color: var(--text); font-size: 13px; font-weight: 600;
 }
-html[data-style="music"] #tc-status .status-check-all:hover { background: transparent; color: var(--signal-text, var(--signal)); }
-html[data-style="music"] #tc-status .status-overall,
-html[data-style="music"] #tc-status .status-overall.online,
-html[data-style="music"] #tc-status .status-overall.offline {
+html[data-style="music"] #tc-system .status-check-all:hover { background: transparent; color: var(--signal-text, var(--signal)); }
+html[data-style="music"] #tc-system .status-overall,
+html[data-style="music"] #tc-system .status-overall.online,
+html[data-style="music"] #tc-system .status-overall.offline {
   order: -1; height: auto; padding: 0; border: 0;
   color: var(--text-muted); font-size: 12px; font-weight: 400;
   letter-spacing: normal; text-transform: none;
 }
-html[data-style="music"] #tc-status .status-overall-icon { display: none; }
-html[data-style="music"] #tc-status .status-section-title {
+html[data-style="music"] #tc-system .status-overall-icon { display: none; }
+html[data-style="music"] #tc-system .status-section-title {
   margin: 22px 4px 8px; padding: 0; border: 0;
   font-size: 13px; font-weight: 600; color: var(--text-2);
 }
-html[data-style="music"] #tc-status .status-panel-header + .status-section-title { margin-top: 0; }
-html[data-style="music"] #tc-status .status-section-hint { font-size: 12px; color: var(--text-muted); }
-html[data-style="music"] #tc-status .status-grid {
+html[data-style="music"] #tc-system .status-panel-header + .status-section-title { margin-top: 0; }
+html[data-style="music"] #tc-system .status-section-hint { font-size: 12px; color: var(--text-muted); }
+html[data-style="music"] #tc-system .status-grid {
   display: block; margin: 0; padding: 0 16px;
   border: 1px solid var(--rule); border-radius: 12px; background: var(--m-fill);
 }
-html[data-style="music"] #tc-status .status-grid > .s-label { padding: 13px 0; color: var(--text-2); }
-html[data-style="music"] #tc-status .status-card {
+html[data-style="music"] #tc-system .status-grid > .s-label { padding: 13px 0; color: var(--text-2); }
+html[data-style="music"] #tc-system .status-card {
   padding: 9px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
 }
-html[data-style="music"] #tc-status .status-card + .status-card { border-top: 1px solid var(--rule); }
-html[data-style="music"] #tc-status .status-card-left { gap: 12px; }
-html[data-style="music"] #tc-status .status-card-name { font-size: 13px; font-weight: 500; }
-html[data-style="music"] #tc-status .status-card .svc-icon {
+html[data-style="music"] #tc-system .status-card + .status-card { border-top: 1px solid var(--rule); }
+html[data-style="music"] #tc-system .status-card-left { gap: 12px; }
+html[data-style="music"] #tc-system .status-card-name { font-size: 13px; font-weight: 500; }
+html[data-style="music"] #tc-system .status-card .svc-icon {
   width: 28px; height: 28px; border-radius: 7px; font-size: 12px;
 }
-html[data-style="music"] #tc-status .status-card > .s-label {
+html[data-style="music"] #tc-system .status-card > .s-label {
   padding: 2px 0 0 40px; font-size: 12px; color: var(--text-muted);
 }
-html[data-style="music"] #tc-status .status-icon-dot {
+html[data-style="music"] #tc-system .status-icon-dot {
   display: inline-flex; align-items: center; gap: 6px;
   width: auto; height: auto; padding: 0; border: 0; background: transparent;
   font-size: 0; color: var(--text-muted);
 }
-html[data-style="music"] #tc-status .status-icon-dot::before {
+html[data-style="music"] #tc-system .status-icon-dot::before {
   content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor;
 }
-html[data-style="music"] #tc-status .status-icon-dot::after { content: "Not checked"; font-size: 12px; color: var(--text-2); }
-html[data-style="music"] #tc-status .status-icon-dot.online { color: var(--ok); }
-html[data-style="music"] #tc-status .status-icon-dot.online::after { content: "Online"; }
-html[data-style="music"] #tc-status .status-icon-dot.offline { color: var(--error); }
-html[data-style="music"] #tc-status .status-icon-dot.offline::after { content: "Offline"; }
-html[data-style="music"] #tc-status .status-icon-dot.checking { color: var(--text-2); }
-html[data-style="music"] #tc-status .status-icon-dot.checking::after { content: "Checking…"; }
+html[data-style="music"] #tc-system .status-icon-dot::after { content: "Not checked"; font-size: 12px; color: var(--text-2); }
+html[data-style="music"] #tc-system .status-icon-dot.online { color: var(--ok); }
+html[data-style="music"] #tc-system .status-icon-dot.online::after { content: "Online"; }
+html[data-style="music"] #tc-system .status-icon-dot.offline { color: var(--error); }
+html[data-style="music"] #tc-system .status-icon-dot.offline::after { content: "Offline"; }
+html[data-style="music"] #tc-system .status-icon-dot.checking { color: var(--text-2); }
+html[data-style="music"] #tc-system .status-icon-dot.checking::after { content: "Checking…"; }
 
 /* ── Settings › Extensions, like the mockup ──────────────────────────── */
 /* The list leads each panel, its rows split by hairlines; Refresh and the
@@ -1291,12 +1291,23 @@ html[data-style="music"] .np-mode.on::after {
   border-radius: 50%; background: currentColor;
 }
 
-/* Lyrics: sharp lines, every line still being sung white (two overlap at a
-   hand-over, as npUpdate marks them) and the rest dimmed. The sung line is
+/* Lyrics, as the mobile app's Mornye look draws them (player_lyrics.dart):
+   every line still being sung (two overlap at a hand-over, as npUpdate marks
+   them) full size and fully lit; the rest at 48%, scaled to 96% from their
+   start edge and blurred by their distance (--b, from player.css). `scale`
+   rather than transform, which carries the rows' scroll motion. Unsynced
+   lyrics have no sung line, so they stay lit. The sung line is
    scrolled to npInset() (34-56px) from the top, its glyphs 9px lower: the fade ends at 40px so it
    stays whole, while the line above it is hidden instead of sliced. */
-html[data-style="music"] .np-line { filter: none; color: rgba(var(--media-ink-rgb), .38); transition: color .3s ease; }
-html[data-style="music"] .np-line.active { color: var(--media-ink); }
+html[data-style="music"] .np-line {
+  transform-origin: left center;
+  transition: filter .42s cubic-bezier(.65, 0, .35, 1), opacity .42s cubic-bezier(.65, 0, .35, 1), scale .42s cubic-bezier(.33, 1, .68, 1);
+}
+html[data-style="music"] .np-line.v2 { transform-origin: right center; }
+html[data-style="music"] .np-lyrics:not(.plain) .np-line:not(.active) { opacity: .48; scale: .96; }
+@media (prefers-contrast: more) {
+  html[data-style="music"] .np-lyrics:not(.plain) .np-line:not(.active) { opacity: 1; }
+}
 html[data-style="music"] :is(.np-lyrics, .np-queue) {
   -webkit-mask-image: linear-gradient(180deg, transparent 0, transparent 26px, var(--ink) 40px, var(--ink) calc(100% - 90px), transparent 100%);
           mask-image: linear-gradient(180deg, transparent 0, transparent 26px, var(--ink) 40px, var(--ink) calc(100% - 90px), transparent 100%);

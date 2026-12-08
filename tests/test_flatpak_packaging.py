@@ -41,6 +41,13 @@ def test_the_manifest_runs_the_launcher_and_ships_ffmpeg_and_libmpv():
                 assert len(source["sha256"]) == 64
     args = manifest["finish-args"]
     assert "--socket=pulseaudio" in args and "--share=network" in args
+    # The GNOME runtime's WebKit2GTK draws the window: no Qt build inside.
+    assert manifest["runtime"] == "org.gnome.Platform"
+    assert manifest["sdk"] == "org.gnome.Sdk"
+    assert not any("QTWEBENGINE" in a for a in args)
+    mornye = manifest["modules"][-1]
+    assert any("pip3 install --prefix=/app" in c for c in mornye["build-commands"])
+    assert "--share=network" in mornye["build-options"]["build-args"]
 
 
 def test_the_desktop_entry_and_metainfo_name_the_app():
@@ -57,7 +64,8 @@ def test_the_desktop_entry_and_metainfo_name_the_app():
 
 def test_the_launcher_points_at_the_bundled_build_and_libmpv():
     text = (FLATPAK / "mornye.sh").read_text()
-    assert "exec /app/lib/mornye/Mornye" in text
+    assert "from mornye.desktop_app import main" in text
+    assert 'PYWEBVIEW_GUI="${PYWEBVIEW_GUI:-gtk}"' in text
     assert "MORNYE_LIBMPV" in text and "PYWEBVIEW_GUI" in text
     assert os.access(FLATPAK / "mornye.sh", os.X_OK)
 
@@ -65,10 +73,9 @@ def test_the_launcher_points_at_the_bundled_build_and_libmpv():
 @pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash"), reason="bash")
 def test_the_script_lays_out_the_tree_and_builds_the_bundle(tmp_path):
     """flatpak and flatpak-builder stubbed: the tree it hands them is real."""
-    dist = tmp_path / "dist" / "Mornye"
-    dist.mkdir(parents=True)
-    (dist / "Mornye").write_text("#!/bin/sh\n")
-    (dist / "Mornye").chmod(0o755)
+    wheel = tmp_path / "dist" / "mornye-9.9.9-py3-none-any.whl"
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"PK")
     stubs = tmp_path / "stubs"
     stubs.mkdir()
     log = tmp_path / "calls.log"
@@ -85,7 +92,7 @@ def test_the_script_lays_out_the_tree_and_builds_the_bundle(tmp_path):
         [
             "bash",
             str(ROOT / "packaging/linux/package_flatpak.sh"),
-            str(dist),
+            str(wheel),
             "v9.9.9",
             str(out),
         ],
@@ -95,7 +102,7 @@ def test_the_script_lays_out_the_tree_and_builds_the_bundle(tmp_path):
     )
     tree = ROOT / "build" / "flatpak" / "tree"
     try:
-        assert (tree / "lib/mornye/Mornye").is_file()
+        assert (tree / "wheels" / wheel.name).is_file()
         assert (tree / "bin/mornye").is_file()
         assert (tree / f"share/applications/{APP_ID}.desktop").is_file()
         assert (tree / f"share/icons/hicolor/512x512/apps/{APP_ID}.png").is_file()
@@ -112,7 +119,7 @@ def test_the_script_lays_out_the_tree_and_builds_the_bundle(tmp_path):
             in calls
         )
         # The runtime and SDK the manifest names, installed from the host.
-        assert "org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08" in calls
+        assert "org.gnome.Platform//51 org.gnome.Sdk//51" in calls
         assert "flatpak build-bundle --runtime-repo=" in calls and str(out) in calls
     finally:
         shutil.rmtree(ROOT / "build" / "flatpak", ignore_errors=True)

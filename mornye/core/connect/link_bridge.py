@@ -20,6 +20,9 @@ the account's devices and a ``devices`` frame follows every change;
 ``command``, ``handoff/play``, ``handoff/current`` and ``queue/add`` take an
 optional ``target`` (a device id), else they reach what the phone sees as the
 desktop. A phone handed playback is that device for the other phones.
+
+Play together (`together/*`) lets this computer follow or lead one paired
+phone, with timed cues routed to the account's active player.
 """
 
 from __future__ import annotations
@@ -29,6 +32,7 @@ import logging
 import secrets
 import threading
 import time
+from urllib.parse import urlsplit
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -43,6 +47,7 @@ from .model import (
     state_changed,
     validate_handoff,
 )
+from .router import Handler, LinkHostRouter
 
 logger = logging.getLogger(__name__)
 
@@ -52,8 +57,16 @@ PUSH_DEBOUNCE_S = 0.25
 HEARTBEAT_S = 15.0
 #: An uploaded song may be at most this big.
 MAX_UPLOAD = 1 << 30
+#: A song still arriving for a hand-off that receives nothing for this long
+#: is given up on: its player stops waiting for it.
+ARRIVAL_STALL_S = 20.0
+#: A song being received is written to ``.arriving-<name>`` beside where it
+#: ends up, so a hand-off can start playing it while it grows.
+ARRIVING_PREFIX = ".arriving-"
 AUDIO_EXTENSIONS = {
-    "flac", "mp3", "m4a", "mp4", "aac", "ogg", "opus", "wav", "aiff", "aif", "wv", "alac",
+    "flac", "mp3", "m4a", "mp4", "aac", "ogg", "oga", "opus", "wav",
+    "aiff", "aif", "aifc", "wv", "ape", "dsf", "dff", "mka", "wma",
+    "webm", "alac",
 }  # fmt: skip
 
 PHONE_PREFIX = "phone:"
@@ -93,9 +106,23 @@ class LinkConnect:
         self._beat: threading.Timer | None = None
         self._handoff_id = ""
         self._handoff_target = ""
+        #: Songs a phone announced with a hand-off (``arriving``) and is
+        #: still sending: name → when bytes of it last arrived.
+        self._arrivals: dict[str, float] = {}
+        #: Their announced sizes: name → bytes.
+        self._arrival_sizes: dict[str, int] = {}
+        self._arrived = threading.Condition()
+        self._saved_play_queues: dict[str, dict[str, Any]] = {}
+        self._desktop_queue_changed_ms = 0
         #: Profile and settings sync (link_preferences.py), set by the server.
         self.preferences: Any = None
         from .link_playlists import PAGE_EVENT, LinkPlaylists
+        from .link_collections import LinkCollections
+        from .link_history import LinkHistory, LinkHistoryArtwork
+        from .link_lyrics_translations import LinkLyricsTranslations
+        from .link_subsonic import LinkSubsonic
+        from .link_phone_library import LinkPhoneLibrary
+        from .link_together import LinkTogether
 
         self.playlists = LinkPlaylists(
             send,
@@ -106,6 +133,152 @@ class LinkConnect:
                 PAGE_EVENT, {"ids": ids, "deleted": deleted}
             ),
         )
+        self.collections = LinkCollections(
+            owner,
+            notify=lambda event, payload: [
+                self._send(device, {"type": event, **payload})
+                for device in self._connected()
+            ],
+            catalog=catalog,
+        )
+        self.together = LinkTogether(
+            self.target,
+            lambda _device, target, action, args: self.hub().command(
+                action, args, target=target
+            ),
+            send,
+        )
+        self.subsonic = LinkSubsonic(owner, catalog, self.collections, self.playlists)
+        self.history = LinkHistory()
+        self.history_artwork = LinkHistoryArtwork(
+            lambda: self._received_dir().parent / "history-covers"
+        )
+        self.lyrics_translations = LinkLyricsTranslations(send, connected)
+        self.phone_library = LinkPhoneLibrary(
+            self._received_dir().parent, self._received_dir, send, connected
+        )
+        self.download_queue: Any = None
+        self.download_api: Callable[[str | None], Any] | None = None
+        self._download_unlisten: Callable[[], None] | None = None
+        self._download_baselines: dict[str, list[dict[str, Any]] | None] = {}
+        self.transfers: Any = None
+        self.library_jobs: Any = None
+        self.router = LinkHostRouter()
+        self._register_ops()
+
+    def _register_ops(self) -> None:
+        """Install the desktop player operations in the shared host router."""
+
+        routes: dict[str, tuple[str, Callable[[dict[str, Any], str], Any]]] = {
+            "state": ("GET", self._state),
+            "devices": ("GET", lambda _a, device: self.devices_json(device)),
+            "transfer": ("POST", self._transfer),
+            "command": ("POST", self._command),
+            "handoff/play": ("POST", self._handoff_play),
+            "handoff/append": ("POST", self._handoff_append),
+            "handoff/current": ("GET", self._handoff_current),
+            "subsonic/getPlayQueue": ("GET", self._get_play_queue),
+            "subsonic/savePlayQueue": ("POST", self._save_play_queue),
+            "queue/add": ("POST", self._queue_add),
+            "player/details": ("POST", self._details),
+            "resolve": ("POST", self._resolve),
+        }
+
+        def handler(fn: Callable[[dict[str, Any], str], Any]) -> Handler:
+            return lambda _op, _method, args, device: fn(args, device)
+
+        for op, (method, fn) in routes.items():
+            self.router.register(op, method, handler(fn))
+        self.router.register(
+            "downloads",
+            ("GET", "POST"),
+            lambda _op, method, args, device: self._downloads(method, args, device),
+        )
+        self.router.register(
+            "open", "POST", lambda _op, _method, args, device: self._open(args)
+        )
+        self.router.register_prefix(
+            "transfers",
+            lambda op, method, args, device: self._transfers_op(
+                op, method, args, device
+            ),
+        )
+        self.router.register(
+            "library/jobs",
+            ("GET", "POST"),
+            lambda _op, method, args, device: self._library_jobs_op(
+                method, args, device
+            ),
+        )
+        self.together.register(self.router)
+        self.router.register(
+            "collections",
+            ("GET", "POST"),
+            lambda _op, method, args, device: self.collections.op(method, args, device),
+        )
+        self.router.register(
+            "history",
+            ("GET", "POST"),
+            lambda _op, method, args, device: self.history.op(
+                method, args, device, owner=str(self._owner() or "")
+            ),
+        )
+        self.router.register(
+            "subsonic/scrobble",
+            "POST",
+            lambda _op, _method, args, device: self._subsonic_scrobble(args, device),
+        )
+        for operation, method in {
+            "star": "POST",
+            "unstar": "POST",
+            "getStarred": "GET",
+            "getStarred2": "GET",
+            "getPlaylists": "GET",
+            "getPlaylist": "GET",
+            "createPlaylist": "POST",
+            "updatePlaylist": "POST",
+            "deletePlaylist": "POST",
+        }.items():
+            op = f"subsonic/{operation}"
+            self.router.register(
+                op,
+                method,
+                lambda route, _method, args, device: self.subsonic.op(
+                    route, args, device
+                ),
+            )
+        self.router.register(
+            "history/artwork",
+            ("GET", "POST"),
+            lambda _op, method, args, _device: self.history_artwork.op(
+                method, args, owner=str(self._owner() or "")
+            ),
+        )
+        self.router.register_prefix(
+            "playlists",
+            lambda op, method, args, device: self.playlists.op(
+                op, method, args, device
+            ),
+        )
+        self.router.register_prefix(
+            "phone",
+            lambda op, method, args, device: self.phone_library.op(
+                op, method, args, device
+            ),
+        )
+        self.router.register_prefix(
+            "preferences",
+            lambda op, method, args, device: self._preferences_op(
+                op, method, args, device
+            ),
+        )
+
+    def _preferences_op(
+        self, op: str, method: str, args: dict[str, Any], device_id: str
+    ) -> Any:
+        if self.preferences is None:
+            raise CommandError("not_found", f"No such op: {op}")
+        return self.preferences.op(op, method, args, device_id)
 
     # ── the hub ──
     def hub(self) -> ConnectHub:
@@ -206,11 +379,33 @@ class LinkConnect:
     def phone_disconnected(self, device_id: str) -> None:
         with self._lock:
             self._last_sent.pop(device_id, None)
+            self._saved_play_queues.pop(device_id, None)
+        self._download_baselines.pop(device_id, None)
+        self.together.disconnected(device_id)
+        self.phone_library.disconnected(device_id)
+        if self.transfers is not None:
+            self.transfers.disconnected(device_id)
         self.hub().unregister(phone_device_id(device_id))
 
     def phone_message(self, device_id: str, message: Any) -> None:
-        """A frame from a phone: its own ``player.state`` is kept."""
-        if not isinstance(message, dict) or message.get("type") != "player.state":
+        """A frame from a phone: its player state or download subscription."""
+        if not isinstance(message, dict):
+            return
+        if message.get("type") == "downloads.subscribe":
+            self._download_baselines[device_id] = None
+            self._send_download_snapshot(device_id)
+            return
+        if self.transfers is not None and self.transfers.on_message(device_id, message):
+            return
+        if self.library_jobs is not None and self.library_jobs.on_message(
+            device_id, message
+        ):
+            return
+        if self.phone_library.on_message(device_id, message):
+            return
+        if self.lyrics_translations.on_message(device_id, message):
+            return
+        if message.get("type") != "player.state":
             return
         state = PlayerState.from_json(message.get("state"))
         if state is None:
@@ -220,8 +415,435 @@ class LinkConnect:
         except CommandError:
             pass
 
+    def _get_play_queue(self, _args: dict[str, Any], device_id: str) -> dict[str, Any]:
+        """Return this phone's recent saved queue, or the active player's queue."""
+        with self._lock:
+            saved = self._saved_play_queues.get(device_id)
+            desktop_changed = self._desktop_queue_changed_ms
+        if saved is not None and saved["changedMs"] >= desktop_changed:
+            return dict(saved)
+        target, state = self.target(device_id)
+        catalog = self._catalog()
+
+        def link_song_id(ref: TrackRef | None) -> str | None:
+            if ref is None or catalog is None:
+                return None
+            song = catalog.song_for_ref(ref)
+            return f"l:{song.id}" if song is not None else None
+
+        refs = state.queue if state is not None else ()
+        song_ids = [song_id for ref in refs if (song_id := link_song_id(ref))]
+        current_id = link_song_id(state.track) if state else None
+        if current_id not in song_ids:
+            current_id = None
+        position_ms = state.positionMs if current_id and state else 0
+        device = self.hub().device(target) if target else None
+        return {
+            "songIds": song_ids[:1000],
+            "currentId": current_id,
+            "positionMs": position_ms,
+            "changedMs": desktop_changed or now_ms(),
+            "changedBy": device.name if device else "Mornye",
+        }
+
+    def _save_play_queue(self, args: dict[str, Any], device_id: str) -> dict[str, Any]:
+        raw_songs = args.get("songs", [])
+        if not isinstance(raw_songs, list) or len(raw_songs) > 1000:
+            raise CommandError("invalid", "songs must be a list of at most 1000 items")
+        song_ids = [
+            item["id"]
+            for item in raw_songs
+            if isinstance(item, dict)
+            and isinstance(item.get("id"), str)
+            and item["id"].startswith(("l:", "d:"))
+        ]
+        current = args.get("currentId")
+        if not isinstance(current, str) or current not in song_ids:
+            current = None
+        position = args.get("positionMs", 0)
+        if isinstance(position, bool) or not isinstance(position, int):
+            position = 0
+        position = max(0, min(position, 10**12))
+        device = self.hub().device(phone_device_id(device_id))
+        saved = {
+            "songIds": song_ids,
+            "currentId": current,
+            "positionMs": position,
+            "changedMs": now_ms(),
+            "changedBy": device.name if device else "Phone",
+        }
+        with self._lock:
+            self._saved_play_queues[device_id] = saved
+        return {}
+
+    def configure_download_queue(
+        self,
+        queue: Any,
+        api_for: Callable[[str | None], Any],
+    ) -> None:
+        """Connect Link downloads to the web app's persistent job queue."""
+        if self._download_unlisten is not None:
+            self._download_unlisten()
+        self.download_queue = queue
+        self.download_api = api_for
+        from .link_transfers import LinkTransfers
+
+        self.transfers = LinkTransfers(
+            self._send,
+            self._connected,
+            self._received_dir,
+            self._owner,
+            api_for,
+            self._catalog,
+            self._scan_library_after_transfer,
+        )
+        from .link_library_jobs import LinkLibraryJobs
+
+        self.library_jobs = LinkLibraryJobs(
+            self._send,
+            self._connected,
+            self._owner,
+            api_for,
+            self._catalog,
+            self._scan_library_after_job,
+        )
+        listener = getattr(queue, "add_change_listener", None)
+        if callable(listener):
+            self._download_unlisten = listener(self._download_queue_changed)
+
+    def _download_queue_changed(self, owner: str) -> None:
+        if str(self._owner() or "") != str(owner or ""):
+            return
+        self._send_download_snapshot()
+
+    def _transfers_op(
+        self, op: str, method: str, args: dict[str, Any], device_id: str
+    ) -> Any:
+        if op != "transfers/offer" or self.transfers is None:
+            raise CommandError("not_found", "Transfer operation not found")
+        return self.transfers.op(method, args, device_id)
+
+    def _library_jobs_op(
+        self, method: str, args: dict[str, Any], device_id: str
+    ) -> Any:
+        if self.library_jobs is None:
+            raise CommandError("unavailable", "Library jobs are not available")
+        return self.library_jobs.op(method, args, device_id)
+
+    def send_tracks_to_phone(
+        self, device_id: str, song_ids: list[str]
+    ) -> dict[str, Any]:
+        if self.transfers is None:
+            raise CommandError("unavailable", "Transfers are not available")
+        return self.transfers.send_to_phone(device_id, song_ids)
+
+    def transfer_status(self) -> dict[str, Any]:
+        if self.transfers is None:
+            return {"transfers": []}
+        return self.transfers.list_status()
+
+    def _scan_library_after_transfer(self) -> None:
+        from .. import subsonic
+        from ...link_server import get_link_server
+
+        subsonic.start_scan(get_link_server().roots())
+
+    def _scan_library_after_job(self) -> None:
+        self._scan_library_after_transfer()
+        for device in self._connected():
+            self._send(device, {"type": "catalog.changed"})
+
+    def file_progress(self, name: str, received: int, *, final: bool = False) -> None:
+        with self._arrived:
+            if name in self._arrivals:
+                if final:
+                    del self._arrivals[name]
+                    self._arrival_sizes.pop(name, None)
+                else:
+                    self._arrivals[name] = time.monotonic()
+                self._arrived.notify_all()
+        if self.transfers is not None:
+            self.transfers.file_progress(name, received, final=final)
+
+    # ── songs still arriving ──
+    def _expect_arrivals(self, arriving: list[dict[str, Any]] | None) -> None:
+        now = time.monotonic()
+        with self._arrived:
+            for a in arriving or []:
+                name = str(a.get("name", ""))
+                try:
+                    path = self.upload_path(name)
+                except CommandError:
+                    continue
+                if not path.is_file():
+                    self._arrivals[path.name] = now
+                    size = a.get("size")
+                    if isinstance(size, int) and size > 0:
+                        self._arrival_sizes[path.name] = size
+
+    def arriving_files(self) -> dict[str, str]:
+        """fileId → path of the songs a hand-off announced that are still
+        being sent: they play as soon as they are whole (wait_for_arrival)."""
+        with self._arrived:
+            names = list(self._arrivals)
+        return {
+            name.split(".", 1)[0]: str(self._received_dir() / name) for name in names
+        }
+
+    def incoming_path(self, name: str) -> Path:
+        """Where ``PUT files/<name>`` writes while the song arrives: readable
+        as it grows (growing_file), renamed to upload_path once whole."""
+        target = self.upload_path(name)
+        return target.with_name(ARRIVING_PREFIX + target.name)
+
+    def upload_aborted(self, name: str) -> None:
+        """An upload ended before the song was whole: a player waiting for
+        it stops waiting."""
+        try:
+            name = self.upload_path(name).name
+        except CommandError:
+            return
+        with self._arrived:
+            if self._arrivals.pop(name, None) is not None:
+                self._arrival_sizes.pop(name, None)
+                self._arrived.notify_all()
+
+    def growing_file(self, path: str) -> Any:
+        """A :class:`GrowingFile` for ``path`` when it is a song a hand-off
+        announced that is still arriving and already partly here, so it can
+        play while it grows; None otherwise (it is whole, or not one)."""
+        from ..media_server import GrowingFile
+
+        target = Path(path)
+        try:
+            if target.parent.resolve() != self._received_dir().resolve():
+                return None
+        except OSError:
+            return None
+        with self._arrived:
+            if target.name not in self._arrivals:
+                return None
+            size = self._arrival_sizes.get(target.name, 0)
+        partial = target.with_name(ARRIVING_PREFIX + target.name)
+        if size <= 0 or target.is_file() or not partial.is_file():
+            return None
+        return GrowingFile(path=partial, size=size, stall_s=ARRIVAL_STALL_S)
+
+    def wait_for_arrival(self, path: str, stall_s: float = ARRIVAL_STALL_S) -> None:
+        """Returns once ``path``, a song still being sent for a hand-off, is
+        whole, or its upload went quiet for ``stall_s`` (it then fails to
+        play as any missing file does). Any other path returns at once."""
+        target = Path(path)
+        try:
+            if target.parent.resolve() != self._received_dir().resolve():
+                return
+        except OSError:
+            return
+        name = target.name
+        with self._arrived:
+            while name in self._arrivals and not target.is_file():
+                quiet = time.monotonic() - self._arrivals[name]
+                if quiet >= stall_s:
+                    self._arrivals.pop(name, None)
+                    self._arrival_sizes.pop(name, None)
+                    return
+                self._arrived.wait(min(1.0, stall_s - quiet))
+
+    def _download_snapshot(self, owner: str | None) -> dict[str, Any]:
+        queue = self.download_queue
+        if queue is None:
+            raise CommandError("unavailable", "Downloads are not available")
+        entries = []
+        for job in queue.list_for(str(owner or "")):
+            status = {
+                "queued": "queued",
+                "running": "downloading",
+                "done": "completed",
+                "failed": "failed",
+            }.get(job.status.value, job.status.value)
+            tracks = job.payload.get("tracks") or []
+            for index, raw in enumerate(tracks):
+                if not isinstance(raw, dict):
+                    continue
+                artists = raw.get("artists") or raw.get("artist") or ""
+                if isinstance(artists, list):
+                    artists = ", ".join(str(artist) for artist in artists)
+                entries.append(
+                    {
+                        "id": f"{job.id}:{index}",
+                        "title": str(raw.get("title") or raw.get("name") or ""),
+                        "artist": str(artists),
+                        "status": status,
+                        "progress": 1.0 if status == "completed" else 0.0,
+                    }
+                )
+        return {"items": entries[-200:]}
+
+    def _send_download_snapshot(self, device_id: str | None = None) -> None:
+        try:
+            snapshot = self._download_snapshot(self._owner())
+        except CommandError:
+            return
+        items = snapshot["items"]
+        recipients = [device_id] if device_id else self._connected()
+        for recipient in recipients:
+            if recipient in self._connected():
+                before = self._download_baselines.get(recipient)
+                if before is None:
+                    message = {"type": "downloads.changed", "items": items}
+                else:
+                    old = {item["id"]: item for item in before}
+                    ids = [item["id"] for item in items]
+                    changed = [item for item in items if old.get(item["id"]) != item]
+                    removed = [item_id for item_id in old if item_id not in ids]
+                    order_changed = list(old) != ids
+                    if not changed and not removed and not order_changed:
+                        continue
+                    message = {
+                        "type": "downloads.delta",
+                        "items": changed,
+                        "removed": removed,
+                    }
+                    if order_changed:
+                        message["order"] = ids
+                self._send(recipient, message)
+                self._download_baselines[recipient] = list(items)
+
+    def _downloads(
+        self, method: str, args: dict[str, Any], device_id: str
+    ) -> dict[str, Any]:
+        if self.download_queue is None or self.download_api is None:
+            raise CommandError("not_found", "Downloads are not available")
+        owner = str(self._owner() or "")
+        if method == "GET":
+            return self._download_snapshot(owner)
+        url = args.get("url")
+        if isinstance(url, str) and url.strip():
+            from ..extension_metadata import (
+                ExtensionMetadataClient,
+                parse_catalogue_url,
+            )
+
+            async def resolve() -> Any:
+                link = parse_catalogue_url(url.strip())
+                if link is not None:
+                    client = ExtensionMetadataClient.for_url(url.strip())
+                    name, resolved_tracks, cover = await client.get_url_async(
+                        url.strip()
+                    )
+                    return name, resolved_tracks, cover, link.kind
+                from ..spotify_metadata import SpotifyMetadataClient, parse_spotify_url
+
+                if await asyncio.to_thread(parse_spotify_url, url.strip()) is None:
+                    raise ValueError("unsupported link")
+                (
+                    name,
+                    resolved_tracks,
+                    cover,
+                    _info,
+                ) = await SpotifyMetadataClient().get_url_async(url.strip())
+                return name, resolved_tracks, cover, "spotify"
+
+            try:
+                _name, tracks, _cover, kind = asyncio.run(resolve())
+            except Exception as exc:
+                raise CommandError("not_found", "Could not resolve that link") from exc
+            playlist_name = _name if kind == "playlist" else ""
+        else:
+            raw_tracks = args.get("tracks")
+            if not isinstance(raw_tracks, list) or not raw_tracks:
+                raise CommandError("invalid", "Pass url or tracks")
+            if len(raw_tracks) > 500:
+                raise CommandError("invalid", "Too many tracks in one request")
+            from ..models import TrackMetadata
+
+            tracks = []
+            for raw in raw_tracks:
+                if not isinstance(raw, dict):
+                    raise CommandError("invalid", "Malformed track")
+                normalized = {
+                    **raw,
+                    "title": raw.get("title") or raw.get("name"),
+                    "artists": raw.get("artists")
+                    or raw.get("artistName")
+                    or raw.get("artist"),
+                    "album": raw.get("album") or raw.get("albumName") or "",
+                    "duration_ms": raw.get("duration_ms") or raw.get("durationMs") or 0,
+                    "album_artist": raw.get("album_artist")
+                    or raw.get("albumArtist")
+                    or raw.get("artists")
+                    or raw.get("artistName")
+                    or raw.get("artist")
+                    or "",
+                }
+                try:
+                    tracks.append(TrackMetadata.model_validate(normalized))
+                except Exception as exc:
+                    raise CommandError("invalid", "Malformed track") from exc
+            playlist_name = str(args.get("playlistName") or "")[:200]
+        if not tracks:
+            raise CommandError("invalid", "No tracks to queue")
+        api = self.download_api(owner or None)
+        quality = args.get("quality")
+        config: dict[str, Any] = {}
+        if isinstance(quality, str) and quality.strip():
+            config["quality"] = quality.strip()[:40]
+        service = args.get("service")
+        if isinstance(service, str) and service.strip():
+            chosen_service = service.strip()[:80]
+            config.update(services=[chosen_service], preferred_service=chosen_service)
+        payload = {
+            "owner": owner,
+            "indices": list(range(len(tracks))),
+            "tracks": [track.model_dump(mode="json") for track in tracks],
+            "source_url": url.strip() if isinstance(url, str) else "",
+            "whole": True,
+            "playlist_name": playlist_name,
+            "collection_name": playlist_name,
+            "config": config,
+            "session": getattr(api, "_session_id", ""),
+        }
+        try:
+            self.download_queue.submit(owner, payload)
+        except Exception as exc:
+            from ..job_queue import QueueFullError
+
+            if isinstance(exc, QueueFullError):
+                raise CommandError("unavailable", "Download queue is full") from exc
+            raise
+        return {"queued": len(tracks)}
+
+    def _open(self, args: dict[str, Any]) -> dict[str, bool]:
+        url = args.get("url")
+        if not isinstance(url, str) or not url.strip():
+            raise CommandError("invalid", "url is required")
+        parsed = urlsplit(url.strip())
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            raise CommandError("invalid", "Unsupported link")
+        if self.download_api is None:
+            raise CommandError("not_found", "Link opening is not available")
+        api = self.download_api(self._owner())
+        try:
+            api.open_url(url.strip())
+        except Exception as exc:
+            raise CommandError("unavailable", "Could not open that link") from exc
+        return {"ok": True}
+
     # ── pushes ──
     def _on_hub(self, event: str, payload: dict[str, Any]) -> None:
+        together_phone = self.together.device_id
+        if (
+            self.together.active
+            and together_phone
+            and self.hub().active_id == phone_device_id(together_phone)
+        ):
+            self.together.left_for_phone()
+        self.together.on_change()
         if event == "devices":
             self.push_devices()
         self.schedule_push()
@@ -266,11 +888,12 @@ class LinkConnect:
             state = state or PlayerState(updatedMs=now_ms())
             playing = playing or state.playing
             with self._lock:
-                if not force and not state_changed(
-                    self._last_sent.get(device_id), state
-                ):
+                previous = self._last_sent.get(device_id)
+                if not force and not state_changed(previous, state):
                     continue
                 self._last_sent[device_id] = state
+                if previous is not None and previous.queue != state.queue:
+                    self._desktop_queue_changed_ms = now_ms()
             self._send(device_id, {"type": "player.state", "state": state.to_json()})
         self._arm_heartbeat(playing)
 
@@ -288,6 +911,16 @@ class LinkConnect:
 
     def close(self) -> None:
         self.playlists.close()
+        self.collections.close()
+        self.lyrics_translations.close()
+        self.together.close()
+        if self.transfers is not None:
+            self.transfers.close()
+        if self.library_jobs is not None:
+            self.library_jobs.close()
+        if self._download_unlisten is not None:
+            self._download_unlisten()
+            self._download_unlisten = None
         with self._lock:
             if self._beat is not None:
                 self._beat.cancel()
@@ -300,26 +933,87 @@ class LinkConnect:
     # ── ops ──
     def op(self, op: str, method: str, args: dict[str, Any], device_id: str) -> Any:
         """One ``/mornye/v1/<op>``; raises CommandError with a Link code."""
-        if self.playlists.handles(op):
-            return self.playlists.op(op, method, args, device_id)
-        if self.preferences is not None and self.preferences.handles(op):
-            return self.preferences.op(op, method, args, device_id)
-        handlers: dict[tuple[str, str], Callable[[dict[str, Any], str], Any]] = {
-            ("state", "GET"): self._state,
-            ("devices", "GET"): lambda a, d: self.devices_json(d),
-            ("transfer", "POST"): self._transfer,
-            ("command", "POST"): self._command,
-            ("handoff/play", "POST"): self._handoff_play,
-            ("handoff/append", "POST"): self._handoff_append,
-            ("handoff/current", "GET"): self._handoff_current,
-            ("queue/add", "POST"): self._queue_add,
-            ("player/details", "POST"): self._details,
-            ("resolve", "POST"): self._resolve,
-        }
-        handler = handlers.get((op, method))
-        if handler is None:
-            raise CommandError("not_found", f"No such op: {op}")
-        return handler(args, device_id)
+        return self.router.dispatch(op, method, args, device_id)
+
+    def phone_library_rows(self) -> list[dict[str, Any]]:
+        return self.phone_library.rows()
+
+    def resolve_phone_song(self, path: str) -> Path:
+        return self.phone_library.resolve(path)
+
+    def phone_song_lyrics(self, path: str) -> str:
+        return self.phone_library.lyrics(path)
+
+    def phone_song_cover_path(self, path: str) -> Path | None:
+        return self.phone_library.cover_path(path)
+
+    def delete_phone_song(self, path: str) -> bool:
+        return self.phone_library.delete(path)
+
+    def _subsonic_scrobble(
+        self, args: dict[str, Any], device_id: str
+    ) -> dict[str, Any]:
+        """Record forwarded Subsonic submissions in the same listening store."""
+        if args.get("submission") is False:
+            return {}
+        songs = args.get("songs")
+        if not isinstance(songs, list):
+            raise CommandError("invalid", "songs must be a list")
+        times = args.get("timesMs")
+        times = times if isinstance(times, list) else []
+        from .. import listening
+        from .model import TrackRef
+
+        owner = str(self._owner() or "")
+        self.history.ensure(owner)
+        catalog = self._catalog()
+        now_ms = int(time.time() * 1000)
+        for position, raw in enumerate(songs):
+            if not isinstance(raw, dict):
+                continue
+            title = str(raw.get("title") or "").strip()
+            artist = str(raw.get("artist") or "").strip()
+            if not title:
+                continue
+            duration = raw.get("durationMs")
+            duration_ms = (
+                int(duration)
+                if isinstance(duration, (int, float))
+                and not isinstance(duration, bool)
+                and duration > 0
+                else 0
+            )
+            ref = TrackRef(
+                title=title,
+                artist=artist,
+                album=str(raw.get("album") or "") or None,
+                durationMs=duration_ms or None,
+                isrc=str(raw.get("isrc") or "") or None,
+                matchKey=str(raw.get("matchKey") or "") or None,
+                songId=str(raw.get("id") or "").removeprefix("l:") or None,
+            )
+            song = catalog.song_for_ref(ref) if catalog is not None else None
+            stamp = times[position] if position < len(times) else None
+            at_ms = (
+                int(stamp)
+                if isinstance(stamp, (int, float))
+                and not isinstance(stamp, bool)
+                and stamp > 0
+                else now_ms
+            )
+            listening.record(
+                owner,
+                {
+                    "path": song.path if song is not None else "",
+                    "title": title,
+                    "artist": artist,
+                    "album": str(raw.get("album") or ""),
+                    "ms": duration_ms,
+                    "play": True,
+                },
+                at=at_ms / 1000,
+            )
+        return {}
 
     def _require_target(self, args: dict[str, Any], device_id: str) -> str:
         """The device an op is for: ``args["target"]`` when the phone names
@@ -409,6 +1103,7 @@ class LinkConnect:
         if clean.get("check") or out["resolved"] == 0:
             return out
         target = self._require_target(args, device_id)
+        self._expect_arrivals(clean.get("arriving"))
         handoff = {
             k: v for k, v in args.items() if k not in ("check", "arriving", "target")
         }

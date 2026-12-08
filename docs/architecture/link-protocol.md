@@ -14,11 +14,61 @@ that uses it checks `features` first.
 | `connect.devices` | The account's devices; "Play on" from the phone |
 | `playlists` | The Player's playlists, read and edited from the phone |
 | `pair.request` | Pairing without a PIN: allowed with a click, or trusted network |
+| `downloads`, `open` | Queue downloads on the host and open an HTTP(S) link in its browser |
+
+`collections` is part of Link protocol 1 and is available without a feature
+flag.
+
+## Public TLS endpoint
+
+The Python host has an opt-in advertisement for a public HTTPS endpoint. It is an additive top-level object in both `info` and `welcome`:
+
+```json
+{"public": {"url": "https://music.example.net", "tls": "public"}}
+```
+
+The host emits it only with `MORNYE_LINK_PUBLIC_TLS=1` and an explicit
+`https://` `MORNYE_LINK_PUBLIC_URL`. It is not a `FEATURES` entry. The app
+reads it since 5.5.1 (`LinkPublicEndpoint` in `link_protocol.dart`) and
+offers it as `suggestedPublicAddress`; older clients ignore the unknown
+top-level field and keep using their saved address.
+
+Pairing still happens over the LAN (or through TCP passthrough), where the
+phone sees and checks the Link certificate fingerprint before it sends the
+PIN. The Link fingerprint and server ID recorded during pairing remain the
+host identity. A future client may use the advertised URL only for later
+connections, after validating the public TLS certificate chain and hostname
+and confirming the endpoint reports the already-paired Link identity. Public
+TLS authenticates the public endpoint; it does not replace the Link identity
+check or retroactively make an unverified first contact safe.
+
+Once the person saves the public address, the app checks it on every
+connection: `GET info` through it must answer the paired `serverId` and the
+Link certificate `fingerprint` (not the public certificate's), and the
+`welcome` the paired `serverId`. Otherwise the app reports
+`identity_mismatch`, stops using that address and goes back to the LAN one.
+A reverse proxy must therefore reach this host's own `info` and socket.
 
 Ops are `/mornye/v1/<op>` with `Authorization: Bearer <apiKey>`, JSON in and
 out, and the usual errors (`{"error": "<code>", "message": "…"}`: 400
 `invalid`, 404 `not_found`, 503 `unavailable`). A `GET` takes its arguments
 as query parameters.
+
+## Host dispatch and sync journal
+
+The host registers each operation with `LinkHostRouter` in
+`core/connect/router.py`; registrations may be exact paths or feature
+namespaces. A path with the wrong method returns `invalid`, an unknown path
+returns `not_found`, and an unexpected handler error is logged and returned
+as `unavailable`.
+
+The shared SQLite journal in `core/connect/link_sync.py` gives the database a
+random sync id and a sequence. It keeps the newest change per
+`(kind, scope, key)`, including deletion tombstones. Pages skip changes from
+the requesting sync id; peer changes keep their original `origin` and
+`updatedMs` when forwarded. The store can attach SQLite triggers to feature
+tables so writes from the web UI, Subsonic, or restore paths enter the same
+journal.
 
 ## `pair.request`: pairing without a PIN
 
@@ -132,7 +182,10 @@ phone becomes the active device, so a Mornye window opened then shows
 Keep sending `player.state` while playing, and once more when it pauses.
 
 Also send one with `"playing": false` as soon as playback leaves the phone
-("Play on" another device, the phone becoming a remote). A phone still
+("Play on" another device, the phone becoming a remote). A connected phone
+that said it plays and then sends nothing for 45 s is shown paused where it
+stopped: a phone paired with several computers reports only to the one it
+uses. A phone still
 reported as playing becomes the active device again the moment the one it
 handed playback to pauses, and that device loses its own controls (pause,
 skip, volume) to the phone. The computers do the same with each other.
@@ -236,6 +289,211 @@ Answers `{"playlist": {…with tracks…}}`.
 After every change to the account's playlists, wherever it was made (the
 Player page, this phone, another phone, the computer following a provider
 playlist). `deleted: true` when they are gone. Reload what is shown.
+
+## `history`: listening totals by author and day
+
+`GET /mornye/v1/history?since=<cursor>&device=<id>&limit=<n>` uses the
+collection cursor envelope and returns `events` instead of `changes`:
+
+```json
+{"device":"<server sync id>","cursor":12,"latest":12,"more":false,
+ "events":[{"origin":"<author id>","day":"2026-11-30",
+   "trackKey":"song|artist","title":"Song","artist":"Artist",
+   "album":"Record","ms":180000,"plays":1}]}
+```
+
+Each event is one author's cumulative listening time and play count for one
+track on one day. `POST history` accepts `{"device":"<id>","events":[…]}`;
+replaying an event adds only the growth since the last value received. The
+server maps a peer's track key to an existing local key by matching title and
+artist, and retains per-author totals so different devices can contribute
+without counting a resend twice. Player playback, forwarded Subsonic
+`scrobble`, and received phone events all update the same listening record.
+
+### `history/artwork`
+
+`GET history/artwork?after=<trackKey>` pages missing track descriptors and
+the identities of covers already available on this host. `POST` takes
+`{"want":[…]}` to return up to four covers, or
+`{"covers":[…]}` to save covers another device supplied. Local paths are
+never sent. Image transfers use bounded JPEG thumbnails; each host stores
+received artwork locally and keeps an existing usable cover.
+
+## `collections`: offline-first collection sync
+
+`GET /mornye/v1/collections?since=<cursor>&device=<id>&limit=<n>` returns
+the next page:
+
+```json
+{"device":"<server sync id>","cursor":12,"latest":12,"more":false,
+ "changes":[{"kind":"loved","key":"l:<song id>","updatedMs":1764243600000,
+             "origin":"<device id>","deleted":false,
+             "data":{"track":{"title":"Song","artist":"Artist"},"addedMs":1764243500000}}]}
+```
+
+Send the next request with the returned `cursor` while `more` is true. If
+`since` is ahead of the server's latest sequence, the reply resets to the
+current cursor. The server omits changes authored by the requesting
+`device`.
+
+`POST /mornye/v1/collections` accepts
+`{"device":"<device id>","changes":[…]}`. Changes are retained by
+(`kind`, playlist id, key), including deletion tombstones. Concurrent edits
+use `updatedMs`, then lexicographically greater `origin` as the tie-break.
+Kinds are `loved`, `wishlist`, `playlist`, `playlistTrack`, and
+`favoriteArtist`; playlist tracks carry `playlistId`. The server sends a
+`{"type":"collections.changed"}` socket frame when the journal changes.
+
+Player favorites and playlists seed and update this journal. Paired
+Subsonic `star`/`unstar` and playlist operations use the same Player tables.
+Tracks and artists absent from the local library remain in the journal and
+portable collection tables. Playlist `coverUrl` is kept only for external
+HTTP(S) hosts; local files and loopback URLs are dropped.
+
+## Sound preferences: `POST preferences`
+
+`POST /mornye/v1/preferences` accepts `{"device":"<device id>","items":[…]}`
+and returns the host's complete item set after merging. It synchronizes
+`eqPreset` items (named presets and their settings), supported `setting` items
+(normalization and AutoMix), and `songLyricOffset` items keyed by normalized
+`title|artist`. Lyric offsets are clamped to -2000…2000 ms; zero is omitted.
+
+Each item keeps its author and timestamp. The last writer wins per kind and
+key, ordered by `updatedMs` and then lexicographically by `origin`; deletion
+tombstones are retained up to the bounded tombstone limit. The server persists
+this store separately from profile and app preferences, then sends
+`{"type":"preferences.changed"}` to connected peers after a winning change.
+The host retains and forwards EQ presets and sound settings without applying
+them to its own player.
+
+## `downloads` and `open`
+
+These features are announced when the web app has connected Link to its
+persistent download queue. `GET /mornye/v1/downloads` returns the newest 200
+queue tracks as `{"items":[{"id","title","artist","status","progress"}]}`.
+`POST downloads` accepts either `{"tracks":[…],"quality":"…",
+"playlistName":"…"}` or a supported Spotify/catalogue `{"url":"…"}`. Jobs use the
+same account queue and download worker as the web app. Status changes reach
+connected phones as full `downloads.changed` snapshots; phones that send
+`downloads.subscribe` receive an initial snapshot and subsequent
+`downloads.delta` frames. The host bounds each request to 500 tracks and each
+snapshot to 200 entries.
+
+`POST /mornye/v1/open` accepts `{"url":"https://…"}` and opens an HTTP(S)
+link with the host's browser handler. Other schemes are rejected.
+
+## Incoming transfers: `transfers/offer`
+
+`POST /mornye/v1/transfers/offer` accepts a 32-character lowercase hex
+`transferId` and up to 1000 song records (`fileId`, `suffix`, `title` and
+metadata). The host replies with `accepted`, then waits for each audio file at
+`PUT /mornye/v1/files/<fileId>.<suffix>`. Uploaded tracks are tagged from the
+offer, placed under the Link account's download/library folder using the
+configured safe output layout, and trigger a library scan. The socket receives
+`transfers.status` progress and a `catalog.changed` frame after saved files
+are scanned. `transfers.cancel` cancels a running or queued receive.
+
+Incoming transfer status is in memory and expires with the Link process; the
+audio files themselves are moved into the account's normal library folder.
+
+While Link is running, a `watchdog` observer watches the configured library
+roots (`MORNYE_DOWNLOAD_DIR` and `MORNYE_LIBRARY_SCAN_DIRS`) for audio and
+supported sidecar changes. It coalesces events, allows at least 30 seconds
+between scans, retries after 10 seconds if a scan is already active, and
+broadcasts `catalog.changed` when the scan completes.
+
+The Player's **Play on** panel also has **Send queue** for a connected phone.
+It offers local library tracks in batches of at most 1000, with Link library
+IDs (`l:<song id>`). The phone fetches audio and covers through its paired
+Subsonic key. `transfers.status` and `transfers.cancel` frames update the
+server's in-memory transfer list; Settings › Mornye Link shows recent
+transfers, progress and skipped or failed counts. Mornye accepts the `l:`
+prefix on Subsonic `getSong`, `stream`, `download` and `getCoverArt` requests.
+
+For later tag edits, the phone compares its saved copies against the computer's
+Subsonic catalog. The catalog exposes title, artist, album, album artist, genre,
+year, track, disc and ISRC, including the placeholder artist and album names
+that the phone ignores when deciding whether a tag changed.
+
+## Phone library source
+
+`GET phone/catalog` returns the last committed version. A phone uploads
+`POST phone/catalog` pages of up to 500 `LinkPhoneSong` records; the host
+keeps a catalog only after the final page and stores cover files posted to
+`phone/covers`. The Player can add **Phone library** as a source. Its rows
+carry virtual `phone://<sourceId>/<fileId>.<suffix>` paths, and duplicates
+already present in local library rows are omitted. If a cover is absent from
+`phone/covers`, the host may download `coverUrl` from a public HTTP(S) address,
+without redirects, with a timeout and a 5 MiB limit; the result is cached.
+
+The first play sends `files.request` and waits for `files.sending` plus the
+upload under `files/<fileId>.<suffix>`; `files.failed` and disconnects end the
+request. Audio is copied to the playback cache after upload completes.
+Although the upstream sender can label a file `streamable`, this host opens a
+closed cache copy and has no path for reading a growing upload. Lyrics use
+`files.lyrics.request`; `delete_phone_song` waits for `files.deleted` and keeps
+a tombstone until the next catalog replaces it.
+
+## Play together: `together/*`
+
+`GET together/time` reports the account player's clock and state. `POST
+together/start` records this host as leader or follower. `together.align`
+accepts a timed cue and routes seek, pause and play through the active player
+in Connect Hub; a missing track returns `found: false`. State changes and
+local player actions reach the phone as `together.state` and `together.action`.
+The host reports `canNudge: false` because its players do not expose
+pitch-preserving temporary rate control. Disconnect ends the session without
+pausing the player.
+
+## Subsonic operations through Link
+
+`subsonic/star` and `subsonic/unstar` accept `songs` (SongInfo records),
+`albums` and `artists` references. `getStarred` and `getStarred2` return
+`songIds`, `albumIds` and `artistIds`. Playlist operations are `getPlaylists`,
+`getPlaylist`, `createPlaylist`, `updatePlaylist` and `deletePlaylist`;
+playlist payloads use `songIds`, mutations carry SongInfo records in `songs`
+or `songsToAdd`, and removals use `songIndexesToRemove`.
+
+These routes write the Player favorite and playlist tables that `/rest` uses.
+Their change listeners update the collection journal and broadcast
+`collections.changed`, so Link and Subsonic clients share the same data.
+
+## Library jobs: `library/jobs`
+
+The Web handler implements `GET /mornye/v1/library/jobs`, which
+returns supported actions and jobs belonging to the requesting phone. `POST`
+accepts `id`, `action`, `songIds` and optional
+`options`; it permits up to 100 catalog IDs (`l:` or `d:`), never file paths.
+Retrying the same job ID and request returns the existing job. Reusing an ID
+with different work is rejected. `{"id":"…","cancel":true}` cancels queued
+work or stops the queue after its current file.
+
+Jobs run serially and push `library.job` snapshots with queued/running/completed
+or cancelled status, per-file results and progress. Settings › Mornye Link also
+shows recent jobs. The handler supports `readMetadata`, `editMetadata`,
+`delete`, `replayGain`, `removeReplayGain`, `saveCover`, `saveLyrics`,
+`convert`, `reEnrichPreview` and `reEnrich`. Re-enrichment previews tags,
+cover art and lyrics, then checks the file has not changed before applying
+approved edits. The host advertises `library.jobs` when its job handler is
+configured.
+
+## `/mornye/local/*`: the terminal on the same machine (not for phones)
+
+`mornye link ...` (`tools/link_cli.py`) manages the running server through
+these routes on the Link port. They are not part of the phone's protocol and
+no `features` entry announces them. Every request carries
+`X-Mornye-Control: <token>`, and comes from loopback (or from the
+`MORNYE_LINK_BIND` address). The token, port and certificate fingerprint are
+in `<data dir>/link/control.json` (mode 0600), written on every start with a
+new token and removed on stop. The client pins the certificate before it
+sends the token. A device's API key opens nothing here.
+
+| Route | Answer |
+| --- | --- |
+| `GET status` | The Link page's status object |
+| `POST pair` / `POST pair/end` | Opens / closes the PIN window; the status |
+| `POST revoke {"deviceId"}` | Unpairs; 404 for an unknown id |
+| `POST answer {"requestId","allow"}` | Answers a `pair/request`; 404 when none waits with that id |
 
 ## Another computer as a Link client (no flag)
 

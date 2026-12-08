@@ -172,7 +172,7 @@
     'download_track_cover', 'download_cover', 'download_album_cover', 'download_all_covers',
     'download_all_lyrics', 'save_playlist_m3u', 'get_track_preview', 'fetch_metadata', 'download_tracks',
     'stop_all_downloads', 'finish_current_downloads', 'get_download_queue',
-    'run_health_check', 'scan_local', 'apply_local_tags', 'get_convert_formats', 'convert_local_files', 'read_file_tags', 'fetch_file_lyrics', 'save_file_tags', 'get_library_edits', 'undo_library_edit', 'analyze_audio_file', 'probe_audio_quality', 'get_cli_command', 'save_density', 'save_style', 'get_reorganize_defaults', 'plan_library_reorganize', 'apply_library_reorganize', 'prepare_playback', 'get_library_default_folder', 'scan_music_library', 'cancel_music_library_scan', 'cancel_local_scan', 'get_track_thumb', 'get_track_thumbs', 'get_artist_photos', 'get_player_playlists', 'create_player_playlist', 'update_player_playlist', 'delete_player_playlist', 'add_player_playlist_tracks', 'remove_player_playlist_track', 'reorder_player_playlist_tracks', 'export_player_playlist', 'get_smart_playlist_options', 'preview_smart_playlist', 'set_player_playlist_smart', 'refresh_smart_playlist', 'export_backup', 'preview_backup', 'restore_backup', 'fetch_player_playlist_import', 'fetch_player_playlist_search_import', 'preview_player_playlist_import', 'import_player_playlist', 'import_player_playlist_collection', 'sync_player_playlist', 'set_player_playlist_source', 'link_player_playlist_tracks', 'download_player_playlist_tracks', 'get_player_favorites', 'set_player_favorite', 'get_weekly_releases', 'get_lyrics_ai_config', 'save_lyrics_ai_config', 'translate_lyrics', 'track_share_links', 'spoken_status', 'spoken_set_enabled', 'radio_top', 'radio_search', 'radio_click', 'radio_save', 'radio_remove', 'podcast_search', 'podcast_follow', 'podcast_unfollow', 'podcast_show', 'podcast_refresh', 'podcast_chapters', 'podcast_downloads_status', 'podcast_set_auto_download', 'podcast_set_download_limits', 'podcast_download_now', 'spoken_save_progress', 'spoken_mark_played', 'audiobook_set_folders', 'audiobook_scan', 'audiobook_book', 'audiobook_bookmark_add', 'audiobook_bookmark_remove', 'audiobook_default_folder', 'album_share_links', 'save_translated_lyrics', 'set_download_dir',
+    'run_health_check', 'scan_local', 'apply_local_tags', 'get_convert_formats', 'convert_local_files', 'read_file_tags', 'fetch_file_lyrics', 'delete_phone_song', 'save_file_tags', 'get_library_edits', 'undo_library_edit', 'analyze_audio_file', 'probe_audio_quality', 'get_cli_command', 'save_density', 'save_style', 'get_reorganize_defaults', 'plan_library_reorganize', 'apply_library_reorganize', 'prepare_playback', 'get_library_default_folder', 'scan_music_library', 'cancel_music_library_scan', 'cancel_local_scan', 'get_track_thumb', 'get_track_thumbs', 'get_artist_photos', 'get_player_playlists', 'create_player_playlist', 'update_player_playlist', 'delete_player_playlist', 'add_player_playlist_tracks', 'remove_player_playlist_track', 'reorder_player_playlist_tracks', 'export_player_playlist', 'get_smart_playlist_options', 'preview_smart_playlist', 'set_player_playlist_smart', 'refresh_smart_playlist', 'export_backup', 'preview_backup', 'restore_backup', 'fetch_player_playlist_import', 'fetch_player_playlist_search_import', 'preview_player_playlist_import', 'import_player_playlist', 'import_player_playlist_collection', 'sync_player_playlist', 'set_player_playlist_source', 'link_player_playlist_tracks', 'download_player_playlist_tracks', 'get_player_favorites', 'set_player_favorite', 'get_weekly_releases', 'get_lyrics_ai_config', 'save_lyrics_ai_config', 'translate_lyrics', 'track_share_links', 'spoken_status', 'spoken_set_enabled', 'radio_top', 'radio_search', 'radio_countries', 'radio_set_country', 'radio_click', 'radio_save', 'radio_remove', 'podcast_search', 'podcast_follow', 'podcast_unfollow', 'podcast_show', 'podcast_refresh', 'podcast_chapters', 'podcast_downloads_status', 'podcast_set_auto_download', 'podcast_set_download_limits', 'podcast_download_now', 'spoken_save_progress', 'spoken_mark_played', 'audiobook_set_folders', 'audiobook_scan', 'audiobook_book', 'audiobook_bookmark_add', 'audiobook_bookmark_remove', 'audiobook_default_folder', 'album_share_links', 'save_translated_lyrics', 'set_download_dir',
     'get_registry_directories', 'add_registry_directory', 'remove_registry_directory',
     'discover_registries', 'get_download_services', 'get_dedup_status',
     'scan_for_duplicates',
@@ -199,7 +199,8 @@
     // Mornye Link pairing (api_mixins/link.py; admin-only in multi-user).
     'link_status', 'link_set_enabled', 'link_begin_pairing', 'link_end_pairing', 'link_revoke_device',
     'link_computers', 'link_find_computers', 'link_pair_computer', 'link_remove_computer',
-    'link_answer_pair_request', 'link_set_trust_network', 'link_sync_status', 'link_set_sync', 'link_set_profile', 'link_set_synced_setting', 'link_connect_computer',
+    'link_answer_pair_request', 'link_set_trust_network', 'link_set_send_format', 'link_set_direct_source', 'link_check_direct_source', 'link_set_direct_serve', 'link_direct_serve_secret', 'link_sync_status', 'link_set_sync', 'link_set_profile', 'link_set_synced_setting', 'link_connect_computer',
+    'link_send_tracks', 'link_transfer_status', 'link_library_jobs',
     'storage_usage', 'storage_clear', 'storage_compact',
     // Mornye Connect: this account's devices (api_mixins/connect.py).
     'connect_register', 'connect_heartbeat', 'connect_unregister', 'connect_rename',
@@ -356,6 +357,7 @@
     'app_library_scan_finished',
     'app_library_scan_progress',
     'app_library_scan_synced',
+    'app_library_phone_removed',
     'app_local_apply_error',
     'app_local_apply_finished',
     'app_local_apply_progress',
@@ -397,6 +399,8 @@
     'app_player_playlists_changed',
     // A device asks to connect without a PIN (link_server.py).
     'app_link_pair_request',
+    'app_link_transfer_changed',
+    'app_link_library_job_changed',
   ]);
 
   function connectWs() {

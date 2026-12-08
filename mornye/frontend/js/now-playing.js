@@ -632,14 +632,14 @@ function npOptShowValue(name, value) {
 
 function npOptFill(options) {
   if (!options) return;
-  document.querySelectorAll('#tc-player [data-np-opt]').forEach(el => {
+  document.querySelectorAll('#tc-playback [data-np-opt]').forEach(el => {
     const name = el.dataset.npOpt;
     if (!(name in options)) return;
     if (el.type === 'checkbox') el.checked = !!options[name];
     else el.value = String(options[name]);
     if (el.type === 'range') { amPaint(el); npOptShowValue(name, options[name]); }
   });
-  document.querySelectorAll('#tc-player [data-np-spdif]').forEach(el => {
+  document.querySelectorAll('#tc-playback [data-np-spdif]').forEach(el => {
     el.checked = (options.spdif || []).includes(el.dataset.npSpdif);
   });
   document.querySelectorAll('#np-eq .np-eq-slider').forEach(el => {
@@ -659,8 +659,8 @@ const NP_PEQ_TYPES = [['peak', 'Peak'], ['lowshelf', 'Low shelf'], ['highshelf',
 
 function npPeqShowMode(mode) {
   const parametric = mode === 'parametric';
-  document.querySelectorAll('#tc-player .np-eq-graphic').forEach(el => el.classList.toggle('hidden', parametric));
-  document.querySelectorAll('#tc-player .np-eq-parametric').forEach(el => el.classList.toggle('hidden', !parametric));
+  document.querySelectorAll('#tc-playback .np-eq-graphic').forEach(el => el.classList.toggle('hidden', parametric));
+  document.querySelectorAll('#tc-playback .np-eq-parametric').forEach(el => el.classList.toggle('hidden', !parametric));
   const hint = $('np-eq-mode-hint');
   if (hint) hint.textContent = parametric
     ? 'Parametric: up to 20 filters, 20 Hz to 20 kHz, ±24 dB, Q 0.1 to 20.'
@@ -771,7 +771,7 @@ function npOptState(options) {
   else if ((options?.engine || st.options?.engine) === 'browser') message = 'The window\'s own engine is selected: the settings below apply when the native engine plays.';
   if (note) { note.textContent = message; note.classList.toggle('hidden', !message); }
   const off = !!window.__mornyeWeb || !st?.available;
-  document.querySelectorAll('#tc-player .np-native-only').forEach(sec => {
+  document.querySelectorAll('#tc-playback .np-native-only').forEach(sec => {
     sec.classList.toggle('np-disabled', off);
     sec.querySelectorAll('input, select, button, textarea').forEach(el => { el.disabled = off; });
   });
@@ -1031,7 +1031,14 @@ async function connectSaveName(value) {
   if (!name || !connect.ready) return;
   try { localStorage.setItem(CONNECT_NAME_KEY, name); } catch (e) {}
   const res = await connectApi()?.connect_rename(connect.id, name);
-  if (res?.status === 'ok') { connect.name = name; connectDevices(res); toastMgr.success('Name saved.'); }
+  // The desktop window's name is this computer's Link name too; with
+  // MORNYE_LINK_NAME set that one stays, and the field shows it.
+  const saved = res?.devices?.find(d => d.id === connect.id)?.name || name;
+  if (res?.status === 'ok') {
+    connect.name = saved; connectDevices(res);
+    if ($('connect-name')) $('connect-name').value = saved;
+    toastMgr.success('Name saved.');
+  }
 }
 
 async function connectToggleSpeaker(on) {
@@ -1124,7 +1131,7 @@ async function loadLinkSettings() {
   loadLinkComputers();
   if (!g_linkPoll) {
     g_linkPoll = setInterval(async () => {
-      if (!$('tc-player')?.classList.contains('active') || !$('view-settings')?.classList.contains('active')) {
+      if (!$('tc-connections')?.classList.contains('active') || !$('view-settings')?.classList.contains('active')) {
         stopLinkPolling();
         return;
       }
@@ -1166,6 +1173,9 @@ function renderLink(s) {
   if (running) {
     $('link-address').innerHTML = (s.addresses || []).map(a => `<code>${escHtml(a)}</code>`).join('')
       || `<code>port ${escHtml(String(s.port))}</code>`;
+    if (s.publicAddress) {
+      $('link-address').innerHTML += `<br><span>Public passthrough: </span><code>${escHtml(s.publicAddress)}</code>`;
+    }
     $('link-address-hint').textContent = s.discovery
       ? 'The phone finds it on the same Wi-Fi; or add it by address'
       : s.discoveryError
@@ -1208,6 +1218,9 @@ function renderLink(s) {
     </div>`).join('');
   $('link-trust-row').classList.toggle('hidden', !on);
   $('link-trust').checked = !!s.trustNetwork;
+  $('link-send-format-row').classList.toggle('hidden', !on);
+  $('link-send-format').value = s.sendFormat || '';
+  renderLinkDirect(s);
 
   $('link-devices').innerHTML = (s.devices || []).map(d => `
     <div class="link-device">
@@ -1215,6 +1228,23 @@ function renderLink(s) {
       <span class="link-device-name">${escHtml(d.name)}<small>${escHtml(d.platform)} · ${d.connected ? 'connected' : `seen ${escHtml(linkAgo(d.lastSeenMs))}`}</small></span>
       <button class="act-btn secondary" type="button" data-device="${escHtml(d.deviceId)}" data-name="${escHtml(d.name)}" data-onclick="revokeLinkDevice(this)">Unpair</button>
     </div>`).join('');
+  loadLinkTransferStatus();
+  loadLinkLibraryJobs();
+}
+
+async function loadLinkTransferStatus() {
+  const box = $('link-transfer-status');
+  if (!box) return;
+  const result = await linkCall('link_transfer_status');
+  const transfers = result?.transfers || [];
+  box.classList.toggle('hidden', !transfers.length);
+  box.innerHTML = transfers.slice().reverse().map(t => {
+    const direction = t.direction === 'outgoing' ? 'Sent to phone' : 'Received from phone';
+    const count = `${t.index || 0}/${t.total || 0} songs`;
+    const issues = (t.skipped?.length || 0) + (t.failed?.length || 0);
+    const detail = t.reason ? ` · ${t.reason}` : (issues ? ` · ${issues} skipped or failed` : '');
+    return `<div class="link-device"><span class="link-device-dot${['done','failed','cancelled'].includes(t.state) ? '' : ' on'}" aria-hidden="true"></span><span class="link-device-name">${direction}<small>${escHtml(count)} · ${escHtml(t.state || 'queued')}${escHtml(detail)}</small></span></div>`;
+  }).join('');
 }
 
 async function toggleLink(on) {
@@ -1222,6 +1252,23 @@ async function toggleLink(on) {
   const status = await linkCall('link_set_enabled', !!on);
   if (status) renderLink(status);
 }
+window.app_link_transfer_changed = () => { loadLinkTransferStatus(); };
+
+async function loadLinkLibraryJobs() {
+  const box = $('link-library-jobs');
+  if (!box) return;
+  const result = await linkCall('link_library_jobs');
+  const jobs = result?.jobs || [];
+  box.classList.toggle('hidden', !jobs.length);
+  box.innerHTML = jobs.slice().reverse().map(job => {
+    const finished = `${job.finished || 0}/${job.total || 0} songs`;
+    const failed = (job.results || []).filter(item => item.error).length;
+    const detail = `${job.action || 'File work'} · ${finished} · ${job.status || 'queued'}${failed ? ` · ${failed} failed` : ''}`;
+    const active = ['queued', 'running'].includes(job.status);
+    return `<div class="link-device"><span class="link-device-dot${active ? ' on' : ''}" aria-hidden="true"></span><span class="link-device-name">${escHtml(job.currentTitle || job.deviceId || 'Phone request')}<small>${escHtml(detail)}</small></span></div>`;
+  }).join('');
+}
+window.app_link_library_job_changed = () => { loadLinkLibraryJobs(); };
 
 async function toggleLinkPairing() {
   const status = await linkCall(g_linkPinShown ? 'link_end_pairing' : 'link_begin_pairing');
@@ -1273,6 +1320,109 @@ async function toggleLinkTrust(on) {
   }
   const status = await linkCall('link_set_trust_network', !!on);
   if (status) renderLink(status);
+}
+
+// Lossless unless a smaller format is chosen (core/connect/link_send_format.py).
+async function setLinkSendFormat(fmt) {
+  const status = await linkCall('link_set_send_format', fmt || '');
+  if (status) renderLink(status);
+}
+
+// Direct downloads (core/connect/link_direct.py). "Serve this library to
+// phones" makes this device a server for its library folder; "Phones download
+// from a server" points the songs this computer sends at one.
+function renderLinkDirect(s) {
+  const serve = s.directServe || {};
+  $('link-serve').checked = !!serve.enabled;
+  $('link-serve-info-row').classList.toggle('hidden', !serve.enabled);
+  const port = $('link-serve-port');
+  if (document.activeElement !== port) port.value = serve.port || 8765;
+  $('link-serve-address').innerHTML = (serve.addresses || [])
+    .map(a => `<code>${escHtml(a)}</code>`).join('');
+  $('link-serve-hint').textContent = serve.error
+    ? serve.error
+    : serve.running
+      ? `${serve.folder} — type an address and the key on the computer that sends songs to the phone`
+      : 'Starting…';
+  if (s.directServeError) showToast(s.directServeError, 'error');
+
+  const on = !!s.enabled;
+  const source = s.directSource;
+  $('link-source-row').classList.toggle('hidden', !on);
+  $('link-source-on-row').classList.toggle('hidden', !on || !source);
+  const url = $('link-source-url');
+  const external = $('link-source-external-url');
+  const mount = $('link-source-mount');
+  const editing = [url, external, mount].includes(document.activeElement);
+  if (source && !editing) {
+    url.value = source.url;
+    external.value = source.externalUrl || '';
+    mount.value = source.mount;
+  }
+  $('link-source-key').placeholder = source ? 'Key (unchanged)' : 'Key';
+  if (source && !$('link-source-status').dataset.checked) {
+    const from = source.externalUrl ? `${source.url}, or ${source.externalUrl} from outside` : source.url;
+    $('link-source-status').textContent = `Songs under ${source.mount} go from ${from}`;
+  }
+  if (s.directSourceError) showToast(s.directSourceError, 'error');
+}
+
+async function toggleLinkServe(on) {
+  const status = await linkCall('link_set_direct_serve', !!on, 0);
+  if (status) renderLink(status);
+}
+
+async function setLinkServePort(value) {
+  const status = await linkCall('link_set_direct_serve', true, parseInt(value, 10) || 0);
+  if (status) renderLink(status);
+}
+
+async function copyLinkServeKey() {
+  const key = await linkCall('link_direct_serve_secret');
+  if (!key) { showToast('Turn on "Serve this library to phones" first', 'info'); return; }
+  const copied = await copyText(key);
+  showToast(copied ? 'Key copied' : 'Could not copy the key', copied ? 'success' : 'error');
+}
+
+async function saveLinkSource() {
+  const url = $('link-source-url').value.trim();
+  const mount = $('link-source-mount').value.trim();
+  if (!url || !mount) { showToast('Type the server address and the library folder', 'info'); return; }
+  const external = $('link-source-external-url').value.trim();
+  const status = await linkCall('link_set_direct_source', url, mount, $('link-source-key').value.trim(), external);
+  if (!status) return;
+  if (!status.directSourceError) {
+    $('link-source-key').value = '';
+    delete $('link-source-status').dataset.checked;
+  }
+  renderLink(status);
+  if (!status.directSourceError) checkLinkSource();
+}
+
+async function checkLinkSource() {
+  const btn = $('link-source-check-btn');
+  const out = $('link-source-status');
+  btn.disabled = true;
+  out.textContent = 'Checking…';
+  const result = await linkCall('link_check_direct_source');
+  btn.disabled = false;
+  out.dataset.checked = '1';
+  if (!result) { out.textContent = '✗ Could not check'; return; }
+  const home = `${result.ok ? '✓' : '✗'} ${result.message}`;
+  // From home, the outside address may fail where a phone away would not.
+  out.textContent = result.outside
+    ? `At home: ${home} · From outside: ${result.outside.ok ? '✓' : '✗'} ${result.outside.message}${result.outside.ok ? '' : ' (from here: a phone away from home may still reach it)'}`
+    : home;
+}
+
+async function clearLinkSource() {
+  const status = await linkCall('link_set_direct_source', '', '', '');
+  if (!status) return;
+  $('link-source-url').value = '';
+  $('link-source-external-url').value = '';
+  $('link-source-mount').value = '';
+  delete $('link-source-status').dataset.checked;
+  renderLink(status);
 }
 
 // Settings → Mornye Link → Other computers (core/connect/link_peers.py).
@@ -1426,7 +1576,7 @@ async function npOptFlush() {
 }
 
 (function initPlayerSettings() {
-  const pane = $('tc-player');
+  const pane = $('tc-playback');
   if (!pane) return;
   const onChange = (e, live) => {
     const el = e.target;
@@ -1818,10 +1968,18 @@ function npTechLabel(res) {
   const i = res.info || {};
   // Lossy (no badge tier, no bit depth: core/audio_analysis.is_lossy): its
   // codec and bitrate, "AAC · 128 kbps". Its 44.1 kHz read as CD quality.
+  // A Dolby stream by its codec, not its container, with its channel
+  // layout: "AC-3 · 5.1 · 640 kbps" is not mistaken for a stereo M4A.
   if (!res.tier && !i.bit_depth) {
     const codec = String(i.codec_name || '').toLowerCase();
-    const name = /^(mp4a|aac)/.test(codec) ? 'AAC' : (i.format || codec).toUpperCase();
-    return [name, i.bitrate ? `${Math.round(i.bitrate / 1000)} kbps` : ''].filter(Boolean).join(' · ');
+    const name = /^(mp4a|aac)/.test(codec) ? 'AAC'
+      : /^(eac3|ec-3)/.test(codec) ? 'E-AC-3'
+      : /^(ac3|ac-3)/.test(codec) ? 'AC-3'
+      : /^(ac4|ac-4)/.test(codec) ? 'AC-4'
+      : (i.format || codec).toUpperCase();
+    const ch = Number(i.channels) || 0;
+    const layout = ch > 2 ? ({ 6: '5.1', 8: '7.1' }[ch] || `${ch} ch`) : '';
+    return [name, layout, i.bitrate ? `${Math.round(i.bitrate / 1000)} kbps` : ''].filter(Boolean).join(' · ');
   }
   const parts = [(i.format || '').toUpperCase()];
   if (i.bit_depth) parts.push(`${i.bit_depth}-bit`);
@@ -2384,12 +2542,53 @@ function setPlayerArtwork(src) {
 const NP = { set: new Set(), focus: -2, first: true, lastTime: 0, userScrolling: false, userTimer: 0,
   motion: new Map(), motionRaf: 0 };
 
-// The mobile app's defocus (2.4 / 3.6 / 4.8) scaled down: the same values
-// look much heavier at desktop size, so this keeps the depth without the smear.
-const NP_BLUR = 0.5;
+// Lyrics blur and text size (Settings › Player), as in the mobile app: the
+// blur is a strength from off to 150% of the mobile defocus (2.4 / 3.6 /
+// 4.8 px by distance from the sung line), the size 80% to 140%. Both kept
+// on this device.
+const NP_LYRICS_BLUR_KEY = 'mornye-np-lyrics-blur';
+const NP_LYRICS_SIZE_KEY = 'mornye-np-lyrics-size';
+function npStoredPercent(key, min, max, step) {
+  let v = 100;
+  try { const s = localStorage.getItem(key); if (s !== null && s !== '' && Number.isFinite(Number(s))) v = Number(s); } catch (e) {}
+  return Math.min(max, Math.max(min, Math.round(v / step) * step));
+}
+let NP_BLUR = npStoredPercent(NP_LYRICS_BLUR_KEY, 0, 150, 10) / 100;
+function npShowPercent(id, v, off) {
+  const input = $(id);
+  if (input) { input.value = v; if (typeof amPaint === 'function') amPaint(input); }
+  const label = $(id + '-value');
+  if (label) label.textContent = off && v === 0 ? off : `${v}%`;
+}
+function setLyricsBlur(value) {
+  try { localStorage.setItem(NP_LYRICS_BLUR_KEY, String(value)); } catch (e) {}
+  applyLyricsBlur();
+  npUpdate(NP.lastTime, true);
+}
+function applyLyricsBlur() {
+  const v = npStoredPercent(NP_LYRICS_BLUR_KEY, 0, 150, 10);
+  NP_BLUR = v / 100;
+  npShowPercent('np-lyrics-blur', v, 'Off');
+}
+function setLyricsSize(value) {
+  try { localStorage.setItem(NP_LYRICS_SIZE_KEY, String(value)); } catch (e) {}
+  applyLyricsSize();
+  // Rows change height: the sung one goes back to its place.
+  if (NP.focus >= 0 && !NP.userScrolling) npScrollToFocus(NP.focus, 'instant');
+}
+function applyLyricsSize() {
+  const v = npStoredPercent(NP_LYRICS_SIZE_KEY, 80, 140, 5);
+  document.documentElement.style.setProperty('--np-lyrics-size', String(v / 100));
+  npShowPercent('np-lyrics-size', v);
+}
+applyLyricsBlur();
+applyLyricsSize();
 const NP_SCROLL_S = 0.55, NP_TOTAL_S = 0.8;
-const npCrit = s => 1 - (1 + 14 * s) * Math.exp(-14 * s);              // stiffness 196, ratio 1
-const npScrollCurve = u => npCrit(u * NP_SCROLL_S) / npCrit(NP_SCROLL_S);
+// The list scroll to a new line, as in the mobile app: two critically damped
+// springs in a row, so speed and acceleration both start at zero. A single
+// spring accelerates hardest on its first frame, which read as a jerk.
+const npSoftSpring = s => { const x = 20 * s; return 1 - Math.exp(-x) * (1 + x + x * x / 2); };
+const npScrollCurve = u => npSoftSpring(u * NP_SCROLL_S) / npSoftSpring(NP_SCROLL_S);
 const npSoft = s => {                                                  // stiffness 121, ratio .85
   if (s <= 0) return 0;
   const w = 11, z = 0.85, wd = w * Math.sqrt(1 - z * z);
@@ -2593,17 +2792,57 @@ function npUpdate(time, force) {
   box.addEventListener('touchmove', hold, { passive: true });
 })();
 
+// The lyric clock, as in the mobile app. The reported position lands a few
+// tens of milliseconds either side of the real one; read as it is, a report
+// just behind the end of a line lit that line again and scrolled back and
+// forward. While playing the clock runs on its own and closes the gap to the
+// report by running a little slow or fast over NP_CATCHUP_S, so it only
+// moves forward; a gap of NP_SEEK_S or more is a seek and applies at once.
+// It also runs two frames ahead, the time a frame takes to reach the screen.
+const NP_SEEK_S = 0.75, NP_CATCHUP_S = 2;
+const NP_CLOCK = { pos: 0, at: 0, rate: 1, frame: 1000 / 60, lastFrame: 0 };
+function npClockTime() {
+  const audio = playerEngine;
+  const reported = audio.currentTime;
+  if (audio.paused || (typeof playerSeeking !== 'undefined' && playerSeeking)) {
+    NP_CLOCK.at = 0;
+    return reported;
+  }
+  const now = performance.now();
+  const r = Number(audio.playbackRate);
+  const speed = Number.isFinite(r) && r > 0 ? r : 1;
+  if (!NP_CLOCK.at) {
+    NP_CLOCK.pos = reported; NP_CLOCK.rate = 1;
+  } else {
+    const predicted = NP_CLOCK.pos + (now - NP_CLOCK.at) / 1000 * speed * NP_CLOCK.rate;
+    const drift = reported - predicted;
+    if (Math.abs(drift) >= NP_SEEK_S) {
+      NP_CLOCK.pos = reported; NP_CLOCK.rate = 1;
+    } else {
+      NP_CLOCK.pos = predicted;
+      NP_CLOCK.rate = Math.min(1.5, Math.max(0.5, 1 + drift / NP_CATCHUP_S));
+    }
+  }
+  NP_CLOCK.at = now;
+  const lead = Math.min(0.04, Math.max(0.008, 2 * NP_CLOCK.frame / 1000));
+  return NP_CLOCK.pos + lead * speed;
+}
+
 // Once per frame while playing.
 let npRaf = 0;
-function npTick() {
+function npTick(now) {
   npRaf = 0;
   const audio = playerEngine;
-  if (audio.paused || $('np-view').classList.contains('hidden')) return;
-  npUpdate(npLyricsTime(audio.currentTime));
+  if (audio.paused || $('np-view').classList.contains('hidden')) { NP_CLOCK.at = 0; NP_CLOCK.lastFrame = 0; return; }
+  // The display's frame time, for the clock's lead.
+  const dt = NP_CLOCK.lastFrame ? now - NP_CLOCK.lastFrame : 0;
+  if (dt > 4 && dt < 50) NP_CLOCK.frame += (dt - NP_CLOCK.frame) * 0.05;
+  NP_CLOCK.lastFrame = now;
+  npUpdate(npLyricsTime(npClockTime()));
   npRaf = requestAnimationFrame(npTick);
 }
-function npStartTick() { if (!npRaf) npRaf = requestAnimationFrame(npTick); }
-function npSyncLyrics(time) { npUpdate(npLyricsTime(time)); }
+function npStartTick() { if (!npRaf) { NP_CLOCK.at = 0; NP_CLOCK.lastFrame = 0; npRaf = requestAnimationFrame(npTick); } }
+function npSyncLyrics(time) { npUpdate(npLyricsTime(playerEngine.paused ? time : npClockTime())); }
 
 function npRenderQueue() {
   const rows = playerQueue.length ? [`<div class="np-queue-head"><span>Up Next</span>

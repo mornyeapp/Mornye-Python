@@ -104,6 +104,25 @@ def _token_matches(candidate: str | None, expected: str) -> bool:
     return secrets.compare_digest(candidate, expected)
 
 
+def link_connect_owner(account: str | None, warned: set[str]) -> str | None:
+    """Choose Link's account in multi-user mode and warn once on fallback."""
+    from .core.web_users import list_users
+
+    users = list_users()
+    if account:
+        if any(user["username"] == account for user in users):
+            return account
+        if account not in warned:
+            warned.add(account)
+            logger.warning(
+                "MORNYE_LINK_ACCOUNT=%s is not an account here; "
+                "Mornye Link uses the first admin's.",
+                account,
+            )
+    admins = [user["username"] for user in users if user.get("role") == "admin"]
+    return admins[0] if admins else None
+
+
 #: Seconds a Connect device outlives its tab's last /ws socket.
 CONNECT_GRACE_S = 10.0
 
@@ -192,6 +211,7 @@ ALLOWED_METHODS: set[str] = {
     "convert_local_files",
     "read_file_tags",
     "fetch_file_lyrics",
+    "delete_phone_song",
     "save_file_tags",
     "get_library_edits",
     "undo_library_edit",
@@ -324,6 +344,11 @@ ALLOWED_METHODS: set[str] = {
     "link_revoke_device",
     "link_answer_pair_request",
     "link_set_trust_network",
+    "link_set_send_format",
+    "link_set_direct_source",
+    "link_check_direct_source",
+    "link_set_direct_serve",
+    "link_direct_serve_secret",
     "link_connect_computer",
     "link_computers",
     "link_find_computers",
@@ -333,6 +358,9 @@ ALLOWED_METHODS: set[str] = {
     "link_set_sync",
     "link_set_profile",
     "link_set_synced_setting",
+    "link_send_tracks",
+    "link_transfer_status",
+    "link_library_jobs",
     # The Radio tab (api_mixins/spoken.py): live radio, podcasts and
     # audiobooks, kept per account. Feed addresses reach only the internet
     # in multi-user mode; audiobook folders follow _is_approved_path.
@@ -340,6 +368,8 @@ ALLOWED_METHODS: set[str] = {
     "spoken_set_enabled",
     "radio_top",
     "radio_search",
+    "radio_countries",
+    "radio_set_country",
     "radio_click",
     "radio_save",
     "radio_remove",
@@ -407,6 +437,11 @@ LINK_ADMIN_METHODS = {
     "link_revoke_device",
     "link_answer_pair_request",
     "link_set_trust_network",
+    "link_set_send_format",
+    "link_set_direct_source",
+    "link_check_direct_source",
+    "link_set_direct_serve",
+    "link_direct_serve_secret",
     "link_connect_computer",
     "link_computers",
     "link_find_computers",
@@ -416,6 +451,9 @@ LINK_ADMIN_METHODS = {
     "link_set_sync",
     "link_set_profile",
     "link_set_synced_setting",
+    "link_send_tracks",
+    "link_transfer_status",
+    "link_library_jobs",
 }
 
 #: The server speaker plays out loud where the server stands, from any file
@@ -482,6 +520,11 @@ EXTENSION_SETTINGS_ADMIN_METHODS = {
 #       uses the browser engine. The one way to play on the server is
 #       Mornye Connect's server speaker (core/connect/speaker.py): off until
 #       an admin turns it on, and offered to admin accounts only.
+#
+#   save_text_file
+#       Opens the native Save dialog and writes the file on the machine
+#       running Mornye. Over --web that would write wherever a remote caller
+#       says; the browser downloads the file itself (saveTextFile in app.js).
 #
 #   read_clipboard
 #       Backs the desktop window's right-click Paste (js/menus.js). Over
@@ -1588,16 +1631,18 @@ def create_app(token: str | None = None, multiuser: bool = False) -> FastAPI:
 
     if multiuser:
         # Mornye Link is one per process, and a paired phone sees the whole
-        # library: its Connect devices are an admin's (the first one's).
+        # library: its Connect devices are MORNYE_LINK_ACCOUNT's, else the
+        # first admin's.
+        from .core.link_env import link_env
         from .link_server import get_link_server
 
-        def link_connect_owner() -> str | None:
-            from .core.web_users import list_users
+        link_account = link_env().account
+        warned: set[str] = set()
 
-            admins = [u["username"] for u in list_users() if u.get("role") == "admin"]
-            return admins[0] if admins else None
+        def link_owner() -> str | None:
+            return link_connect_owner(link_account, warned)
 
-        get_link_server().connect_owner = link_connect_owner
+        get_link_server().connect_owner = link_owner
 
     def api_for(request: Request) -> MornyeAPI:
         """The Api instance a request should act on.
@@ -1765,6 +1810,13 @@ def create_app(token: str | None = None, multiuser: bool = False) -> FastAPI:
         # subscription is checked, and downloaded, by its own account's Api
         # instance — into that account's folder.
         # Mornye Link (link_server.py): back on if it was left on.
+        from .link_server import get_link_server
+
+        link_server = get_link_server()
+        link_server.connect.configure_download_queue(
+            job_queue if multiuser else download_queue,
+            lambda owner: registry.get(owner) if multiuser else api,
+        )
         api._link_autostart()
         scheduler = api._start_subscription_scheduler(
             (lambda owner: registry.get(owner or None)) if multiuser else None

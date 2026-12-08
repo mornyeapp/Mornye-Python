@@ -23,6 +23,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import socket
 import ssl
 import threading
 import time
@@ -32,6 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import link
+from . import link_send_format
 from .model import CommandError, PlayerState, TrackRef, now_ms, state_changed
 
 logger = logging.getLogger(__name__)
@@ -47,6 +49,11 @@ REPORT_DEBOUNCE_S = 0.25
 REPORT_HEARTBEAT_S = 15.0
 RETRY_MIN_S = 3.0
 RETRY_MAX_S = 60.0
+#: A paired computer that cannot be reached is looked for on the network
+#: (mDNS, by its serverId) at most this often: it may have a new address.
+REDISCOVER_S = 30.0
+#: How long one such look lasts, at most.
+REDISCOVER_TIMEOUT_S = 3.0
 #: Kinds that play on this computer (not a phone, not another computer).
 LOCAL_KINDS = ("window", "browser", "server", "cast")
 
@@ -103,6 +110,7 @@ def _fetch_certificate(host: str, port: int) -> tuple[str, str]:
 def pinned_context(pem: str) -> ssl.SSLContext:
     """TLS that trusts this one certificate and nothing else."""
     ctx = ssl.create_default_context(cadata=pem)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.check_hostname = False
     return ctx
 
@@ -111,16 +119,32 @@ def _url_host(host: str) -> str:
     return f"[{host}]" if ":" in host and not host.startswith("[") else host
 
 
+def _answers(host: str, port: int, pem: str, timeout_s: float = 3.0) -> bool:
+    """Whether ``host:port`` answers with the pinned certificate ``pem``."""
+    try:
+        with (
+            socket.create_connection((host, port), timeout=timeout_s) as raw,
+            pinned_context(pem).wrap_socket(raw),
+        ):
+            return True
+    except (OSError, ValueError):
+        return False
+
+
 # ── discovery and pairing ────────────────────────────────────────────────
 
 
-def discover(timeout_s: float = 2.5, exclude: str = "") -> list[dict[str, Any]]:
-    """The computers announcing Mornye Link on this network (mDNS)."""
+def _browse(
+    timeout_s: float, exclude: str = "", want: str = ""
+) -> dict[str, dict[str, Any]]:
+    """The computers announcing Mornye Link on this network (mDNS), by
+    serverId; with ``want``, done as soon as that one is found."""
     try:
         from zeroconf import ServiceBrowser, ServiceStateChange, Zeroconf
     except ImportError:
-        return []
+        return {}
     found: dict[str, dict[str, Any]] = {}
+    done = threading.Event()
     zc = Zeroconf()
 
     def on_change(zeroconf, service_type, name, state_change) -> None:
@@ -143,17 +167,44 @@ def discover(timeout_s: float = 2.5, exclude: str = "") -> list[dict[str, Any]]:
             "serverId": server_id,
             "name": name.removesuffix("." + service_type),
             "host": addresses[0],
+            "addresses": addresses,
             "port": int(info.port or 0),
             "fingerprint": props.get("fp", ""),
             "platform": props.get("pf", ""),
         }
+        if want and server_id == want:
+            done.set()
 
     try:
         ServiceBrowser(zc, SERVICE_TYPE, handlers=[on_change])
-        time.sleep(timeout_s)
+        done.wait(timeout_s)
     finally:
         zc.close()
+    return found
+
+
+def discover(timeout_s: float = 2.5, exclude: str = "") -> list[dict[str, Any]]:
+    """The computers announcing Mornye Link on this network (mDNS)."""
+    found = _browse(timeout_s, exclude=exclude)
     return sorted(found.values(), key=lambda p: p["name"].casefold())
+
+
+def find_peer(
+    server_id: str, fingerprint: str, timeout_s: float = REDISCOVER_TIMEOUT_S
+) -> list[tuple[str, int]]:
+    """Where the paired computer ``server_id`` announces itself now: each
+    address it gives, with its port. Only when it shows the certificate it
+    had at pairing (``fp``): another one under its id is ignored."""
+    entry = _browse(timeout_s, want=server_id).get(server_id)
+    if entry is None or not fingerprint:
+        return []
+    if str(entry.get("fingerprint") or "").lower() != fingerprint.lower():
+        logger.info("[link] %s is announced with another certificate", server_id)
+        return []
+    port = int(entry.get("port") or 0)
+    if not port:
+        return []
+    return [(str(host), port) for host in entry.get("addresses") or []]
 
 
 def pair(
@@ -318,7 +369,12 @@ class PeerLink:
     peer: Peer
     local: Local
     on_unauthorized: Callable[[str], None] = lambda server_id: None
+    #: Called when the other computer was found at a new address (``peer``
+    #: already has it): computers.json keeps it.
+    on_moved: Callable[[Peer], None] = lambda peer: None
     state: str = "connecting"
+    #: When it was last looked for on the network (time.monotonic()).
+    _looked_up: float | None = None
     _stop: threading.Event = field(default_factory=threading.Event)
     _thread: threading.Thread | None = None
     _ws: Any = None
@@ -327,6 +383,8 @@ class PeerLink:
     _report_timer: threading.Timer | None = None
     _last_report: PlayerState | None = None
     _report_lock: threading.Lock = field(default_factory=threading.Lock)
+    #: Counts hand-offs: songs still being sent for an older one stop.
+    _handoff_run: int = 0
 
     @property
     def device_id(self) -> str:
@@ -376,8 +434,43 @@ class PeerLink:
             self.state = "offline"
             if time.monotonic() - started > RETRY_MAX_S:
                 delay = RETRY_MIN_S
+            if self._relocate():
+                delay = RETRY_MIN_S
+                continue  # At its new address: connect again now.
             self._stop.wait(delay)
             delay = min(delay * 2, RETRY_MAX_S)
+
+    def _relocate(self) -> bool:
+        """Looks for the other computer on the network by its serverId (it
+        may have a new address, or listen on another port since a restart):
+        True when it answers somewhere else, with the certificate pinned at
+        pairing. Done at most every REDISCOVER_S."""
+        now = time.monotonic()
+        if self._looked_up is not None and now - self._looked_up < REDISCOVER_S:
+            return False
+        self._looked_up = now
+        try:
+            found = find_peer(self.peer.serverId, self.peer.fingerprint)
+        except Exception as exc:
+            logger.debug("[link] looking for %s: %s", self.peer.name, exc)
+            return False
+        current = (self.peer.host, self.peer.port)
+        for host, port in found:
+            if self._stop.is_set():
+                return False
+            if (host, port) == current or not _answers(host, port, self.peer.cert):
+                continue
+            logger.info(
+                "[link] %s moved from %s:%d to %s:%d",
+                self.peer.name,
+                *current,
+                host,
+                port,
+            )
+            self.peer.host, self.peer.port = host, port
+            self.on_moved(self.peer)
+            return True
+        return False
 
     def _session(self) -> None:
         from websockets.exceptions import ConnectionClosed, InvalidStatus
@@ -579,14 +672,60 @@ class PeerLink:
         queue = list(args.get("queue") or [])
         raw_index = args.get("index")
         index = raw_index if isinstance(raw_index, int) else 0
+        self._handoff_run += 1
+        run = self._handoff_run
         check = self.op("handoff/play", {**args, "check": True})
         missing = set(check.get("missing") or [])
-        for i in range(index, min(len(queue), index + UPLOAD_AHEAD + 1)):
-            if i in missing:
-                file_id = self.upload(queue[i])
+        ahead = [
+            i
+            for i in range(index + 1, min(len(queue), index + UPLOAD_AHEAD + 1))
+            if i in missing
+        ]
+        if index in missing:
+            file_id = self.upload(queue[index])
+            if file_id:
+                queue[index] = {**queue[index], "fileId": file_id}
+            else:
+                ahead = []  # It cannot start there: send what it has, whole.
+        # It plays as soon as the current song is there: the queue up to the
+        # next song it lacks goes now, the rest once those songs are sent.
+        cut = ahead[0] if ahead else len(queue)
+        answer = self.op("handoff/play", {**args, "queue": queue[:cut]})
+        handoff_id = answer.get("handoffId") if isinstance(answer, dict) else None
+        if cut < len(queue) and isinstance(handoff_id, str):
+            threading.Thread(
+                target=self._send_later,
+                args=(run, handoff_id, queue, cut, set(ahead)),
+                name="mornye-peer-handoff",
+                daemon=True,
+            ).start()
+
+    def _send_later(
+        self,
+        run: int,
+        handoff_id: str,
+        queue: list[Any],
+        start: int,
+        upload: set[int],
+    ) -> None:
+        """Sends the songs the other computer lacks after the current one,
+        in order, each followed by the queue up to the next one it lacks
+        (``handoff/append``). A later hand-off ends it."""
+        try:
+            while start < len(queue) and run == self._handoff_run:
+                file_id = self.upload(queue[start]) if start in upload else ""
                 if file_id:
-                    queue[i] = {**queue[i], "fileId": file_id}
-        self.op("handoff/play", {**args, "queue": queue})
+                    queue[start] = {**queue[start], "fileId": file_id}
+                end = next((i for i in sorted(upload) if i > start), len(queue))
+                if run != self._handoff_run:
+                    return
+                self.op(
+                    "handoff/append",
+                    {"handoffId": handoff_id, "queue": queue[start:end]},
+                )
+                start = end
+        except Exception as exc:
+            logger.info("[link] %s: the rest of the queue: %s", self.peer.name, exc)
 
     def upload(self, raw: Any) -> str:
         """Sends the file of a queue entry this library has; its file id,
@@ -608,10 +747,17 @@ class PeerLink:
             return ""
         if ext not in AUDIO_EXTENSIONS or stat.st_size > MAX_UPLOAD:
             return ""
-        file_id = hashlib.md5(
-            f"{path}:{stat.st_size}:{stat.st_mtime_ns}".encode(),
-            usedforsecurity=False,
-        ).hexdigest()
+        identity = f"{path}:{stat.st_size}:{stat.st_mtime_ns}"
+        # Settings › Mornye Link may send a smaller copy (lossless otherwise).
+        fmt = link_send_format.current()
+        if link_send_format.converts(path, fmt):
+            try:
+                path = link_send_format.send_copy(path, fmt)
+                ext = link_send_format.extension(fmt)
+                identity += f":{fmt}"
+            except OSError as exc:
+                logger.info("[link] %s: sending it as it is: %s", self.peer.name, exc)
+        file_id = hashlib.md5(identity.encode(), usedforsecurity=False).hexdigest()
         with (
             path.open("rb") as handle,
             self._client(timeout=httpx.Timeout(30, write=600)) as http,
@@ -811,12 +957,23 @@ class LinkPeers:
             return self._links.get(server_id)
 
     def _connect(self, peer: Peer) -> None:
-        running = PeerLink(peer, self._local(), on_unauthorized=self._lost_key)
+        running = PeerLink(
+            peer,
+            self._local(),
+            on_unauthorized=self._lost_key,
+            on_moved=self._moved,
+        )
         with self._lock:
             if peer.serverId in self._links:
                 return
             self._links[peer.serverId] = running
         running.start()
+
+    def _moved(self, peer: Peer) -> None:
+        """Keeps the new address of a paired computer found elsewhere."""
+        with self._lock:
+            if self._peers.get(peer.serverId) is peer:
+                self._save()
 
     def _lost_key(self, server_id: str) -> None:
         with self._lock:

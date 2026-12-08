@@ -164,6 +164,57 @@ def test_stale_pages_expire_but_devices_with_a_transport_stay():
     assert [d["id"] for d in hub.snapshot()["devices"]] == ["p"]
 
 
+def test_a_silent_phone_still_connected_is_shown_paused(hub):
+    """A phone paired with several computers reports only to the one it
+    uses: the one it left keeps its socket but no longer hears from it."""
+    sent: list[tuple[str, dict]] = []
+    hub.register("w", "Mac", "window")
+    hub.register("phone:p1", "Pixel", "phone", sender=lambda a, x: sent.append((a, x)))
+    hub.report_state("phone:p1", _state(position=10_000), claim=False)
+    assert hub.active_id == "phone:p1"
+    hub._clock.t = 30.0
+    assert hub.device("phone:p1").state.playing
+    hub._clock.t = 60.0
+    device = hub.snapshot()["devices"][1]
+    assert device["active"] and device["state"]["playing"] is False
+    # Still what plays last: "Play on" moves it from where it stopped.
+    hub.transfer("w")
+    ((action, args),) = _commands(hub, "w")
+    assert action == "play_queue" and args["playing"] is False
+    assert sent == [("pause", {})]
+    # A page, the server speaker or a cast device is not affected.
+    hub.report_state("w", _state())
+    hub._clock.t = 600.0
+    assert hub.device("w").state.playing
+
+
+def test_another_computer_that_starts_takes_over_from_a_phone(hub):
+    # A phone paired with two computers played, reporting here, then moved
+    # its music to the other computer ("Play on"): it reports its pause
+    # there only, so here it still reads as playing.
+    hub.register("w", "Mac", "window")
+    hub.register("phone:p1", "Pixel", "phone", sender=lambda a, x: None)
+    hub.register("mornye:pc", "PC", "mornye", sender=lambda a, x: None)
+    hub.report_state("phone:p1", _state(), claim=False)
+    assert hub.active_id == "phone:p1"
+    hub.events.clear()
+    hub.report_state("mornye:pc", _state(index=1), claim=False)
+    assert hub.active_id == "mornye:pc"
+    assert any(fn == "app_connect_state" for fn, _ in hub.events)
+    # Its heartbeat keeps it there, nothing is paused.
+    hub.report_state("mornye:pc", _state(index=1), claim=False)
+    assert hub.active_id == "mornye:pc"
+    assert _commands(hub) == []
+
+
+def test_a_phone_or_computer_starting_does_not_displace_what_plays_here(hub):
+    hub.register("w", "Mac", "window")
+    hub.register("mornye:pc", "PC", "mornye", sender=lambda a, x: None)
+    hub.report_state("w", _state())
+    hub.report_state("mornye:pc", _state(), claim=False)
+    assert hub.active_id == "w"
+
+
 def test_listeners_hear_state_and_device_changes(hub):
     heard = []
     remove = hub.add_listener(lambda event, payload: heard.append(event))

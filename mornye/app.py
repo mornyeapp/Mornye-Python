@@ -482,15 +482,15 @@ class MornyeAPI(
         """The CLI command equivalent to downloading `url` with the GUI's
         current settings (N2): what the TUI's Command panel shows."""
         from .core.cli_preview import gui_command
-        from .core.env_settings import gui_env_defaults
+        from .core.env_settings import merge_gui_settings
 
         url = str(url or "").strip()
         if not url:
             return {"status": "error", "error": "No link to turn into a command."}
         try:
-            # Same layering as a GUI download (_queue_download_batch): the
-            # MORNYE_<SETTING> defaults, then what the page sends.
-            merged = {**gui_env_defaults(), **dict(config or {})}
+            # Same layering as a GUI download: what the page sends, then the
+            # MORNYE_<SETTING> values over it.
+            merged = merge_gui_settings(dict(config or {}))
             command = gui_command(url, merged, str(self.download_dir))
         except Exception as e:
             return {"status": "error", "error": str(e)}
@@ -1125,13 +1125,12 @@ class MornyeAPI(
                 settings.setdefault("animated_artwork_api_url", artwork_api_url())
                 settings.setdefault("sound_enabled", True)
                 settings.setdefault("notification_sound", True)
-                # MORNYE_<SETTING> environment variables (core/env_settings):
-                # the page shows them until something is saved from it.
-                from .core.env_settings import gui_env_defaults
+                # Container environment settings are authoritative over this
+                # persisted file; operators configure the running service
+                # through Compose, not a stale GUI settings volume.
+                from .core.env_settings import merge_gui_settings
 
-                for key, value in gui_env_defaults().items():
-                    settings.setdefault(key, value)
-                return settings
+                return merge_gui_settings(settings)
         except Exception as e:
             self.log(f"Failed to load settings: {e}", "error")
         return {}
@@ -1525,6 +1524,43 @@ class MornyeAPI(
                 self.log(f"Download folder changed: {self.download_dir}", "ok")
                 with contextlib.suppress(Exception):
                     self._push("updateFolderLabel", self.download_dir)
+
+    def save_text_file(self, name: str, text: str) -> dict:
+        """Desktop-only: asks where to save `text` with the native Save
+        dialog and writes it there.
+
+        The window's WebKit does not download an `<a download>` blob link: it
+        opened the file in place of the app, with no way back. The web build
+        does not expose this (webapp.py), and downloads in the browser.
+        """
+        if not self._window:
+            return {"status": "unsupported"}
+        dialog_type = getattr(webview, "FileDialog", None)
+        save_type = (
+            dialog_type.SAVE
+            if dialog_type is not None
+            else getattr(webview, "SAVE_DIALOG", None)
+        )
+        if save_type is None:
+            return {"status": "unsupported"}
+        filename = Path(str(name or "")).name or "Mornye.txt"
+        downloads = Path.home() / "Downloads"
+        try:
+            result = self._window.create_file_dialog(
+                save_type,
+                directory=str(downloads if downloads.is_dir() else Path.home()),
+                save_filename=filename,
+            )
+        except Exception as e:
+            return {"status": "error", "error": f"Could not open the Save dialog: {e}"}
+        if not result:
+            return {"status": "cancelled"}
+        target = Path(result if isinstance(result, str) else result[0])
+        try:
+            target.write_text(str(text), encoding="utf-8")
+        except OSError as e:
+            return {"status": "error", "error": f"Could not save {target.name}: {e}"}
+        return {"status": "ok", "path": str(target)}
 
     def get_home_dir(self) -> str:
         """Return the user's home dir for desktop and browser folder pickers."""
@@ -2502,13 +2538,12 @@ class MornyeAPI(
             if stop_event.is_set() or finish_event.is_set():
                 self.log("Download stopped before it started.", "warning")
                 return
-            # Settings the page does not send (timeout_s, save_lrc, …) come
-            # from MORNYE_<SETTING> when the container sets them; whatever
-            # the page did send wins (core/env_settings.py).
+            # Environment values remain authoritative even when a page sends
+            # stale settings it loaded before the container was reconfigured.
             if isinstance(config, dict):
-                from .core.env_settings import gui_env_defaults
+                from .core.env_settings import merge_gui_settings
 
-                config = {**gui_env_defaults(), **config}
+                config = merge_gui_settings(config)
             self._run_download_batch(
                 selected_indices,
                 config,
@@ -3663,10 +3698,22 @@ def run_gui() -> None:
     with contextlib.suppress(Exception):
         Path(storage_path).mkdir(parents=True, exist_ok=True)
 
+    # A stable origin also means the web view's HTTP cache outlives an
+    # update: the window kept running the previous version's frontend.
+    # The server now sends it as never cached, and a cache filled before
+    # the frontend changed is dropped here (gui_http.py).
+    from . import __version__
+    from .gui_http import NoStoreBottleServer, clear_stale_webview_cache
+
+    with contextlib.suppress(Exception):
+        if clear_stale_webview_cache(storage_path, html_path, __version__):
+            _quiet_log.info("frontend changed: cleared the window's HTTP cache")
+
     try:
         webview.start(
             http_server=True,
             http_port=_pick_gui_port(),
+            server=NoStoreBottleServer,
             private_mode=False,
             storage_path=storage_path,
             icon=window_icon,

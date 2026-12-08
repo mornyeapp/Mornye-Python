@@ -23,9 +23,12 @@ from urllib.parse import parse_qsl
 from xml.etree import ElementTree as ET
 
 from fastapi import APIRouter, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
+from ..core import stream_transcode as st
 from ..core import subsonic as sub
+from ..core.media_server import parse_range
 from .subsonic_on_demand import OnDemand, is_remote
 
 logger = logging.getLogger(__name__)
@@ -189,10 +192,11 @@ class _View:
     """One request's view of the library: the index plus this user's stars
     and play counts, read once."""
 
-    def __init__(self, user: str) -> None:
+    def __init__(self, user: str, favorite_owner: str | None = None) -> None:
         self.user = user
+        self.favorite_owner = favorite_owner
         self.idx = sub.index()
-        self.stars = sub.starred(user)
+        self.stars = sub.starred(user, favorite_owner)
         self.plays = sub.plays(user)
 
     def song(self, s: sub.Song) -> dict[str, Any]:
@@ -356,6 +360,42 @@ def _playlist_full(view: _View, p: dict[str, Any] | None) -> dict[str, Any]:
     return {**_playlist_head(view, p), "entry": [view.song(s) for s in songs]}
 
 
+def _player_track(view: _View, song_id: str) -> dict[str, Any]:
+    song = view.idx.songs[song_id]
+    return {
+        "path": song.path,
+        "title": song.title,
+        "artist": song.artist,
+        "album": song.album,
+        "duration_s": song.duration,
+        "isrc": song.isrc or "",
+    }
+
+
+def _player_playlist_head(
+    view: _View, playlist: dict[str, Any], *, full: bool = False
+) -> dict[str, Any]:
+    by_path = {song.path: song for song in view.idx.songs.values()}
+    songs = [
+        by_path[item["path"]] for item in playlist["tracks"] if item["path"] in by_path
+    ]
+    result = {
+        "id": playlist["id"],
+        "name": playlist["name"],
+        "comment": playlist["description"] or None,
+        "owner": view.user,
+        "public": False,
+        "songCount": len(songs),
+        "duration": sum(song.duration for song in songs),
+        "created": _iso(playlist["created_at"]),
+        "changed": _iso(playlist["updated_at"]),
+        "coverArt": songs[0].album_id if songs else None,
+    }
+    if full:
+        result["entry"] = [view.song(song) for song in songs]
+    return result
+
+
 def _own_playlist(playlist_id: str, user: str) -> dict[str, Any]:
     found = sub.playlist(playlist_id)
     if not found:
@@ -381,6 +421,8 @@ def _system(name: str, params: dict[str, list[str]], user: str, roots) -> Any:
                 {"name": "formPost", "versions": [1]},
                 {"name": "songLyrics", "versions": [1, 2]},
                 {"name": "apiKeyAuthentication", "versions": [1]},
+                # stream answers timeOffset with a transcode from there.
+                {"name": "transcodeOffset", "versions": [1]},
             ]
         }
     if name == "getMusicFolders":
@@ -450,7 +492,8 @@ def _browse(name: str, params: dict[str, list[str]], view: _View) -> Any:
             "album": {**view.album(album), "song": [view.song(s) for s in album.songs]}
         }
     if name == "getSong":
-        return {"song": view.song(view.get_song(_required(params, "id")))}
+        song_id = _required(params, "id").removeprefix("l:")
+        return {"song": view.song(view.get_song(song_id))}
     if name == "getMusicDirectory":
         item = _required(params, "id")
         if item in idx.artists:
@@ -623,13 +666,14 @@ def _lists(name: str, params: dict[str, list[str]], view: _View) -> Any:
 
 def _annotate(name: str, params: dict[str, list[str]], view: _View) -> Any:
     user = view.user
+    player_owner = view.favorite_owner
     if name in ("star", "unstar"):
         ids = (
             params.get("id", [])
             + params.get("albumId", [])
             + params.get("artistId", [])
         )
-        sub.set_starred(user, ids, name == "star")
+        sub.set_starred(user, ids, name == "star", view.favorite_owner)
         return {}
     if name == "scrobble":
         ids = params.get("id", [])
@@ -645,17 +689,66 @@ def _annotate(name: str, params: dict[str, list[str]], view: _View) -> Any:
     if name == "setRating":
         return {}
     if name == "getPlaylists":
+        if player_owner is not None:
+            from ..core import player_playlists
+
+            return {
+                "playlists": {
+                    "playlist": [
+                        _player_playlist_head(view, playlist)
+                        for playlist in player_playlists.list_playlists(player_owner)
+                    ]
+                }
+            }
         return {
             "playlists": {
                 "playlist": [_playlist_head(view, p) for p in sub.playlists(user)]
             }
         }
     if name == "getPlaylist":
+        if player_owner is not None:
+            from ..core import player_playlists
+
+            playlist = player_playlists.get_playlist(
+                _required(params, "id"), player_owner
+            )
+            if playlist is None:
+                raise _Fail(70, "Playlist not found")
+            return {"playlist": _player_playlist_head(view, playlist, full=True)}
         found = sub.playlist(_required(params, "id"))
         if not found or (found["owner"] != user and not found["public"]):
             raise _Fail(70, "Playlist not found")
         return {"playlist": _playlist_full(view, found)}
     if name == "createPlaylist":
+        if player_owner is not None:
+            from ..core import player_playlists
+
+            existing = _one(params, "playlistId")
+            ids = params.get("songId", [])
+            tracks = [_player_track(view, sid) for sid in ids if sid in view.idx.songs]
+            if existing:
+                current = player_playlists.get_playlist(existing, player_owner)
+                if current is None:
+                    raise _Fail(70, "Playlist not found")
+                player_playlists.set_tracks(existing, player_owner, tracks)
+                player_playlists.update_playlist(
+                    existing,
+                    player_owner,
+                    name=_one(params, "name") or current["name"],
+                    description=params.get("comment", [current["description"]])[0],
+                    cover=current["cover"],
+                )
+                playlist = player_playlists.get_playlist(existing, player_owner)
+            else:
+                playlist = player_playlists.create_playlist(
+                    _required(params, "name"),
+                    description=_one(params, "comment"),
+                    tracks=tracks,
+                    owner=player_owner,
+                )
+            if playlist is None:
+                raise _Fail(70, "Playlist not found")
+            return {"playlist": _player_playlist_head(view, playlist, full=True)}
         existing = _one(params, "playlistId")
         songs = params.get("songId", [])
         if existing:
@@ -667,6 +760,33 @@ def _annotate(name: str, params: dict[str, list[str]], view: _View) -> Any:
             )
         return {"playlist": _playlist_full(view, sub.playlist(new_id))}
     if name == "updatePlaylist":
+        if player_owner is not None:
+            from ..core import player_playlists
+
+            playlist_id = _required(params, "playlistId")
+            found = player_playlists.get_playlist(playlist_id, player_owner)
+            if found is None:
+                raise _Fail(50, "Not your playlist")
+            remove = {
+                int(i) for i in params.get("songIndexToRemove", []) if i.isdigit()
+            }
+            tracks = [
+                track for n, track in enumerate(found["tracks"]) if n not in remove
+            ]
+            tracks.extend(
+                _player_track(view, sid)
+                for sid in params.get("songIdToAdd", [])
+                if sid in view.idx.songs
+            )
+            player_playlists.set_tracks(playlist_id, player_owner, tracks)
+            player_playlists.update_playlist(
+                playlist_id,
+                player_owner,
+                name=_one(params, "name") or found["name"],
+                description=params.get("comment", [found["description"]])[0],
+                cover=found["cover"],
+            )
+            return {}
         found = _own_playlist(_required(params, "playlistId"), user)
         remove = {int(i) for i in params.get("songIndexToRemove", []) if i.isdigit()}
         songs = [s for n, s in enumerate(found["songs"]) if n not in remove]
@@ -681,6 +801,13 @@ def _annotate(name: str, params: dict[str, list[str]], view: _View) -> Any:
         )
         return {}
     if name == "deletePlaylist":
+        if player_owner is not None:
+            from ..core import player_playlists
+
+            playlist_id = _required(params, "id")
+            if not player_playlists.delete_playlist(playlist_id, player_owner):
+                raise _Fail(50, "Not your playlist")
+            return {}
         sub.delete_playlist(_own_playlist(_required(params, "id"), user)["id"])
         return {}
     if name == "getPlayQueue":
@@ -777,10 +904,77 @@ _EMPTY: dict[str, dict[str, Any]] = {
 }
 
 
+#: How long a new transcode may take to write its first bytes before the
+#: song is sent as it is stored.
+_FIRST_BYTES_S = 20.0
+
+
+def _transcoded(
+    params: dict[str, list[str]], range_header: str | None
+) -> Response | None:
+    """The ``stream`` of a song converted as the request asks
+    (core/stream_transcode.py), or None to send the file as it is."""
+    song = sub.index().songs.get(_one(params, "id").removeprefix("l:"))
+    if song is None or not Path(song.path).is_file() or not st.available():
+        return None
+    try:
+        offset = float(_one(params, "timeOffset", "0") or 0)
+    except ValueError:
+        offset = 0.0
+    plan = st.plan(
+        song.suffix,
+        st.source_kbps(song.size, song.duration),
+        _one(params, "format"),
+        _int(params, "maxBitRate", 0, 100_000),
+        offset,
+    )
+    if plan is None:
+        return None
+    src = Path(song.path)
+    media_type = plan.codec.content_type
+    if plan.offset > 0:
+        return StreamingResponse(
+            st.live(src, plan), media_type=media_type, headers={"Accept-Ranges": "none"}
+        )
+    job = st.job_for(src, plan)
+    if job is None:
+        copy = st.cache_path(src, plan)
+        st.touch(copy)
+        return FileResponse(copy, media_type=media_type)
+    st.wait_for_size(job, 1, _FIRST_BYTES_S)
+    if job.finished.is_set() and not job.ok:
+        return None
+    if job.finished.is_set():
+        return FileResponse(job.dest, media_type=media_type)
+    size = st.estimated_size(song.duration, plan)
+    if not size:
+        return StreamingResponse(
+            st.read_growing(job, 0, None),
+            media_type=media_type,
+            headers={"Accept-Ranges": "none"},
+        )
+    # Still being written: an estimated length, so the player can seek.
+    try:
+        part = parse_range(range_header, size)
+    except ValueError:
+        return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
+    start, end = part or (0, size - 1)
+    headers = {"Accept-Ranges": "bytes", "Content-Length": str(end - start + 1)}
+    if part is not None:
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+    return StreamingResponse(
+        st.read_growing(job, start, end),
+        status_code=206 if part is not None else 200,
+        media_type=media_type,
+        headers=headers,
+    )
+
+
 def _media(name: str, params: dict[str, list[str]]) -> Response:
     idx = sub.index()
     if name in ("stream", "download"):
-        song = idx.songs.get(_required(params, "id"))
+        song_id = _required(params, "id").removeprefix("l:")
+        song = idx.songs.get(song_id)
         if song is None or not Path(song.path).is_file():
             raise _Fail(70, "Song not found")
         attachment = name == "download"
@@ -791,7 +985,7 @@ def _media(name: str, params: dict[str, list[str]]) -> Response:
             content_disposition_type="attachment" if attachment else "inline",
         )
     # getCoverArt: an album, a song or an artist id.
-    item = _required(params, "id")
+    item = _required(params, "id").removeprefix("l:")
     path = ""
     if item in idx.albums and idx.albums[item].songs:
         path = idx.albums[item].songs[0].path
@@ -865,6 +1059,8 @@ def build_subsonic_router(
     roots: Callable[[], list[str]],
     authenticate: Callable[[dict[str, str]], str] | None = None,
     on_demand: OnDemand | None = None,
+    favorite_owner: Callable[[], str | None] | None = None,
+    download_copy: Callable[[str], Path | None] | None = None,
 ) -> APIRouter:
     """The /rest routes. `roots` names the folders a scan syncs.
 
@@ -874,7 +1070,11 @@ def build_subsonic_router(
     and plays a request sees, or raises `sub.AuthError`.
 
     `on_demand` adds the Spotify tracks the library lacks to searches and
-    downloads them when played (webapi/subsonic_on_demand.py)."""
+    downloads them when played (webapi/subsonic_on_demand.py).
+
+    `download_copy`: the file a ``download`` of a song id gets in place of
+    the song as stored (Mornye Link sends a phone a smaller copy when the
+    settings say so), or None; it may raise OSError."""
     router = APIRouter(prefix="/rest", include_in_schema=False)
     first_scan = {"done": False}
 
@@ -889,7 +1089,7 @@ def build_subsonic_router(
         found = _system(name, params, user, roots)
         if found is not None:
             return found
-        view = _View(user)
+        view = _View(user, favorite_owner() if favorite_owner is not None else None)
         for section in (_browse, _lists, _annotate, _lyrics):
             found = section(name, params, view)
             if found is not None:
@@ -927,6 +1127,26 @@ def build_subsonic_router(
                 and is_remote(_one(params, "id"))
             ):
                 return await _remote(name, params, on_demand)
+            if name == "download" and download_copy is not None:
+                try:
+                    copy = await run_in_threadpool(
+                        download_copy, _required(params, "id")
+                    )
+                except OSError as exc:
+                    raise _Fail(0, str(exc)) from None
+                if copy is not None:
+                    return FileResponse(
+                        copy,
+                        media_type=sub.content_type(copy.suffix.lstrip(".")),
+                        filename=copy.name,
+                        content_disposition_type="attachment",
+                    )
+            if name == "stream":
+                converted = await run_in_threadpool(
+                    _transcoded, params, request.headers.get("range")
+                )
+                if converted is not None:
+                    return converted
             if name in ("stream", "download", "getCoverArt"):
                 return _media(name, params)
             body = handle(name, params, user)

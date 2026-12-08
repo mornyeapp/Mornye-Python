@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Builds Mornye's Flatpak bundle from the one-folder desktop build.
+# Builds Mornye's Flatpak bundle from Mornye's wheel.
 #
-#   bash packaging/linux/package_flatpak.sh <dist-folder> <version> <output.flatpak>
+#   bash packaging/linux/package_flatpak.sh <mornye.whl> <version> <output.flatpak>
 #
-# <dist-folder> is PyInstaller's dist/Mornye (packaging/mornye-desktop.spec),
-# <version> the release tag (v2.2.9) and <output.flatpak> the bundle to
+# <mornye.whl> is the package built from this checkout (`pip wheel --no-deps
+# .`), installed with its dependencies onto the GNOME runtime's Python;
+# <version> is the release tag (v2.2.9) and <output.flatpak> the bundle to
 # write. Needs flatpak; flatpak-builder, the runtime and the SDK come from
 # Flathub. Install the result with:
 #
@@ -14,14 +15,17 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: bash packaging/linux/package_flatpak.sh <dist-folder> <version> <output.flatpak>" >&2
+  echo "Usage: bash packaging/linux/package_flatpak.sh <mornye.whl> <version> <output.flatpak>" >&2
   exit 1
 }
 [ "$#" -eq 3 ] || usage
-DIST="$1"
+WHEEL="$1"
 VERSION="${2#v}"
 OUTPUT="$3"
-[ -x "$DIST/Mornye" ] || { echo "No Mornye executable in $DIST" >&2; exit 1; }
+case "$WHEEL" in
+  *.whl) [ -f "$WHEEL" ] || { echo "No wheel at $WHEEL" >&2; exit 1; } ;;
+  *) echo "Not a wheel: $WHEEL" >&2; exit 1 ;;
+esac
 
 APP_ID="app.mornye.Mornye"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -34,8 +38,8 @@ ICON="$ROOT/build/icons/mornye.png"
 
 # A fresh tree each time (build/flatpak is this script's own folder).
 rm -rf "$WORK/tree" "$WORK/app" "$WORK/repo"
-mkdir -p "$TREE/lib" "$TREE/bin" "$TREE/share/applications" "$TREE/share/metainfo"
-cp -a "$DIST" "$TREE/lib/mornye"
+mkdir -p "$TREE/wheels" "$TREE/bin" "$TREE/share/applications" "$TREE/share/metainfo"
+cp "$WHEEL" "$TREE/wheels/"
 install -m755 "$SRC/mornye.sh" "$TREE/bin/mornye"
 install -m644 "$SRC/$APP_ID.desktop" "$TREE/share/applications/$APP_ID.desktop"
 
@@ -81,9 +85,12 @@ fi
 # The runtime and SDK installed from here, not by the builder: from its
 # sandbox it asks the host's flatpak over the session bus, which a CI runner
 # does not have ("Cannot autolaunch D-Bus without X11 $DISPLAY").
-RUNTIME_VERSION="$(sed -n "s/^runtime-version: *'\{0,1\}\([^']*\)'\{0,1\} *$/\1/p" "$SRC/$APP_ID.yml")"
+manifest_value() {
+  sed -n "s/^$1: *'\{0,1\}\([^']*\)'\{0,1\} *$/\1/p" "$SRC/$APP_ID.yml"
+}
+RUNTIME_VERSION="$(manifest_value runtime-version)"
 flatpak install --user -y --noninteractive flathub \
-  "org.freedesktop.Platform//$RUNTIME_VERSION" "org.freedesktop.Sdk//$RUNTIME_VERSION"
+  "$(manifest_value runtime)//$RUNTIME_VERSION" "$(manifest_value sdk)//$RUNTIME_VERSION"
 "${BUILDER[@]}" --user --install-deps-from=flathub --disable-rofiles-fuse \
   --state-dir="$ROOT/build/flatpak-builder" --repo="$WORK/repo" --force-clean \
   "$WORK/app" "$WORK/$APP_ID.yml"

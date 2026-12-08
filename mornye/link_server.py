@@ -28,9 +28,12 @@ The phone app's Link protocol (version 1), as the Rust desktop serves it
 - ``preferences/profile`` and ``preferences/app``: the profile and the app
   settings synced with the phone, while their switches on the Link page are
   on (core/connect/link_preferences.py);
+- ``together/time``, ``together/start``, ``together/align`` and
+  ``together/stop``: the computer follows or leads a phone's playback session
+  (core/connect/link_together.py);
 - any other ``/mornye/v1/<op>``: ``404 not_found``. ``features`` in ``info``
-  and ``welcome`` lists what came after protocol 1 (FEATURES); there are no
-  downloads, open or library jobs here, and the player ops need no flag.
+  and ``welcome`` lists what came after protocol 1 (FEATURES); downloads,
+  open and library jobs are advertised when their handlers are ready.
 - ``_mornye._tcp`` over mDNS (``zeroconf``) with TXT ``v``, ``id``, ``fp``
   and ``pf``, so the phone finds the computer on the same Wi-Fi; where
   multicast is blocked the phone adds it by its address.
@@ -44,6 +47,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import errno
+import ipaddress
 import logging
 import platform as _platform
 import socket
@@ -59,6 +63,8 @@ logger = logging.getLogger(__name__)
 
 PORT_RANGE = range(47710, 47730)
 SERVICE_TYPE = "_mornye._tcp.local."
+#: How often the LAN addresses are checked, to announce new ones (mDNS).
+NETWORK_CHECK_S = 10.0
 MAX_BODY = 8 << 20
 CLOSE_UNAUTHORIZED = 4401
 CLOSE_REPLACED = 4409
@@ -67,6 +73,13 @@ CLOSE_REPLACED = 4409
 #: What this server answers beyond Link protocol 1, in ``info`` and
 #: ``welcome``. docs/architecture/link-protocol.md describes each one.
 FEATURES: tuple[str, ...] = ("connect.devices", "playlists", "pair.request")
+
+#: How `mornye link ...` reaches the running server (tools/link_cli.py):
+#: the port, the certificate's fingerprint and a token that changes on every
+#: start, readable by this user only. Removed when the server stops.
+CONTROL_FILE = "control.json"
+#: The header that carries the token on ``/mornye/local/*``.
+CONTROL_HEADER = "x-mornye-control"
 
 
 def host_platform() -> str:
@@ -144,9 +157,16 @@ def _bind(port: int, only: str | None) -> socket.socket:
     return _listen(socket.AF_INET, "0.0.0.0", port, False)
 
 
-def bind_listener(persisted: int, only: str | None = None) -> socket.socket:
-    """The port policy: persisted, 47710..47729, then any free port."""
-    candidates = list(dict.fromkeys(p for p in (persisted, *PORT_RANGE) if p)) + [0]
+def bind_listener(
+    persisted: int, only: str | None = None, fixed: int = 0
+) -> socket.socket:
+    """The port policy: persisted, 47710..47729, then any free port; only
+    ``fixed`` when one is set (MORNYE_LINK_PORT), since a container publishes
+    that one and any other would be unreachable."""
+    if fixed:
+        candidates = [fixed]
+    else:
+        candidates = [*dict.fromkeys(p for p in (persisted, *PORT_RANGE) if p), 0]
     last: OSError | None = None
     for port in candidates:
         try:
@@ -193,6 +213,12 @@ class LinkServer:
         pair_interval_s: float = 1.0,
         bind: str | None = None,
         advertise: bool = True,
+        name: str | None = None,
+        port: int = 0,
+        public_url: str = "",
+        trusted_proxy: tuple[str, ...] = (),
+        plain_http: bool = False,
+        public_tls: bool = False,
     ) -> None:
         self.dir = directory or link.link_dir()
         self.store = link.LinkStore(self.dir)
@@ -202,7 +228,24 @@ class LinkServer:
         self.roots: Callable[[], list[str]] = roots or (lambda: [])
         self.bind = bind
         self.advertise = advertise
-        self.name = computer_name()
+        #: MORNYE_LINK_PORT: this port or none (see bind_listener).
+        self.fixed_port = port
+        #: MORNYE_LINK_NAME, which no name chosen in the window overrides.
+        self.fixed_name = name or ""
+        self.name = self.fixed_name or self.store.chosen_name or computer_name()
+        self.public_url = public_url
+        self.public_tls = bool(public_tls and public_url.startswith("https://"))
+        self.trusted_proxy = tuple(
+            ipaddress.ip_network(value, strict=False) for value in trusted_proxy
+        )
+        self.plain_http = bool(plain_http and self.trusted_proxy)
+        self._pin_failures: dict[str, list[float]] = {}
+        #: This device serving its library to phones on signed urls
+        #: ("Serve this library to phones", core/connect/link_direct.py).
+        from .core.connect.link_direct import DirectFileServer
+
+        self.direct_server = DirectFileServer()
+        self._pin_failures_lock = threading.Lock()
         self.platform = host_platform()
         self.app_version = _app_version()
         self.identity: link.Identity | None = None
@@ -217,7 +260,10 @@ class LinkServer:
         self._thread: threading.Thread | None = None
         self._server: Any = None
         self._zeroconf: Any = None
+        #: Set when the server stops: the network watch (_watch_network) ends.
+        self._network_watch: threading.Event | None = None
         self._started = threading.Event()
+        self.control_token = ""
         #: The account whose Connect devices a phone sees: the desktop app's
         #: (None); webapp.py points it at an admin in multi-user mode.
         self.connect_owner: Callable[[], str | None] = lambda: None
@@ -240,6 +286,7 @@ class LinkServer:
             notify_pages=lambda group: self._emit_pages(PAGE_EVENT, {"group": group}),
         )
         self.connect.preferences = self.preferences
+        self._library_watcher: Any = None
 
     # -- Mornye Connect -------------------------------------------------------
 
@@ -291,7 +338,14 @@ class LinkServer:
         # None of the phone's LinkHostFeatures (downloads, open, library.jobs);
         # the player ops (Mornye Connect) need no flag. What came after them
         # does, so an app knows this computer answers it (see FEATURES).
-        body["features"] = list(FEATURES)
+        features = list(FEATURES)
+        if self.connect.download_queue is not None:
+            features.extend(("downloads", "open"))
+        if self.connect.library_jobs is not None:
+            features.append("library.jobs")
+        body["features"] = features
+        if self.public_tls:
+            body["public"] = {"url": self.public_url, "tls": "public"}
         return body
 
     def info(self) -> dict[str, Any]:
@@ -305,6 +359,13 @@ class LinkServer:
                 "pairing": self.pairing.is_open(),
             }
         )
+
+    def _reachable_addresses(self) -> list[str]:
+        """Where a phone can reach the server: only the bound address when
+        there is one (MORNYE_LINK_BIND), else every LAN address."""
+        if self.bind and self.bind not in ("0.0.0.0", "::"):
+            return [f"[{self.bind}]" if ":" in self.bind else self.bind]
+        return lan_addresses()
 
     def running(self) -> bool:
         return bool(self._thread and self._thread.is_alive() and self.port)
@@ -321,8 +382,11 @@ class LinkServer:
             "name": self.name,
             "port": self.port,
             "addresses": (
-                [f"{ip}:{self.port}" for ip in lan_addresses()] if running else []
+                [f"{ip}:{self.port}" for ip in self._reachable_addresses()]
+                if running
+                else []
             ),
+            "publicAddress": self.public_url,
             "fingerprint": fp,
             # As the phone shows it next to the PIN.
             "shortFingerprint": f"{fp[:4]} {fp[4:8]}" if fp else "",
@@ -331,6 +395,11 @@ class LinkServer:
             "pairing": self.pairing.current() if running else None,
             "requests": self.pair_requests.pending() if running else [],
             "trustNetwork": self.store.trust_network,
+            "sendFormat": self.store.send_format,
+            "directSource": (
+                direct.public() if (direct := self.store.direct_source) else None
+            ),
+            "directServe": self.direct_serve_status(),
             "pairingEnded": self.pairing.last_ended,
             "devices": [
                 d.public(d.deviceId in connected) for d in self.store.devices()
@@ -346,7 +415,7 @@ class LinkServer:
             self.error = ""
             try:
                 self.identity = link.load_or_create_identity(self.dir)
-                sock = bind_listener(self.store.port, self.bind)
+                sock = bind_listener(self.store.port, self.bind, self.fixed_port)
             except Exception as exc:
                 self.error = str(exc)
                 logger.warning("[link] not started: %s", exc)
@@ -362,13 +431,58 @@ class LinkServer:
             if not self.running():
                 self.port = 0
                 return self.status()
+            self._write_control()
+            self._start_library_watcher()
+            logger.info(
+                "[link] %s is listening on port %d (%s %s)%s",
+                self.name,
+                self.port,
+                (
+                    "plain HTTP behind trusted proxy"
+                    if self.plain_http
+                    else "TLS certificate"
+                ),
+                self.status()["shortFingerprint"],
+                f"; public address {self.public_url}" if self.public_url else "",
+            )
             if self.advertise:
                 # mDNS probes the name for a couple of seconds first; the
                 # settings page polls, so the switch need not wait for it.
                 threading.Thread(
                     target=self._advertise, name="mornye-link-mdns", daemon=True
                 ).start()
+                self._network_watch = threading.Event()
+                threading.Thread(
+                    target=self._watch_network,
+                    args=(self._network_watch,),
+                    name="mornye-link-network",
+                    daemon=True,
+                ).start()
             return self.status()
+
+    def set_name(self, name: str) -> bool:
+        """Goes by ``name`` from now on: the name chosen for this computer in
+        the desktop window. The window and the server had a name each (the
+        chosen one, and the host name), and the phone listed the computer
+        once under each. Kept across launches and advertised again at once;
+        MORNYE_LINK_NAME still wins. Returns whether the name changed."""
+        name = " ".join((name or "").split())[:80]
+        if not name or self.fixed_name:
+            return False
+        with self._life:
+            self.store.set_chosen_name(name)
+            if name == self.name:
+                return False
+            self.name = name
+            if self.running():
+                self.store.set_server(self.port, self.name)
+                if self._zeroconf:
+                    self._unadvertise()
+                    threading.Thread(
+                        target=self._advertise, name="mornye-link-mdns", daemon=True
+                    ).start()
+        logger.info("[link] this computer is now called %s", name)
+        return True
 
     def _serve(self, sock: socket.socket) -> None:
         import uvicorn
@@ -383,8 +497,8 @@ class LinkServer:
         config = uvicorn.Config(
             build_link_app(self),
             ws=ws,
-            ssl_certfile=str(self.identity.cert_path),
-            ssl_keyfile=str(self.identity.key_path),
+            ssl_certfile=None if self.plain_http else str(self.identity.cert_path),
+            ssl_keyfile=None if self.plain_http else str(self.identity.key_path),
             log_level="warning",
             access_log=False,
             # Protocol-level pings; a client silent past the timeout is dropped.
@@ -432,7 +546,13 @@ class LinkServer:
         with self._life:
             self.pairing.end()
             self.pair_requests.clear()
+            if self._network_watch is not None:
+                self._network_watch.set()
+                self._network_watch = None
             self._unadvertise()
+            if self._library_watcher is not None:
+                self._library_watcher.close()
+                self._library_watcher = None
             if self._server is not None:
                 self._server.should_exit = True
             if self._thread is not None:
@@ -440,8 +560,30 @@ class LinkServer:
             self._thread = None
             self._server = None
             self.port = 0
+            self._remove_control()
             with self._clients_lock:
                 self.clients.clear()
+
+    def _start_library_watcher(self) -> None:
+        if self._library_watcher is not None:
+            return
+        try:
+            from .core.connect.library_watch import LinkLibraryWatcher
+
+            watcher = LinkLibraryWatcher(self.roots, self._request_library_scan)
+            watcher.start()
+            self._library_watcher = watcher
+        except Exception:
+            logger.warning("[link] library file watching is unavailable", exc_info=True)
+
+    def _request_library_scan(self) -> bool:
+        from .core import subsonic
+
+        return subsonic.start_scan(self.roots(), self._catalog_changed)
+
+    def _catalog_changed(self) -> None:
+        for device in self._connected_devices():
+            self._send_frame(device, {"type": "catalog.changed"})
 
     def set_enabled(self, on: bool) -> dict[str, Any]:
         self.store.set_enabled(bool(on))
@@ -454,7 +596,16 @@ class LinkServer:
         if not self.running():
             self.start()
         if self.running():
-            self.pairing.begin()
+            window = self.pairing.begin()
+            # A server with no screen shows it in its log (docker logs,
+            # journalctl): the PIN alone pairs nothing without the network.
+            minutes = max(1, round(self.pairing.ttl_s / 60))
+            logger.info(
+                "[link] Pairing open for %d min: PIN %s, certificate %s",
+                minutes,
+                window["pin"],
+                self.status()["shortFingerprint"],
+            )
         return self.status()
 
     def end_pairing(self) -> dict[str, Any]:
@@ -465,9 +616,17 @@ class LinkServer:
 
     def request_received(self, req: link.PairRequest) -> None:
         """A device asks to connect: every page of the account that owns the
-        Connect devices is asked to allow it (``app_link_pair_request``)."""
+        Connect devices is asked to allow it (``app_link_pair_request``), and
+        the log says how to from a terminal."""
         from .core.connect.hub import get_connect_hub
 
+        logger.info(
+            "[link] %s (%s) at %s asks to connect: mornye link allow %s",
+            req.name,
+            req.platform,
+            req.address,
+            req.id,
+        )
         try:
             get_connect_hub(self.connect_owner()).emit(
                 "app_link_pair_request", req.public()
@@ -487,10 +646,195 @@ class LinkServer:
         self.store.set_trust_network(bool(on))
         return self.status()
 
+    def set_send_format(self, fmt: str) -> dict[str, Any]:
+        from .core.connect.link_send_format import normalize
+
+        self.store.set_send_format(normalize(fmt))
+        return self.status()
+
+    def set_direct_source(
+        self, url: str, mount: str, secret: str = "", external_url: str = ""
+    ) -> dict[str, Any]:
+        """Let phones fetch songs under `mount` from `url`: a device with
+        "Serve this library to phones" on, whose key is `secret`, and away
+        from home from `external_url` (optional). An empty url turns it
+        off; without a secret, the one saved is kept."""
+        from .core.connect import link_direct
+
+        if not str(url or "").strip():
+            self.store.set_direct_source(None)
+            return self.status()
+        clean_url = link_direct.normalize_url(url)
+        clean_mount = link_direct.normalize_mount(mount)
+        if not clean_url:
+            raise ValueError("The address must be an http(s) url")
+        if not clean_mount:
+            raise ValueError("The library folder must be an absolute path")
+        clean_external = ""
+        if str(external_url or "").strip():
+            clean_external = link_direct.normalize_url(external_url)
+            if not clean_external:
+                raise ValueError("The address from outside must be an http(s) url")
+        secret = str(secret or "").strip()
+        if secret and len(secret) < 32:
+            raise ValueError("The key must be at least 32 characters")
+        saved = self.store.direct_source
+        secret = secret or (saved.secret if saved else "")
+        if not secret:
+            raise ValueError("Paste the key shown on the device that serves it")
+        self.store.set_direct_source(
+            {
+                "url": clean_url,
+                "mount": clean_mount,
+                "secret": secret,
+                **({"externalUrl": clean_external} if clean_external else {}),
+            }
+        )
+        return self.status()
+
+    def check_direct_source(self) -> dict[str, Any]:
+        """Whether a phone could fetch a song from the server set now."""
+        from .core.connect import link_direct
+
+        source = self.store.direct_source
+        if source is None:
+            return {"ok": False, "message": "No server is set"}
+        return link_direct.check(source)
+
+    # -- this device as a library server (core/connect/link_direct.py) ------
+
+    def _served_folder(self) -> str:
+        roots = self.roots()
+        return roots[0] if roots else ""
+
+    def direct_serve_status(self) -> dict[str, Any]:
+        saved = self.store.direct_serve
+        server = self.direct_server
+        port = server.port or saved["port"] or 0
+        running = server.running()
+        return {
+            "enabled": saved["enabled"],
+            "running": running,
+            "port": port,
+            "folder": server.root or self._served_folder(),
+            "error": server.error,
+            "addresses": (
+                [f"http://{ip}:{port}" for ip in self._reachable_addresses()]
+                if running
+                else []
+            ),
+        }
+
+    def set_direct_serve(self, on: bool, port: int = 0) -> dict[str, Any]:
+        """Serve (or stop serving) this device's library folder to phones,
+        on `port` (the saved one, else DEFAULT_PORT, when 0)."""
+        from .core.connect import link_direct
+
+        saved = self.store.direct_serve
+        try:
+            port = int(port or 0)
+        except (TypeError, ValueError):
+            port = 0
+        if port and not 1024 <= port < 65536:
+            raise ValueError("Choose a port from 1024 to 65535")
+        port = port or saved["port"] or link_direct.DEFAULT_PORT
+        secret = saved["secret"] or link_direct.new_secret()
+        self.store.set_direct_serve(bool(on), port, secret)
+        self.apply_direct_serve()
+        return self.status()
+
+    def apply_direct_serve(self) -> None:
+        """Start or stop the library server as the saved switch says."""
+        saved = self.store.direct_serve
+        if saved["enabled"] and saved["secret"]:
+            self.direct_server.start(
+                self._served_folder(), saved["secret"], saved["port"], self.bind or ""
+            )
+        else:
+            self.direct_server.stop()
+
+    def direct_serve_secret(self) -> str:
+        """The key a computer sending to phones needs to use this server."""
+        return self.store.direct_serve["secret"]
+
     def revoke(self, device_id: str) -> dict[str, Any]:
         if self.store.revoke(device_id):
             self.disconnect(device_id, CLOSE_UNAUTHORIZED, "revoked")
         return self.status()
+
+    # -- `mornye link ...` from a terminal (tools/link_cli.py) ---------------
+
+    def control_host(self) -> str:
+        """Where a terminal on this machine reaches the server."""
+        if self.bind and self.bind not in ("0.0.0.0", "::"):
+            return self.bind
+        return "127.0.0.1"
+
+    def _write_control(self) -> None:
+        import json
+        import secrets
+
+        self.control_token = secrets.token_urlsafe(32)
+        body = {
+            "host": self.control_host(),
+            "port": self.port,
+            "fingerprint": self.fingerprint,
+            "token": self.control_token,
+        }
+        try:
+            link.write_private(self.dir / CONTROL_FILE, json.dumps(body).encode())
+        except OSError as exc:
+            logger.warning("[link] `mornye link` will not reach this server: %s", exc)
+
+    def _remove_control(self) -> None:
+        self.control_token = ""
+        with contextlib.suppress(OSError):
+            (self.dir / CONTROL_FILE).unlink()
+
+    def control_allowed(self, token: str | None, peer: str) -> bool:
+        """A request from this machine with the token of this run."""
+        import hmac
+        import ipaddress
+
+        # A local reverse proxy makes every forwarded request appear to come
+        # from loopback. Keep the token control API off this public listener.
+        if self.trusted_proxy or not self.control_token or not token:
+            return False
+        address = peer.removeprefix("::ffff:")
+        try:
+            local = ipaddress.ip_address(address).is_loopback
+        except ValueError:
+            local = False
+        if not local and address != self.control_host():
+            return False
+        return hmac.compare_digest(token.encode(), self.control_token.encode())
+
+    def proxy_trusts(self, address: str) -> bool:
+        try:
+            ip = ipaddress.ip_address(address.split("%", 1)[0])
+            if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+                ip = ip.ipv4_mapped
+            return any(ip in network for network in self.trusted_proxy)
+        except ValueError:
+            return False
+
+    def pin_rate_limit(self, client: str) -> int | None:
+        """Return Retry-After seconds once this client failed five PINs in 10m."""
+        now = __import__("time").monotonic()
+        with self._pin_failures_lock:
+            recent = [at for at in self._pin_failures.get(client, []) if now - at < 600]
+            self._pin_failures[client] = recent
+            return max(1, int(600 - (now - recent[0]))) if len(recent) >= 5 else None
+
+    def record_pin_failure(self, client: str) -> None:
+        now = __import__("time").monotonic()
+        with self._pin_failures_lock:
+            self._pin_failures = {
+                address: [at for at in attempts if now - at < 600]
+                for address, attempts in self._pin_failures.items()
+                if any(now - at < 600 for at in attempts)
+            }
+            self._pin_failures.setdefault(client, []).append(now)
 
     # -- WebSocket clients --------------------------------------------------
 
@@ -550,6 +894,27 @@ class LinkServer:
             self.mdns_error = f"mDNS advertising failed: {exc}"
             logger.warning("[link] %s", self.mdns_error)
 
+    def _watch_network(self, stop: threading.Event) -> None:
+        """Announces this computer again when its LAN addresses change (another
+        Wi-Fi, a new lease): its serverId and certificate stay, so the phone
+        and the paired computers find it at the new address. The mDNS socket
+        is opened anew too, so the new network hears it."""
+        while not stop.wait(NETWORK_CHECK_S):
+            now = lan_addresses()
+            with self._life:
+                if stop.is_set() or not self.running():
+                    return
+                advertised = self._zeroconf
+                if advertised:
+                    before = sorted(advertised[1].parsed_addresses())
+                    if not now or before == sorted(now):
+                        continue
+                elif not self.mdns_error or not now:
+                    continue  # Still being announced, or nowhere to announce.
+                logger.info("[link] the network changed: announcing %s", ", ".join(now))
+                self._unadvertise()
+            self._advertise()
+
     def _unadvertise(self) -> None:
         if not self._zeroconf:
             return
@@ -566,11 +931,24 @@ _SERVER_LOCK = threading.Lock()
 
 def get_link_server(roots: Callable[[], list[str]] | None = None) -> LinkServer:
     """The process's Link server; `roots` (the library folders) is taken
-    from the first caller that gives one."""
+    from the first caller that gives one. MORNYE_LINK_NAME, _PORT and _BIND
+    (core/link_env.py) apply to it."""
     global _SERVER
     with _SERVER_LOCK:
         if _SERVER is None:
-            _SERVER = LinkServer(roots=roots)
+            from .core.link_env import link_env
+
+            env = link_env()
+            _SERVER = LinkServer(
+                roots=roots,
+                bind=env.bind or None,
+                name=env.name or None,
+                port=env.port,
+                public_url=env.public_url,
+                trusted_proxy=env.trusted_proxy,
+                plain_http=env.plain_http,
+                public_tls=env.public_tls,
+            )
         elif roots is not None:
             _SERVER.roots = roots
         return _SERVER

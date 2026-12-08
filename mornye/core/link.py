@@ -256,7 +256,12 @@ class LinkStore:
                 "name": str(raw.get("name") or ""),
                 "enabled": bool(raw.get("enabled", False)),
                 "trustNetwork": bool(raw.get("trustNetwork", False)),
+                "sendFormat": str(raw.get("sendFormat") or ""),
+                "chosenName": str(raw.get("chosenName") or ""),
             }
+            for key in ("directSource", "directServe"):
+                if isinstance(raw.get(key), dict):
+                    self._server[key] = raw[key]
         else:
             self._server = {
                 "serverId": str(uuid.uuid4()),
@@ -317,6 +322,72 @@ class LinkStore:
         with self._lock:
             if self._server.get("trustNetwork", False) != on:
                 self._server["trustNetwork"] = on
+                self._save_server()
+
+    @property
+    def send_format(self) -> str:
+        """The format songs are sent in to phones and other computers
+        (core/connect/link_send_format.py): "" sends them as stored."""
+        return self._server.get("sendFormat", "")
+
+    def set_send_format(self, fmt: str) -> None:
+        with self._lock:
+            if self._server.get("sendFormat", "") != fmt:
+                self._server["sendFormat"] = fmt
+                self._save_server()
+
+    @property
+    def direct_source(self):
+        """Where a phone fetches songs straight from the library's server
+        (core/connect/link_direct.py), or None when it is not set."""
+        from .connect.link_direct import DirectSource
+
+        return DirectSource.parse(self._server.get("directSource"))
+
+    def set_direct_source(self, value: dict[str, str] | None) -> None:
+        """Set (url, mount, secret) or, with None, turn it off."""
+        with self._lock:
+            if value is None:
+                if self._server.pop("directSource", None) is not None:
+                    self._save_server()
+            elif self._server.get("directSource") != value:
+                self._server["directSource"] = dict(value)
+                self._save_server()
+
+    @property
+    def direct_serve(self) -> dict[str, Any]:
+        """This device serving its library to phones (link_direct):
+        ``enabled``, ``port`` and the ``secret`` urls are signed with."""
+        raw = self._server.get("directServe")
+        raw = raw if isinstance(raw, dict) else {}
+        try:
+            port = int(raw.get("port") or 0)
+        except (TypeError, ValueError):
+            port = 0
+        return {
+            "enabled": bool(raw.get("enabled", False)),
+            "port": port if 0 < port < 65536 else 0,
+            "secret": str(raw.get("secret") or ""),
+        }
+
+    def set_direct_serve(self, enabled: bool, port: int, secret: str) -> None:
+        value = {"enabled": bool(enabled), "port": int(port), "secret": secret}
+        with self._lock:
+            if self._server.get("directServe") != value:
+                self._server["directServe"] = value
+                self._save_server()
+
+    @property
+    def chosen_name(self) -> str:
+        """The name chosen for this computer in the desktop window (Settings
+        › Mornye Connect), which the Link server goes by too; empty when
+        none was chosen. ``name`` is the one last advertised."""
+        return self._server.get("chosenName", "")
+
+    def set_chosen_name(self, name: str) -> None:
+        with self._lock:
+            if self._server.get("chosenName", "") != name:
+                self._server["chosenName"] = name
                 self._save_server()
 
     def set_server(self, port: int, name: str) -> None:
@@ -647,7 +718,9 @@ class PairRequests:
             if len(pending) >= MAX_PENDING_REQUESTS:
                 raise PairError("rate_limited")
             req = PairRequest(
-                id=secrets.token_urlsafe(18),
+                # Hex: typed after `mornye link allow`, where a leading "-"
+                # would read as an option.
+                id=secrets.token_hex(12),
                 deviceId=device_id,
                 name=name,
                 platform=platform,

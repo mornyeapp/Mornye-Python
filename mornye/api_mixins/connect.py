@@ -114,10 +114,8 @@ class ConnectMixin:
         try:
             desktop = getattr(self, "_window", None) is not None
             kind = "window" if desktop and kind == "window" else "browser"
-            if not (name or "").strip() and kind == "window":
-                from ..link_server import computer_name
-
-                name = computer_name()
+            if kind == "window":
+                name = self._connect_computer_name(name)
             hub = self._connect_hub()
             hub.expire()
             self._connect_attach_server(hub)
@@ -148,11 +146,28 @@ class ConnectMixin:
         except Exception as exc:
             return _error(exc)
 
+    def _connect_computer_name(self, name: str) -> str:
+        """The desktop window and this computer's Link server share one
+        name: the one chosen in the window becomes the server's too, and a
+        window with none takes the server's (MORNYE_LINK_NAME, else the
+        host name)."""
+        link = getattr(self, "_link", None)
+        if link is None:
+            from ..link_server import computer_name
+
+            return (name or "").strip() or computer_name()
+        server = link()
+        if (name or "").strip():
+            server.set_name(name)
+        return server.name
+
     def connect_rename(self, device_id: str, name: str) -> dict:
         try:
-            return _ok(
-                **self._connect_hub().rename(str(device_id or ""), str(name or ""))
-            )
+            device_id = str(device_id or "")
+            device = self._connect_hub().device(device_id)
+            if device is not None and device.kind == "window":
+                name = self._connect_computer_name(str(name or ""))
+            return _ok(**self._connect_hub().rename(device_id, str(name or "")))
         except Exception as exc:
             return _error(exc)
 
@@ -323,6 +338,11 @@ class ConnectMixin:
                 for q in (queue if isinstance(queue, list) else [])
             ]
             received = received_files(link_dir() / "received")
+            # A song a phone is still sending plays once it is whole
+            # (prepare_playback waits for it).
+            bridge = getattr(self, "_phone_link_connect", lambda: None)()
+            if bridge is not None:
+                received = {**bridge.arriving_files(), **received}
             resolved = self._connect_catalog().resolve(refs, received)
             # Only what this account may play (the same rule prepare_playback
             # applies): in multi-user mode the library index is machine-wide.

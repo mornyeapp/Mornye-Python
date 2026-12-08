@@ -1,0 +1,20 @@
+{
+  "info": {
+    "without": {
+      "keys": ["appVersion", "features", "fingerprint", "name", "pairing", "platform", "protocol", "serverId"]
+    },
+    "with": {
+      "keys": ["appVersion", "features", "fingerprint", "name", "pairing", "platform", "protocol", "public", "serverId"],
+      "public": {"url": "https://link.example.org:443", "tls": "public"}
+    }
+  },
+  "welcome": {
+    "without": {
+      "keys": ["features", "name", "platform", "protocol", "serverId", "type"]
+    },
+    "with": {
+      "keys": ["features", "name", "platform", "protocol", "public", "serverId", "type"],
+      "public": {"url": "https://link.example.org:443", "tls": "public"}
+    }
+  }
+}

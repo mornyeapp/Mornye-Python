@@ -211,3 +211,22 @@ def test_libmpv_does_not_queue_an_atmos_song(atmos, monkeypatch):
     )
     assert api._native_next(str(atmos)) is None
     assert api._native_next("/music/a.flac") == "/music/a.flac"
+
+
+@pytest.mark.parametrize(
+    ("codec", "label"),
+    [("ac-3", "AC-3"), ("ac3", "AC-3"), ("ec-3", "E-AC-3"), ("ac-4", "AC-4")],
+)
+def test_dolby_codecs_are_lossy_by_either_spelling(codec, label):
+    # mutagen spells them "ac-3" / "ec-3" / "ac-4". A Dolby Digital 5.1 copy
+    # read as lossless showed "M4A · 16-bit · 48 kHz", like a CD rip.
+    from mornye.core.audio_analysis import is_lossy, lossy_codec_label
+    from mornye.core.playback import quality_tier
+
+    info = {"format": "M4A", "codec_name": codec, "bit_depth": 16, "sample_rate": 48000}
+    assert is_lossy(info)
+    assert lossy_codec_label(info) == label
+    # Plain AC-3 cannot carry Atmos: no badge.
+    assert (quality_tier(info, ".m4a") == "atmos") is (
+        codec != "ac-3" and codec != "ac3"
+    )

@@ -42,9 +42,17 @@ class LinkMixin:
         since a first start creates the certificate."""
 
         def run() -> None:
+            from ..core.link_env import link_env
+
             try:
                 server = self._link()
-                if server.store.enabled and not server.running():
+                # MORNYE_LINK=1/0 decides over the saved switch (link_env.py);
+                # 1 also turns the switch on, so the page shows it on.
+                wanted = link_env().enabled
+                if wanted:
+                    server.store.set_enabled(True)
+                should_start = server.store.enabled if wanted is None else wanted
+                if should_start and not server.running():
                     status = server.start()
                     if status.get("error"):
                         self.log(
@@ -52,6 +60,11 @@ class LinkMixin:
                         )
             except Exception as exc:
                 self.log(f"Mornye Link did not start: {exc}", "warn")
+            try:
+                # "Serve this library to phones" (core/connect/link_direct.py).
+                self._link().apply_direct_serve()
+            except Exception as exc:
+                self.log(f"Could not serve the library to phones: {exc}", "warn")
             try:
                 # The other computers this one is paired with (link_peers.py).
                 self._link_peers().start()
@@ -80,6 +93,47 @@ class LinkMixin:
     def link_set_trust_network(self, on: bool) -> dict[str, Any]:
         """Devices on the local network connect without a PIN or a click."""
         return self._link().set_trust_network(bool(on))
+
+    def link_set_send_format(self, fmt: str) -> dict[str, Any]:
+        """The format songs are sent in: "" (as stored, lossless), "aac",
+        "opus" or "mp3" (core/connect/link_send_format.py)."""
+        return self._link().set_send_format(str(fmt or ""))
+
+    def link_set_direct_source(
+        self, url: str, mount: str, secret: str = "", external_url: str = ""
+    ) -> dict[str, Any]:
+        """Phones fetch songs under `mount` straight from `url`, a device
+        serving that library (core/connect/link_direct.py), with its key,
+        and from `external_url` (optional) away from home; "" turns it off.
+        A wrong value comes back as ``directSourceError``."""
+        server = self._link()
+        try:
+            return server.set_direct_source(
+                str(url or ""),
+                str(mount or ""),
+                str(secret or ""),
+                str(external_url or ""),
+            )
+        except ValueError as exc:
+            return {**server.status(), "directSourceError": str(exc)}
+
+    def link_check_direct_source(self) -> dict[str, Any]:
+        """Whether a phone could fetch a song from that server now."""
+        return self._link().check_direct_source()
+
+    def link_set_direct_serve(self, on: bool, port: int = 0) -> dict[str, Any]:
+        """Serve this device's library folder to phones on signed urls
+        ("Serve this library to phones"); a wrong port comes back as
+        ``directServeError``."""
+        server = self._link()
+        try:
+            return server.set_direct_serve(bool(on), port)
+        except ValueError as exc:
+            return {**server.status(), "directServeError": str(exc)}
+
+    def link_direct_serve_secret(self) -> str:
+        """The key to type on the computer that sends songs to phones."""
+        return self._link().direct_serve_secret()
 
     # -- profile and settings sync (core/connect/link_preferences.py) -------
 
@@ -127,6 +181,29 @@ class LinkMixin:
     def link_revoke_device(self, device_id: str) -> dict[str, Any]:
         """Unpairs a device: its key stops working at once."""
         return self._link().revoke(str(device_id or ""))
+
+    def link_send_tracks(self, device_id: str, song_ids: list[str]) -> dict[str, Any]:
+        """Offers library tracks to one connected Link phone."""
+        try:
+            return self._link().connect.send_tracks_to_phone(
+                str(device_id or ""), song_ids
+            )
+        except Exception as exc:
+            from ..core.connect.model import CommandError
+
+            if isinstance(exc, CommandError):
+                return {"error": exc.code, "message": exc.message}
+            self.log("Could not send Link transfer", "warn")
+            return {"error": "unavailable", "message": "Transfer could not start"}
+
+    def link_transfer_status(self) -> dict[str, Any]:
+        """The transfers the current Link process still remembers."""
+        return self._link().connect.transfer_status()
+
+    def link_library_jobs(self) -> dict[str, Any]:
+        """The file jobs this Link process still remembers."""
+        jobs = self._link().connect.library_jobs
+        return {"jobs": jobs.local_status() if jobs is not None else []}
 
     # -- other computers running Mornye (core/connect/link_peers.py) --------
 

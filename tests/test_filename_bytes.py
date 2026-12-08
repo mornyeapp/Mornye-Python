@@ -29,6 +29,47 @@ def test_short_names_unchanged():
     assert build_filename(_track(), "{artist} - {title}") == "Band - Song.flac"
 
 
+def test_track_number_option_prefixes_template_filenames_without_track_placeholder():
+    track = _track()
+    track.track_number = 7
+
+    assert (
+        build_filename(
+            track,
+            "{title} - {artist}",
+            position=3,
+            include_track_number=True,
+        )
+        == "03. Song - Band.flac"
+    )
+    assert (
+        build_filename(
+            track,
+            "{title}",
+            include_track_number=True,
+            use_album_track_number=True,
+        )
+        == "07. Song.flac"
+    )
+    assert (
+        build_filename(
+            track,
+            "{track} - {title}",
+            include_track_number=True,
+        )
+        == "07 - Song.flac"
+    )
+    assert (
+        build_filename(
+            track,
+            "{position} - {title}",
+            position=3,
+            include_track_number=True,
+        )
+        == "03 - Song.flac"
+    )
+
+
 def test_cut_on_character_boundary_and_keep_extension():
     name = fit_name_bytes("é" * 200, 51, ".flac")
     assert name.endswith(".flac")

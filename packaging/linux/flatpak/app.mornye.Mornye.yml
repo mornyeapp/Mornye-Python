@@ -1,13 +1,18 @@
-# Mornye as a Flatpak: the same one-folder desktop build the AppImage ships
-# (packaging/mornye-desktop.spec, Qt and QtWebEngine inside it), placed in
-# /app, with ffmpeg and libmpv built here because the sandbox cannot reach
-# the host's. Built by packaging/linux/package_flatpak.sh, which lays the
-# PyInstaller folder, the launcher, the desktop entry, the metainfo and the
-# icons out in ./tree first.
+
+# Mornye as a Flatpak: the Python package installed with pip onto the GNOME
+# runtime's own Python, which has GTK 3, WebKit2GTK 4.1 and PyGObject, so
+# pywebview's GTK backend draws the window. The AppImage carries Qt and
+# QtWebEngine for its window instead (packaging/mornye-desktop.spec): about
+# two thirds of its size, which the runtime makes unnecessary here. ffmpeg
+# and libmpv are built here because the sandbox cannot reach the host's.
+# Built by packaging/linux/package_flatpak.sh, which lays the wheel, the
+# launcher, the desktop entry, the metainfo and the icons out in ./tree first.
 id: app.mornye.Mornye
-runtime: org.freedesktop.Platform
-runtime-version: '24.08'
-sdk: org.freedesktop.Sdk
+# GNOME 51 is the last runtime with WebKit2GTK 4.1 (GTK 3), the one
+# pywebview's GTK backend uses.
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
 command: mornye
 finish-args:
   - --share=network
@@ -31,9 +36,6 @@ finish-args:
   - --talk-name=org.freedesktop.secrets
   - --own-name=org.mpris.MediaPlayer2.mornye
   - --own-name=org.mpris.MediaPlayer2.mornye.*
-  # QtWebEngine's Chromium sandbox cannot run inside Flatpak's; the window
-  # shows only Mornye's own UI from 127.0.0.1 (see mornye.sh).
-  - --env=QTWEBENGINE_DISABLE_SANDBOX=1
 
 modules:
   # Downloads, conversions and the lossless playback copies call the ffmpeg
@@ -90,10 +92,10 @@ modules:
   - name: mornye
     buildsystem: simple
     build-options:
-      no-debuginfo: true
-      strip: false
+      # pip fetches Mornye's dependencies from PyPI.
+      build-args: [--share=network]
     build-commands:
-      - cp -a lib/mornye /app/lib/mornye
+      - pip3 install --prefix=/app --no-cache-dir --no-warn-script-location wheels/*.whl
       - install -Dm755 bin/mornye /app/bin/mornye
       - install -Dm644 share/applications/app.mornye.Mornye.desktop /app/share/applications/app.mornye.Mornye.desktop
       - install -Dm644 share/metainfo/app.mornye.Mornye.metainfo.xml /app/share/metainfo/app.mornye.Mornye.metainfo.xml

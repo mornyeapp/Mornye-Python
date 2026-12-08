@@ -105,6 +105,12 @@
 }
 .s-search:focus-within { border-color: var(--signal-strong); box-shadow: 0 0 0 3px var(--signal-strong); }
 .s-search svg { width: 15px; height: 15px; flex-shrink: 0; }
+/* One line under each tab's name saying what belongs there. */
+.tc-intro {
+  margin: 0 0 var(--space-3); max-width: 70ch;
+  font-size: var(--text-sm, 13px); line-height: 1.5; color: var(--text-muted);
+}
+.s-body.searching .tc-intro { display: none; }
 /* Searching shows every page that has a hit, each under its own name. */
 .s-body.searching .tc { display: none; }
 .s-body.searching .tc.search-hit { display: block; columns: auto; }
@@ -169,9 +175,9 @@
    and split the cards into two ~420px strips the source list overflowed. */
 #view-settings > .s-body { container-type: inline-size; }
 @container (min-width: 1100px) {
-  .tc.active { columns: 2; column-gap: var(--space-3); }
-  #tc-files.active,
-  #tc-status.active { columns: 1; }
+  /* One column: two columns flowed the cards top-to-bottom, so a tab's
+     sections no longer read in the order they are grouped. */
+  .tc.active { columns: 1; max-width: 920px; }
   .tc.active .s-section {
     break-inside: avoid;
     -webkit-column-break-inside: avoid;
@@ -1021,6 +1027,16 @@ input[type="password"].full { width: 100%; }
 .link-computer-form { gap: var(--space-2); }
 .link-computer-form input { width: 170px; }
 .link-computer-form #link-computer-pin { width: 120px; font-variant-numeric: tabular-nums; letter-spacing: .08em; }
+/* Direct downloads (core/connect/link_direct.py): the help text takes the
+   row's width and the fields go under it, so three fields fit. */
+.link-direct-row { flex-wrap: wrap; }
+.link-direct-row > .s-label { flex: 1 1 100%; }
+.link-direct-form { flex: 1 1 100%; justify-content: flex-end; flex-wrap: wrap; }
+.link-direct-form #link-source-url { width: 210px; }
+.link-direct-form #link-source-external-url { width: 280px; }
+.link-direct-form #link-source-mount { width: 210px; }
+.link-direct-form #link-source-key { width: 150px; }
+.link-direct-form #link-serve-port { width: 84px; font-variant-numeric: tabular-nums; }
 
 /* Self-hosted endpoints: a fixed grid so every field and Test button lines
    up on the same columns, whatever the label's width. The API key row has

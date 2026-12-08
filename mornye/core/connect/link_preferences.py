@@ -1,4 +1,4 @@
-"""core/connect/link_preferences.py — profile and settings sync over Link.
+"""core/connect/link_preferences.py — preference sync over Link.
 
 The phone app's preference sync (link_sound_sync_protocol.dart, groups
 ``profile`` and ``app``), answered by this computer as the Flutter desktop
@@ -14,6 +14,9 @@ turned on):
   (language, lyrics translation, skip intervals, autoplay...). This computer
   keeps every one of them so they reach the account's other phones, and its
   own pages use the ones they have (the lyrics translation language).
+- ``POST /mornye/v1/preferences``: EQ presets, sound settings and per-song
+  lyric offsets. ``link_sound_preferences`` keeps and forwards these items,
+  including settings this computer's player cannot apply.
 
 Body ``{"device": sync id, "items": [Item]}``; reply ``{"device": this
 computer's sync id, "items": [every Item held after the merge]}``. Item:
@@ -44,6 +47,7 @@ from pathlib import Path
 from typing import Any, TypeGuard
 
 from .model import CommandError
+from .link_sound_preferences import LinkSoundPreferences
 
 logger = logging.getLogger(__name__)
 
@@ -236,6 +240,7 @@ class LinkPreferences:
         self._clock = clock
         self._lock = threading.RLock()
         self._state = self._load()
+        self.sound = LinkSoundPreferences(directory, send, connected)
 
     # -- state ----------------------------------------------------------------
 
@@ -387,6 +392,8 @@ class LinkPreferences:
     def op(
         self, op: str, method: str, args: dict[str, Any], device_id: str = ""
     ) -> dict[str, Any]:
+        if op == "preferences":
+            return self.sound.op(method, args, device_id)
         group = OPS.get(op)
         if group is None:
             raise CommandError("not_found", f"No such op: {op}")

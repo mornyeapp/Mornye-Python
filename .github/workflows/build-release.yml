@@ -452,7 +452,10 @@ jobs:
         git config --global protocol.file.allow always
         # A session bus for org.flatpak.Builder, which reaches the host's
         # flatpak through it; the runner has none.
-        dbus-run-session -- bash packaging/linux/package_flatpak.sh dist/Mornye \
+        # The Flatpak installs Mornye's wheel onto the GNOME runtime (GTK and
+        # WebKit2GTK from the runtime), not the Qt build the AppImage ships.
+        python -m pip wheel --no-deps -w dist/wheel .
+        dbus-run-session -- bash packaging/linux/package_flatpak.sh dist/wheel/mornye-*.whl \
           "${{ needs.lint-and-bump.outputs.release_tag }}" dist/Mornye-Linux-x86_64.flatpak
 
     - name: Upload build artifact

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -27,8 +28,34 @@ from . import db
 
 logger = logging.getLogger(__name__)
 
+#: How long version() trusts its last count when nothing in this process
+#: wrote the library: another process sharing the database (a CLI download)
+#: is seen within this long.
+VERSION_TTL_S = 2.0
+
+_version_lock = threading.Lock()
+_writes = 0
+_version_cache: dict[str, Any] = {"key": None, "at": 0.0, "value": (0, 0.0)}
+
+
+def _wrote() -> None:
+    """Marks the stored library as changed by this process."""
+    global _writes
+    with _version_lock:
+        _writes += 1
+
+
 #: Fields added to the rows over time; see Stored.is_current.
-ROW_KEYS = ("genre", "isrc", "codec", "lossless", "bit_depth", "sample_rate", "bitrate")
+ROW_KEYS = (
+    "genre",
+    "isrc",
+    "codec",
+    "lossless",
+    "bit_depth",
+    "sample_rate",
+    "bitrate",
+    "source_url",
+)
 
 
 @dataclass(frozen=True)
@@ -113,6 +140,7 @@ def store(entries: Iterable[tuple[str, int, int, dict[str, Any]]]) -> None:
                 " scanned_at = excluded.scanned_at",
                 values,
             )
+        _wrote()
     except Exception:
         logger.debug(
             "[player_library] could not store %d row(s)", len(values), exc_info=True
@@ -174,16 +202,30 @@ def all_rows() -> list[tuple[str, int, dict[str, Any]]]:
 
 
 def version() -> tuple[int, float]:
-    """(rows, last scan time): changes whenever the stored library does."""
+    """(rows, last scan time): changes whenever the stored library does.
+
+    Counting walks the whole table, and Link asks for this once per track
+    it resolves, so the answer is kept until this process writes the
+    library again (store, forget) or VERSION_TTL_S passes.
+    """
+    key = (str(db.db_path()), _writes)
+    now = time.monotonic()
+    with _version_lock:
+        cached = _version_cache
+        if cached["key"] == key and now - cached["at"] < VERSION_TTL_S:
+            return cached["value"]
     try:
         row = (
             db.connection()
             .execute("SELECT COUNT(*) AS n, MAX(scanned_at) AS t FROM player_library")
             .fetchone()
         )
-        return int(row["n"] or 0), float(row["t"] or 0)
+        value = (int(row["n"] or 0), float(row["t"] or 0))
     except Exception:
         return 0, 0.0
+    with _version_lock:
+        _version_cache.update(key=key, at=now, value=value)
+    return value
 
 
 def forget(paths: Iterable[str]) -> None:
@@ -194,6 +236,7 @@ def forget(paths: Iterable[str]) -> None:
     try:
         with db.transaction() as conn:
             conn.executemany("DELETE FROM player_library WHERE path = ?", values)
+        _wrote()
     except Exception:
         logger.debug(
             "[player_library] could not forget %d row(s)", len(values), exc_info=True

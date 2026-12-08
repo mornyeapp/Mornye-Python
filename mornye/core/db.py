@@ -63,6 +63,9 @@ DB_PATH_ENV = "MORNYE_DB_PATH"
 DEFAULT_DB_PATH = data_path("mornye.db")
 
 _local = threading.local()
+
+#: Bytes the WAL is cut back to after a checkpoint (PRAGMA journal_size_limit).
+WAL_SIZE_LIMIT = 8 * 1024 * 1024
 _init_lock = threading.Lock()
 #: Paths whose schema has already been brought up to date in this process.
 #: Migration is idempotent, but doing it on every connection in every thread
@@ -425,8 +428,7 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
     # "remote:" key, and what identifies the song once it is downloaded is
     # kept beside it, so the entry can be pointed at the file later.
     (
-        "ALTER TABLE player_playlist_tracks "
-        "ADD COLUMN isrc TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE player_playlist_tracks ADD COLUMN isrc TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE player_playlist_tracks "
         "ADD COLUMN source_url TEXT NOT NULL DEFAULT ''",
     ),
@@ -455,11 +457,10 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
     # list of every song the source has listed so far: a song is new only
     # when it is not in it, so one the user removed here stays removed.
     (
-        "ALTER TABLE player_playlists "
-        "ADD COLUMN source_url TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE player_playlists ADD COLUMN source_url TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE player_playlists "
         "ADD COLUMN source_keys TEXT NOT NULL DEFAULT '[]'",
-        "ALTER TABLE player_playlists " "ADD COLUMN synced_at REAL NOT NULL DEFAULT 0",
+        "ALTER TABLE player_playlists ADD COLUMN synced_at REAL NOT NULL DEFAULT 0",
     ),
     # v17 — what the Player has played (core/listening.py).
     #
@@ -537,6 +538,174 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
         "CREATE INDEX IF NOT EXISTS idx_library_edits_path "
         "ON library_edits(owner, path, id)",
     ),
+    # v21 — the generic Link sync journal, shared by collections/history and
+    # kept in the same transaction as the rows that caused each change.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS link_sync_state (
+            id               INTEGER PRIMARY KEY CHECK (id = 1),
+            device_id        TEXT NOT NULL,
+            seq              INTEGER NOT NULL DEFAULT 0,
+            apply_origin     TEXT,
+            apply_updated_ms INTEGER
+        )
+        """,
+        "INSERT OR IGNORE INTO link_sync_state (id, device_id, seq) "
+        "VALUES (1, lower(hex(randomblob(16))), 0)",
+        """
+        CREATE TABLE IF NOT EXISTS link_sync_changes (
+            kind       TEXT NOT NULL,
+            scope      TEXT NOT NULL DEFAULT '',
+            key        TEXT NOT NULL,
+            seq        INTEGER NOT NULL,
+            updated_ms INTEGER NOT NULL,
+            deleted    INTEGER NOT NULL DEFAULT 0,
+            origin     TEXT NOT NULL,
+            data       TEXT,
+            PRIMARY KEY (kind, scope, key)
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_link_sync_changes_seq "
+        "ON link_sync_changes(seq)",
+    ),
+    # v22 — a web database may hold several accounts, though one Link host
+    # serves one of them; keep each account's journal rows apart.
+    (
+        "ALTER TABLE link_sync_changes RENAME TO link_sync_changes_v21",
+        """
+        CREATE TABLE link_sync_changes (
+            kind       TEXT NOT NULL,
+            scope      TEXT NOT NULL DEFAULT '',
+            key        TEXT NOT NULL,
+            seq        INTEGER NOT NULL,
+            updated_ms INTEGER NOT NULL,
+            deleted    INTEGER NOT NULL DEFAULT 0,
+            origin     TEXT NOT NULL,
+            data       TEXT,
+            owner      TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (owner, kind, scope, key)
+        )
+        """,
+        "INSERT INTO link_sync_changes "
+        "(kind, scope, key, seq, updated_ms, deleted, origin, data, owner) "
+        "SELECT kind, scope, key, seq, updated_ms, deleted, origin, data, '' "
+        "FROM link_sync_changes_v21",
+        "DROP TABLE link_sync_changes_v21",
+        "CREATE INDEX IF NOT EXISTS idx_link_sync_changes_seq "
+        "ON link_sync_changes(seq)",
+        "CREATE INDEX IF NOT EXISTS idx_link_sync_changes_owner_seq "
+        "ON link_sync_changes(owner, seq)",
+        """
+        CREATE TABLE IF NOT EXISTS link_wishlist_tracks (
+            owner      TEXT NOT NULL DEFAULT '',
+            track_key  TEXT NOT NULL,
+            track_json TEXT NOT NULL,
+            added_at   REAL NOT NULL,
+            PRIMARY KEY (owner, track_key)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS link_favorite_artists (
+            owner       TEXT NOT NULL DEFAULT '',
+            artist_key  TEXT NOT NULL,
+            artist_json TEXT NOT NULL,
+            added_at    REAL NOT NULL,
+            PRIMARY KEY (owner, artist_key)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS link_remote_loved_tracks (
+            owner      TEXT NOT NULL DEFAULT '',
+            track_key  TEXT NOT NULL,
+            track_json TEXT NOT NULL,
+            added_at   REAL NOT NULL,
+            PRIMARY KEY (owner, track_key)
+        )
+        """,
+    ),
+    # v23 — per-author daily listening totals exchanged by Link. The listening
+    # table remains the view read by the Player; sync rows retain each author's
+    # counters and map their keys onto this database's local song key.
+    (
+        "ALTER TABLE listening ADD COLUMN artwork TEXT",
+        """
+        CREATE TABLE link_history_sync_state (
+            owner TEXT PRIMARY KEY NOT NULL DEFAULT '',
+            device_id TEXT NOT NULL,
+            seq INTEGER NOT NULL DEFAULT 0,
+            applying INTEGER NOT NULL DEFAULT 0,
+            seeded INTEGER NOT NULL DEFAULT 0
+        )
+        """,
+        """
+        CREATE TABLE link_history_sync (
+            owner TEXT NOT NULL DEFAULT '',
+            origin TEXT NOT NULL,
+            day TEXT NOT NULL,
+            track_key TEXT NOT NULL,
+            local_key TEXT NOT NULL,
+            title TEXT NOT NULL DEFAULT '',
+            artist TEXT NOT NULL DEFAULT '',
+            album TEXT NOT NULL DEFAULT '',
+            artwork TEXT,
+            milliseconds INTEGER NOT NULL DEFAULT 0,
+            plays INTEGER NOT NULL DEFAULT 0,
+            seq INTEGER NOT NULL,
+            PRIMARY KEY (owner, origin, day, track_key)
+        )
+        """,
+        "CREATE INDEX idx_link_history_sync_seq ON link_history_sync(owner, seq)",
+        "CREATE INDEX idx_link_history_sync_origin_key "
+        "ON link_history_sync(owner, origin, track_key)",
+        """
+        CREATE TRIGGER link_history_sync_insert
+        AFTER INSERT ON listening
+        WHEN (NEW.milliseconds > 0 OR NEW.plays > 0)
+          AND EXISTS (
+            SELECT 1 FROM link_history_sync_state
+            WHERE owner=NEW.owner AND applying=0
+          )
+        BEGIN
+            UPDATE link_history_sync_state SET seq=seq+1 WHERE owner=NEW.owner;
+            INSERT OR IGNORE INTO link_history_sync
+                (owner, origin, day, track_key, local_key, title, artist, album,
+                 artwork, milliseconds, plays, seq)
+            SELECT NEW.owner, device_id, NEW.day, NEW.track_key, NEW.track_key,
+                   NEW.title, NEW.artist, NEW.album, NEW.artwork, 0, 0, seq
+            FROM link_history_sync_state WHERE owner=NEW.owner;
+            UPDATE link_history_sync SET
+                milliseconds=milliseconds+MAX(NEW.milliseconds, 0),
+                plays=plays+MAX(NEW.plays, 0),
+                title=NEW.title, artist=NEW.artist, album=NEW.album,
+                artwork=NEW.artwork,
+                seq=(SELECT seq FROM link_history_sync_state WHERE owner=NEW.owner)
+            WHERE owner=NEW.owner
+              AND origin=(SELECT device_id FROM link_history_sync_state WHERE owner=NEW.owner)
+              AND day=NEW.day AND track_key=NEW.track_key;
+        END
+        """,
+        """
+        CREATE TRIGGER link_history_sync_update
+        AFTER UPDATE ON listening
+        WHEN (NEW.milliseconds > OLD.milliseconds OR NEW.plays > OLD.plays)
+          AND EXISTS (
+            SELECT 1 FROM link_history_sync_state
+            WHERE owner=NEW.owner AND applying=0
+          )
+        BEGIN
+            UPDATE link_history_sync_state SET seq=seq+1 WHERE owner=NEW.owner;
+            UPDATE link_history_sync SET
+                milliseconds=milliseconds+MAX(NEW.milliseconds-OLD.milliseconds, 0),
+                plays=plays+MAX(NEW.plays-OLD.plays, 0),
+                title=NEW.title, artist=NEW.artist, album=NEW.album,
+                artwork=COALESCE(NEW.artwork, artwork),
+                seq=(SELECT seq FROM link_history_sync_state WHERE owner=NEW.owner)
+            WHERE owner=NEW.owner
+              AND origin=(SELECT device_id FROM link_history_sync_state WHERE owner=NEW.owner)
+              AND day=NEW.day AND track_key=NEW.track_key;
+        END
+        """,
+    ),
 )
 
 
@@ -578,6 +747,10 @@ def _new_connection(path: Path) -> sqlite3.Connection:
     with_wal = str(path) != ":memory:"
     if with_wal:
         conn.execute("PRAGMA journal_mode=WAL")
+        # A checkpoint leaves the WAL at its largest size; past this it is
+        # cut back, so one long write does not keep a file as big as the
+        # database beside it.
+        conn.execute(f"PRAGMA journal_size_limit={WAL_SIZE_LIMIT}")
     conn.execute("PRAGMA synchronous=NORMAL")
     conn.execute("PRAGMA foreign_keys=ON")
     return conn

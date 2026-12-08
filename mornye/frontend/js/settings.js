@@ -1108,13 +1108,9 @@ async function exportBackup() {
       toastMgr.error(res?.error || 'Could not make the backup.');
       return;
     }
-    const url = URL.createObjectURL(new Blob([res.text], { type: 'application/json;charset=utf-8' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = res.name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toastMgr.success('Backup saved.');
+    if (await saveTextFile(res.name, res.text, 'application/json')) toastMgr.success('Backup saved.');
+  } catch (e) {
+    toastMgr.error(e?.message || 'Could not save the backup.');
   } finally {
     if (btn) btn.disabled = false;
   }

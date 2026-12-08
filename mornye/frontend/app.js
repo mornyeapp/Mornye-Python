@@ -202,7 +202,7 @@ function switchView(name) {
   if (name === 'local') { loadNetworkShares(); loadLocalAutofix(); }
   if (name === 'queue') { loadStaged(); window.dismissDownloadToast?.(); }
   if (name === 'history') loadHistory();
-  if (name === 'settings' && $('tc-general')?.classList.contains('active')) loadStorageUsage();
+  if (name === 'settings' && $('tc-system')?.classList.contains('active')) loadStorageUsage();
   // Here, not only on the sidebar buttons: every other way in (the command
   // palette, the mobile nav) left these pages on "Loading…".
   if (name === 'following') { loadWeeklyReleases(false); loadSubscriptions(); }
@@ -305,13 +305,14 @@ function switchTab(name, btn) {
   document.querySelectorAll('.tc').forEach(c => c.classList.remove('active'));
   btn.classList.add('active');
   panel.classList.add('active');
-  if (name === 'status' && !extensionStatusChecking) {
+  if (name === 'system') {
     // Lists the installed extensions' checks without running them; Check
     // runs them. Re-read each time: an extension may have been installed.
-    loadExtensionStatusList();
+    if (!extensionStatusChecking) loadExtensionStatusList();
+    loadStorageUsage();
   }
-  if (name === 'general') loadStorageUsage();
-  if (name === 'player') { renderPlayerFolderSettings(); loadPlayerSettings(); loadLinkSettings(); loadConnectSettings(); loadIntegrationSettings(); }
+  if (name === 'playback') { renderPlayerFolderSettings(); loadPlayerSettings(); }
+  if (name === 'connections') { loadLinkSettings(); loadConnectSettings(); loadIntegrationSettings(); }
   else stopLinkPolling();
   if (name === 'extensions') {
     loadRegistries();
@@ -634,6 +635,30 @@ let queueDockHome = null;
 function apiErrorText(e) {
   const text = String(e?.message || e || '').trim();
   return text && text !== '[object Object]' ? text : 'The app did not answer.';
+}
+
+// Saves text as a file. In the desktop window an <a download> blob link is
+// not downloaded: WebKit opened the file in place of the app, with no way
+// back. There it goes through the native Save dialog (save_text_file in
+// app.py); in a browser it is an ordinary download.
+// Resolves to true when saved, false when cancelled; throws on an error.
+async function saveTextFile(name, text, type = 'text/plain') {
+  const native = !window.__mornyeWeb && window.pywebview?.api?.save_text_file;
+  if (native) {
+    const res = await window.pywebview.api.save_text_file(name, text);
+    if (res?.status === 'ok') return true;
+    if (res?.status === 'cancelled') return false;
+    if (res?.status !== 'unsupported') throw new Error(res?.error || `Could not save ${name}.`);
+  }
+  const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return true;
 }
 
 function apiSafe(call) {

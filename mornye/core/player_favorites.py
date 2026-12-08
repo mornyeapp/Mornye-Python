@@ -7,12 +7,40 @@ A favorite is a file of the library, kept per account (`owner`).
 from __future__ import annotations
 
 import time
+import threading
 from collections.abc import Iterable
 from typing import Any
 
 from . import db
 
 MAX_FAVORITES = 50_000
+_listeners: list = []
+_listeners_lock = threading.Lock()
+
+
+def add_change_listener(fn):
+    """Listen for added or removed favorite paths; returns an unsubscribe."""
+    with _listeners_lock:
+        _listeners.append(fn)
+
+    def remove() -> None:
+        with _listeners_lock:
+            if fn in _listeners:
+                _listeners.remove(fn)
+
+    return remove
+
+
+def _changed(owner: str, paths: Iterable[str], on: bool) -> None:
+    with _listeners_lock:
+        listeners = list(_listeners)
+    for fn in listeners:
+        try:
+            fn(owner, list(paths), on)
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).debug("Favorite listener failed", exc_info=True)
 
 
 def list_favorites(owner: str = "") -> list[dict[str, Any]]:
@@ -52,4 +80,6 @@ def set_favorite(owner: str, paths: Iterable[str], on: bool) -> list[dict[str, A
                 "DELETE FROM player_favorites WHERE owner = ? AND path = ?",
                 [(owner, path) for path in wanted],
             )
+    if wanted:
+        _changed(owner, wanted, on)
     return list_favorites(owner)

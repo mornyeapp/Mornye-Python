@@ -1282,7 +1282,7 @@ function clearQueue() {
   setStatus('Queue cleared.');
 }
 
-function exportFailures() {
+async function exportFailures() {
   const failures = queue.filter(q => q.status === 'error');
   
   if (!failures.length) {
@@ -1304,20 +1304,13 @@ function exportFailures() {
     text += '-'.repeat(40) + '\n';
   });
   
-  // Create and trigger the download blob
-  const blob = new Blob([text], { type: 'text/plain' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  
-  a.href = url;
-  a.download = `mornye_failures_${Date.now()}.txt`;
-  document.body.appendChild(a);
-  a.click();
-  
-  // Cleanup
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-  
+  try {
+    if (!await saveTextFile(`mornye_failures_${Date.now()}.txt`, text)) return;
+  } catch (e) {
+    showToast(e?.message || 'Could not save the failures.');
+    return;
+  }
+
   showToast(`${failures.length} failures exported.`);
   logMessage(`Exported ${failures.length} failed tracks to text file.`, 'ok');
 }

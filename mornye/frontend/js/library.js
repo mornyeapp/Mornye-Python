@@ -21,6 +21,7 @@ function libWriteList(key, list) {
 function libRecent() { return libReadList(LIB_FOLDERS_KEY); }
 function libFolders() { return libReadList(LIB_LIBRARY_KEY); }
 function libFolderName(f) {
+  if (f === 'phone://catalog') return 'Phone library';
   const m = /^(?:smb|cifs|afp|nfs|https?):\/\/([^/]+)\/?(.*)$/i.exec(f);
   if (m) {
     const last = m[2].split('/').filter(Boolean).pop();
@@ -127,6 +128,10 @@ function addPlayerFolderFromInput() {
   else toastMgr.info('That folder is already in the library.');
 }
 
+function addPlayerPhoneLibrary() {
+  if (addPlayerFolder('phone://catalog')) playerFoldersChanged();
+}
+
 // The folders are edited in Settings ▸ Player and saved at once (not with
 // Save Changes). A library already open scans again, once the edits settle;
 // one not opened yet scans when the Library is first shown.
@@ -155,7 +160,7 @@ function clearPlayerLibrary() {
 // The Library's Folders button and its empty state open the folder list.
 function openMusicFolderSettings() {
   switchView('settings');
-  switchTab('player');
+  switchTab('playback');
   // The folders are the tab's first section: show it from the top, so the
   // sticky tab strip does not cover its title.
   for (let el = $('player-source'); el; el = el.parentElement) {
@@ -164,7 +169,7 @@ function openMusicFolderSettings() {
   $('player-path-input')?.focus({ preventScroll: true });
 }
 
-// Called by switchTab('player'): the list as it is now, and a share mounted
+// Called by switchTab('playback'): the list as it is now, and a share mounted
 // since the page opened.
 function renderPlayerFolderSettings() {
   renderPlayerFolders();
@@ -456,6 +461,38 @@ window.app_library_scan_synced = function(p) {
   filterPlayerLibrary(true);  // counts that wait for the scan to end
   linkPlaylistTracksToLibrary();
 };
+
+// "Edit Tags…" on a library song: the Fix Local Files editor, and the song
+// redrawn from the row the save sends back, without a rescan.
+function openLibraryTagEditor(path) { return openTagEditorFor(path, -1, libTagsSaved); }
+
+function libTagsSaved(path, res, { coverChanged } = {}) {
+  if (coverChanged) {
+    for (const key of [...libThumbCache.keys()]) if (key.startsWith(`${path}\u0000`)) libThumbCache.delete(key);
+  }
+  const row = res?.row;
+  const i = lib.items.findIndex(t => t.path === path);
+  if (!row || i < 0) return;
+  lib.items[i] = { ...lib.items[i], ...libItem(row) };
+  filterPlayerLibrary(true);
+  linkPlaylistTracksToLibrary();
+}
+
+window.app_library_phone_removed = function(p) {
+  if (!p?.path) return;
+  lib.items = lib.items.filter(t => t.path !== p.path);
+  if (!lib.raf) lib.raf = requestAnimationFrame(() => { lib.raf = 0; filterPlayerLibrary(true); });
+  linkPlaylistTracksToLibrary();
+};
+
+async function deletePhoneLibrarySong(track) {
+  const res = await apiSafe(window.pywebview?.api?.delete_phone_song?.(track.path));
+  if (!res || res.status !== 'ok') {
+    toastMgr.error(res?.error || 'The phone did not confirm deletion.');
+    return;
+  }
+  toastMgr.success('Song deleted from the phone.');
+}
 
 window.app_library_scan_error = function(p) {
   if (p && p.scan != null && !libAccept(p)) return;
@@ -1523,13 +1560,7 @@ async function exportPlayerPlaylist(id) {
       toastMgr.error(res?.error || 'Could not export the playlist.');
       return;
     }
-    const url = URL.createObjectURL(new Blob([res.text], { type: 'audio/x-mpegurl;charset=utf-8' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${res.name}.m3u8`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toastMgr.success('Playlist exported as M3U8.');
+    if (await saveTextFile(`${res.name}.m3u8`, res.text, 'audio/x-mpegurl')) toastMgr.success('Playlist exported as M3U8.');
   } catch (e) {
     toastMgr.error(e?.message || 'Could not export the playlist.');
   }

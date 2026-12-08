@@ -190,6 +190,44 @@ Mornye on the network, or takes an address. **Connect** asks there to allow
 this computer (a PIN works too); one pairing works both ways, and each
 computer becomes a Connect device of the other.
 
+### Mornye Link on a server with no screen
+
+On a NAS or in a container, `--web` runs Link too, set up from the
+environment instead of the Link page:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `MORNYE_LINK` | the page's switch | `1` starts Link with Mornye (and turns the switch on); `0` keeps it off at start-up |
+| `MORNYE_LINK_NAME` | the host name | The name the phone lists |
+| `MORNYE_LINK_PORT` | 47710–47729, then any | The one port to listen on, so it can be published; nothing else is tried |
+| `MORNYE_LINK_BIND` | every interface | One IP address to listen on |
+| `MORNYE_LINK_ACCOUNT` | the first admin | With `--web-multiuser`: whose library and players the phones see |
+
+Pairing, from a terminal on the same machine, as the user that runs Mornye
+(in Docker: `docker exec <container> mornye link pair`):
+
+```bash
+mornye link pair
+```
+
+It prints the PIN, the certificate code and the addresses for five minutes;
+the log shows the PIN as well whenever pairing opens, here or on the page.
+The other commands:
+
+| Command | What it does |
+| --- | --- |
+| `mornye link status` | Port, addresses, the open PIN, the devices waiting to connect |
+| `mornye link pair --cancel` | Closes pairing |
+| `mornye link devices` | The paired devices (from the saved list when Link is off) |
+| `mornye link revoke <id or name>` | Unpairs a device; its key stops working at once |
+| `mornye link allow <id>` / `deny <id>` | Answers a device that asked to connect without a PIN; the log prints the command with the id |
+
+For container networking, multiple library folders and backups, see [Mornye Link on a server](link-server.md).
+
+`--json` before the command prints the answer as JSON. The commands reach
+the running Mornye through `link/control.json` in the data folder, which
+only its user can read, and which changes on every start.
+
 **Mornye Connect** plays on one device and controls it from the others:
 the device button in the Player opens the **Connect panel**, with where the
 music plays now on top and your other devices and the cast receivers below;

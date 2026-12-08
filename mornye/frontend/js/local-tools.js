@@ -883,13 +883,20 @@ let tagEditState = null;
 async function openTagEditor(index) {
   const item = localScanData[index];
   if (!item) return;
-  const res = await apiSafe(window.pywebview?.api?.read_file_tags?.(item.file_path));
+  return openTagEditorFor(item.file_path, index);
+}
+
+// The editor for the file at `path`. `index` is its Fix Local Files row (-1
+// for none); `onSaved(path, res)` runs after a save, instead of refreshing
+// Fix Local Files, for an editor opened from elsewhere (the library).
+async function openTagEditorFor(path, index = -1, onSaved = null) {
+  const res = await apiSafe(window.pywebview?.api?.read_file_tags?.(path));
   if (!res || res.status !== 'ok') {
     toastMgr.error(res?.error || 'Could not read the tags.');
     return;
   }
-  tagEditState = { path: item.file_path, index, cover: undefined, removeCover: false, original: res.tags, lyrics: res.lyrics };
-  $('tagedit-file').textContent = item.file_path.split(/[\\/]/).pop();
+  tagEditState = { path, index, onSaved, cover: undefined, removeCover: false, original: res.tags, lyrics: res.lyrics };
+  $('tagedit-file').textContent = path.split(/[\\/]/).pop();
   $('tagedit-fields').innerHTML = res.fields.map(f => `
     <div style="${f === 'TITLE' || f === 'COPYRIGHT' ? 'grid-column:1/-1;' : ''}">
       <label class="u-fs-12 u-c-muted" for="tagedit-${f}">${escHtml(TAG_LABELS[f] || f)}</label>
@@ -972,7 +979,8 @@ async function saveTagEditor() {
     toastMgr.error(res?.error || 'Could not save the tags.');
     return;
   }
-  const item = localScanData[tagEditState.index];
+  const { path: savedPath, onSaved, cover: newCover, removeCover } = tagEditState;
+  const item = tagEditState.index >= 0 ? localScanData[tagEditState.index] : null;
   if (item) {
     if ('TITLE' in edits) item.old_title = edits.TITLE;
     if ('ARTIST' in edits) item.old_artist = edits.ARTIST;
@@ -982,6 +990,7 @@ async function saveTagEditor() {
   }
   toastMgr.success('Tags saved.');
   closeTagEditor();
+  if (onSaved) { onSaved(savedPath, res, { coverChanged: !!newCover || !!removeCover }); return; }
   renderLocalTracks();
   updateLocalSelection();
 }
@@ -1189,15 +1198,14 @@ function concertIcs(c, artist) {
   return lines.join('\r\n');
 }
 
-function downloadConcertIcs(index) {
+async function downloadConcertIcs(index) {
   const c = g_artistConcerts[index];
   if (!c) return;
-  const blob = new Blob([concertIcs(c, $('album-title')?.textContent?.trim())], { type: 'text/calendar' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'concert.ics';
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  try {
+    await saveTextFile('concert.ics', concertIcs(c, $('album-title')?.textContent?.trim()), 'text/calendar');
+  } catch (e) {
+    toastMgr.error(e?.message || 'Could not save the concert.');
+  }
 }
 
 function openConcerts(artistName) {

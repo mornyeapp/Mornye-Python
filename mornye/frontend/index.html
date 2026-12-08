@@ -981,68 +981,46 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           <input type="search" id="settings-search" placeholder="Search settings" autocomplete="off" data-oninput="filterSettings(this.value)" aria-label="Search settings">
         </label>
-        <button class="stab active" data-onclick="switchTab('general',this)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/><circle cx="17" cy="14" r="2.5"/><path d="M17 10v1.5"/><path d="M17 16.5v1.5"/><path d="M14 14h1.5"/><path d="M18.5 14H20"/></svg>
-          General
+        <button class="stab active" data-onclick="switchTab('appearance',this)" title="How Mornye looks and sounds on this device.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.56-2.5 5.56-5.55C21.97 6.01 17.46 2 12 2z"/></svg>
+          Appearance
         </button>
-        <button class="stab" data-onclick="switchTab('sources',this)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1a10 10 0 0 1 0-14.2"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4"/><path d="M19.1 4.9a10 10 0 0 1 0 14.2"/></svg>
-          Sources
-        </button>
-        <button class="stab" data-onclick="switchTab('download',this)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Download
-        </button>
-        <button class="stab" data-onclick="switchTab('files',this)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/><circle cx="16" cy="14" r="2"/><path d="M16 11v1"/><path d="M16 16v1"/><path d="M13 14h1"/><path d="M18 14h1"/></svg>
-          Files
-        </button>
-        <button class="stab" data-onclick="switchTab('metadata',this)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
-          Metadata
-        </button>
-        <button class="stab" data-onclick="switchTab('player',this)">
+        <button class="stab" data-onclick="switchTab('playback',this)" title="Your music library and how it plays: engine, output, gapless, ReplayGain, equalizer, podcasts.">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z"/><path d="M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
-          Player
+          Playback
         </button>
-        <button class="stab" data-onclick="switchTab('status',this)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="14" width="20" height="8" rx="2" ry="2"/><path d="M6 10v4"/><path d="M10 6v8"/><path d="M14 10v4"/><path d="M18 6v8"/><circle cx="6" cy="18" r="1"/><circle cx="10" cy="18" r="1"/></svg>
-          Status
+        <button class="stab" data-onclick="switchTab('downloads',this)" title="Where songs are downloaded from, in which quality, how fast, and what happens afterwards.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Downloads
         </button>
-        <button class="stab" data-onclick="switchTab('extensions',this)">
+        <button class="stab" data-onclick="switchTab('files',this)" title="Where downloaded files go, how they are named and how folders are organised.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
+          Library &amp; Files
+        </button>
+        <button class="stab" data-onclick="switchTab('metadata',this)" title="Tags, covers and lyrics written into your files, and where they come from.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+          Metadata &amp; Lyrics
+        </button>
+        <button class="stab" data-onclick="switchTab('connections',this)" title="Your phone, other devices, and the services that see what you listen to.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          Connections
+        </button>
+        <button class="stab" data-onclick="switchTab('extensions',this)" title="Installed extensions, their settings and health, and where new ones come from.">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
           Extensions
+        </button>
+        <button class="stab" data-onclick="switchTab('system',this)" title="Service status, logs, storage and backups.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/><circle cx="17" cy="14" r="2.5"/><path d="M17 10v1.5"/><path d="M17 16.5v1.5"/><path d="M14 14h1.5"/><path d="M18.5 14H20"/></svg>
+          System
         </button>
       </div>
       <div class="s-body">
         <div id="settings-no-match" class="s-no-match hidden">No settings match this search.</div>
 
-        <div class="tc active" id="tc-general" data-title="General">
-          <div class="s-section" id="spoken-section">
-            <div class="s-title">Podcasts and audiobooks</div>
-            <div class="s-row">
-              <span class="s-label">Radio, podcasts and audiobooks<small>Adds the Radio tab: live stations, the podcasts you follow (their new episodes show on Home) and the audiobooks in your folders, with chapters and bookmarks.</small></span>
-              <label class="toggle"><input type="checkbox" id="spoken-enabled" data-onchange="setSpokenEnabled(this.checked)"><span class="toggle-sl"></span></label>
-            </div>
-            <!-- Auto-download (core/podcast_downloads.py): turned on per show, on its page. -->
-            <div class="s-row">
-              <span class="s-label">Auto-download: episodes per show<small>The newest episodes you have not played, kept on this computer for each show with Auto-download on.</small></span>
-              <input type="number" id="podcast-dl-keep" min="1" max="50" step="1" class="podcast-dl-num" aria-label="Episodes kept per show" data-onchange="savePodcastDownloadLimits()">
-            </div>
-            <div class="s-row">
-              <span class="s-label">Auto-download: space (GB)<small>All downloaded episodes together; the oldest are left out first.</small></span>
-              <input type="number" id="podcast-dl-space" min="0.1" max="1000" step="0.5" class="podcast-dl-num" aria-label="Space for downloaded episodes in GB" data-onchange="savePodcastDownloadLimits()">
-            </div>
-            <div class="s-row">
-              <span class="s-label">Remove played episodes<small id="podcast-dl-usage">Turn on Auto-download on a podcast&rsquo;s page to keep its new episodes here.</small></span>
-              <div class="storage-actions">
-                <button type="button" class="act-btn secondary" data-onclick="downloadPodcastsNow()">Download Now</button>
-                <label class="toggle"><input type="checkbox" id="podcast-dl-delete" data-onchange="savePodcastDownloadLimits()"><span class="toggle-sl"></span></label>
-              </div>
-            </div>
-          </div>
+        <div class="tc active" id="tc-appearance" data-title="Appearance">
+          <p class="tc-intro">How Mornye looks and sounds on this device.</p>
           <div class="s-section">
-            <div class="s-title">Appearance</div>
+            <div class="s-title">Theme</div>
             <div class="s-row">
               <span class="s-label">Color Mode</span>
               <select id="config-theme" data-onchange="changeTheme()">
@@ -1105,21 +1083,6 @@
                 <option value="extra-large">Extra Large (130%)</option>
               </select>
             </div>
-            <div class="s-row">
-              <span class="s-label">Notification sounds</span>
-              <label class="toggle">
-                <input type="checkbox" id="config-sound-enabled" checked data-onchange="onNotificationSoundChange()">
-                <span class="toggle-sl"></span>
-              </label>
-            </div>
-            <div class="s-row">
-              <span class="s-label">Preview Volume<small>The 30-second clips played from the ▶ button on a track</small></span>
-              <div class="volume-control">
-                <input type="range" id="config-preview-volume" min="0" max="100" step="5" value="100"
-                       data-oninput="changePreviewVolume()" aria-label="Preview volume">
-                <span id="preview-volume-value" class="volume-value">100%</span>
-              </div>
-            </div>
             <!-- One typeface now (redesign §2); kept hidden so app.js's reads of
                  #config-font keep working. -->
             <div class="s-row hidden" aria-hidden="true">
@@ -1134,599 +1097,8 @@
               </select>
             </div>
           </div>
-          <div class="s-section hidden" id="account-signout-row">
-            <div class="s-title">Account</div>
-            <div class="s-row">
-              <span class="s-label">This instance requires --web-multiuser sign-in.</span>
-              <button class="act-btn secondary" type="button" data-onclick="doLogout()">Sign Out</button>
-            </div>
-          </div>
           <div class="s-section">
-            <div class="s-title">Logging</div>
-            <div class="s-row">
-              <span class="s-label">Log Level</span>
-              <select id="config-loglevel">
-                <option value="INFO">Standard (INFO)</option>
-                <option value="DEBUG">Verbose (DEBUG)</option>
-              </select>
-            </div>
-            <!-- The music look has no Logs entry in the sidebar; it opens
-                 from here. -->
-            <div class="s-row m-only m-logs-row">
-              <span class="s-label">Terminal Logs<small>Everything Mornye has printed this session</small></span>
-              <button type="button" class="act-btn secondary" data-onclick="switchView('logs')">Open Logs…</button>
-            </div>
-          </div>
-          <!-- Storage & memory (api_mixins/storage.py): what Mornye keeps on
-               disk and holds in RAM; only regenerable caches can be cleared. -->
-          <div class="s-section" id="storage-section">
-            <div class="s-title">Storage &amp; Memory</div>
-            <div class="s-row">
-              <span class="s-label">Memory in use<small id="storage-mem-detail">Mornye and the helpers it started</small></span>
-              <span id="storage-mem-total" class="u-fw-600 u-fs-13">—</span>
-            </div>
-            <div id="storage-list"></div>
-            <div class="s-row">
-              <span class="s-label">Caches<small id="storage-summary">Clearing only removes what Mornye can fetch or rebuild again.</small></span>
-              <div class="storage-actions">
-                <button type="button" class="act-btn secondary" data-onclick="loadStorageUsage()">Refresh</button>
-                <button type="button" class="act-btn secondary" id="storage-clear-all" data-onclick="clearStorage('all')">Clear All Caches</button>
-              </div>
-            </div>
-          </div>
-          <!-- Backup (api_mixins/backup.py): everything that makes Mornye
-               yours in one file, restored after a preview. -->
-          <div class="s-section" id="backup-section">
-            <div class="s-title">Backup &amp; Restore</div>
-            <div class="s-row">
-              <span class="s-label">Back up<small>Saves your settings, download profiles, playlists, favorite songs, podcasts and radio stations, audio options and this window&rsquo;s preferences to one file. API keys and passwords are left out.</small></span>
-              <button type="button" class="act-btn secondary" id="backup-export-btn" data-onclick="exportBackup()">Back Up&hellip;</button>
-            </div>
-            <div class="s-row">
-              <span class="s-label">Restore<small>Shows what a backup holds and what it would change before anything is restored.</small></span>
-              <button type="button" class="act-btn secondary" data-onclick="pickBackupFile()">Restore&hellip;</button>
-              <input type="file" id="backup-file" accept=".json,application/json" class="hidden" data-onchange="previewBackupFile(this)">
-            </div>
-          </div>
-        </div>
-
-        <div class="tc" id="tc-sources" data-title="Sources">
-          <div class="s-section source-priority-section">
-            <div class="s-title">Download sources</div>
-            <div class="source-priority-intro">
-              <div>
-                <strong>Choose which sources Mornye can use</strong>
-                <p>Enable the providers you trust. The first enabled source is tried first; drag or use the arrows to change its priority.</p>
-              </div>
-              <span class="source-priority-count" id="services-summary">0 enabled</span>
-            </div>
-            <div id="services-list" class="sort-list"></div>
-            <div class="source-routing-options">
-              <div class="source-routing-option">
-                <span class="s-label">Try other enabled sources<small>If the first provider fails, continue down the priority list.</small></span>
-                <label class="toggle">
-                  <input type="checkbox" id="config-provider-fallback" checked>
-                  <span class="toggle-sl"></span>
-                </label>
-              </div>
-              <div class="source-routing-option">
-                <span class="s-label">Choose source before each batch<small>Ask which provider to use when you start a download. This choice applies only to that batch.</small></span>
-                <label class="toggle">
-                  <input type="checkbox" id="config-ask-provider">
-                  <span class="toggle-sl"></span>
-                </label>
-              </div>
-            </div>
-          </div>
-          <div class="s-section">
-            <div class="s-title">Quality</div>
-            <div class="s-row">
-              <span class="s-label">Audio Quality</span>
-              <select id="config-quality">
-                <option value="HI_RES_LOSSLESS">HI-RES-LOSSLESS</option>
-                <option value="LOSSLESS">LOSSLESS</option>
-                <option value="DOLBY_ATMOS">DOLBY ATMOS (services that offer it)</option>
-              </select>
-            </div>
-            <div id="ext-quality-section" style="display:none;">
-              <div class="s-row">
-                <span class="s-label">Quality per service<small>Each extension's own quality choices. "Use global quality" maps the tier above onto the closest one the extension offers</small></span>
-              </div>
-              <div id="ext-quality-rows"></div>
-            </div>
-            <div class="s-row">
-              <span class="s-label">Auto quality fallback<small>On: accept a lower quality from the same provider when the requested quality is unavailable. Off: discard the lower-quality file and try the next provider at the same quality; the track fails only if no provider has it. With Dolby Atmos, only providers that offer Atmos (e.g. Tidal, Amazon) are tried, plus any service you set a quality for below (e.g. Amazon → Dolby Digital Plus).</small></span>
-              <label class="toggle">
-                <input type="checkbox" id="config-fallback">
-                <span class="toggle-sl"></span>
-              </label>
-            </div>
-            <div class="s-row">
-              <span class="s-label">Verify Hi-Res authenticity<small>Flags files that declare 96 kHz but whose content stops at CD range (upsampled), and 24-bit files that are really a padded 16-bit master. Adds a few seconds of analysis per track</small></span>
-              <label class="toggle">
-                <input type="checkbox" id="config-verify-hires" data-onchange="onVerifyHiresChange()">
-                <span class="toggle-sl"></span>
-              </label>
-            </div>
-            <div class="s-row verify-hires-opt s-sub" style="display:none;">
-              <span class="s-label">Replace fake Hi-Res<small>Off = a finding is only reported. On = the flagged file is set aside, the track is re-downloaded as LOSSLESS, and the flagged file is deleted only once the replacement is on disk</small></span>
-              <label class="toggle">
-                <input type="checkbox" id="config-redownload-fake-hires">
-                <span class="toggle-sl"></span>
-              </label>
-            </div>
-          </div>
-          <div class="s-section">
-            <div class="s-title">Auth & APIs</div>
-            <div class="s-row">
-              <span class="s-label">Provider APIs<small>The APIs each download service uses (Tidal's download API, Deezer's resolver, Qobuz app ID, country codes…) are set in that extension's own settings</small></span>
-              <button class="act-btn secondary u-p-5-12 u-fs-11_5" type="button" data-onclick="openExtensionsSettings()">Extension Settings</button>
-            </div>
-            <div class="s-row">
-              <span class="s-label">AcoustID API key<small>Optional. Identifying untagged files uses a key shared by all users, capped at 3 lookups/second between everyone; your own key gets its own budget. Free from acoustid.org/new-application</small></span>
-              <input class="u-w-190" type="text" id="config-acoustid-key" placeholder="Using the shared key">
-            </div>
-          </div>
-          <div class="s-section" id="custom-endpoints">
-            <div class="s-title">Self-hosted Endpoints</div>
-            <p class="u-fs-12 u-c-muted u-m-n4-0-12 u-lh-1_6">
-              Download through your own server. It is tried first; if it fails the
-              extension falls back to its default API. Tidal expects a
-              <a class="u-c-accent" href="https://github.com/binimum/hifi-api" target="_blank" rel="noopener">hifi-api</a>
-              compatible server, Qobuz a
-              <a class="u-c-accent" href="https://github.com/BartolomeoRusso9/qobuz-rest-api" target="_blank" rel="noopener">qobuz-rest-api</a>
-              compatible one, Amazon an
-              <a class="u-c-accent" href="https://github.com/AmineSoukara/amazon-music" target="_blank" rel="noopener">amazon-music</a>
-              compatible one. A server on this machine or your LAN
-              (<code>http://192.168.1.10:8000</code>) is allowed for that address only.
-            </p>
-            <div class="s-row">
-              <span class="s-label">Tidal endpoint<small id="ce-tidal-note">tidal-web</small></span>
-              <input type="text" class="full" id="ce-tidal" placeholder="http://192.168.1.10:8000">
-              <button class="act-btn secondary u-p-6-14 u-fs-12" type="button" id="ce-tidal-test" data-onclick="testCustomEndpoint('tidal')">Test</button>
-            </div>
-            <div class="ce-result" id="ce-tidal-result" role="status" aria-live="polite" hidden></div>
-            <div class="s-row">
-              <span class="s-label">Qobuz endpoint<small id="ce-qobuz-note">qobuz-web</small></span>
-              <input type="text" class="full" id="ce-qobuz" placeholder="http://127.0.0.1:8000">
-              <button class="act-btn secondary u-p-6-14 u-fs-12" type="button" id="ce-qobuz-test" data-onclick="testCustomEndpoint('qobuz')">Test</button>
-            </div>
-            <div class="ce-result" id="ce-qobuz-result" role="status" aria-live="polite" hidden></div>
-            <div class="s-row">
-              <span class="s-label">Qobuz API key<small>Sent as X-API-Key; leave empty to keep the saved one</small></span>
-              <input type="password" class="full" id="ce-qobuz-key" autocomplete="off" placeholder="Not set">
-            </div>
-            <div class="s-row">
-              <span class="s-label">Amazon endpoint<small id="ce-amazon-note">amazon</small></span>
-              <input type="text" class="full" id="ce-amazon" placeholder="http://127.0.0.1:8000">
-              <button class="act-btn secondary u-p-6-14 u-fs-12" type="button" id="ce-amazon-test" data-onclick="testCustomEndpoint('amazon')">Test</button>
-            </div>
-            <div class="ce-result" id="ce-amazon-result" role="status" aria-live="polite" hidden></div>
-            <div class="s-row">
-              <span class="s-label">Amazon session token<small>The server's session JWT, sent as Bearer; leave empty to keep the saved one</small></span>
-              <input type="password" class="full" id="ce-amazon-key" autocomplete="off" placeholder="Not set">
-            </div>
-            <div class="s-row u-items-stretch u-gap-8">
-              <button class="act-btn u-p-8-16 u-fs-12" type="button" id="ce-save" data-onclick="saveCustomEndpoints()">Save endpoints</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="tc" id="tc-download" data-title="Download">
-          <div class="s-section">
-            <div class="s-title">Performance</div>
-            <div class="s-row">
-              <span class="s-label">Parallel downloads<small>Tracks fetched at the same time (CLI: --max-concurrent)</small></span>
-              <input type="number" id="config-concurrent" value="2" min="1" max="8">
-            </div>
-            <div class="s-row">
-              <span class="s-label">Metadata request delay (seconds)<small>Random range between Spotify/metadata requests</small></span>
-              <div class="u-gap-6 u-items-center" style="display:flex;">
-                <input type="number" id="config-metadata-delay-min" value="0" min="0" step="0.1" aria-label="Minimum metadata delay">
-                <span>to</span>
-                <input type="number" id="config-metadata-delay-max" value="0" min="0" step="0.1" aria-label="Maximum metadata delay">
-              </div>
-            </div>
-            <div class="s-row">
-              <span class="s-label">Provider request delay (seconds)<small>Random range between provider download attempts</small></span>
-              <div class="u-gap-6 u-items-center" style="display:flex;">
-                <input type="number" id="config-provider-delay-min" value="0" min="0" step="0.1" aria-label="Minimum provider delay">
-                <span>to</span>
-                <input type="number" id="config-provider-delay-max" value="0" min="0" step="0.1" aria-label="Maximum provider delay">
-              </div>
-            </div>
-            <div class="s-row">
-              <span class="s-label">Automatic 429 cooldown<small>Pause all requests for Retry-After (or 60s) after a rate limit</small></span>
-              <label class="toggle">
-                <input type="checkbox" id="config-auto-rate-limit-cooldown" checked>
-                <span class="toggle-sl"></span>
-              </label>
-            </div>
-          </div>
-          <div class="s-section">
-            <div class="s-title">Retry & Loop</div>
-            <div class="s-row">
-              <span class="s-label">Extra retries per track<small>Cycles through all providers</small></span>
-              <input type="number" id="config-retries" value="0" min="0" max="10">
-            </div>
-            <div class="s-row">
-              <span class="s-label">Loop failed tracks every<small>N minutes (0 = disabled)</small></span>
-              <input type="number" id="config-loop" value="0" min="0" max="999">
-            </div>
-          </div>
-          <div class="s-section">
-            <div class="s-title">Transcoding</div>
-            <div class="s-row">
-              <span class="s-label">Output format<small>Converted after download — requires ffmpeg</small></span>
-              <select id="config-transcode" data-onchange="onTranscodeChange()">
-                <option value="none">Original (FLAC/M4A)</option>
-                <optgroup label="Lossless">
-                  <option value="flac">FLAC — universal default</option>
-                  <option value="alac">ALAC (.m4a) — native on macOS/iOS</option>
-                  <option value="wavpack">WavPack (.wv)</option>
-                  <option value="tta">TTA (.tta)</option>
-                  <option value="wav">WAV — uncompressed PCM</option>
-                  <option value="aiff">AIFF — uncompressed PCM</option>
-                </optgroup>
-                <optgroup label="Lossy">
-                  <option value="aac">AAC (.m4a)</option>
-                  <option value="opus">Opus</option>
-                  <option value="mp3">MP3</option>
-                </optgroup>
-              </select>
-            </div>
-            <div class="s-row transcode-lossy s-sub" style="display:none;">
-              <span class="s-label">Bitrate</span>
-              <select id="config-transcode-bitrate">
-                <option value="320k">320 kbps</option>
-                <option value="256k">256 kbps</option>
-                <option value="192k">192 kbps</option>
-                <option value="128k">128 kbps</option>
-              </select>
-            </div>
-            <div class="s-row transcode-opt s-sub" style="display:none;">
-              <span class="s-label">Keep original file<small>Off = the downloaded source is deleted after conversion</small></span>
-              <label class="toggle">
-                <input type="checkbox" id="config-transcode-keep">
-                <span class="toggle-sl"></span>
-              </label>
-            </div>
-            <div class="s-row">
-              <span class="s-label">Dolby Digital copy for S/PDIF<small>Converts Dolby Digital Plus (E-AC-3) downloads to Dolby Digital 5.1 at 640 kbps, for a receiver fed by a coaxial or optical cable, which cannot carry Dolby Digital Plus. Other files are left alone. Atmos height and object audio is not kept; AC-4 cannot be converted.</small></span>
-              <label class="toggle">
-                <input type="checkbox" id="config-dolby-ac3" data-onchange="onDolbyAc3Change()" checked>
-                <span class="toggle-sl"></span>
-              </label>
-            </div>
-            <div class="s-row dolby-ac3-opt s-sub">
-              <span class="s-label">Keep the Dolby Digital Plus file<small>On = the AC-3 copy is saved beside it as "… (AC-3).m4a"; off = it replaces the original</small></span>
-              <label class="toggle">
-                <input type="checkbox" id="config-dolby-ac3-keep" checked>
-                <span class="toggle-sl"></span>
-              </label>
-            </div>
-          </div>
-          <div class="s-section">
-            <div class="s-title">Post-Download Action</div>
-            <div class="s-row">
-              <span class="s-label">Action</span>
-              <select id="config-post-action" data-onchange="onPostChange()">
-                <option value="none">None</option>
-                <option value="open_folder">Open folder</option>
-                <option value="notify">System notification</option>
-                <option value="command">Shell command</option>
-              </select>
-            </div>
-            <div id="post-cmd-row" style="display:none;" class="s-row">
-              <input type="text" id="config-post-cmd" class="full u-w-100pct" placeholder="rsync -av {folder}/ user@nas:/music/">
-            </div>
-          </div>
-          <div class="s-section">
-            <div class="s-title">Profiles</div>
-            <div class="s-row">
-              <span class="s-label">Save</span>
-              <input class="u-w-120" type="text" id="profile-name" placeholder="Profile name">
-              <button data-onclick="saveProfile()" class="act-btn secondary u-p-5-10 u-fs-11_5">Save</button>
-            </div>
-            <div class="s-row">
-              <span class="s-label">Load</span>
-              <select class="u-flex-1" id="profile-select"><option value="">Select…</option></select>
-              <button data-onclick="loadProfile()" class="act-btn secondary u-p-5-10 u-fs-11_5">Load</button>
-            </div>
-            <div class="s-row">
-              <span class="s-label">Delete</span>
-              <button data-onclick="deleteProfile()" class="act-btn danger u-p-5-10 u-fs-11_5">Delete</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="tc" id="tc-files" data-title="Files">
-          <div class="s-section">
-            <div class="s-title">Download Location</div>
-            <div class="s-row u-justify-flex-start u-gap-12">
-              <button class="act-btn secondary" type="button" data-onclick="pyWin('choose_folder')">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-                Choose Folder
-              </button>
-              <span class="folder-pill" id="folder-path">…</span>
-            </div>
-          </div>
-          <div class="s-section">
-            <div class="s-title">Filename Format</div>
-            <div class="s-row"><span class="s-label u-fs-11 u-c-muted">{title} {artist} {album} {album_artist} {year} {track} {disc} {isrc} {position} {explicit}</span></div>
-            <input type="text" id="config-filename" class="full u-w-100pct u-mb-8" value="{title} - {artist}">
-            <div class="s-sep"></div>
-            <div class="s-row">
-              <span class="s-label">Add track number to filename</span>
-              <label class="toggle">
-                <input type="checkbox" id="config-track-numbers" data-onchange="onTNChange()">
-                <span class="toggle-sl"></span>
-              </label>
-            </div>
-            <div class="s-row s-sub" id="album-track-row" style="display:none;">
-              <span class="s-label">Use original album track number</span>
-              <label class="toggle">
-                <input type="checkbox" id="config-album-track-numbers">
-                <span class="toggle-sl"></span>
-              </label>
-            </div>
-          </div>
-
-          <div class="s-section">
-            <div class="s-title">Folder Organization</div>
-            <div class="s-row">
-              <span class="s-label">Artist subfolders</span>
-              <label class="toggle">
-                <input type="checkbox" id="config-artist-sub">
-                <span class="toggle-sl"></span>
-              </label>
-            </div>
-            <div class="s-row">
-              <span class="s-label">Album subfolders</span>
-              <label class="toggle">
-                <input type="checkbox" id="config-album-sub">
-                <span class="toggle-sl"></span>
-              </label>
-            </div>
-            <div class="s-row">
-              <span class="s-label">Year in album folder name</span>
-              <label class="toggle">
-                <input type="checkbox" id="config-album-year">
-                <span class="toggle-sl"></span>
-              </label>
-            </div>
-            <div class="s-row">
-              <span class="s-label">Playlist subfolders</span>
-              <label class="toggle">
-                <input type="checkbox" id="config-playlist-sub">
-                <span class="toggle-sl"></span>
-              </label>
-            </div>
-            <div class="s-row">
-              <span class="s-label">Existing library folders<small>Playlists and single tracks already here are not downloaded again; the playlist file links to them. Separate folders with ;</small></span>
-              <input class="u-w-220" type="text" id="config-library-scan-dirs" placeholder="e.g. /music/old-library">
-            </div>
-            <div class="s-row">
-              <span class="s-label">First artist only in tags & filename</span>
-              <label class="toggle">
-                <input type="checkbox" id="config-first-artist">
-                <span class="toggle-sl"></span>
-              </label>
-            </div>
-            <div class="s-row s-sub" id="config-artist-sep-row">
-              <span class="s-label">Artist Separator<small>(e.g. ", " or " / ")</small></span>
-              <input class="u-w-160" type="text" id="config-artist-separator" placeholder="None (Standard Vorbis array)">
-            </div>
-          </div>
-          <div class="s-section s-wide network-destinations">
-            <div class="s-title">Network Destinations</div>
-            <div class="network-destination-layout">
-              <div class="network-destination-group">
-                <div class="network-destination-heading">Destination</div>
-                <div class="network-destination-fields">
-                  <label class="network-destination-field network-destination-field-wide" for="config-network-destination">
-                    <span>Destination for new download jobs<small>Choose a mounted folder, SMB share, WebDAV collection or HTTP(S) upload URL.</small></span>
-                    <select id="config-network-destination">
-                      <option value="">Local / mounted folder</option>
-                    </select>
-                  </label>
-                  <label class="network-destination-field" for="network-destination-profile">
-                    <span>Saved network destination</span>
-                    <select id="network-destination-profile" data-onchange="selectNetworkDestination(); updateNetworkDestinationFields()">
-                      <option value="">New destination…</option>
-                    </select>
-                  </label>
-                  <label class="network-destination-field" for="network-destination-type">
-                    <span>Protocol</span>
-                    <select id="network-destination-type" data-onchange="updateNetworkDestinationFields()">
-                      <option value="smb">SMB</option>
-                      <option value="webdav">WebDAV</option>
-                      <option value="http">HTTP(S) upload</option>
-                    </select>
-                  </label>
-                  <label class="network-destination-field" for="network-destination-name">
-                    <span>Profile name</span>
-                    <input type="text" id="network-destination-name" maxlength="80" placeholder="Home NAS">
-                  </label>
-                  <label class="network-destination-field" id="network-destination-host-field" for="network-destination-host">
-                    <span>SMB server</span>
-                    <input type="text" id="network-destination-host" placeholder="nas.example.net or 192.0.2.10" autocomplete="off">
-                  </label>
-                  <label class="network-destination-field" id="network-destination-share-field" for="network-destination-share">
-                    <span>Share name</span>
-                    <input type="text" id="network-destination-share" placeholder="Music">
-                  </label>
-                  <label class="network-destination-field network-destination-field-wide hidden" id="network-destination-url-field" for="network-destination-url">
-                    <span><span id="network-destination-url-label">WebDAV collection URL</span><small id="network-destination-url-hint">Use HTTPS when connecting over an untrusted network.</small></span>
-                    <input type="url" id="network-destination-url" placeholder="https://cloud.example.net/remote.php/dav/files/user" autocomplete="url">
-                  </label>
-                  <label class="network-destination-field hidden" id="network-destination-method-field" for="network-destination-method">
-                    <span>Upload method<small>PUT sends each file to the URL plus its path; POST sends a form with the file and its path</small></span>
-                    <select id="network-destination-method">
-                      <option value="PUT">PUT</option>
-                      <option value="POST">POST (multipart)</option>
-                    </select>
-                  </label>
-                  <label class="network-destination-field network-destination-field-wide" for="network-destination-subdirectory">
-                    <span>Destination subfolder<small>Relative to the share; leave blank for its root</small></span>
-                    <input type="text" id="network-destination-subdirectory" placeholder="Library/Albums">
-                  </label>
-                </div>
-              </div>
-
-              <div class="network-destination-group">
-                <div class="network-destination-heading">Connection</div>
-                <div class="network-destination-fields network-destination-connection-fields">
-                  <div class="network-destination-field network-destination-field-wide">
-                    <span>Username and optional domain</span>
-                    <div class="network-destination-inline">
-                      <input type="text" id="network-destination-username" placeholder="Username" autocomplete="off" aria-label="Username">
-                      <input type="text" id="network-destination-domain" placeholder="Domain (optional)" autocomplete="off" aria-label="Domain (optional)">
-                    </div>
-                  </div>
-                  <label class="network-destination-field network-destination-field-wide" for="network-destination-password">
-                    <span>Password<small>Never saved to settings. Uses the secure OS credential store when available; otherwise it is session-only. Multi-user web credentials are always session-only.</small></span>
-                    <input type="password" id="network-destination-password" autocomplete="new-password">
-                  </label>
-                  <label class="network-destination-field" for="network-destination-timeout">
-                    <span>Connection timeout</span>
-                    <div class="network-destination-timeout-control">
-                      <input type="number" id="network-destination-timeout" value="15" min="1" max="120">
-                      <span>seconds</span>
-                    </div>
-                  </label>
-                  <div class="network-destination-encryption" id="network-destination-encryption">
-                    <span id="network-destination-encrypt-label">Require SMB3 encryption<small>Use when required by the server.</small></span>
-                    <label class="toggle">
-                      <input type="checkbox" id="network-destination-encrypt" aria-labelledby="network-destination-encrypt-label">
-                      <span class="toggle-sl"></span>
-                    </label>
-                  </div>
-                </div>
-                <div class="network-destination-actions">
-                  <button class="act-btn primary" type="button" data-onclick="saveNetworkDestination()">Save Profile</button>
-                  <button class="act-btn secondary" type="button" data-onclick="testNetworkDestination()">Test Connection</button>
-                  <button class="act-btn secondary" type="button" data-onclick="removeNetworkDestination()">Remove</button>
-                  <span id="network-destination-status" role="status"></span>
-                </div>
-              </div>
-            </div>
-            <div class="network-destination-retry">
-              <label class="network-destination-field" for="network-destination-retry-id">
-                <span>Retry retained transfer<small>Use the identifier from the download log after an interrupted transfer.</small></span>
-              </label>
-              <div class="network-destination-retry-controls">
-                <input type="text" id="network-destination-retry-id" placeholder="32-character retry identifier" autocomplete="off">
-                <button class="act-btn secondary" type="button" data-onclick="retryNetworkDelivery()">Retry</button>
-              </div>
-            </div>
-          </div>  
-
-        </div>
-
-        <div class="tc" id="tc-metadata" data-title="Metadata">
-          <div class="s-section">
-            <div class="s-title">Lyrics</div>
-            <div class="s-row">
-              <span class="s-label">Embed synced lyrics (LRC)</span>
-              <label class="toggle">
-                <input type="checkbox" id="config-lyrics" checked data-onchange="onLyricsChange()">
-                <span class="toggle-sl"></span>
-              </label>
-            </div>
-            <div id="lyrics-prov-wrap">
-              <div class="s-title u-mt-8">Lyrics Providers</div>
-              <div id="lyrics-list" class="sort-list"></div>
-              <div class="s-row u-mt-8">
-                <span class="s-label">Word-by-word sync<small>(on = every service above is tried for word-by-word lyrics first, in order, then line-by-line; off = line-by-line, first service that has lyrics)</small></span>
-                <label class="toggle">
-                  <input type="checkbox" id="config-apple-wbw" checked>
-                  <span class="toggle-sl"></span>
-                </label>
-              </div>
-            </div>
-          </div>
-          <div class="s-section">
-            <div class="s-title">Metadata Priority</div>
-            <div class="s-row">
-              <span class="s-label">Where songs, albums and artists are looked up first<small>Search starts on the first one and Home's recommendations come from the first one that has a feed. Drag to reorder. Saved on this device.</small></span>
-            </div>
-            <div id="metadata-priority-list" class="sort-list" aria-label="Metadata priority"></div>
-          </div>
-          <div class="s-section">
-            <div class="s-title">Metadata Enrichment</div>
-            <div class="s-row">
-              <span class="s-label">Enrich metadata (genre, BPM, HD cover…)</span>
-              <label class="toggle">
-                <input type="checkbox" id="config-enrich" checked data-onchange="onEnrichChange()">
-                <span class="toggle-sl"></span>
-              </label>
-            </div>
-            <div id="enrich-prov-wrap">
-              <div class="s-title u-mt-8">Enrichment Providers</div>
-              <div id="enrich-list" class="sort-list"></div>
-            </div>
-            <div class="s-row">
-              <span class="s-label">Download animated album artwork<small>Save as cover.webp; requires ffmpeg</small></span>
-              <label class="toggle">
-                <input type="checkbox" id="config-animated-artwork">
-                <span class="toggle-sl"></span>
-              </label>
-            </div>
-            <div class="s-row">
-              <span class="s-label">Animated artwork API URL<small>Leave blank to use the configured environment default</small></span>
-              <div class="u-gap-8 u-items-center u-wrap-wrap" style="display:flex;">
-                <button class="act-btn secondary u-p-5-12 u-fs-11_5" type="button" data-onclick="openApiConfigPopup('animated')">Configure</button>
-                <span id="config-animated-artwork-api-display" class="api-config-pill">Not set</span>
-              </div>
-              <input type="hidden" id="config-animated-artwork-api-url">
-            </div>
-          </div>
-        </div>
-
-        <div class="tc" id="tc-status" data-title="Status">
-          <div class="s-section status-panel">
-            <div class="status-panel-header">
-              <div>
-                <div class="s-title">Mornye</div>
-                <p class="u-fs-12 u-c-muted u-mb-12 u-lh-1_6">Check endpoint reachability for each Mornye provider.</p>
-              </div>
-              <div class="status-toolbar">
-                <button class="status-check-all" data-onclick="checkAll()">Check</button>
-                <div id="status-overall" class="status-overall idle"><span class="status-overall-icon">—</span><span class="status-overall-text">No checks yet</span></div>
-              </div>
-            </div>
-            <div class="status-section-title">
-              <span>Extensions</span>
-              <span class="status-section-hint">The endpoints each installed extension declares in its manifest.</span>
-            </div>
-            <div id="status-extensions-grid" class="status-grid"></div>
-            <div class="status-section-title">
-              <span>Lyrics</span>
-              <span class="status-section-hint">Direct lyrics servers.</span>
-            </div>
-            <div id="status-services-grid" class="status-grid"></div>
-          </div>
-        </div>
-
-        <div class="tc" id="tc-player" data-title="Player">
-          <div class="s-section player-source" id="player-source">
-            <div class="s-title">Music folders</div>
-            <div class="psrc-head">
-              <span class="psrc-hint">Every folder is scanned into one library, and the library is scanned again when you add or remove one. A network share works too — type <code>smb://nas/Music</code> or a WebDAV URL, or pick it below. Saved in <button type="button" class="psrc-link" data-onclick="switchTab('files')">Files ▸ Network destinations</button>, it opens without Finder: Mornye mounts it, or reads it directly.</span>
-            </div>
-            <ul id="player-folder-list" class="psrc-list" aria-label="Folders in the library"></ul>
-            <div class="psrc-add">
-              <input type="text" id="player-path-input" class="full" aria-label="Add a music folder" placeholder="Add a folder: /Users/you/Music, smb://nas/Music or https://nas/dav/Music"
-                     data-onkeydown="if(event.key==='Enter') addPlayerFolderFromInput()">
-              <button class="act-btn secondary" type="button" data-onclick="openPlayerFolderBrowser()">Choose folder</button>
-              <button class="act-btn primary" type="button" data-onclick="addPlayerFolderFromInput()">Add</button>
-            </div>
-            <div id="player-network" class="share-chips hidden" aria-label="Mounted network shares"></div>
-            <div id="player-recent" class="share-chips hidden" aria-label="Recent folders"></div>
-          </div>
-          <div class="s-section">
-            <div class="s-title">Now Playing</div>
+            <div class="s-title">Now Playing screen</div>
             <div class="s-row">
               <span class="s-label">Canvas<small>Loops the short video saved with a track (Save Spotify Canvas) in place of its cover, as Spotify does. Saved on this device.</small></span>
               <label class="toggle"><input type="checkbox" id="np-canvas-enabled" checked data-onchange="setCanvasEnabled(this.checked)"><span class="toggle-sl"></span></label>
@@ -1742,6 +1114,58 @@
                 <span class="volume-value" id="np-cover-size-value">100%</span>
               </div>
             </div>
+            <div class="s-row">
+              <span class="s-label">Lyrics blur<small>How strongly the lines around the one being sung are blurred, as in the mobile app. Saved on this device.</small></span>
+              <div class="volume-control">
+                <input type="range" class="am-range" id="np-lyrics-blur" min="0" max="150" step="10" value="100" data-oninput="setLyricsBlur(this.value)" aria-label="Lyrics blur">
+                <span class="volume-value" id="np-lyrics-blur-value">100%</span>
+              </div>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Lyrics text size<small>How large synced and plain lyrics are in Now Playing. Saved on this device.</small></span>
+              <div class="volume-control">
+                <input type="range" class="am-range" id="np-lyrics-size" min="80" max="140" step="5" value="100" data-oninput="setLyricsSize(this.value)" aria-label="Lyrics text size">
+                <span class="volume-value" id="np-lyrics-size-value">100%</span>
+              </div>
+            </div>
+          </div>
+          <div class="s-section">
+            <div class="s-title">Sounds</div>
+            <div class="s-row">
+              <span class="s-label">Notification sounds</span>
+              <label class="toggle">
+                <input type="checkbox" id="config-sound-enabled" checked data-onchange="onNotificationSoundChange()">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Preview Volume<small>The 30-second clips played from the ▶ button on a track</small></span>
+              <div class="volume-control">
+                <input type="range" id="config-preview-volume" min="0" max="100" step="5" value="100"
+                       data-oninput="changePreviewVolume()" aria-label="Preview volume">
+                <span id="preview-volume-value" class="volume-value">100%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="tc" id="tc-playback" data-title="Playback">
+          <p class="tc-intro">Your music library and how it plays: engine, output, gapless, ReplayGain, equalizer, podcasts.</p>
+          <div class="s-section player-source" id="player-source">
+            <div class="s-title">Music library folders</div>
+            <div class="psrc-head">
+              <span class="psrc-hint">Every folder is scanned into one library, and the library is scanned again when you add or remove one. A network share works too — type <code>smb://nas/Music</code> or a WebDAV URL, or pick it below. Saved in <button type="button" class="psrc-link" data-onclick="switchTab('files')">Library &amp; Files ▸ Network destinations</button>, it opens without Finder: Mornye mounts it, or reads it directly. Add music from a paired phone with the button below; phone tracks are requested when you play them.</span>
+            </div>
+            <ul id="player-folder-list" class="psrc-list" aria-label="Folders in the library"></ul>
+            <div class="psrc-add">
+              <input type="text" id="player-path-input" class="full" aria-label="Add a music folder" placeholder="Add a folder: /Users/you/Music, smb://nas/Music or https://nas/dav/Music"
+                     data-onkeydown="if(event.key==='Enter') addPlayerFolderFromInput()">
+              <button class="act-btn secondary" type="button" data-onclick="openPlayerFolderBrowser()">Choose folder</button>
+              <button class="act-btn primary" type="button" data-onclick="addPlayerFolderFromInput()">Add</button>
+              <button class="act-btn secondary" type="button" data-onclick="addPlayerPhoneLibrary()">Add phone library</button>
+            </div>
+            <div id="player-network" class="share-chips hidden" aria-label="Mounted network shares"></div>
+            <div id="player-recent" class="share-chips hidden" aria-label="Recent folders"></div>
           </div>
           <div id="np-engine-note" class="s-section np-engine-note hidden" role="status"></div>
           <div class="s-section">
@@ -1756,7 +1180,7 @@
             </div>
           </div>
           <div class="s-section np-native-only">
-            <div class="s-title">Output</div>
+            <div class="s-title">Audio output</div>
             <div class="s-row">
               <span class="s-label">Output device</span>
               <select id="np-opt-audio_device" data-np-opt="audio_device"><option value="auto">System default</option></select>
@@ -1905,6 +1329,533 @@
               </div>
             </div>
           </div>
+          <div class="s-section" id="spoken-section">
+            <div class="s-title">Podcasts and audiobooks</div>
+            <div class="s-row">
+              <span class="s-label">Radio, podcasts and audiobooks<small>Adds the Radio tab: live stations, the podcasts you follow (their new episodes show on Home) and the audiobooks in your folders, with chapters and bookmarks.</small></span>
+              <label class="toggle"><input type="checkbox" id="spoken-enabled" data-onchange="setSpokenEnabled(this.checked)"><span class="toggle-sl"></span></label>
+            </div>
+            <!-- Auto-download (core/podcast_downloads.py): turned on per show, on its page. -->
+            <div class="s-row">
+              <span class="s-label">Auto-download: episodes per show<small>The newest episodes you have not played, kept on this computer for each show with Auto-download on.</small></span>
+              <input type="number" id="podcast-dl-keep" min="1" max="50" step="1" class="podcast-dl-num" aria-label="Episodes kept per show" data-onchange="savePodcastDownloadLimits()">
+            </div>
+            <div class="s-row">
+              <span class="s-label">Auto-download: space (GB)<small>All downloaded episodes together; the oldest are left out first.</small></span>
+              <input type="number" id="podcast-dl-space" min="0.1" max="1000" step="0.5" class="podcast-dl-num" aria-label="Space for downloaded episodes in GB" data-onchange="savePodcastDownloadLimits()">
+            </div>
+            <div class="s-row">
+              <span class="s-label">Remove played episodes<small id="podcast-dl-usage">Turn on Auto-download on a podcast&rsquo;s page to keep its new episodes here.</small></span>
+              <div class="storage-actions">
+                <button type="button" class="act-btn secondary" data-onclick="downloadPodcastsNow()">Download Now</button>
+                <label class="toggle"><input type="checkbox" id="podcast-dl-delete" data-onchange="savePodcastDownloadLimits()"><span class="toggle-sl"></span></label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="tc" id="tc-downloads" data-title="Downloads">
+          <p class="tc-intro">Where songs are downloaded from, in which quality, how fast, and what happens afterwards.</p>
+          <div class="s-section source-priority-section">
+            <div class="s-title">Sources</div>
+            <div class="source-priority-intro">
+              <div>
+                <strong>Choose which sources Mornye can use</strong>
+                <p>Enable the providers you trust. The first enabled source is tried first; drag or use the arrows to change its priority.</p>
+              </div>
+              <span class="source-priority-count" id="services-summary">0 enabled</span>
+            </div>
+            <div id="services-list" class="sort-list"></div>
+            <div class="source-routing-options">
+              <div class="source-routing-option">
+                <span class="s-label">Try other enabled sources<small>If the first provider fails, continue down the priority list.</small></span>
+                <label class="toggle">
+                  <input type="checkbox" id="config-provider-fallback" checked>
+                  <span class="toggle-sl"></span>
+                </label>
+              </div>
+              <div class="source-routing-option">
+                <span class="s-label">Choose source before each batch<small>Ask which provider to use when you start a download. This choice applies only to that batch.</small></span>
+                <label class="toggle">
+                  <input type="checkbox" id="config-ask-provider">
+                  <span class="toggle-sl"></span>
+                </label>
+              </div>
+            </div>
+          </div>
+          <div class="s-section">
+            <div class="s-title">Quality</div>
+            <div class="s-row">
+              <span class="s-label">Audio Quality</span>
+              <select id="config-quality">
+                <option value="HI_RES_LOSSLESS">HI-RES-LOSSLESS</option>
+                <option value="LOSSLESS">LOSSLESS</option>
+                <option value="DOLBY_ATMOS">DOLBY ATMOS (services that offer it)</option>
+              </select>
+            </div>
+            <div id="ext-quality-section" style="display:none;">
+              <div class="s-row">
+                <span class="s-label">Quality per service<small>Each extension's own quality choices. "Use global quality" maps the tier above onto the closest one the extension offers</small></span>
+              </div>
+              <div id="ext-quality-rows"></div>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Auto quality fallback<small>On: accept a lower quality from the same provider when the requested quality is unavailable. Off: discard the lower-quality file and try the next provider at the same quality; the track fails only if no provider has it. With Dolby Atmos, only providers that offer Atmos (e.g. Tidal, Amazon) are tried, plus any service you set a quality for below (e.g. Amazon → Dolby Digital Plus).</small></span>
+              <label class="toggle">
+                <input type="checkbox" id="config-fallback">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Verify Hi-Res authenticity<small>Flags files that declare 96 kHz but whose content stops at CD range (upsampled), and 24-bit files that are really a padded 16-bit master. Adds a few seconds of analysis per track</small></span>
+              <label class="toggle">
+                <input type="checkbox" id="config-verify-hires" data-onchange="onVerifyHiresChange()">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+            <div class="s-row verify-hires-opt s-sub" style="display:none;">
+              <span class="s-label">Replace fake Hi-Res<small>Off = a finding is only reported. On = the flagged file is set aside, the track is re-downloaded as LOSSLESS, and the flagged file is deleted only once the replacement is on disk</small></span>
+              <label class="toggle">
+                <input type="checkbox" id="config-redownload-fake-hires">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+          </div>
+          <div class="s-section">
+            <div class="s-title">Speed &amp; rate limits</div>
+            <div class="s-row">
+              <span class="s-label">Parallel downloads<small>Tracks fetched at the same time (CLI: --max-concurrent)</small></span>
+              <input type="number" id="config-concurrent" value="2" min="1" max="8">
+            </div>
+            <div class="s-row">
+              <span class="s-label">Metadata request delay (seconds)<small>Random range between Spotify/metadata requests</small></span>
+              <div class="u-gap-6 u-items-center" style="display:flex;">
+                <input type="number" id="config-metadata-delay-min" value="0" min="0" step="0.1" aria-label="Minimum metadata delay">
+                <span>to</span>
+                <input type="number" id="config-metadata-delay-max" value="0" min="0" step="0.1" aria-label="Maximum metadata delay">
+              </div>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Provider request delay (seconds)<small>Random range between provider download attempts</small></span>
+              <div class="u-gap-6 u-items-center" style="display:flex;">
+                <input type="number" id="config-provider-delay-min" value="0" min="0" step="0.1" aria-label="Minimum provider delay">
+                <span>to</span>
+                <input type="number" id="config-provider-delay-max" value="0" min="0" step="0.1" aria-label="Maximum provider delay">
+              </div>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Automatic 429 cooldown<small>Pause all requests for Retry-After (or 60s) after a rate limit</small></span>
+              <label class="toggle">
+                <input type="checkbox" id="config-auto-rate-limit-cooldown" checked>
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+          </div>
+          <div class="s-section">
+            <div class="s-title">Retries</div>
+            <div class="s-row">
+              <span class="s-label">Extra retries per track<small>Cycles through all providers</small></span>
+              <input type="number" id="config-retries" value="0" min="0" max="10">
+            </div>
+            <div class="s-row">
+              <span class="s-label">Loop failed tracks every<small>N minutes (0 = disabled)</small></span>
+              <input type="number" id="config-loop" value="0" min="0" max="999">
+            </div>
+          </div>
+          <div class="s-section">
+            <div class="s-title">Convert after download</div>
+            <div class="s-row">
+              <span class="s-label">Output format<small>Converted after download — requires ffmpeg</small></span>
+              <select id="config-transcode" data-onchange="onTranscodeChange()">
+                <option value="none">Original (FLAC/M4A)</option>
+                <optgroup label="Lossless">
+                  <option value="flac">FLAC — universal default</option>
+                  <option value="alac">ALAC (.m4a) — native on macOS/iOS</option>
+                  <option value="wavpack">WavPack (.wv)</option>
+                  <option value="tta">TTA (.tta)</option>
+                  <option value="wav">WAV — uncompressed PCM</option>
+                  <option value="aiff">AIFF — uncompressed PCM</option>
+                </optgroup>
+                <optgroup label="Lossy">
+                  <option value="aac">AAC (.m4a)</option>
+                  <option value="opus">Opus</option>
+                  <option value="mp3">MP3</option>
+                </optgroup>
+              </select>
+            </div>
+            <div class="s-row transcode-lossy s-sub" style="display:none;">
+              <span class="s-label">Bitrate</span>
+              <select id="config-transcode-bitrate">
+                <option value="320k">320 kbps</option>
+                <option value="256k">256 kbps</option>
+                <option value="192k">192 kbps</option>
+                <option value="128k">128 kbps</option>
+              </select>
+            </div>
+            <div class="s-row transcode-opt s-sub" style="display:none;">
+              <span class="s-label">Keep original file<small>Off = the downloaded source is deleted after conversion</small></span>
+              <label class="toggle">
+                <input type="checkbox" id="config-transcode-keep">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Dolby Digital copy for S/PDIF<small>Converts Dolby Digital Plus (E-AC-3) downloads to Dolby Digital 5.1 at 640 kbps, for a receiver fed by a coaxial or optical cable, which cannot carry Dolby Digital Plus. Other files are left alone. Atmos height and object audio is not kept; AC-4 cannot be converted.</small></span>
+              <label class="toggle">
+                <input type="checkbox" id="config-dolby-ac3" data-onchange="onDolbyAc3Change()" checked>
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+            <div class="s-row dolby-ac3-opt s-sub">
+              <span class="s-label">Keep the Dolby Digital Plus file<small>On = the AC-3 copy is saved beside it as "… (AC-3).m4a"; off = it replaces the original</small></span>
+              <label class="toggle">
+                <input type="checkbox" id="config-dolby-ac3-keep" checked>
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+          </div>
+          <div class="s-section">
+            <div class="s-title">When the queue finishes</div>
+            <div class="s-row">
+              <span class="s-label">Action</span>
+              <select id="config-post-action" data-onchange="onPostChange()">
+                <option value="none">None</option>
+                <option value="open_folder">Open folder</option>
+                <option value="notify">System notification</option>
+                <option value="command">Shell command</option>
+              </select>
+            </div>
+            <div id="post-cmd-row" style="display:none;" class="s-row">
+              <input type="text" id="config-post-cmd" class="full u-w-100pct" placeholder="rsync -av {folder}/ user@nas:/music/">
+            </div>
+          </div>
+          <div class="s-section">
+            <div class="s-title">Download profiles</div>
+            <div class="s-row">
+              <span class="s-label">Save</span>
+              <input class="u-w-120" type="text" id="profile-name" placeholder="Profile name">
+              <button data-onclick="saveProfile()" class="act-btn secondary u-p-5-10 u-fs-11_5">Save</button>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Load</span>
+              <select class="u-flex-1" id="profile-select"><option value="">Select…</option></select>
+              <button data-onclick="loadProfile()" class="act-btn secondary u-p-5-10 u-fs-11_5">Load</button>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Delete</span>
+              <button data-onclick="deleteProfile()" class="act-btn danger u-p-5-10 u-fs-11_5">Delete</button>
+            </div>
+          </div>
+          <div class="s-section" id="custom-endpoints">
+            <div class="s-title">Provider APIs &amp; self-hosted servers</div>
+            <div class="s-row">
+              <span class="s-label">Provider APIs<small>The APIs each download service uses (Tidal's download API, Deezer's resolver, Qobuz app ID, country codes…) are set in that extension's own settings</small></span>
+              <button class="act-btn secondary u-p-5-12 u-fs-11_5" type="button" data-onclick="openExtensionsSettings()">Extension Settings</button>
+            </div>
+            <p class="u-fs-12 u-c-muted u-m-n4-0-12 u-lh-1_6">
+              Download through your own server. It is tried first; if it fails the
+              extension falls back to its default API. Tidal expects a
+              <a class="u-c-accent" href="https://github.com/binimum/hifi-api" target="_blank" rel="noopener">hifi-api</a>
+              compatible server, Qobuz a
+              <a class="u-c-accent" href="https://github.com/BartolomeoRusso9/qobuz-rest-api" target="_blank" rel="noopener">qobuz-rest-api</a>
+              compatible one, Amazon an
+              <a class="u-c-accent" href="https://github.com/AmineSoukara/amazon-music" target="_blank" rel="noopener">amazon-music</a>
+              compatible one. A server on this machine or your LAN
+              (<code>http://192.168.1.10:8000</code>) is allowed for that address only.
+            </p>
+            <div class="s-row">
+              <span class="s-label">Tidal endpoint<small id="ce-tidal-note">tidal-web</small></span>
+              <input type="text" class="full" id="ce-tidal" placeholder="http://192.168.1.10:8000">
+              <button class="act-btn secondary u-p-6-14 u-fs-12" type="button" id="ce-tidal-test" data-onclick="testCustomEndpoint('tidal')">Test</button>
+            </div>
+            <div class="ce-result" id="ce-tidal-result" role="status" aria-live="polite" hidden></div>
+            <div class="s-row">
+              <span class="s-label">Qobuz endpoint<small id="ce-qobuz-note">qobuz-web</small></span>
+              <input type="text" class="full" id="ce-qobuz" placeholder="http://127.0.0.1:8000">
+              <button class="act-btn secondary u-p-6-14 u-fs-12" type="button" id="ce-qobuz-test" data-onclick="testCustomEndpoint('qobuz')">Test</button>
+            </div>
+            <div class="ce-result" id="ce-qobuz-result" role="status" aria-live="polite" hidden></div>
+            <div class="s-row">
+              <span class="s-label">Qobuz API key<small>Sent as X-API-Key; leave empty to keep the saved one</small></span>
+              <input type="password" class="full" id="ce-qobuz-key" autocomplete="off" placeholder="Not set">
+            </div>
+            <div class="s-row">
+              <span class="s-label">Amazon endpoint<small id="ce-amazon-note">amazon</small></span>
+              <input type="text" class="full" id="ce-amazon" placeholder="http://127.0.0.1:8000">
+              <button class="act-btn secondary u-p-6-14 u-fs-12" type="button" id="ce-amazon-test" data-onclick="testCustomEndpoint('amazon')">Test</button>
+            </div>
+            <div class="ce-result" id="ce-amazon-result" role="status" aria-live="polite" hidden></div>
+            <div class="s-row">
+              <span class="s-label">Amazon session token<small>The server's session JWT, sent as Bearer; leave empty to keep the saved one</small></span>
+              <input type="password" class="full" id="ce-amazon-key" autocomplete="off" placeholder="Not set">
+            </div>
+            <div class="s-row u-items-stretch u-gap-8">
+              <button class="act-btn u-p-8-16 u-fs-12" type="button" id="ce-save" data-onclick="saveCustomEndpoints()">Save endpoints</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="tc" id="tc-files" data-title="Library &amp; Files">
+          <p class="tc-intro">Where downloaded files go, how they are named and how folders are organised.</p>
+          <div class="s-section">
+            <div class="s-title">Download folder</div>
+            <div class="s-row u-justify-flex-start u-gap-12">
+              <button class="act-btn secondary" type="button" data-onclick="pyWin('choose_folder')">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                Choose Folder
+              </button>
+              <span class="folder-pill" id="folder-path">…</span>
+            </div>
+          </div>
+          <div class="s-section">
+            <div class="s-title">File names</div>
+            <div class="s-row"><span class="s-label u-fs-11 u-c-muted">{title} {artist} {album} {album_artist} {year} {track} {disc} {isrc} {position} {explicit}</span></div>
+            <input type="text" id="config-filename" class="full u-w-100pct u-mb-8" value="{title} - {artist}">
+            <div class="s-sep"></div>
+            <div class="s-row">
+              <span class="s-label">Add track number to filename</span>
+              <label class="toggle">
+                <input type="checkbox" id="config-track-numbers" data-onchange="onTNChange()">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+            <div class="s-row s-sub" id="album-track-row" style="display:none;">
+              <span class="s-label">Use original album track number</span>
+              <label class="toggle">
+                <input type="checkbox" id="config-album-track-numbers">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="s-section">
+            <div class="s-title">Folder structure</div>
+            <div class="s-row">
+              <span class="s-label">Artist subfolders</span>
+              <label class="toggle">
+                <input type="checkbox" id="config-artist-sub">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Album subfolders</span>
+              <label class="toggle">
+                <input type="checkbox" id="config-album-sub">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Year in album folder name</span>
+              <label class="toggle">
+                <input type="checkbox" id="config-album-year">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Playlist subfolders</span>
+              <label class="toggle">
+                <input type="checkbox" id="config-playlist-sub">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Existing library folders<small>Playlists and single tracks already here are not downloaded again; the playlist file links to them. Separate folders with ;</small></span>
+              <input class="u-w-220" type="text" id="config-library-scan-dirs" placeholder="e.g. /music/old-library">
+            </div>
+            <div class="s-row">
+              <span class="s-label">First artist only in tags & filename</span>
+              <label class="toggle">
+                <input type="checkbox" id="config-first-artist">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+            <div class="s-row s-sub" id="config-artist-sep-row">
+              <span class="s-label">Artist Separator<small>(e.g. ", " or " / ")</small></span>
+              <input class="u-w-160" type="text" id="config-artist-separator" placeholder="None (Standard Vorbis array)">
+            </div>
+          </div>
+          <div class="s-section s-wide network-destinations">
+            <div class="s-title">Network destinations</div>
+            <div class="network-destination-layout">
+              <div class="network-destination-group">
+                <div class="network-destination-heading">Destination</div>
+                <div class="network-destination-fields">
+                  <label class="network-destination-field network-destination-field-wide" for="config-network-destination">
+                    <span>Destination for new download jobs<small>Choose a mounted folder, SMB share, WebDAV collection or HTTP(S) upload URL.</small></span>
+                    <select id="config-network-destination">
+                      <option value="">Local / mounted folder</option>
+                    </select>
+                  </label>
+                  <label class="network-destination-field" for="network-destination-profile">
+                    <span>Saved network destination</span>
+                    <select id="network-destination-profile" data-onchange="selectNetworkDestination(); updateNetworkDestinationFields()">
+                      <option value="">New destination…</option>
+                    </select>
+                  </label>
+                  <label class="network-destination-field" for="network-destination-type">
+                    <span>Protocol</span>
+                    <select id="network-destination-type" data-onchange="updateNetworkDestinationFields()">
+                      <option value="smb">SMB</option>
+                      <option value="webdav">WebDAV</option>
+                      <option value="http">HTTP(S) upload</option>
+                    </select>
+                  </label>
+                  <label class="network-destination-field" for="network-destination-name">
+                    <span>Profile name</span>
+                    <input type="text" id="network-destination-name" maxlength="80" placeholder="Home NAS">
+                  </label>
+                  <label class="network-destination-field" id="network-destination-host-field" for="network-destination-host">
+                    <span>SMB server</span>
+                    <input type="text" id="network-destination-host" placeholder="nas.example.net or 192.0.2.10" autocomplete="off">
+                  </label>
+                  <label class="network-destination-field" id="network-destination-share-field" for="network-destination-share">
+                    <span>Share name</span>
+                    <input type="text" id="network-destination-share" placeholder="Music">
+                  </label>
+                  <label class="network-destination-field network-destination-field-wide hidden" id="network-destination-url-field" for="network-destination-url">
+                    <span><span id="network-destination-url-label">WebDAV collection URL</span><small id="network-destination-url-hint">Use HTTPS when connecting over an untrusted network.</small></span>
+                    <input type="url" id="network-destination-url" placeholder="https://cloud.example.net/remote.php/dav/files/user" autocomplete="url">
+                  </label>
+                  <label class="network-destination-field hidden" id="network-destination-method-field" for="network-destination-method">
+                    <span>Upload method<small>PUT sends each file to the URL plus its path; POST sends a form with the file and its path</small></span>
+                    <select id="network-destination-method">
+                      <option value="PUT">PUT</option>
+                      <option value="POST">POST (multipart)</option>
+                    </select>
+                  </label>
+                  <label class="network-destination-field network-destination-field-wide" for="network-destination-subdirectory">
+                    <span>Destination subfolder<small>Relative to the share; leave blank for its root</small></span>
+                    <input type="text" id="network-destination-subdirectory" placeholder="Library/Albums">
+                  </label>
+                </div>
+              </div>
+
+              <div class="network-destination-group">
+                <div class="network-destination-heading">Connection</div>
+                <div class="network-destination-fields network-destination-connection-fields">
+                  <div class="network-destination-field network-destination-field-wide">
+                    <span>Username and optional domain</span>
+                    <div class="network-destination-inline">
+                      <input type="text" id="network-destination-username" placeholder="Username" autocomplete="off" aria-label="Username">
+                      <input type="text" id="network-destination-domain" placeholder="Domain (optional)" autocomplete="off" aria-label="Domain (optional)">
+                    </div>
+                  </div>
+                  <label class="network-destination-field network-destination-field-wide" for="network-destination-password">
+                    <span>Password<small>Never saved to settings. Uses the secure OS credential store when available; otherwise it is session-only. Multi-user web credentials are always session-only.</small></span>
+                    <input type="password" id="network-destination-password" autocomplete="new-password">
+                  </label>
+                  <label class="network-destination-field" for="network-destination-timeout">
+                    <span>Connection timeout</span>
+                    <div class="network-destination-timeout-control">
+                      <input type="number" id="network-destination-timeout" value="15" min="1" max="120">
+                      <span>seconds</span>
+                    </div>
+                  </label>
+                  <div class="network-destination-encryption" id="network-destination-encryption">
+                    <span id="network-destination-encrypt-label">Require SMB3 encryption<small>Use when required by the server.</small></span>
+                    <label class="toggle">
+                      <input type="checkbox" id="network-destination-encrypt" aria-labelledby="network-destination-encrypt-label">
+                      <span class="toggle-sl"></span>
+                    </label>
+                  </div>
+                </div>
+                <div class="network-destination-actions">
+                  <button class="act-btn primary" type="button" data-onclick="saveNetworkDestination()">Save Profile</button>
+                  <button class="act-btn secondary" type="button" data-onclick="testNetworkDestination()">Test Connection</button>
+                  <button class="act-btn secondary" type="button" data-onclick="removeNetworkDestination()">Remove</button>
+                  <span id="network-destination-status" role="status"></span>
+                </div>
+              </div>
+            </div>
+            <div class="network-destination-retry">
+              <label class="network-destination-field" for="network-destination-retry-id">
+                <span>Retry retained transfer<small>Use the identifier from the download log after an interrupted transfer.</small></span>
+              </label>
+              <div class="network-destination-retry-controls">
+                <input type="text" id="network-destination-retry-id" placeholder="32-character retry identifier" autocomplete="off">
+                <button class="act-btn secondary" type="button" data-onclick="retryNetworkDelivery()">Retry</button>
+              </div>
+            </div>
+          </div>  
+        </div>
+
+        <div class="tc" id="tc-metadata" data-title="Metadata &amp; Lyrics">
+          <p class="tc-intro">Tags, covers and lyrics written into your files, and where they come from.</p>
+          <div class="s-section">
+            <div class="s-title">Metadata sources</div>
+            <div class="s-row">
+              <span class="s-label">Where songs, albums and artists are looked up first<small>Search starts on the first one and Home's recommendations come from the first one that has a feed. Drag to reorder. Saved on this device.</small></span>
+            </div>
+            <div id="metadata-priority-list" class="sort-list" aria-label="Metadata priority"></div>
+          </div>
+          <div class="s-section">
+            <div class="s-title">Extra metadata</div>
+            <div class="s-row">
+              <span class="s-label">Enrich metadata (genre, BPM, HD cover…)</span>
+              <label class="toggle">
+                <input type="checkbox" id="config-enrich" checked data-onchange="onEnrichChange()">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+            <div id="enrich-prov-wrap">
+              <div class="s-title u-mt-8">Enrichment Providers</div>
+              <div id="enrich-list" class="sort-list"></div>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Download animated album artwork<small>Save as cover.webp; requires ffmpeg</small></span>
+              <label class="toggle">
+                <input type="checkbox" id="config-animated-artwork">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Animated artwork API URL<small>Leave blank to use the configured environment default</small></span>
+              <div class="u-gap-8 u-items-center u-wrap-wrap" style="display:flex;">
+                <button class="act-btn secondary u-p-5-12 u-fs-11_5" type="button" data-onclick="openApiConfigPopup('animated')">Configure</button>
+                <span id="config-animated-artwork-api-display" class="api-config-pill">Not set</span>
+              </div>
+              <input type="hidden" id="config-animated-artwork-api-url">
+            </div>
+          </div>
+          <div class="s-section">
+            <div class="s-title">Lyrics</div>
+            <div class="s-row">
+              <span class="s-label">Embed synced lyrics (LRC)</span>
+              <label class="toggle">
+                <input type="checkbox" id="config-lyrics" checked data-onchange="onLyricsChange()">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+            <div id="lyrics-prov-wrap">
+              <div class="s-title u-mt-8">Lyrics Providers</div>
+              <div id="lyrics-list" class="sort-list"></div>
+              <div class="s-row u-mt-8">
+                <span class="s-label">Word-by-word sync<small>(on = every service above is tried for word-by-word lyrics first, in order, then line-by-line; off = line-by-line, first service that has lyrics)</small></span>
+                <label class="toggle">
+                  <input type="checkbox" id="config-apple-wbw" checked>
+                  <span class="toggle-sl"></span>
+                </label>
+              </div>
+            </div>
+          </div>
+          <div class="s-section">
+            <div class="s-title">File identification</div>
+            <div class="s-row">
+              <span class="s-label">AcoustID API key<small>Optional. Identifying untagged files uses a key shared by all users, capped at 3 lookups/second between everyone; your own key gets its own budget. Free from acoustid.org/new-application</small></span>
+              <input class="u-w-190" type="text" id="config-acoustid-key" placeholder="Using the shared key">
+            </div>
+          </div>
+        </div>
+
+        <div class="tc" id="tc-connections" data-title="Connections">
+          <p class="tc-intro">Your phone, other devices, and the services that see what you listen to.</p>
+          <div class="s-section hidden" id="account-signout-row">
+            <div class="s-title">Account</div>
+            <div class="s-row">
+              <span class="s-label">This instance requires --web-multiuser sign-in.</span>
+              <button class="act-btn secondary" type="button" data-onclick="doLogout()">Sign Out</button>
+            </div>
+          </div>
           <!-- Mornye Link (api_mixins/link.py, link_server.py): the phone app
                pairs with a PIN, then browses and plays this library over
                OpenSubsonic. Drawn by renderLink() in js/now-playing.js. -->
@@ -1936,7 +1887,61 @@
                 <span class="toggle-sl"></span>
               </label>
             </div>
+            <div class="s-row hidden" id="link-send-format-row">
+              <span class="s-label">Send songs as<small>How songs go to your phones and other computers: a hand-off or "Send to phone". Lossless sends them as they are; a smaller format starts a hand-off sooner and takes less space on the phone. Only lossless songs are converted.</small></span>
+              <select id="link-send-format" class="u-maxw-210" aria-label="Format songs are sent in" data-onchange="setLinkSendFormat(this.value)">
+                <option value="">Lossless (as stored)</option>
+                <option value="aac">AAC 256 kbps (.m4a)</option>
+                <option value="opus">Opus 192 kbps</option>
+                <option value="mp3">MP3 320 kbps</option>
+              </select>
+            </div>
+            <!-- Direct downloads (core/connect/link_direct.py): any Mornye can serve
+                 its library folder on signed urls, and the computer sending songs
+                 to a phone can point it there. Drawn by renderLinkDirect(). -->
+            <div class="s-row" id="link-serve-row">
+              <span class="s-label">Serve this library to phones<small>Makes this device a server for its library folder: a computer that sends songs to your phone can let the phone download them from here directly, instead of passing them along. Only links signed with this device's key work.</small></span>
+              <label class="toggle">
+                <input type="checkbox" id="link-serve" data-onchange="toggleLinkServe(this.checked)">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+            <div class="s-row s-sub link-direct-row hidden" id="link-serve-info-row">
+              <span class="s-label">Serving<small id="link-serve-hint"></small></span>
+              <div class="link-pair link-computer-form link-direct-form">
+                <div id="link-serve-address" class="link-address"></div>
+                <input type="number" id="link-serve-port" min="1024" max="65535" aria-label="Port" data-onchange="setLinkServePort(this.value)">
+                <button class="act-btn secondary" type="button" data-onclick="copyLinkServeKey()">Copy key</button>
+              </div>
+            </div>
+            <div class="s-row link-direct-row hidden" id="link-source-row">
+              <span class="s-label">Phones download from a server<small id="link-source-hint">When your library is on another device serving it (a NAS with Mornye and "Serve this library to phones" on): its address at home, the folder it is mounted at here, and its key. An address from outside (a domain behind HTTPS, or a VPN address) is tried when the phone is away from home.</small></span>
+              <div class="link-pair link-computer-form link-direct-form">
+                <input type="text" id="link-source-url" placeholder="http://192.168.1.3:8765" inputmode="url" autocomplete="off" spellcheck="false" aria-label="Server address">
+                <input type="text" id="link-source-external-url" placeholder="From outside (optional): https://music.example.com" inputmode="url" autocomplete="off" spellcheck="false" aria-label="Server address from outside">
+                <input type="text" id="link-source-mount" placeholder="/Volumes/musica" autocomplete="off" spellcheck="false" aria-label="Library folder here">
+                <input type="password" id="link-source-key" placeholder="Key" autocomplete="off" spellcheck="false" aria-label="Server key" data-onkeydown="if(event.key==='Enter') saveLinkSource()">
+                <button class="act-btn" type="button" data-onclick="saveLinkSource()">Save</button>
+              </div>
+            </div>
+            <div class="s-row s-sub hidden" id="link-source-on-row">
+              <span class="s-label">In use<small id="link-source-status" aria-live="polite"></small></span>
+              <div class="link-pair">
+                <button class="act-btn secondary" type="button" id="link-source-check-btn" data-onclick="checkLinkSource()">Check</button>
+                <button class="act-btn secondary" type="button" data-onclick="clearLinkSource()">Turn off</button>
+              </div>
+            </div>
             <div id="link-devices" class="link-devices hidden"></div>
+            <div class="s-section" id="link-transfers-section">
+              <div class="s-title">Transfers</div>
+              <div class="s-row"><span class="s-label">Phone transfers<small>Recent tracks sent to or received from paired phones.</small></span><button class="act-btn secondary" type="button" data-onclick="loadLinkTransferStatus()">Refresh</button></div>
+              <div id="link-transfer-status" class="link-devices hidden" aria-live="polite"></div>
+            </div>
+            <div class="s-section" id="link-jobs-section">
+              <div class="s-title">File jobs</div>
+              <div class="s-row"><span class="s-label">Phone requests<small>Tag edits and other file operations requested by paired phones.</small></span><button class="act-btn secondary" type="button" data-onclick="loadLinkLibraryJobs()">Refresh</button></div>
+              <div id="link-library-jobs" class="link-devices hidden" aria-live="polite"></div>
+            </div>
             <!-- Profile and settings sync with the phone app (core/connect/link_preferences.py),
                  both off until turned on. Drawn by renderLinkSync() in js/now-playing.js. -->
             <div class="s-row" id="link-sync-profile-row">
@@ -1999,27 +2004,6 @@
                 <input type="checkbox" id="connect-speaker" data-onchange="connectToggleSpeaker(this.checked)">
                 <span class="toggle-sl"></span>
               </label>
-            </div>
-          </div>
-          <!-- Discord Rich Presence (api_mixins/integrations.py). Desktop only;
-               drawn by loadIntegrationSettings(). -->
-          <div class="s-section hidden" id="discord-section">
-            <div class="s-title">Discord</div>
-            <div class="s-row">
-              <span class="s-label">Show what you're listening to<small>"Listening to Mornye" on your Discord profile, with the song, artist and time. The Discord desktop app has to be running on this computer.</small></span>
-              <label class="toggle"><input type="checkbox" id="discord-enabled" data-onchange="saveDiscordPresence('enabled', this.checked)"><span class="toggle-sl"></span></label>
-            </div>
-            <div class="s-row">
-              <span class="s-label">Your own application ID<small>Optional: Mornye shows as "Listening to Mornye" with its own. To show another name, create an application in the <a href="#" data-onclick="openServiceUrl('https://discord.com/developers/applications'); return false">Discord Developer Portal</a> and paste its Application ID; clear it to go back.</small></span>
-              <input type="text" class="full" id="discord-app-id" inputmode="numeric" autocomplete="off" placeholder="Mornye's own" data-onchange="saveDiscordPresence('application_id', this.value)">
-            </div>
-            <div class="s-row">
-              <span class="s-label">Show album art<small>Looked up on Apple Music by artist and album: Discord can only show a picture from a public address, and a cover inside your files is not one.</small></span>
-              <label class="toggle"><input type="checkbox" id="discord-artwork" data-onchange="saveDiscordPresence('show_artwork', this.checked)"><span class="toggle-sl"></span></label>
-            </div>
-            <div class="s-row">
-              <span class="s-label">Status</span>
-              <span class="svc-status" id="discord-status" role="status"><span class="svc-dot"></span><span class="svc-text">Off</span></span>
             </div>
           </div>
           <!-- Last.fm scrobbling (core/scrobbler.py). Desktop only; drawn by
@@ -2087,12 +2071,34 @@
               </div>
             </div>
           </div>
+          <!-- Discord Rich Presence (api_mixins/integrations.py). Desktop only;
+               drawn by loadIntegrationSettings(). -->
+          <div class="s-section hidden" id="discord-section">
+            <div class="s-title">Discord</div>
+            <div class="s-row">
+              <span class="s-label">Show what you're listening to<small>"Listening to Mornye" on your Discord profile, with the song, artist and time. The Discord desktop app has to be running on this computer.</small></span>
+              <label class="toggle"><input type="checkbox" id="discord-enabled" data-onchange="saveDiscordPresence('enabled', this.checked)"><span class="toggle-sl"></span></label>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Your own application ID<small>Optional: Mornye shows as "Listening to Mornye" with its own. To show another name, create an application in the <a href="#" data-onclick="openServiceUrl('https://discord.com/developers/applications'); return false">Discord Developer Portal</a> and paste its Application ID; clear it to go back.</small></span>
+              <input type="text" class="full" id="discord-app-id" inputmode="numeric" autocomplete="off" placeholder="Mornye's own" data-onchange="saveDiscordPresence('application_id', this.value)">
+            </div>
+            <div class="s-row">
+              <span class="s-label">Show album art<small>Looked up on Apple Music by artist and album: Discord can only show a picture from a public address, and a cover inside your files is not one.</small></span>
+              <label class="toggle"><input type="checkbox" id="discord-artwork" data-onchange="saveDiscordPresence('show_artwork', this.checked)"><span class="toggle-sl"></span></label>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Status</span>
+              <span class="svc-status" id="discord-status" role="status"><span class="svc-dot"></span><span class="svc-text">Off</span></span>
+            </div>
+          </div>
         </div>
 
         <div class="tc" id="tc-extensions" data-title="Extensions">
+          <p class="tc-intro">Installed extensions, their settings and health, and where new ones come from.</p>
 
           <div class="s-section">
-            <div class="s-title">Extension Settings</div>
+            <div class="s-title">Extension settings</div>
             <p class="u-fs-12 u-c-muted u-m-n4-0-12 u-lh-1_6">
               Each extension's own options, as its manifest declares them — country,
               API URLs, tokens and so on. A saved value reaches the extension the next
@@ -2109,7 +2115,7 @@
           </div>
 
           <div class="s-section">
-            <div class="s-title">Extension Health</div>
+            <div class="s-title">Extension health</div>
             <p class="u-fs-12 u-c-muted u-m-n4-0-12 u-lh-1_6">
               How each provider has actually behaved on this machine — attempts,
               how often they worked, how long they took, and what the last failure
@@ -2127,7 +2133,7 @@
           </div>
 
           <div class="s-section">
-            <div class="s-title">Signed Sessions</div>
+            <div class="s-title">Signed sessions</div>
             <p class="u-fs-12 u-c-muted u-m-n4-0-12 u-lh-1_6">
               The verified sessions extensions use to talk to their gateway, and when
               each one expires. An expired session is renewed with a new verification
@@ -2144,7 +2150,7 @@
           </div>
 
           <div class="s-section">
-            <div class="s-title">Extension Registries</div>
+            <div class="s-title">Registries</div>
             <p class="u-fs-12 u-c-muted u-m-n4-0-12 u-lh-1_6">
               Registry URLs tell Mornye where to look for installable extensions. Sources
               can come from a terminal <code>export</code>, from a <code>.env</code> file, or
@@ -2160,7 +2166,7 @@
           </div>
 
           <div class="s-section">
-            <div class="s-title">Discover Registries</div>
+            <div class="s-title">Discover registries</div>
             <p class="u-fs-12 u-c-muted u-m-n4-0-12 u-lh-1_6">
               A <em>directory</em> lists registries (not extensions directly) for you to review.
               Nothing here is bundled either — add a directory URL someone shared with you, then
@@ -2181,7 +2187,7 @@
           </div>
 
           <div class="s-section">
-            <div class="s-title">Trusted Signing Keys</div>
+            <div class="s-title">Trusted signing keys</div>
             <p class="u-fs-12 u-c-muted u-m-n4-0-12 u-lh-1_6">
               A registry's sha256 checksum proves a package wasn't corrupted in transit — it says
               nothing about who published it. Trust a maintainer's public key here to verify their
@@ -2194,6 +2200,79 @@
             </div>
             <div id="trust-key-list" class="sort-list u-mt-12">
               <div class="s-label u-fs-11_5">Loading trusted keys…</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="tc" id="tc-system" data-title="System">
+          <p class="tc-intro">Service status, logs, storage and backups.</p>
+          <div class="s-section status-panel">
+            <div class="status-panel-header">
+              <div>
+                <div class="s-title">Mornye</div>
+                <p class="u-fs-12 u-c-muted u-mb-12 u-lh-1_6">Check endpoint reachability for each Mornye provider.</p>
+              </div>
+              <div class="status-toolbar">
+                <button class="status-check-all" data-onclick="checkAll()">Check</button>
+                <div id="status-overall" class="status-overall idle"><span class="status-overall-icon">—</span><span class="status-overall-text">No checks yet</span></div>
+              </div>
+            </div>
+            <div class="status-section-title">
+              <span>Extensions</span>
+              <span class="status-section-hint">The endpoints each installed extension declares in its manifest.</span>
+            </div>
+            <div id="status-extensions-grid" class="status-grid"></div>
+            <div class="status-section-title">
+              <span>Lyrics</span>
+              <span class="status-section-hint">Direct lyrics servers.</span>
+            </div>
+            <div id="status-services-grid" class="status-grid"></div>
+          </div>
+          <div class="s-section">
+            <div class="s-title">Logs</div>
+            <div class="s-row">
+              <span class="s-label">Log Level</span>
+              <select id="config-loglevel">
+                <option value="INFO">Standard (INFO)</option>
+                <option value="DEBUG">Verbose (DEBUG)</option>
+              </select>
+            </div>
+            <!-- The music look has no Logs entry in the sidebar; it opens
+                 from here. -->
+            <div class="s-row m-only m-logs-row">
+              <span class="s-label">Terminal Logs<small>Everything Mornye has printed this session</small></span>
+              <button type="button" class="act-btn secondary" data-onclick="switchView('logs')">Open Logs…</button>
+            </div>
+          </div>
+          <!-- Storage & memory (api_mixins/storage.py): what Mornye keeps on
+               disk and holds in RAM; only regenerable caches can be cleared. -->
+          <div class="s-section" id="storage-section">
+            <div class="s-title">Storage &amp; Memory</div>
+            <div class="s-row">
+              <span class="s-label">Memory in use<small id="storage-mem-detail">Mornye and the helpers it started</small></span>
+              <span id="storage-mem-total" class="u-fw-600 u-fs-13">—</span>
+            </div>
+            <div id="storage-list"></div>
+            <div class="s-row">
+              <span class="s-label">Caches<small id="storage-summary">Clearing only removes what Mornye can fetch or rebuild again.</small></span>
+              <div class="storage-actions">
+                <button type="button" class="act-btn secondary" data-onclick="loadStorageUsage()">Refresh</button>
+                <button type="button" class="act-btn secondary" id="storage-clear-all" data-onclick="clearStorage('all')">Clear All Caches</button>
+              </div>
+            </div>
+          </div>
+          <!-- Backup (api_mixins/backup.py): everything that makes Mornye
+               yours in one file, restored after a preview. -->
+          <div class="s-section" id="backup-section">
+            <div class="s-title">Backup &amp; Restore</div>
+            <div class="s-row">
+              <span class="s-label">Back up<small>Saves your settings, download profiles, playlists, favorite songs, podcasts and radio stations, audio options and this window&rsquo;s preferences to one file. API keys and passwords are left out.</small></span>
+              <button type="button" class="act-btn secondary" id="backup-export-btn" data-onclick="exportBackup()">Back Up&hellip;</button>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Restore<small>Shows what a backup holds and what it would change before anything is restored.</small></span>
+              <button type="button" class="act-btn secondary" data-onclick="pickBackupFile()">Restore&hellip;</button>
+              <input type="file" id="backup-file" accept=".json,application/json" class="hidden" data-onchange="previewBackupFile(this)">
             </div>
           </div>
         </div>

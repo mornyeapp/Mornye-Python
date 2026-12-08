@@ -131,16 +131,19 @@
 .np-queue { padding-top: 30vh; padding-bottom: 30vh; }
 .np-lyrics::-webkit-scrollbar, .np-queue::-webkit-scrollbar { display: none; }
 /* One row of lyrics. Defocus (--b) is set per row by the engine; the sung row
-   is sharp, the rest are blurred by their distance from it. */
+   is sharp, the rest are blurred by their distance from it. --np-lyrics-size
+   is Settings › Player › Lyrics text size (js/now-playing.js). */
 .np-line {
-  font-size: clamp(26px, 2.4vw, 34px); font-weight: 700; line-height: 1.2; padding: 9px 0; cursor: pointer;
+  font-size: calc(clamp(26px, 2.4vw, 34px) * var(--np-lyrics-size, 1)); font-weight: 700; line-height: 1.2; padding: 9px 0; cursor: pointer;
   color: var(--media-ink); filter: blur(var(--b, 0px)); will-change: transform, filter;
   transition: filter .42s cubic-bezier(.65, 0, .35, 1);
 }
 .np-line.gap { display: flex; align-items: center; gap: 8px; height: 24px; padding: 18px 0; cursor: default; }
 .np-line.gap .gd { width: 10px; height: 10px; border-radius: 50%; background: var(--media-ink); opacity: 0; transition: opacity .12s linear; }
 .np-line.gap.active .gd { opacity: .25; }
-.np-lyrics.plain .np-line { filter: none; cursor: default; font-size: clamp(18px, 1.8vw, 26px); font-weight: 600; }
+.np-lyrics.plain .np-line { filter: none; cursor: default; font-size: calc(clamp(18px, 1.8vw, 26px) * var(--np-lyrics-size, 1)); font-weight: 600; }
+/* Increased contrast: every row sharp and fully lit, as in the mobile app. */
+@media (prefers-contrast: more) { .np-line { filter: none; } }
 .np-empty { color: rgba(var(--media-ink-rgb), .6); font-size: 18px; padding-top: 18vh; }
 .np-queue-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 8px 8px; font-size: 13px; font-weight: 600; color: rgba(var(--media-ink-rgb), .6); text-transform: uppercase; letter-spacing: .04em; }
 .np-queue-save { border: 1px solid rgba(var(--media-ink-rgb), .3); border-radius: 999px; background: none; color: rgba(var(--media-ink-rgb), .9); font: inherit; font-size: 12px; text-transform: none; letter-spacing: 0; padding: 5px 12px; cursor: pointer; }
@@ -1113,6 +1116,11 @@ html[data-style="music"] #player-bar #pl-cast-btn.on:hover { color: var(--signal
 .cp-device { cursor: pointer; }
 .cp-device:hover, .cp-device:focus-visible { background: var(--m-fill, color-mix(in srgb, var(--text) 8%, transparent)); outline: none; }
 .cp-device:disabled { opacity: .55; cursor: progress; }
+.cp-device-row { display: flex; align-items: center; gap: 4px; }
+.cp-device-row .cp-device { flex: 1; min-width: 0; }
+.cp-send { flex: none; padding: 7px 9px; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); font: 600 11px/1 var(--font); cursor: pointer; }
+.cp-send:hover, .cp-send:focus-visible { background: var(--m-fill, color-mix(in srgb, var(--text) 8%, transparent)); color: var(--text); outline: none; }
+.cp-send:disabled { opacity: .55; cursor: progress; }
 .cp-current svg, .cp-device svg { flex: none; }
 .cp-name { display: flex; flex-direction: column; min-width: 0; flex: 1; font: 600 14px/1.3 var(--font); }
 .cp-name, .cp-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1167,6 +1175,10 @@ html[data-style="music"] #player-bar #pl-cast-btn.on:hover { color: var(--signal
 }
 #view-radio .radio-search input::-webkit-search-cancel-button { -webkit-appearance: none; }
 .radio-sec { margin: 18px 0 6px; font-size: var(--text-md); font-weight: 600; color: var(--text); }
+.radio-sec-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.radio-sec-row .radio-sec { flex: 1 1 auto; min-width: 0; }
+#view-radio .radio-country { flex: none; max-width: 220px; height: 32px; padding: 0 28px 0 12px; border-radius: 999px; border: 1px solid var(--rule); background-color: var(--m-fill); color: var(--text); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+#view-radio .radio-country:focus-visible { border-color: var(--signal-strong); outline: none; }
 .radio-empty { margin: 4px 0; color: var(--text-muted); font-size: 13px; }
 .radio-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .radio-row { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: 8px; }

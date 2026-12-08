@@ -143,11 +143,16 @@ def test_pairs_with_the_pin_and_the_key_opens_subsonic(server: LinkServer):
     assert gone["subsonic-response"]["error"]["code"] == 44
 
 
-def test_five_bad_proofs_close_the_window(server: LinkServer):
+def test_five_bad_proofs_close_the_window_and_next_attempt_is_rate_limited(
+    server: LinkServer,
+):
     pin = server.begin_pairing()["pairing"]["pin"]
     for _ in range(5):
         assert _pair(server, _wrong(pin)).json()["error"] == "bad_proof"
-    assert _pair(server, pin).json()["error"] == "pairing_closed"
+    response = _pair(server, pin)
+    assert response.status_code == 429
+    assert response.json()["error"] == "rate_limited"
+    assert response.headers["Retry-After"]
     assert server.pairing.last_ended == link.ATTEMPTS
 
 

@@ -98,6 +98,225 @@ def test_state_is_the_desktop_players_read_now(bridge):
     assert abs(state["updatedMs"] - now_ms()) < 1000
 
 
+def test_subsonic_play_queue_is_saved_per_phone_then_uses_desktop_queue(bridge):
+    bridge.phones.append("p1")
+    bridge.push(force=True)
+    bridge.op(
+        "subsonic/savePlayQueue",
+        "POST",
+        {
+            "songs": [{"id": "l:phone-song"}],
+            "currentId": "l:phone-song",
+            "positionMs": 1234,
+        },
+        "p1",
+    )
+    saved = bridge.op("subsonic/getPlayQueue", "GET", {}, "p1")
+    assert saved["songIds"] == ["l:phone-song"]
+    assert saved["currentId"] == "l:phone-song"
+    assert saved["positionMs"] == 1234
+
+    bridge._saved_play_queues["p1"]["changedMs"] = now_ms() - 1000
+    _page_plays()
+    bridge.push(force=True)
+    desktop = bridge.op("subsonic/getPlayQueue", "GET", {}, "p1")
+    assert desktop["songIds"] == [
+        "l:so-" + subsonic._id("so-", "/m/a.flac")[3:],
+        "l:so-" + subsonic._id("so-", "/m/b.flac")[3:],
+    ]
+    assert desktop["currentId"] == desktop["songIds"][0]
+    assert 10_000 <= desktop["positionMs"] <= 10_100
+
+
+def test_history_and_artwork_sync_routes_are_registered(bridge):
+    page = bridge.op("history", "GET", {"device": "phone"}, "phone")
+    assert set(page) == {"device", "cursor", "latest", "more", "events"}
+    applied = bridge.op(
+        "history",
+        "POST",
+        {
+            "device": "phone",
+            "events": [
+                {
+                    "origin": "phone",
+                    "day": "2026-11-30",
+                    "trackKey": "song-a",
+                    "title": "Alpha",
+                    "artist": "Ann",
+                    "album": "",
+                    "ms": 30_000,
+                    "plays": 1,
+                }
+            ],
+        },
+        "phone",
+    )
+    assert applied["applied"] == 1
+    artwork = bridge.op("history/artwork", "GET", {}, "phone")
+    assert set(artwork) == {"tracks", "available", "cursor", "more"}
+
+    bridge.op(
+        "subsonic/scrobble",
+        "POST",
+        {
+            "submission": True,
+            "songs": [
+                {
+                    "id": "l:" + subsonic._id("so-", "/m/a.flac"),
+                    "title": "Alpha",
+                    "artist": "Ann",
+                    "album": "Album",
+                    "durationMs": 200_000,
+                }
+            ],
+            "timesMs": [1796000000000],
+        },
+        "phone",
+    )
+    from mornye.core import listening
+
+    assert listening.rows("")[0]["plays"] == 1
+    assert listening.rows("")[0]["milliseconds"] == 200_000
+
+
+def test_link_subsonic_stars_use_player_favorites_and_collections_journal(bridge):
+    import json
+    from pathlib import Path
+    from mornye.core import player_favorites
+
+    fixture = json.loads(
+        (
+            Path(__file__).parent / "link_conformance/fixtures/subsonic_forward.json"
+        ).read_text()
+    )
+    song = next(iter(bridge._catalog().index.songs.values()))
+    info = {
+        **fixture["star"]["songs"][0],
+        "id": song.id,
+        "title": song.title,
+        "artist": song.artist,
+        "durationMs": int(song.duration * 1000),
+    }
+    bridge.op(
+        "subsonic/star", "POST", {"songs": [info], "albums": [], "artists": []}, "p1"
+    )
+    assert [row["path"] for row in player_favorites.list_favorites("")] == [song.path]
+    assert bridge.op("subsonic/getStarred", "GET", {}, "p1")["songIds"] == [song.id]
+    assert bridge.op("subsonic/getStarred2", "GET", {}, "p1")["songIds"] == [song.id]
+    assert (
+        bridge.collections.op("GET", {"device": "p1"}, "p1")["changes"][0]["kind"]
+        == "loved"
+    )
+    bridge.op(
+        "subsonic/unstar", "POST", {"songs": [info], "albums": [], "artists": []}, "p1"
+    )
+    assert player_favorites.list_favorites("") == []
+
+
+def test_link_subsonic_playlists_share_player_store_and_publish_changes(bridge):
+    import json
+    from pathlib import Path
+    from mornye.core import player_playlists
+
+    bridge.phones.append("p1")
+    fixture = json.loads(
+        (
+            Path(__file__).parent / "link_conformance/fixtures/subsonic_forward.json"
+        ).read_text()
+    )
+    song = next(iter(bridge._catalog().index.songs.values()))
+    info = {
+        **fixture["createPlaylist"]["songs"][0],
+        "id": song.id,
+        "title": song.title,
+        "artist": song.artist,
+        "durationMs": int(song.duration * 1000),
+    }
+    created = bridge.op(
+        "subsonic/createPlaylist",
+        "POST",
+        {
+            **fixture["createPlaylist"],
+            "name": "From Link",
+            "comment": "shared",
+            "songs": [info],
+        },
+        "p1",
+    )["playlist"]
+    assert created["name"] == "From Link" and created["songIds"] == [song.id]
+    assert player_playlists.get_playlist(created["id"], "") is not None
+    assert (
+        bridge.op("subsonic/getPlaylists", "GET", {}, "p1")["playlists"][0]["id"]
+        == created["id"]
+    )
+    bridge.op(
+        "subsonic/updatePlaylist",
+        "POST",
+        {
+            **fixture["updatePlaylist"],
+            "playlistId": created["id"],
+            "name": "Renamed",
+        },
+        "p1",
+    )
+    assert (
+        bridge.op("subsonic/getPlaylist", "GET", {"id": created["id"]}, "p1")[
+            "playlist"
+        ]["songIds"]
+        == []
+    )
+    assert any(frame["type"] == "collections.changed" for _, frame in bridge.frames)
+    bridge.op("subsonic/deletePlaylist", "POST", {"id": created["id"]}, "p1")
+    assert player_playlists.get_playlist(created["id"], "") is None
+
+
+def test_subsonic_forward_payloads_match_upstream_json_fixture():
+    import json
+    from pathlib import Path
+
+    fixture = json.loads(
+        (
+            Path(__file__).parent / "link_conformance/fixtures/subsonic_forward.json"
+        ).read_text()
+    )
+    assert set(fixture["star"]) == {"songs", "albums", "artists"}
+    assert set(fixture["getStarred"]) == {"songIds", "albumIds", "artistIds"}
+    assert set(fixture["createPlaylist"]) == {"name", "comment", "songs"}
+    assert set(fixture["updatePlaylist"]) == {
+        "playlistId",
+        "name",
+        "comment",
+        "songsToAdd",
+        "songIndexesToRemove",
+    }
+
+
+def test_together_align_routes_future_cue_through_connect_hub(bridge):
+    _page_plays()
+    bridge.op("together/start", "POST", {"session": "session", "role": "leader"}, "p1")
+    state = bridge.op("state", "GET", {}, "p1")
+    result = bridge.op(
+        "together/align",
+        "POST",
+        {
+            "session": "session",
+            "rejoin": {
+                "track": state["track"],
+                "positionMs": 25_000,
+                "atMs": now_ms() + 5_000,
+                "playing": True,
+            },
+        },
+        "p1",
+    )
+    assert result == {"found": True}
+    assert _page_commands(bridge)[:2] == [
+        ("pause", {}),
+        ("seek", {"positionMs": 25_000}),
+    ]
+    bridge.op("together/stop", "POST", {"session": "session"}, "p1")
+
+
 def test_commands_reach_the_page_that_plays(bridge):
     _page_plays()
     assert _op(
@@ -116,6 +335,175 @@ def test_commands_reach_the_page_that_plays(bridge):
     with pytest.raises(CommandError) as err:
         _op(bridge, "downloads", "GET")
     assert err.value.code == "not_found"
+
+
+def test_link_downloads_queue_tracks_and_publish_snapshots(bridge):
+    from types import SimpleNamespace
+
+    class Queue:
+        def __init__(self):
+            self.jobs = []
+
+        def list_for(self, owner):
+            assert owner == ""
+            return self.jobs
+
+        def submit(self, owner, payload):
+            assert owner == ""
+            self.jobs.append(
+                SimpleNamespace(
+                    id="job1",
+                    status=SimpleNamespace(value="queued"),
+                    payload=payload,
+                )
+            )
+
+    queue = Queue()
+    bridge.configure_download_queue(
+        queue, lambda _owner: SimpleNamespace(_session_id="s")
+    )
+    library_jobs = _op(bridge, "library/jobs", "GET")
+    assert "readMetadata" in library_jobs["actions"]
+    assert library_jobs["jobs"] == []
+    assert _op(bridge, "downloads", "GET") == {"items": []}
+    result = _op(
+        bridge,
+        "downloads",
+        args={
+            "tracks": [
+                {
+                    "id": "track-1",
+                    "name": "Alpha",
+                    "artistName": "Ann",
+                    "albumName": "Album",
+                    "durationMs": 200_000,
+                }
+            ],
+            "quality": "LOSSLESS",
+        },
+    )
+    assert result == {"queued": 1}
+    assert _op(bridge, "downloads", "GET")["items"] == [
+        {
+            "id": "job1:0",
+            "title": "Alpha",
+            "artist": "Ann",
+            "status": "queued",
+            "progress": 0.0,
+        }
+    ]
+    bridge.phones.append("p1")
+    bridge.phone_message("p1", {"type": "downloads.subscribe", "deltas": 1})
+    assert bridge.frames[-1] == (
+        "p1",
+        {
+            "type": "downloads.changed",
+            "items": _op(bridge, "downloads", "GET")["items"],
+        },
+    )
+    queue.jobs[0].status.value = "running"
+    bridge._download_queue_changed("")
+    assert bridge.frames[-1][1] == {
+        "type": "downloads.delta",
+        "items": [
+            {
+                "id": "job1:0",
+                "title": "Alpha",
+                "artist": "Ann",
+                "status": "downloading",
+                "progress": 0.0,
+            }
+        ],
+        "removed": [],
+    }
+
+
+def test_link_open_forwards_only_http_links_to_host(bridge):
+    from types import SimpleNamespace
+
+    opened = []
+    bridge.configure_download_queue(
+        SimpleNamespace(),
+        lambda _owner: SimpleNamespace(open_url=opened.append),
+    )
+    assert _op(bridge, "open", args={"url": "https://example.com/song"}) == {"ok": True}
+    assert opened == ["https://example.com/song"]
+    with pytest.raises(CommandError) as err:
+        _op(bridge, "open", args={"url": "file:///etc/passwd"})
+    assert err.value.code == "invalid"
+
+
+def test_phone_transfer_offer_waits_for_upload_then_reports_status(bridge, tmp_path):
+    import time
+    from types import SimpleNamespace
+
+    bridge.phones.append("p1")
+    bridge.configure_download_queue(
+        SimpleNamespace(list_for=lambda _owner: [], submit=lambda *_args: None),
+        lambda _owner: SimpleNamespace(_session_id="s"),
+    )
+    bridge.transfers.scan = lambda: None
+    bridge.transfers._save_song = lambda *_args: "saved"
+    received = bridge._received_dir()
+    received.mkdir(parents=True)
+    file_id = "cd" * 16
+    result = _op(
+        bridge,
+        "transfers/offer",
+        args={
+            "transferId": "ab" * 16,
+            "songs": [
+                {
+                    "fileId": file_id,
+                    "suffix": "flac",
+                    "title": "Alpha",
+                    "artist": "Ann",
+                }
+            ],
+        },
+    )
+    assert result == {"accepted": 1}
+    (received / f"{file_id}.flac").write_bytes(b"audio")
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline and not any(
+        message.get("type") == "catalog.changed" for _, message in bridge.frames
+    ):
+        time.sleep(0.01)
+    statuses = [
+        message
+        for _, message in bridge.frames
+        if message.get("type") == "transfers.status"
+    ]
+    assert statuses[-1]["state"] == "done"
+    assert statuses[-1]["index"] == 1
+    assert any(message.get("type") == "catalog.changed" for _, message in bridge.frames)
+
+
+def test_server_can_offer_library_tracks_to_a_connected_phone(bridge):
+    from types import SimpleNamespace
+
+    bridge.phones.append("p1")
+    bridge.configure_download_queue(
+        SimpleNamespace(list_for=lambda _owner: [], submit=lambda *_args: None),
+        lambda _owner: SimpleNamespace(_session_id="s"),
+    )
+    song_id = subsonic._id("so-", "/m/a.flac")
+    result = bridge.send_tracks_to_phone("p1", [song_id])
+    assert result["offered"] == 1
+    offer = bridge.frames[-1][1]
+    assert offer["type"] == "transfers.offer"
+    assert offer["songs"][0]["songId"] == f"l:{song_id}"
+    bridge.phone_message(
+        "p1",
+        {
+            "type": "transfers.status",
+            "transferId": offer["transferId"],
+            "state": "done",
+            "total": 1,
+            "index": 1,
+        },
+    )
+    assert bridge.transfer_status()["transfers"][0]["state"] == "done"
 
 
 def test_handoff_check_then_play_then_append(bridge, tmp_path):
@@ -154,6 +542,45 @@ def test_handoff_check_then_play_then_append(bridge, tmp_path):
     assert _page_commands(bridge)[-1][0] == "queue_add"
     with pytest.raises(CommandError):
         _op(bridge, "handoff/append", args={"handoffId": "old", "queue": []})
+
+
+def test_a_song_still_arriving_plays_once_whole(bridge, tmp_path):
+    import threading
+
+    name = f"{FILE_ID}.flac"
+    queue = [{"title": "Phone only", "fileId": FILE_ID}]
+    out = _op(
+        bridge,
+        "handoff/play",
+        args={
+            "queue": queue,
+            "index": 0,
+            "playing": True,
+            "arriving": [{"name": name, "size": 3 << 20}],
+        },
+    )
+    assert out["resolved"] == 1 and out["handoffId"]
+    path = tmp_path / "received" / name
+    # The page finds it before it is whole, and its player waits for it.
+    assert bridge.arriving_files() == {FILE_ID: str(path)}
+    waited = threading.Event()
+
+    def play() -> None:
+        bridge.wait_for_arrival(str(path))
+        waited.set()
+
+    threading.Thread(target=play, daemon=True).start()
+    bridge.file_progress(name, 1 << 20)
+    assert not waited.wait(0.3)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"x")
+    bridge.file_progress(name, 3 << 20, final=True)
+    assert waited.wait(5)
+    assert bridge.arriving_files() == {}
+    # One that stops arriving is given up on; any other path never waits.
+    bridge._arrivals["0" * 32 + ".flac"] = 0.0
+    bridge.wait_for_arrival(str(tmp_path / "received" / ("0" * 32 + ".flac")), 0.1)
+    bridge.wait_for_arrival("/m/a.flac")
 
 
 def test_nothing_resolved_hands_nothing_over(bridge):

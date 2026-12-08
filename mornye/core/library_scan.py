@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import io
 import logging
+import os
+import threading
+from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -108,6 +111,17 @@ def _total(number: str, total: str) -> int:
     return int(text) if text.isdigit() else 0
 
 
+def source_link(value: str) -> str:
+    """A URL tag kept as the file's source link, or "" when it is not a
+    web link."""
+    value = (value or "").strip()
+    return (
+        value
+        if value.startswith(("http://", "https://")) and len(value) <= 2048
+        else ""
+    )
+
+
 def read_track_row(path: Path) -> dict[str, Any]:
     """The row the Player shows for `path`. Never raises: an unreadable file
     still gets a row, named after the file."""
@@ -138,20 +152,129 @@ def read_track_row(path: Path) -> dict[str, Any]:
         # Lets a playlist imported from a provider find the file it lists
         # (api_mixins/player_playlists.py).
         "isrc": tags.get("ISRC", "").strip().upper(),
+        # The link the file was downloaded from (Mornye writes it as URL):
+        # the surest way to tell which playlist song it is.
+        "source_url": source_link(tags.get("URL", "")),
         "duration_s": duration_s,
         "format": path.suffix.lstrip(".").upper(),
         **quality,
     }
 
 
+#: An album's cover kept as a picture in its folder, in the order looked for.
+FOLDER_COVER_NAMES = (
+    "cover.jpg",
+    "cover.jpeg",
+    "cover.png",
+    "folder.jpg",
+    "folder.jpeg",
+    "folder.png",
+    "front.jpg",
+    "front.png",
+    "album.jpg",
+    "album.png",
+)
+#: At most this many other songs of the folder are opened for their cover.
+_SIBLINGS_READ = 40
+#: (folder, its mtime, album) -> where the album's cover is, or None.
+_album_cover_sources: OrderedDict[tuple[str, int, str], tuple[str, bool] | None] = (
+    OrderedDict()
+)
+_album_cover_lock = threading.Lock()
+
+
+def _album_key(tags: dict[str, str]) -> str:
+    return " ".join((tags.get("ALBUM") or "").lower().split())
+
+
+def _album_cover_source(path: Path, album: str) -> tuple[str, bool] | None:
+    """Where the cover of `path`'s album is when `path` has none: a picture
+    in its folder (path, True), else another song of the same album in the
+    folder that has one (path, False). Remembered per folder and album, so
+    the album's other songs do not look again."""
+    folder = path.parent
+    try:
+        stamp = folder.stat().st_mtime_ns
+        names = sorted(entry.name for entry in os.scandir(folder) if entry.is_file())
+    except OSError:
+        return None
+    key = (str(folder), stamp, album)
+    with _album_cover_lock:
+        if key in _album_cover_sources:
+            _album_cover_sources.move_to_end(key)
+            return _album_cover_sources[key]
+    lowered = {name.lower(): name for name in names}
+    found: tuple[str, bool] | None = None
+    for wanted in FOLDER_COVER_NAMES:
+        if wanted in lowered:
+            found = (str(folder / lowered[wanted]), True)
+            break
+    if found is None and album:
+        siblings = [
+            folder / name
+            for name in names
+            if name != path.name
+            and not name.startswith(".")
+            and Path(name).suffix.lower() in SUPPORTED_SUFFIXES
+        ][:_SIBLINGS_READ]
+        for sibling in siblings:
+            try:
+                emb = read_embedded_tags(sibling, include_cover=True)
+            except Exception:
+                continue
+            if emb.cover_data and _album_key(emb.tags) == album:
+                found = (str(sibling), False)
+                break
+    with _album_cover_lock:
+        _album_cover_sources[key] = found
+        while len(_album_cover_sources) > 512:
+            _album_cover_sources.popitem(last=False)
+    return found
+
+
+def _cover_data(path: Path) -> bytes | None:
+    """The cover of `path`: its own, else its album's (a picture in the
+    folder, or another song of the album). Songs of one album downloaded
+    at different times often carry the cover on only some of them."""
+    emb = read_embedded_tags(path, include_cover=True)
+    if emb.cover_data:
+        return emb.cover_data
+    return _album_cover_of(path, emb.tags)
+
+
+def album_cover(path: str | Path, album: str) -> tuple[bytes, str] | None:
+    """(picture, MIME type) of the album `path` belongs to, for a song with
+    no cover of its own (the Player's Now Playing): a picture in its folder,
+    else another song of the same album there. None when there is none."""
+    data = _album_cover_of(Path(path), {"ALBUM": album})
+    if not data:
+        return None
+    mime = "image/png" if data.startswith(b"\x89PNG") else "image/jpeg"
+    return data, mime
+
+
+def _album_cover_of(path: Path, tags: dict[str, str]) -> bytes | None:
+    source = _album_cover_source(path, _album_key(tags))
+    if source is None:
+        return None
+    where, is_picture = source
+    try:
+        if is_picture:
+            return Path(where).read_bytes()
+        return read_embedded_tags(Path(where), include_cover=True).cover_data
+    except Exception:
+        return None
+
+
 def thumbnail_jpeg(path: str | Path, size: int = THUMB_PX) -> bytes | None:
-    """The embedded cover of `path` as a small JPEG, or None."""
-    emb = read_embedded_tags(Path(path), include_cover=True)
-    if not emb.cover_data:
+    """The cover of `path` as a small JPEG, or None: its own, else its
+    album's (see `_cover_data`)."""
+    data = _cover_data(Path(path))
+    if not data:
         return None
     from PIL import Image
 
-    with Image.open(io.BytesIO(emb.cover_data)) as source:
+    with Image.open(io.BytesIO(data)) as source:
         img = source.convert("RGB")
         img.thumbnail((size, size))
         out = io.BytesIO()

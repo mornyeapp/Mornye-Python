@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import hashlib
+import logging
 import os
 import threading
 import time
@@ -23,6 +25,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..core.loop_runner import run_sync
+
+logger = logging.getLogger(__name__)
 
 #: The mounted shares, read at most this often. Reading them runs `mount`
 #: on macOS, and the Player checks a path for every cover it draws.
@@ -72,10 +76,20 @@ def _thumb_cache_file(path: str, px: int) -> Path | None:
     version = _file_version(path)
     if version is None:
         return None
+    from ..core import network_library
     from ..core.paths import data_path
 
+    # The folder's mtime too, for a local song: one without its own cover
+    # takes its album's from the folder (core/library_scan.py), which can
+    # change (a cover.jpg added) without the song changing.
+    folder = 0
+    if not network_library.is_remote(path):
+        with contextlib.suppress(OSError):
+            folder = os.stat(os.path.dirname(path)).st_mtime_ns
     digest = hashlib.sha1(
-        f"{path}\0{version[0]}\0{version[1]}\0{px}".encode("utf-8", "surrogatepass")
+        f"{path}\0{version[0]}\0{version[1]}\0{px}\0{folder}".encode(
+            "utf-8", "surrogatepass"
+        )
     ).hexdigest()
     return data_path(_THUMB_DIR_NAME, digest[:2], digest + ".jpg")
 
@@ -225,6 +239,18 @@ class LibraryToolsMixin:
         )
         from ..core.tag_editor import read_file_tags
 
+        phone = self._phone_link_connect()
+        if phone is not None and phone.phone_library.source(path):
+            lyrics = phone.phone_song_lyrics(path)
+            return (
+                {"status": "ok", "lyrics": lyrics, "provider": "Phone"}
+                if lyrics
+                else {
+                    "status": "error",
+                    "error": "No embedded lyrics are available on the phone.",
+                }
+            )
+
         if not self._is_approved_path(path):
             return {"status": "error", "error": "Path is outside approved directories"}
         path, copy_error = self._local_copy(path)
@@ -284,6 +310,16 @@ class LibraryToolsMixin:
             "provider": lyrics_provider_label(found_on),
         }
 
+    def delete_phone_song(self, path: str) -> dict:
+        """Ask the owning phone to delete one catalog song, with confirmation."""
+        connect = self._phone_link_connect()
+        if connect is None or not connect.phone_library.source(path):
+            return {"status": "error", "error": "That is not a phone library song."}
+        if not connect.delete_phone_song(path):
+            return {"status": "error", "error": "The phone did not confirm deletion."}
+        self._push("app_library_phone_removed", {"path": path})
+        return {"status": "ok"}
+
     def save_file_tags(
         self,
         path: str,
@@ -335,7 +371,19 @@ class LibraryToolsMixin:
         edit_id = edit_history.record(
             getattr(self, "owner", "") or "", target, "Tag editor", before
         )
-        return {"status": "ok", "edit_id": edit_id}
+        answer: dict[str, Any] = {"status": "ok", "edit_id": edit_id}
+        # The song as the Player's library now reads it, so the page can
+        # show the change without scanning again. Not for a file on a direct
+        # network library: its local copy is not kept.
+        if not remote:
+            from ..core.library_scan import read_track_row
+
+            try:
+                # Under the path the page named, which is how it finds the song.
+                answer["row"] = {**read_track_row(Path(target)), "path": path}
+            except Exception as e:  # the tags are saved; the row is a courtesy
+                logger.debug("[tag-editor] no library row for %s: %s", path, e)
+        return answer
 
     # ── Edit history: undo what the tag editor and Fix Local Files changed ──
 
@@ -493,12 +541,47 @@ class LibraryToolsMixin:
             plays_on_system_engine,
             quality_label,
             quality_tier,
+            streams_while_arriving,
             system_engine_has_dolby,
         )
 
         from ..core import cue_play
 
-        if not self._is_approved_path(path):
+        phone = self._phone_link_connect()
+        if phone is not None:
+            # A song a phone is still sending with a hand-off plays while it
+            # arrives, on the window's engine through the media server (the
+            # desktop window only: casting, a remote and the web UI read the
+            # file itself), when its format can start from the bytes already
+            # here. Anything else plays once whole.
+            growing = phone.growing_file(path)
+            if (
+                growing is not None
+                and local_url
+                and (not native or system_dolby)
+                and self._is_approved_path(path)
+                and streams_while_arriving(growing.path)
+            ):
+                return self._prepare_arriving(path, growing)
+            phone.wait_for_arrival(path)
+        if phone is not None and phone.phone_library.source(path):
+            try:
+                received = phone.resolve_phone_song(path)
+                from ..core.paths import cache_path
+
+                cache = cache_path("playback") / "phone" / Path(path).name
+                cache.parent.mkdir(parents=True, exist_ok=True)
+                if (
+                    not cache.is_file()
+                    or cache.stat().st_size != received.stat().st_size
+                ):
+                    import shutil
+
+                    shutil.copy2(received, cache)
+                path = str(cache)
+            except Exception as e:
+                return {"status": "error", "error": str(e)}
+        elif not self._is_approved_path(path):
             return {"status": "error", "error": "Path is outside approved directories"}
         # A track of a .cue sheet plays from its own stretch of the album's
         # file, decoded once to a FLAC (core/cue_play.py).
@@ -560,6 +643,40 @@ class LibraryToolsMixin:
             "canvas_path": str(canvas) if canvas else "",
             "canvas_url": canvas_url,
             **self._now_playing(path, info, cover_from=beside),
+        }
+
+    def _prepare_arriving(self, path: str, growing: Any) -> dict:
+        """prepare_playback for a song still arriving (see GrowingFile): the
+        window's engine streams it, untouched, from the media server, which
+        waits for each byte; label and tags come from what is already here."""
+        from ..core.audio_analysis import probe_audio
+        from ..core.media_server import get_media_server
+        from ..core.playback import quality_label, quality_tier
+
+        suffix = Path(path).suffix
+        try:
+            info = probe_audio(growing.path)
+        except Exception:
+            info = {}
+        info.update(file=Path(path).name, size_bytes=growing.size)
+        try:
+            label = quality_label(info, "original", suffix)
+        except Exception:
+            label = ""
+        url = get_media_server(self._is_media_path).url_for(path, growing=growing)
+        return {
+            "status": "ok",
+            "path": path,
+            "url": url,
+            "mode": "original",
+            "engine": "browser",
+            "quality": label,
+            "tier": quality_tier(info, suffix),
+            "motion_path": "",
+            "motion_url": "",
+            "canvas_path": "",
+            "canvas_url": "",
+            **self._now_playing(str(growing.path), info),
         }
 
     def _track_canvas(self, path: str) -> Path | None:
@@ -644,6 +761,22 @@ class LibraryToolsMixin:
             if album is not None and album.cover:
                 b64 = base64.b64encode(album.cover).decode("ascii")
                 out["cover"] = f"data:{album.cover_mime};base64,{b64}"
+        # A song without its own cover shows its album's, as its thumbnail
+        # does (core/library_scan.py): a picture in its folder, else another
+        # song of the album there.
+        if not out["cover"]:
+            from ..core import network_library
+            from ..core.library_scan import album_cover
+
+            if not network_library.is_remote(path):
+                try:
+                    found = album_cover(path, out["album"])
+                except Exception:
+                    found = None
+                if found is not None:
+                    picture, mime = found
+                    b64 = base64.b64encode(picture).decode("ascii")
+                    out["cover"] = f"data:{mime};base64,{b64}"
         # A .mlrc (Mornye's lyrics file, with translations) before a .lrc.
         from ..core.lyric_tags import sidecar_lyrics
 
@@ -677,6 +810,9 @@ class LibraryToolsMixin:
         from ..core import cue_play, db, network_library, player_library
         from ..core.library_scan import iter_audio_files, read_track_row
 
+        phone_source = "phone://catalog" in roots
+        file_roots = [root for root in roots if root != "phone://catalog"]
+
         def current() -> bool:
             return scan_id == self._library_scan_id  # a newer scan replaces this
 
@@ -704,7 +840,7 @@ class LibraryToolsMixin:
 
         to_store: list = []
         try:
-            stored = player_library.stored_rows(roots)
+            stored = player_library.stored_rows(file_roots)
             if stored:
                 rows = sorted(
                     (player_library.with_added(s) for s in stored.values()),
@@ -724,11 +860,24 @@ class LibraryToolsMixin:
                             "total": len(rows),
                         },
                     )
+                phone_rows = self._phone_library_rows() if phone_source else []
+                for start in range(0, len(phone_rows), 500):
+                    if not current():
+                        return
+                    self._push(
+                        "app_library_scan_chunk",
+                        {
+                            "scan": scan_id,
+                            "items": phone_rows[start : start + 500],
+                            "done": len(rows) + min(start + 500, len(phone_rows)),
+                            "total": len(rows) + len(phone_rows),
+                        },
+                    )
                 self._push(
                     "app_library_scan_finished",
                     {
                         "scan": scan_id,
-                        "total": len(rows),
+                        "total": len(rows) + len(phone_rows),
                         "folder": roots[0],
                         "folders": roots,
                         "stored": True,
@@ -744,7 +893,7 @@ class LibraryToolsMixin:
             def found(n: int) -> None:
                 progress("listing", offset + n, 0)
 
-            for root in roots:
+            for root in file_roots:
                 if not current():
                     return
                 offset = len(listed)
@@ -851,17 +1000,28 @@ class LibraryToolsMixin:
                     "app_library_scan_delta",
                     {"scan": scan_id, "items": batch, "removed": removed},
                 )
-                self._push("app_library_scan_synced", {"scan": scan_id, "total": total})
+                phone_rows = self._phone_library_rows() if phone_source else []
+                self._push(
+                    "app_library_scan_synced",
+                    {"scan": scan_id, "total": total + len(phone_rows)},
+                )
             else:
+                phone_rows = self._phone_library_rows() if phone_source else []
+                batch.extend(phone_rows)
                 self._push(
                     "app_library_scan_chunk",
-                    {"scan": scan_id, "items": batch, "done": done, "total": total},
+                    {
+                        "scan": scan_id,
+                        "items": batch,
+                        "done": done + len(phone_rows),
+                        "total": total + len(phone_rows),
+                    },
                 )
                 self._push(
                     "app_library_scan_finished",
                     {
                         "scan": scan_id,
-                        "total": total,
+                        "total": total + len(phone_rows),
                         "folder": roots[0],
                         "folders": roots,
                     },
@@ -898,6 +1058,10 @@ class LibraryToolsMixin:
         # reads and forgets rows under the folders it does walk.
         skipped: list[dict[str, str]] = []
         for item in raw:
+            if str(item).strip() == "phone://catalog":
+                if "phone://catalog" not in roots:
+                    roots.append("phone://catalog")
+                continue
             local, error = self._library_root(str(item))
             if not error and not _is_direct(local):
                 if not self._is_approved_path(local):
@@ -975,13 +1139,22 @@ class LibraryToolsMixin:
         """
         from ..core.library_scan import THUMB_PX
 
-        if not self._is_approved_path(path):
+        phone = self._phone_link_connect()
+        phone_source = phone is not None and phone.phone_library.source(path)
+        thumbnail_source = path
+        if phone_source:
+            cover_path = phone.phone_song_cover_path(path)
+            if cover_path is None:
+                return ""
+            thumbnail_source = str(cover_path)
+        elif not self._is_approved_path(path):
             return ""
-        from ..core.cue_play import source_of
+        if not phone_source:
+            from ..core.cue_play import source_of
 
-        source = source_of(path)
-        if source is not None:
-            return self.get_track_thumb(str(source), size)
+            source = source_of(path)
+            if source is not None:
+                return self.get_track_thumb(str(source), size)
         try:
             px = int(size or 0)
         except (TypeError, ValueError):
@@ -991,7 +1164,7 @@ class LibraryToolsMixin:
         cache = self._library_thumb_cache
         if key in cache:
             return cache[key]
-        raw = _cached_thumbnail(path, px)
+        raw = _cached_thumbnail(thumbnail_source, px)
         url = (
             "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")
             if raw
@@ -1019,6 +1192,64 @@ class LibraryToolsMixin:
         with ThreadPoolExecutor(max_workers=min(8, len(wanted))) as pool:
             urls = list(pool.map(lambda p: self.get_track_thumb(p, size), wanted))
         return dict(zip(wanted, urls, strict=True))
+
+    @staticmethod
+    def _phone_link_connect():
+        try:
+            from ..link_server import get_link_server
+
+            return get_link_server().connect
+        except Exception:
+            return None
+
+    def _phone_library_rows(self) -> list[dict]:
+        """Rows from the paired phones explicitly added as a Player source."""
+        connect = self._phone_link_connect()
+        if connect is None:
+            return []
+        try:
+            from ..core import player_library
+
+            local = [row for _path, _size, row in player_library.all_rows()]
+
+            def key(value: str) -> str:
+                return "".join(c for c in value.casefold() if c.isalnum())
+
+            local_isrc = {str(row.get("isrc") or "").strip().upper() for row in local}
+            local_recordings: dict[tuple[str, str], list[int]] = {}
+            for row in local:
+                recording = (
+                    key(str(row.get("title") or "")),
+                    key(str(row.get("artist") or "")),
+                )
+                if all(recording):
+                    local_recordings.setdefault(recording, []).append(
+                        int(row.get("duration_s") or 0)
+                    )
+            out = []
+            for row in connect.phone_library_rows():
+                isrc = str(row.get("isrc") or "").strip().upper()
+                if isrc and isrc in local_isrc:
+                    continue
+                recording = (
+                    key(str(row.get("title") or "")),
+                    key(str(row.get("artist") or "")),
+                )
+                durations = local_recordings.get(recording, [])
+                duration = int(row.get("duration_s") or 0)
+                if durations and (
+                    not duration
+                    or any(
+                        not local_duration or abs(local_duration - duration) <= 2
+                        for local_duration in durations
+                    )
+                ):
+                    continue
+                out.append(row)
+            return out
+        except Exception:
+            self.log("[player] could not read phone music catalogs", "debug")
+            return []
 
     def get_artist_photos(self, names: list) -> dict:
         """The artists' own photos for the Player's artist cards and header:

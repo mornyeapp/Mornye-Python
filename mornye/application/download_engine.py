@@ -2642,10 +2642,6 @@ class LegacyDownloadWorker:
                 self._is_playlist
                 and self._collection_name
                 and getattr(self._opts, "create_playlist_subfolders", True)
-            ) or (
-                self._is_album
-                and self._collection_name
-                and not self._opts.use_album_subfolders
             ):
                 out = os.path.join(out, safe_dir_name(self._collection_name))
 
