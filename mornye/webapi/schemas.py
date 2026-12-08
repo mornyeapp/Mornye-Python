@@ -122,7 +122,8 @@ class DownloadRequest(BaseModel):
     url: str = Field(min_length=1, description="What to download.")
     quality: str = Field(
         default="LOSSLESS",
-        description="Canonical tier name; see core/quality.normalize_quality.",
+        description="Canonical tier name; see core/quality.normalize_quality. "
+        "Omit for the quality saved in Settings.",
     )
     services: list[str] | None = Field(
         default=None,

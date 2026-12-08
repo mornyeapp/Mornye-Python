@@ -1700,7 +1700,18 @@ def create_app(token: str | None = None, multiuser: bool = False) -> FastAPI:
                     payload.get("config", {}),
                     payload.get("list_id"),
                 )
+            elif not (payload.get("config") or {}).get("output_dir"):
+                # The account's saved Settings, as a download from its page
+                # would run: queued_url_config() carried only the folder
+                # layout and quality, so services, conversion, lyrics and
+                # Hi-Res verification were silently the defaults.
+                owner_api.download_link_with_settings(
+                    payload["url"], payload.get("config") or {}
+                )
             else:
+                # A job naming its own folder (one queued before the route
+                # began dropping output_dir in multi-user mode): only this
+                # path can write anywhere but the account's download folder.
                 from .core.config import DownloadRequest
 
                 config = queued_url_config(

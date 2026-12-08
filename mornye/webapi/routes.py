@@ -351,7 +351,11 @@ def _download_routes(router: APIRouter, deps: ApiDeps) -> None:
                 },
             )
 
-        config: dict[str, Any] = {"quality": payload.quality}
+        config: dict[str, Any] = {}
+        # Only a quality the request names: left out, the saved Settings'
+        # one applies (the schema's LOSSLESS default would override it).
+        if "quality" in payload.model_fields_set:
+            config["quality"] = payload.quality
         if payload.network_destination_id:
             config["network_destination_id"] = payload.network_destination_id
         if payload.services:
@@ -386,6 +390,22 @@ def _download_routes(router: APIRouter, deps: ApiDeps) -> None:
         # download service so the request reaches the same orchestration layer
         # the CLI/client/GUI use. This keeps the REST boundary aligned with the
         # refactored app contract rather than doing a legacy side-path call.
+        # The saved Settings whole — services, conversion, lyrics, Hi-Res
+        # verification — as a download from the page would run, not
+        # MornyeConfig()'s defaults with only the folder layout on top. A
+        # request naming its own folder keeps the path below, the one that
+        # can write elsewhere than the download folder.
+        download_link = getattr(api, "download_link_with_settings", None)
+        if callable(download_link) and not payload.output_dir:
+            await run_in_threadpool(download_link, payload.url, config)
+            return JobOut(
+                id="direct",
+                owner=owner,
+                status="running",
+                created_at=time.time(),
+                payload={"url": payload.url},
+            )
+
         if deps.download_service is not None:
             from ..core.config import (
                 DownloadRequest,

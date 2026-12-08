@@ -2420,6 +2420,38 @@ class MornyeAPI(
             if retry_keys:
                 self._retries_in_flight().difference_update(retry_keys)
 
+    def download_link_with_settings(
+        self, url: str, overrides: dict | None = None
+    ) -> dict:
+        """Downloads a whole link the way the page would, in the calling thread.
+
+        For downloads that arrive without the page (a queued REST job, an
+        Apple Shortcut): they used to run with MornyeConfig() plus the folder
+        layout, so quality, services, conversion, lyrics, metadata and Hi-Res
+        verification all fell back to their defaults whatever the Settings
+        page showed. Here the saved Settings are the config, as if the page
+        had sent them, and `overrides` (what the request itself asked for:
+        quality, services, network destination) go on top.
+        """
+        tracks = self._release_tracks(url)
+        if not tracks:
+            raise ValueError(f"Nothing to download at {url}")
+        config = dict(self.load_settings() or {})
+        config.update({k: v for k, v in (overrides or {}).items() if v is not None})
+        if (overrides or {}).get("services"):
+            # The page sends the first service as the preferred one; a saved
+            # preference from another order would put it back in front.
+            config["preferred_service"] = config["services"][0]
+        return self.run_download_job(
+            {
+                "indices": list(range(len(tracks))),
+                "tracks": [t.model_dump(mode="json") for t in tracks],
+                "source_url": url,
+                "whole": True,
+                "config": config,
+            }
+        )
+
     def _run_download_job(self, payload: dict) -> dict:
         from .core.models import TrackMetadata
 

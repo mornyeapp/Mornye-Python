@@ -356,3 +356,35 @@ def test_single_user_mode_can_still_browse_home() -> None:
         == 200
     )
     assert client.get("/api/get-home-dir").json()["home_dir"] == str(Path.home())
+
+
+def test_queued_bare_url_without_a_folder_runs_with_the_saved_settings(
+    monkeypatch,
+) -> None:
+    from mornye.app import MornyeAPI
+
+    seen: dict[str, object] = {}
+
+    def download_link_with_settings(self, url, overrides):
+        seen["url"] = url
+        seen["overrides"] = dict(overrides)
+        return {"tracks": 1}
+
+    monkeypatch.setattr(
+        MornyeAPI, "download_link_with_settings", download_link_with_settings
+    )
+    app = webapp.create_app(multiuser=True)
+
+    result = app.state.job_queue._handler(
+        {
+            "owner": "alice",
+            "url": "https://open.spotify.com/album/x",
+            "config": {"quality": "HI_RES_LOSSLESS"},
+        }
+    )
+
+    assert result == {"status": "dispatched"}
+    assert seen == {
+        "url": "https://open.spotify.com/album/x",
+        "overrides": {"quality": "HI_RES_LOSSLESS"},
+    }
