@@ -152,3 +152,18 @@ def test_unused_covers_are_forgotten(tmp_path: Path, monkeypatch):
 
 def test_the_methods_reach_the_page():
     assert {"get_library_edits", "undo_library_edit"} <= ALLOWED_METHODS
+
+
+def test_a_save_sends_back_the_song_as_the_library_reads_it(tmp_path: Path):
+    song = _flac(tmp_path / "song.flac", TITLE="Old", ARTIST="Band")
+    answer = _Api(tmp_path).save_file_tags(
+        str(song), {"TITLE": "New", "GENRE": "Jazz", "DATE": "1999"}
+    )
+    row = answer["row"]
+    assert row["path"] == str(song)
+    assert (row["title"], row["artist"], row["genre"], row["year"]) == (
+        "New",
+        "Band",
+        "Jazz",
+        "1999",
+    )

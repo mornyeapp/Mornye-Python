@@ -462,6 +462,22 @@ window.app_library_scan_synced = function(p) {
   linkPlaylistTracksToLibrary();
 };
 
+// "Edit Tags…" on a library song: the Fix Local Files editor, and the song
+// redrawn from the row the save sends back, without a rescan.
+function openLibraryTagEditor(path) { return openTagEditorFor(path, -1, libTagsSaved); }
+
+function libTagsSaved(path, res, { coverChanged } = {}) {
+  if (coverChanged) {
+    for (const key of [...libThumbCache.keys()]) if (key.startsWith(`${path}\u0000`)) libThumbCache.delete(key);
+  }
+  const row = res?.row;
+  const i = lib.items.findIndex(t => t.path === path);
+  if (!row || i < 0) return;
+  lib.items[i] = { ...lib.items[i], ...libItem(row) };
+  filterPlayerLibrary(true);
+  linkPlaylistTracksToLibrary();
+}
+
 window.app_library_phone_removed = function(p) {
   if (!p?.path) return;
   lib.items = lib.items.filter(t => t.path !== p.path);

@@ -268,6 +268,13 @@ function goToLibraryAlbum(track) {
   else { $('player-search').value = t.album || t.title || ''; setPlayerTab('songs'); }
 }
 
+// A song file whose tags can be written: not a phone's, not a CUE sheet's
+// track (its tags are the sheet's lines, not the file's).
+function libTagsEditable(path) {
+  const p = String(path || '');
+  return !!p && !p.startsWith('phone://') && !/\.cue#track-\d+$/i.test(p);
+}
+
 function revealLabel() {
   const os = navigator.userAgent || '';
   return /Mac/.test(os) ? 'Show in Finder' : /Win/.test(os) ? 'Show in Explorer' : 'Show in Folder';
@@ -393,6 +400,9 @@ function trackMenuItems(track, ctx = {}) {
       { label: 'Remove from Playlist', danger: true, action: () => removePlayerPlaylistTrack(i) });
   }
   items.push('-');
+  if (playable && libTagsEditable(t.path) && window.pywebview?.api?.save_file_tags) {
+    items.push({ label: 'Edit Tags…', action: () => openLibraryTagEditor(t.path) });
+  }
   if (playable && window.pywebview?.api?.reveal_in_folder) items.push({ label: revealLabel(), action: () => revealLibraryFile(t.path) });
   if (String(t.path || '').startsWith('phone://') && window.pywebview?.api?.delete_phone_song) {
     items.push({ label: 'Delete from Phone…', danger: true, action: () => deletePhoneLibrarySong(t) });

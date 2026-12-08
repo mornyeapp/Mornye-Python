@@ -17,6 +17,7 @@ import base64
 import binascii
 import contextlib
 import hashlib
+import logging
 import os
 import threading
 import time
@@ -24,6 +25,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..core.loop_runner import run_sync
+
+logger = logging.getLogger(__name__)
 
 #: The mounted shares, read at most this often. Reading them runs `mount`
 #: on macOS, and the Player checks a path for every cover it draws.
@@ -368,7 +371,19 @@ class LibraryToolsMixin:
         edit_id = edit_history.record(
             getattr(self, "owner", "") or "", target, "Tag editor", before
         )
-        return {"status": "ok", "edit_id": edit_id}
+        answer: dict[str, Any] = {"status": "ok", "edit_id": edit_id}
+        # The song as the Player's library now reads it, so the page can
+        # show the change without scanning again. Not for a file on a direct
+        # network library: its local copy is not kept.
+        if not remote:
+            from ..core.library_scan import read_track_row
+
+            try:
+                # Under the path the page named, which is how it finds the song.
+                answer["row"] = {**read_track_row(Path(target)), "path": path}
+            except Exception as e:  # the tags are saved; the row is a courtesy
+                logger.debug("[tag-editor] no library row for %s: %s", path, e)
+        return answer
 
     # ── Edit history: undo what the tag editor and Fix Local Files changed ──
 
