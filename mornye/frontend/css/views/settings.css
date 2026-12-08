@@ -1027,6 +1027,15 @@ input[type="password"].full { width: 100%; }
 .link-computer-form { gap: var(--space-2); }
 .link-computer-form input { width: 170px; }
 .link-computer-form #link-computer-pin { width: 120px; font-variant-numeric: tabular-nums; letter-spacing: .08em; }
+/* Direct downloads (core/connect/link_direct.py): the help text takes the
+   row's width and the fields go under it, so three fields fit. */
+.link-direct-row { flex-wrap: wrap; }
+.link-direct-row > .s-label { flex: 1 1 100%; }
+.link-direct-form { flex: 1 1 100%; justify-content: flex-end; flex-wrap: wrap; }
+.link-direct-form #link-source-url { width: 210px; }
+.link-direct-form #link-source-mount { width: 210px; }
+.link-direct-form #link-source-key { width: 150px; }
+.link-direct-form #link-serve-port { width: 84px; font-variant-numeric: tabular-nums; }
 
 /* Self-hosted endpoints: a fixed grid so every field and Test button lines
    up on the same columns, whatever the label's width. The API key row has

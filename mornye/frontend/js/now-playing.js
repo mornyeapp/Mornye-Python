@@ -1220,6 +1220,7 @@ function renderLink(s) {
   $('link-trust').checked = !!s.trustNetwork;
   $('link-send-format-row').classList.toggle('hidden', !on);
   $('link-send-format').value = s.sendFormat || '';
+  renderLinkDirect(s);
 
   $('link-devices').innerHTML = (s.devices || []).map(d => `
     <div class="link-device">
@@ -1325,6 +1326,94 @@ async function toggleLinkTrust(on) {
 async function setLinkSendFormat(fmt) {
   const status = await linkCall('link_set_send_format', fmt || '');
   if (status) renderLink(status);
+}
+
+// Direct downloads (core/connect/link_direct.py). "Serve this library to
+// phones" makes this device a server for its library folder; "Phones download
+// from a server" points the songs this computer sends at one.
+function renderLinkDirect(s) {
+  const serve = s.directServe || {};
+  $('link-serve').checked = !!serve.enabled;
+  $('link-serve-info-row').classList.toggle('hidden', !serve.enabled);
+  const port = $('link-serve-port');
+  if (document.activeElement !== port) port.value = serve.port || 8765;
+  $('link-serve-address').innerHTML = (serve.addresses || [])
+    .map(a => `<code>${escHtml(a)}</code>`).join('');
+  $('link-serve-hint').textContent = serve.error
+    ? serve.error
+    : serve.running
+      ? `${serve.folder} — type an address and the key on the computer that sends songs to the phone`
+      : 'Starting…';
+  if (s.directServeError) showToast(s.directServeError, 'error');
+
+  const on = !!s.enabled;
+  const source = s.directSource;
+  $('link-source-row').classList.toggle('hidden', !on);
+  $('link-source-on-row').classList.toggle('hidden', !on || !source);
+  const url = $('link-source-url');
+  const mount = $('link-source-mount');
+  if (source && document.activeElement !== url && document.activeElement !== mount) {
+    url.value = source.url;
+    mount.value = source.mount;
+  }
+  $('link-source-key').placeholder = source ? 'Key (unchanged)' : 'Key';
+  if (source && !$('link-source-status').dataset.checked) {
+    $('link-source-status').textContent = `Songs under ${source.mount} go from ${source.url}`;
+  }
+  if (s.directSourceError) showToast(s.directSourceError, 'error');
+}
+
+async function toggleLinkServe(on) {
+  const status = await linkCall('link_set_direct_serve', !!on, 0);
+  if (status) renderLink(status);
+}
+
+async function setLinkServePort(value) {
+  const status = await linkCall('link_set_direct_serve', true, parseInt(value, 10) || 0);
+  if (status) renderLink(status);
+}
+
+async function copyLinkServeKey() {
+  const key = await linkCall('link_direct_serve_secret');
+  if (!key) { showToast('Turn on "Serve this library to phones" first', 'info'); return; }
+  const copied = await copyText(key);
+  showToast(copied ? 'Key copied' : 'Could not copy the key', copied ? 'success' : 'error');
+}
+
+async function saveLinkSource() {
+  const url = $('link-source-url').value.trim();
+  const mount = $('link-source-mount').value.trim();
+  if (!url || !mount) { showToast('Type the server address and the library folder', 'info'); return; }
+  const status = await linkCall('link_set_direct_source', url, mount, $('link-source-key').value.trim());
+  if (!status) return;
+  if (!status.directSourceError) {
+    $('link-source-key').value = '';
+    delete $('link-source-status').dataset.checked;
+  }
+  renderLink(status);
+  if (!status.directSourceError) checkLinkSource();
+}
+
+async function checkLinkSource() {
+  const btn = $('link-source-check-btn');
+  const out = $('link-source-status');
+  btn.disabled = true;
+  out.textContent = 'Checking…';
+  const result = await linkCall('link_check_direct_source');
+  btn.disabled = false;
+  out.dataset.checked = '1';
+  out.textContent = result
+    ? `${result.ok ? '✓' : '✗'} ${result.message}`
+    : '✗ Could not check';
+}
+
+async function clearLinkSource() {
+  const status = await linkCall('link_set_direct_source', '', '', '');
+  if (!status) return;
+  $('link-source-url').value = '';
+  $('link-source-mount').value = '';
+  delete $('link-source-status').dataset.checked;
+  renderLink(status);
 }
 
 // Settings → Mornye Link → Other computers (core/connect/link_peers.py).

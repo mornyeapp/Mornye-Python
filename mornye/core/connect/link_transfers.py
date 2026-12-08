@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from . import link_send_format
+from . import link_direct, link_send_format
 from .model import CommandError
 
 logger = logging.getLogger(__name__)
@@ -284,10 +284,11 @@ class LinkTransfers:
         offered = []
         transfer_ids = []
         fmt = link_send_format.current()
+        direct = link_direct.current()
         for start in range(0, len(selected), MAX_SONGS):
             songs = selected[start : start + MAX_SONGS]
             transfer_id = secrets.token_hex(16)
-            wire_songs = [self._outgoing_song(song, fmt) for song in songs]
+            wire_songs = [self._outgoing_song(song, fmt, direct) for song in songs]
             record = {
                 "transferId": transfer_id,
                 "direction": "outgoing",
@@ -324,7 +325,10 @@ class LinkTransfers:
         }
 
     def _outgoing_song(
-        self, song: Any, fmt: str = link_send_format.LOSSLESS
+        self,
+        song: Any,
+        fmt: str = link_send_format.LOSSLESS,
+        direct: link_direct.DirectSource | None = None,
     ) -> dict[str, Any]:
         path = Path(song.path)
         try:
@@ -332,6 +336,7 @@ class LinkTransfers:
         except OSError:
             size = 0
         suffix = str(song.suffix or path.suffix.lstrip(".")).lower()
+        url = None
         if link_send_format.converts(path, fmt):
             # Sent as a smaller copy, made when the phone downloads it: its
             # size is not known yet.
@@ -343,6 +348,9 @@ class LinkTransfers:
         else:
             with self.lock:
                 self.send_formats.pop(song.id, None)
+            # As stored: the phone may fetch it straight from the library's
+            # server (link_direct), else through this computer as before.
+            url = direct.url_for(path) if direct is not None else None
         return {
             "songId": f"l:{song.id}",
             "suffix": suffix,
@@ -361,6 +369,7 @@ class LinkTransfers:
             **({"genre": song.genre_tag or song.genre} if song.genre else {}),
             **({"durationMs": song.duration * 1000} if song.duration > 0 else {}),
             **({"isrc": song.isrc} if song.isrc else {}),
+            **({"url": url} if url else {}),
         }
 
     def download_copy(self, song_id: str) -> Path | None:

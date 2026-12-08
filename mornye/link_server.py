@@ -238,6 +238,11 @@ class LinkServer:
         )
         self.plain_http = bool(plain_http and self.trusted_proxy)
         self._pin_failures: dict[str, list[float]] = {}
+        #: This device serving its library to phones on signed urls
+        #: ("Serve this library to phones", core/connect/link_direct.py).
+        from .core.connect.link_direct import DirectFileServer
+
+        self.direct_server = DirectFileServer()
         self._pin_failures_lock = threading.Lock()
         self.platform = host_platform()
         self.app_version = _app_version()
@@ -387,6 +392,10 @@ class LinkServer:
             "requests": self.pair_requests.pending() if running else [],
             "trustNetwork": self.store.trust_network,
             "sendFormat": self.store.send_format,
+            "directSource": (
+                direct.public() if (direct := self.store.direct_source) else None
+            ),
+            "directServe": self.direct_serve_status(),
             "pairingEnded": self.pairing.last_ended,
             "devices": [
                 d.public(d.deviceId in connected) for d in self.store.devices()
@@ -628,6 +637,100 @@ class LinkServer:
 
         self.store.set_send_format(normalize(fmt))
         return self.status()
+
+    def set_direct_source(
+        self, url: str, mount: str, secret: str = ""
+    ) -> dict[str, Any]:
+        """Let phones fetch songs under `mount` from `url`: a device with
+        "Serve this library to phones" on, whose key is `secret`. An empty
+        url turns it off; without a secret, the one saved is kept."""
+        from .core.connect import link_direct
+
+        if not str(url or "").strip():
+            self.store.set_direct_source(None)
+            return self.status()
+        clean_url = link_direct.normalize_url(url)
+        clean_mount = link_direct.normalize_mount(mount)
+        if not clean_url:
+            raise ValueError("The address must be an http(s) url")
+        if not clean_mount:
+            raise ValueError("The library folder must be an absolute path")
+        secret = str(secret or "").strip()
+        if secret and len(secret) < 32:
+            raise ValueError("The key must be at least 32 characters")
+        saved = self.store.direct_source
+        secret = secret or (saved.secret if saved else "")
+        if not secret:
+            raise ValueError("Paste the key shown on the device that serves it")
+        self.store.set_direct_source(
+            {"url": clean_url, "mount": clean_mount, "secret": secret}
+        )
+        return self.status()
+
+    def check_direct_source(self) -> dict[str, Any]:
+        """Whether a phone could fetch a song from the server set now."""
+        from .core.connect import link_direct
+
+        source = self.store.direct_source
+        if source is None:
+            return {"ok": False, "message": "No server is set"}
+        return link_direct.check(source)
+
+    # -- this device as a library server (core/connect/link_direct.py) ------
+
+    def _served_folder(self) -> str:
+        roots = self.roots()
+        return roots[0] if roots else ""
+
+    def direct_serve_status(self) -> dict[str, Any]:
+        saved = self.store.direct_serve
+        server = self.direct_server
+        port = server.port or saved["port"] or 0
+        running = server.running()
+        return {
+            "enabled": saved["enabled"],
+            "running": running,
+            "port": port,
+            "folder": server.root or self._served_folder(),
+            "error": server.error,
+            "addresses": (
+                [f"http://{ip}:{port}" for ip in self._reachable_addresses()]
+                if running
+                else []
+            ),
+        }
+
+    def set_direct_serve(self, on: bool, port: int = 0) -> dict[str, Any]:
+        """Serve (or stop serving) this device's library folder to phones,
+        on `port` (the saved one, else DEFAULT_PORT, when 0)."""
+        from .core.connect import link_direct
+
+        saved = self.store.direct_serve
+        try:
+            port = int(port or 0)
+        except (TypeError, ValueError):
+            port = 0
+        if port and not 1024 <= port < 65536:
+            raise ValueError("Choose a port from 1024 to 65535")
+        port = port or saved["port"] or link_direct.DEFAULT_PORT
+        secret = saved["secret"] or link_direct.new_secret()
+        self.store.set_direct_serve(bool(on), port, secret)
+        self.apply_direct_serve()
+        return self.status()
+
+    def apply_direct_serve(self) -> None:
+        """Start or stop the library server as the saved switch says."""
+        saved = self.store.direct_serve
+        if saved["enabled"] and saved["secret"]:
+            self.direct_server.start(
+                self._served_folder(), saved["secret"], saved["port"], self.bind or ""
+            )
+        else:
+            self.direct_server.stop()
+
+    def direct_serve_secret(self) -> str:
+        """The key a computer sending to phones needs to use this server."""
+        return self.store.direct_serve["secret"]
 
     def revoke(self, device_id: str) -> dict[str, Any]:
         if self.store.revoke(device_id):

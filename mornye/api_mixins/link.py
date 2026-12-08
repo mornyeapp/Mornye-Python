@@ -61,6 +61,11 @@ class LinkMixin:
             except Exception as exc:
                 self.log(f"Mornye Link did not start: {exc}", "warn")
             try:
+                # "Serve this library to phones" (core/connect/link_direct.py).
+                self._link().apply_direct_serve()
+            except Exception as exc:
+                self.log(f"Could not serve the library to phones: {exc}", "warn")
+            try:
                 # The other computers this one is paired with (link_peers.py).
                 self._link_peers().start()
             except Exception as exc:
@@ -93,6 +98,38 @@ class LinkMixin:
         """The format songs are sent in: "" (as stored, lossless), "aac",
         "opus" or "mp3" (core/connect/link_send_format.py)."""
         return self._link().set_send_format(str(fmt or ""))
+
+    def link_set_direct_source(
+        self, url: str, mount: str, secret: str = ""
+    ) -> dict[str, Any]:
+        """Phones fetch songs under `mount` straight from `url`, a device
+        serving that library (core/connect/link_direct.py), with its key;
+        "" turns it off. A wrong value comes back as ``directSourceError``."""
+        server = self._link()
+        try:
+            return server.set_direct_source(
+                str(url or ""), str(mount or ""), str(secret or "")
+            )
+        except ValueError as exc:
+            return {**server.status(), "directSourceError": str(exc)}
+
+    def link_check_direct_source(self) -> dict[str, Any]:
+        """Whether a phone could fetch a song from that server now."""
+        return self._link().check_direct_source()
+
+    def link_set_direct_serve(self, on: bool, port: int = 0) -> dict[str, Any]:
+        """Serve this device's library folder to phones on signed urls
+        ("Serve this library to phones"); a wrong port comes back as
+        ``directServeError``."""
+        server = self._link()
+        try:
+            return server.set_direct_serve(bool(on), port)
+        except ValueError as exc:
+            return {**server.status(), "directServeError": str(exc)}
+
+    def link_direct_serve_secret(self) -> str:
+        """The key to type on the computer that sends songs to phones."""
+        return self._link().direct_serve_secret()
 
     # -- profile and settings sync (core/connect/link_preferences.py) -------
 

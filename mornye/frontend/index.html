@@ -1896,6 +1896,40 @@
                 <option value="mp3">MP3 320 kbps</option>
               </select>
             </div>
+            <!-- Direct downloads (core/connect/link_direct.py): any Mornye can serve
+                 its library folder on signed urls, and the computer sending songs
+                 to a phone can point it there. Drawn by renderLinkDirect(). -->
+            <div class="s-row" id="link-serve-row">
+              <span class="s-label">Serve this library to phones<small>Makes this device a server for its library folder: a computer that sends songs to your phone can let the phone download them from here directly, instead of passing them along. Only links signed with this device's key work.</small></span>
+              <label class="toggle">
+                <input type="checkbox" id="link-serve" data-onchange="toggleLinkServe(this.checked)">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+            <div class="s-row s-sub link-direct-row hidden" id="link-serve-info-row">
+              <span class="s-label">Serving<small id="link-serve-hint"></small></span>
+              <div class="link-pair link-computer-form link-direct-form">
+                <div id="link-serve-address" class="link-address"></div>
+                <input type="number" id="link-serve-port" min="1024" max="65535" aria-label="Port" data-onchange="setLinkServePort(this.value)">
+                <button class="act-btn secondary" type="button" data-onclick="copyLinkServeKey()">Copy key</button>
+              </div>
+            </div>
+            <div class="s-row link-direct-row hidden" id="link-source-row">
+              <span class="s-label">Phones download from a server<small id="link-source-hint">When your library is on another device serving it (a NAS with Mornye and "Serve this library to phones" on): its address, the folder it is mounted at here, and its key.</small></span>
+              <div class="link-pair link-computer-form link-direct-form">
+                <input type="text" id="link-source-url" placeholder="http://192.168.1.3:8765" inputmode="url" autocomplete="off" spellcheck="false" aria-label="Server address">
+                <input type="text" id="link-source-mount" placeholder="/Volumes/musica" autocomplete="off" spellcheck="false" aria-label="Library folder here">
+                <input type="password" id="link-source-key" placeholder="Key" autocomplete="off" spellcheck="false" aria-label="Server key" data-onkeydown="if(event.key==='Enter') saveLinkSource()">
+                <button class="act-btn" type="button" data-onclick="saveLinkSource()">Save</button>
+              </div>
+            </div>
+            <div class="s-row s-sub hidden" id="link-source-on-row">
+              <span class="s-label">In use<small id="link-source-status" aria-live="polite"></small></span>
+              <div class="link-pair">
+                <button class="act-btn secondary" type="button" id="link-source-check-btn" data-onclick="checkLinkSource()">Check</button>
+                <button class="act-btn secondary" type="button" data-onclick="clearLinkSource()">Turn off</button>
+              </div>
+            </div>
             <div id="link-devices" class="link-devices hidden"></div>
             <div class="s-section" id="link-transfers-section">
               <div class="s-title">Transfers</div>
