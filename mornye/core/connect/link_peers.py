@@ -110,6 +110,7 @@ def _fetch_certificate(host: str, port: int) -> tuple[str, str]:
 def pinned_context(pem: str) -> ssl.SSLContext:
     """TLS that trusts this one certificate and nothing else."""
     ctx = ssl.create_default_context(cadata=pem)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.check_hostname = False
     return ctx
 
