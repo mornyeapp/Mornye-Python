@@ -161,3 +161,91 @@ def test_an_open_circuit_is_ignored_when_every_service_has_one(monkeypatch):
         provider_circuit.reset()
 
     assert runs[0][0] == "ext:tidal-web"
+
+
+# ── A whole album is one source ─────────────────────────────────────────────
+# Its result used to be the first track's: an album whose first track was
+# already on disk came back a success even when the first service lacked
+# five of its songs, and the next service (or tier) was never asked for them.
+
+
+def _run_album(monkeypatch, *, has):
+    """`has`: service -> the album tracks it can deliver. Returns the runs
+    made, the tracks on disk afterwards and the report."""
+    on_disk = {"t1"}
+    album = ["t1", "t2", "t3"]
+    runs: list[tuple[str, str]] = []
+
+    class FakeDownloader:
+        def __init__(self, options):
+            self.options = options
+            self._last_results = {}
+
+        async def run_async(self, source):
+            service = self.options.services[0]
+            runs.append((service, self.options.quality))
+            for track in album:
+                if track in on_disk:
+                    result = DownloadResult.skipped_result(
+                        service, f"/music/{track}.flac"
+                    )
+                elif track in has[service]:
+                    on_disk.add(track)
+                    result = DownloadResult.ok(service, f"/music/{track}.flac")
+                else:
+                    result = DownloadResult.fail(service, "not on this service")
+                self._last_results[track] = result
+            return None
+
+    monkeypatch.setattr(download_engine, "MornyeDownloader", FakeDownloader)
+    services = list(has)
+    options = SimpleNamespace(
+        services=services, quality="HI_RES_LOSSLESS", allow_fallback=True
+    )
+    config = MornyeConfig()
+    config.download.services = services
+    config.download.quality = "HI_RES_LOSSLESS"
+    config.download.allow_fallback = True
+    config.download.retries = 0
+    report = asyncio.run(
+        DownloadService(
+            provider_resolver=ProviderResolver(
+                [ProviderProfile(name) for name in services]
+            ),
+            provider_executor=LegacyDownloadAdapter.from_options(options),
+        ).download(DownloadRequest(sources=["spotify:album:x"], config=config))
+    )
+    return runs, on_disk, report
+
+
+def test_an_album_goes_on_to_the_next_service_for_the_tracks_it_lacks(monkeypatch):
+    runs, on_disk, report = _run_album(
+        monkeypatch,
+        has={"ext:tidal-web": {"t2"}, "ext:qobuz-web": {"t3"}},
+    )
+
+    assert runs[:2] == [
+        ("ext:tidal-web", "HI_RES_LOSSLESS"),
+        ("ext:qobuz-web", "HI_RES_LOSSLESS"),
+    ]
+    assert len(runs) == 2
+    assert on_disk == {"t1", "t2", "t3"}
+    assert not report.failed
+
+
+def test_an_album_still_short_after_every_service_keeps_what_it_got(monkeypatch):
+    runs, on_disk, report = _run_album(
+        monkeypatch,
+        has={"ext:tidal-web": {"t2"}, "ext:qobuz-web": set()},
+    )
+
+    # Every service at every tier was asked for the missing track…
+    assert runs == [
+        ("ext:tidal-web", "HI_RES_LOSSLESS"),
+        ("ext:qobuz-web", "HI_RES_LOSSLESS"),
+        ("ext:tidal-web", "LOSSLESS"),
+        ("ext:qobuz-web", "LOSSLESS"),
+    ]
+    # …and the album is not a failure for the tracks it did get.
+    assert on_disk == {"t1", "t2"}
+    assert not report.failed
