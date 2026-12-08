@@ -35,7 +35,7 @@ import threading
 import time
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
@@ -115,18 +115,25 @@ def normalize_url(value: Any) -> str:
     return text
 
 
+def _pure(mount: str) -> PurePath:
+    """`mount` as the kind of path it is: ``/``-rooted on Linux and macOS,
+    ``C:\\`` or ``\\\\nas\\share`` on Windows."""
+    return PurePosixPath(mount) if mount.startswith("/") else PureWindowsPath(mount)
+
+
 def normalize_mount(value: Any) -> str:
-    """An absolute folder path without a trailing ``/``, else ""."""
+    """An absolute folder path without a trailing separator, else ""."""
     text = str(value or "").strip()
-    if not text.startswith("/"):
+    if not text:
         return ""
-    return str(PurePosixPath(text))
+    pure = _pure(text)
+    return str(pure) if pure.is_absolute() else ""
 
 
 def relative_path(path: Path | str, mount: str) -> str | None:
     """`path` under `mount`, ``/``-separated; None outside it or when it
     climbs out with ``..``."""
-    pure = PurePosixPath(str(path))
+    pure = type(_pure(mount))(str(path))
     try:
         relative = pure.relative_to(mount)
     except ValueError:

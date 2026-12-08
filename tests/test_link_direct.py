@@ -396,3 +396,25 @@ def test_check_tries_the_outside_address_too(nas):
     assert "reach" in away["outside"]["message"]
     home_only = link_direct.check(link_direct.DirectSource(base, str(root), SECRET))
     assert "outside" not in home_only
+
+
+@pytest.mark.parametrize(
+    ("mount", "path", "relative"),
+    [
+        ("/mnt/musica", "/mnt/musica/Ann/a.mp3", "Ann/a.mp3"),
+        ("/mnt/musica/", "/mnt/other/a.mp3", None),
+        ("Z:\\musica\\", "Z:\\musica\\Ann\\a.mp3", "Ann/a.mp3"),
+        ("Z:\\Musica", "z:\\musica\\Ann\\a.mp3", "Ann/a.mp3"),
+        ("\\\\nas\\musica", "\\\\nas\\musica\\Ann\\a.mp3", "Ann/a.mp3"),
+        ("Z:\\musica", "Z:\\other\\a.mp3", None),
+    ],
+)
+def test_a_library_folder_may_be_a_windows_path(mount, path, relative):
+    clean = link_direct.normalize_mount(mount)
+    assert clean
+    assert link_direct.relative_path(path, clean) == relative
+
+
+@pytest.mark.parametrize("mount", ["", "musica", "C:musica", "./musica"])
+def test_a_relative_library_folder_is_refused(mount):
+    assert link_direct.normalize_mount(mount) == ""
