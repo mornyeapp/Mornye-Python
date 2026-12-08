@@ -10,7 +10,8 @@
 const spoken = {
   status: null,
   tab: 'stations',
-  popular: null,
+  popular: {},        // country code ('' = the world) → its most played stations
+  countries: null,
   stationResults: null,
   stationQuery: '',
   stationTag: '',
@@ -117,7 +118,8 @@ function stationRowHtml(st, list, i) {
 function stationList(list) {
   if (list === 'saved') return spoken.status?.stations || [];
   if (list === 'results') return spoken.stationResults || [];
-  return spoken.popular || [];
+  if (list.startsWith('popular-')) return spoken.popular[list.slice(8)] || [];
+  return [];
 }
 
 function stationListHtml(list, empty) {
@@ -125,8 +127,85 @@ function stationListHtml(list, empty) {
   return stations.length ? stations.map((s, i) => stationRowHtml(s, list, i)).join('') : `<p class="radio-empty">${escHtml(empty)}</p>`;
 }
 
+// The country of the page's language ("it-IT" → IT), or '' when it names none.
+function radioListenerCountry() {
+  for (const tag of navigator.languages || [navigator.language || '']) {
+    try {
+      const region = new Intl.Locale(tag).maximize().region;
+      if (/^[A-Z]{2}$/.test(region || '')) return region;
+    } catch (e) { /* not a language tag */ }
+  }
+  return '';
+}
+
+// The country of Popular: the one chosen, else the language's ('' = the world).
+function radioCountry() {
+  const saved = spoken.status?.radio_country;
+  return saved == null || saved === 'auto' ? radioListenerCountry() : saved;
+}
+
+let radioRegionNames = null;
+function radioCountryName(code) {
+  if (!code) return 'Worldwide';
+  try {
+    radioRegionNames ||= new Intl.DisplayNames(['en'], { type: 'region' });
+    const name = radioRegionNames.of(code);
+    if (name && name !== code) return name;
+  } catch (e) { /* no Intl.DisplayNames */ }
+  return spoken.countries?.find(c => c.code === code)?.name || code;
+}
+
+function radioCountryOptionsHtml(current) {
+  const list = (spoken.countries || []).map(c => ({ code: c.code, name: radioCountryName(c.code) }));
+  if (current && !list.some(c => c.code === current)) list.push({ code: current, name: radioCountryName(current) });
+  list.sort((a, b) => a.name.localeCompare(b.name));
+  return `<option value=""${current ? '' : ' selected'}>Worldwide</option>`
+    + list.map(c => `<option value="${escHtml(c.code)}"${c.code === current ? ' selected' : ''}>${escHtml(c.name)}</option>`).join('');
+}
+
+function radioPopularTitle(code) {
+  if (!code) return 'Popular worldwide';
+  return code === radioListenerCountry() ? 'Popular near you' : `Popular in ${radioCountryName(code)}`;
+}
+
+function radioPopularHtml(code) {
+  const list = `popular-${code}`;
+  return spoken.popular[code]
+    ? stationListHtml(list, code ? 'No stations here yet.' : 'The station directory cannot be reached.')
+    : '<p class="radio-empty">Loading stations…</p>';
+}
+
+async function loadRadioPopular(code) {
+  if (spoken.popular[code]) return;
+  const res = await apiSafe(spokenApi()?.radio_top?.(40, code));
+  spoken.popular[code] = res?.status === 'ok' ? res.stations : [];
+  const box = document.querySelector(`#view-radio [data-radio-popular="${code}"]`);
+  if (spoken.tab === 'stations' && box) {
+    box.innerHTML = res?.status === 'ok'
+      ? radioPopularHtml(code)
+      : `<p class="radio-empty">${escHtml(res?.error || 'The station directory cannot be reached.')}</p>`;
+  }
+}
+
+async function loadRadioCountries() {
+  if (spoken.countries) return;
+  const res = await apiSafe(spokenApi()?.radio_countries?.());
+  if (res?.status !== 'ok') return;
+  spoken.countries = res.countries;
+  const sel = $('radio-country');
+  if (sel && spoken.tab === 'stations') sel.innerHTML = radioCountryOptionsHtml(radioCountry());
+}
+
+async function setRadioCountry(code) {
+  const res = await apiSafe(spokenApi()?.radio_set_country?.(code || ''));
+  if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Could not change the country.'); return; }
+  if (spoken.status) spoken.status.radio_country = res.radio_country;
+  renderRadioStations();
+}
+
 async function renderRadioStations() {
   const box = $('radio-body');
+  const code = radioCountry();
   box.innerHTML = `
     <form class="radio-search" data-onsubmit="event.preventDefault(); searchRadioStations()">
       <input type="search" id="radio-station-q" placeholder="Search stations by name" aria-label="Search stations" value="${escHtml(spoken.stationQuery)}">
@@ -136,15 +215,15 @@ async function renderRadioStations() {
     ${spoken.stationResults ? `<h3 class="radio-sec">Results</h3><div class="radio-list" role="list">${stationListHtml('results', 'No station matches.')}</div>` : ''}
     <h3 class="radio-sec">Saved stations</h3>
     <div class="radio-list" role="list">${stationListHtml('saved', 'Save a station to keep it here.')}</div>
-    <h3 class="radio-sec">Popular now</h3>
-    <div class="radio-list" role="list" id="radio-popular">${spoken.popular ? stationListHtml('popular', 'The station directory cannot be reached.') : '<p class="radio-empty">Loading stations…</p>'}</div>`;
-  if (!spoken.popular) {
-    const res = await apiSafe(spokenApi()?.radio_top?.(40));
-    spoken.popular = res?.status === 'ok' ? res.stations : [];
-    if (spoken.tab === 'stations' && $('radio-popular')) {
-      $('radio-popular').innerHTML = stationListHtml('popular', res?.error || 'The station directory cannot be reached.');
-    }
-  }
+    <div class="radio-sec-row">
+      <h3 class="radio-sec">${escHtml(radioPopularTitle(code))}</h3>
+      <select id="radio-country" class="radio-country" aria-label="Country" data-onchange="setRadioCountry(this.value)">${radioCountryOptionsHtml(code)}</select>
+    </div>
+    <div class="radio-list" role="list" data-radio-popular="${escHtml(code)}">${radioPopularHtml(code)}</div>
+    ${code ? `<h3 class="radio-sec">Popular worldwide</h3>
+    <div class="radio-list" role="list" data-radio-popular="">${radioPopularHtml('')}</div>` : ''}`;
+  loadRadioCountries();
+  await Promise.all([loadRadioPopular(code), code ? loadRadioPopular('') : null]);
 }
 
 async function searchRadioStations() {

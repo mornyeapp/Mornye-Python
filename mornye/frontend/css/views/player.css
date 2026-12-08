@@ -1175,6 +1175,10 @@ html[data-style="music"] #player-bar #pl-cast-btn.on:hover { color: var(--signal
 }
 #view-radio .radio-search input::-webkit-search-cancel-button { -webkit-appearance: none; }
 .radio-sec { margin: 18px 0 6px; font-size: var(--text-md); font-weight: 600; color: var(--text); }
+.radio-sec-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.radio-sec-row .radio-sec { flex: 1 1 auto; min-width: 0; }
+#view-radio .radio-country { flex: none; max-width: 220px; height: 32px; padding: 0 28px 0 12px; border-radius: 999px; border: 1px solid var(--rule); background-color: var(--m-fill); color: var(--text); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+#view-radio .radio-country:focus-visible { border-color: var(--signal-strong); outline: none; }
 .radio-empty { margin: 4px 0; color: var(--text-muted); font-size: 13px; }
 .radio-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .radio-row { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: 8px; }

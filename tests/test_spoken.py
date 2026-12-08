@@ -361,3 +361,40 @@ def test_the_native_engine_never_queues_an_address():
             return True
 
     assert Native()._native_next("https://s.example/live.mp3") is None
+
+
+def test_popular_stations_by_country_and_the_list_of_countries():
+    calls = []
+
+    def get(url):
+        calls.append(url)
+        if url.endswith("/json/servers"):
+            return []
+        if "/json/countries" in url:
+            return [
+                {"name": "Italy", "iso_3166_1": "it", "stationcount": 900},
+                {"name": "Italy again", "iso_3166_1": "IT", "stationcount": 1},
+                {"name": "Nowhere", "iso_3166_1": "", "stationcount": 5},
+            ]
+        return [{"name": "Station", "url": "https://s.example/live"}]
+
+    d = spoken.RadioDirectory(get, rng=random.Random(1))
+    assert d.countries() == [{"code": "IT", "name": "Italy", "stations": 900}]
+    d.countries()
+    assert sum("/json/countries" in c for c in calls) == 1
+    d.top(10, "it")
+    assert "/json/stations/search" in calls[-1] and "countrycode=IT" in calls[-1]
+    d.top(10, "")
+    assert "/json/stations/topclick/10" in calls[-1]
+    d.top(10, "nope")
+    assert "/json/stations/topclick/10" in calls[-1]
+
+
+def test_the_chosen_radio_country_is_kept(api):
+    assert api.spoken_status()["radio_country"] == "auto"
+    assert api.radio_set_country("it")["radio_country"] == "IT"
+    assert api.spoken_status()["radio_country"] == "IT"
+    assert api.radio_set_country("")["radio_country"] == ""
+    assert api.radio_set_country("AUTO")["radio_country"] == "auto"
+    assert api.radio_set_country("Italia")["status"] == "error"
+    assert api.spoken_status()["radio_country"] == "auto"

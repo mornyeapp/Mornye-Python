@@ -66,6 +66,7 @@ class SpokenMixin:
         return _ok(
             enabled=state["enabled"],
             stations=state["stations"],
+            radio_country=state["radio_country"],
             podcasts=[
                 {**_show_summary(s), "auto_download": s["id"] in auto}
                 for s in state["podcasts"].values()
@@ -86,11 +87,31 @@ class SpokenMixin:
 
     # -- live radio ------------------------------------------------------------
 
-    def radio_top(self, limit: int = 60) -> dict:
+    def radio_top(self, limit: int = 60, country: str = "") -> dict:
         try:
-            return _ok(stations=spoken.directory().top(int(limit or 60)))
+            return _ok(
+                stations=spoken.directory().top(int(limit or 60), str(country or ""))
+            )
         except (spoken.SpokenError, ValueError) as exc:
             return _err(exc)
+
+    def radio_countries(self) -> dict:
+        try:
+            return _ok(countries=spoken.directory().countries())
+        except spoken.SpokenError as exc:
+            return _err(exc)
+
+    def radio_set_country(self, code: str) -> dict:
+        """Keeps the country of the popular stations: "auto" (the page's
+        language), "" (the whole world) or a two-letter code."""
+        raw = str(code or "").strip()
+        value = "auto" if raw.lower() == "auto" else spoken.clean_country(raw)
+        if raw and raw.lower() != "auto" and not value:
+            return _err("That is not a country.")
+        state = spoken.load(self._spoken_owner())
+        state["radio_country"] = value
+        spoken.save(self._spoken_owner(), state)
+        return _ok(radio_country=value)
 
     def radio_search(self, name: str = "", tag: str = "", country: str = "") -> dict:
         try:

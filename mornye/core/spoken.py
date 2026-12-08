@@ -72,6 +72,9 @@ def _empty() -> dict[str, Any]:
     return {
         "enabled": False,
         "stations": [],
+        # The country of the Radio tab's popular stations: "auto" follows the
+        # page's language, "" is the whole world, else a two-letter code.
+        "radio_country": "auto",
         "podcasts": {},
         "progress": {},
         "audiobook_folders": [],
@@ -237,6 +240,16 @@ def parse_stations(answer: Any, dedupe: bool = True) -> list[dict[str, Any]]:
     return out
 
 
+#: How long the directory's list of countries is kept.
+COUNTRIES_TTL_S = 86400
+
+
+def clean_country(code: Any) -> str:
+    """`code` as an upper-case two-letter country code, or "" if it is not one."""
+    text = str(code or "").strip().upper()
+    return text if re.fullmatch(r"[A-Z]{2}", text) else ""
+
+
 class RadioDirectory:
     """Client of the open station directory's pool of mirrors."""
 
@@ -248,6 +261,7 @@ class RadioDirectory:
         self._mirrors: list[str] | None = None
         self._mirror: str | None = None
         self._failed: set[str] = set()
+        self._countries: tuple[float, list[dict]] | None = None
 
     def _discover(self) -> list[str]:
         try:
@@ -317,15 +331,50 @@ class RadioDirectory:
             params["name"] = name.strip()[:100]
         if tag.strip():
             params["tag"] = tag.strip().lower()[:60]
-        if country.strip():
-            params["countrycode"] = country.strip().upper()[:2]
+        if clean_country(country):
+            params["countrycode"] = clean_country(country)
         return parse_stations(self.get("/json/stations/search", params))
 
-    def top(self, limit: int = 60) -> list[dict]:
+    def top(self, limit: int = 60, country: str = "") -> list[dict]:
+        """The most played stations, of the world or of `country`."""
         n = max(1, min(200, limit))
+        if clean_country(country):
+            return self.search(country=country, limit=n)
         return parse_stations(
             self.get(f"/json/stations/topclick/{n}", {"hidebroken": "true"})
         )
+
+    def countries(self) -> list[dict]:
+        """The countries with stations, the most stations first; kept for a
+        day, as they barely change."""
+        cached = self._countries
+        if cached and time.monotonic() - cached[0] < COUNTRIES_TTL_S:
+            return cached[1]
+        answer = self.get(
+            "/json/countries",
+            {"order": "stationcount", "reverse": "true", "hidebroken": "true"},
+        )
+        if not isinstance(answer, list):
+            raise SpokenError("The station directory sent something unexpected.")
+        out: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for entry in answer:
+            if not isinstance(entry, dict):
+                continue
+            code = clean_country(str(entry.get("iso_3166_1") or ""))
+            name = str(entry.get("name") or "").strip()[:100]
+            if not code or not name or code in seen:
+                continue
+            seen.add(code)
+            out.append(
+                {
+                    "code": code,
+                    "name": name,
+                    "stations": _int(entry.get("stationcount")),
+                }
+            )
+        self._countries = (time.monotonic(), out)
+        return out
 
     def click(self, uuid: str) -> None:
         """Tells the directory a listener started the station (its

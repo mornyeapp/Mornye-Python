@@ -368,6 +368,8 @@ ALLOWED_METHODS: set[str] = {
     "spoken_set_enabled",
     "radio_top",
     "radio_search",
+    "radio_countries",
+    "radio_set_country",
     "radio_click",
     "radio_save",
     "radio_remove",
