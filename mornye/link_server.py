@@ -63,6 +63,8 @@ logger = logging.getLogger(__name__)
 
 PORT_RANGE = range(47710, 47730)
 SERVICE_TYPE = "_mornye._tcp.local."
+#: How often the LAN addresses are checked, to announce new ones (mDNS).
+NETWORK_CHECK_S = 10.0
 MAX_BODY = 8 << 20
 CLOSE_UNAUTHORIZED = 4401
 CLOSE_REPLACED = 4409
@@ -258,6 +260,8 @@ class LinkServer:
         self._thread: threading.Thread | None = None
         self._server: Any = None
         self._zeroconf: Any = None
+        #: Set when the server stops: the network watch (_watch_network) ends.
+        self._network_watch: threading.Event | None = None
         self._started = threading.Event()
         self.control_token = ""
         #: The account whose Connect devices a phone sees: the desktop app's
@@ -447,6 +451,13 @@ class LinkServer:
                 threading.Thread(
                     target=self._advertise, name="mornye-link-mdns", daemon=True
                 ).start()
+                self._network_watch = threading.Event()
+                threading.Thread(
+                    target=self._watch_network,
+                    args=(self._network_watch,),
+                    name="mornye-link-network",
+                    daemon=True,
+                ).start()
             return self.status()
 
     def set_name(self, name: str) -> bool:
@@ -535,6 +546,9 @@ class LinkServer:
         with self._life:
             self.pairing.end()
             self.pair_requests.clear()
+            if self._network_watch is not None:
+                self._network_watch.set()
+                self._network_watch = None
             self._unadvertise()
             if self._library_watcher is not None:
                 self._library_watcher.close()
@@ -868,6 +882,27 @@ class LinkServer:
         except Exception as exc:
             self.mdns_error = f"mDNS advertising failed: {exc}"
             logger.warning("[link] %s", self.mdns_error)
+
+    def _watch_network(self, stop: threading.Event) -> None:
+        """Announces this computer again when its LAN addresses change (another
+        Wi-Fi, a new lease): its serverId and certificate stay, so the phone
+        and the paired computers find it at the new address. The mDNS socket
+        is opened anew too, so the new network hears it."""
+        while not stop.wait(NETWORK_CHECK_S):
+            now = lan_addresses()
+            with self._life:
+                if stop.is_set() or not self.running():
+                    return
+                advertised = self._zeroconf
+                if advertised:
+                    before = sorted(advertised[1].parsed_addresses())
+                    if not now or before == sorted(now):
+                        continue
+                elif not self.mdns_error or not now:
+                    continue  # Still being announced, or nowhere to announce.
+                logger.info("[link] the network changed: announcing %s", ", ".join(now))
+                self._unadvertise()
+            self._advertise()
 
     def _unadvertise(self) -> None:
         if not self._zeroconf:

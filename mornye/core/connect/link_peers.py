@@ -23,6 +23,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import socket
 import ssl
 import threading
 import time
@@ -48,6 +49,11 @@ REPORT_DEBOUNCE_S = 0.25
 REPORT_HEARTBEAT_S = 15.0
 RETRY_MIN_S = 3.0
 RETRY_MAX_S = 60.0
+#: A paired computer that cannot be reached is looked for on the network
+#: (mDNS, by its serverId) at most this often: it may have a new address.
+REDISCOVER_S = 30.0
+#: How long one such look lasts, at most.
+REDISCOVER_TIMEOUT_S = 3.0
 #: Kinds that play on this computer (not a phone, not another computer).
 LOCAL_KINDS = ("window", "browser", "server", "cast")
 
@@ -112,16 +118,32 @@ def _url_host(host: str) -> str:
     return f"[{host}]" if ":" in host and not host.startswith("[") else host
 
 
+def _answers(host: str, port: int, pem: str, timeout_s: float = 3.0) -> bool:
+    """Whether ``host:port`` answers with the pinned certificate ``pem``."""
+    try:
+        with (
+            socket.create_connection((host, port), timeout=timeout_s) as raw,
+            pinned_context(pem).wrap_socket(raw),
+        ):
+            return True
+    except (OSError, ValueError):
+        return False
+
+
 # ── discovery and pairing ────────────────────────────────────────────────
 
 
-def discover(timeout_s: float = 2.5, exclude: str = "") -> list[dict[str, Any]]:
-    """The computers announcing Mornye Link on this network (mDNS)."""
+def _browse(
+    timeout_s: float, exclude: str = "", want: str = ""
+) -> dict[str, dict[str, Any]]:
+    """The computers announcing Mornye Link on this network (mDNS), by
+    serverId; with ``want``, done as soon as that one is found."""
     try:
         from zeroconf import ServiceBrowser, ServiceStateChange, Zeroconf
     except ImportError:
-        return []
+        return {}
     found: dict[str, dict[str, Any]] = {}
+    done = threading.Event()
     zc = Zeroconf()
 
     def on_change(zeroconf, service_type, name, state_change) -> None:
@@ -144,17 +166,44 @@ def discover(timeout_s: float = 2.5, exclude: str = "") -> list[dict[str, Any]]:
             "serverId": server_id,
             "name": name.removesuffix("." + service_type),
             "host": addresses[0],
+            "addresses": addresses,
             "port": int(info.port or 0),
             "fingerprint": props.get("fp", ""),
             "platform": props.get("pf", ""),
         }
+        if want and server_id == want:
+            done.set()
 
     try:
         ServiceBrowser(zc, SERVICE_TYPE, handlers=[on_change])
-        time.sleep(timeout_s)
+        done.wait(timeout_s)
     finally:
         zc.close()
+    return found
+
+
+def discover(timeout_s: float = 2.5, exclude: str = "") -> list[dict[str, Any]]:
+    """The computers announcing Mornye Link on this network (mDNS)."""
+    found = _browse(timeout_s, exclude=exclude)
     return sorted(found.values(), key=lambda p: p["name"].casefold())
+
+
+def find_peer(
+    server_id: str, fingerprint: str, timeout_s: float = REDISCOVER_TIMEOUT_S
+) -> list[tuple[str, int]]:
+    """Where the paired computer ``server_id`` announces itself now: each
+    address it gives, with its port. Only when it shows the certificate it
+    had at pairing (``fp``): another one under its id is ignored."""
+    entry = _browse(timeout_s, want=server_id).get(server_id)
+    if entry is None or not fingerprint:
+        return []
+    if str(entry.get("fingerprint") or "").lower() != fingerprint.lower():
+        logger.info("[link] %s is announced with another certificate", server_id)
+        return []
+    port = int(entry.get("port") or 0)
+    if not port:
+        return []
+    return [(str(host), port) for host in entry.get("addresses") or []]
 
 
 def pair(
@@ -319,7 +368,12 @@ class PeerLink:
     peer: Peer
     local: Local
     on_unauthorized: Callable[[str], None] = lambda server_id: None
+    #: Called when the other computer was found at a new address (``peer``
+    #: already has it): computers.json keeps it.
+    on_moved: Callable[[Peer], None] = lambda peer: None
     state: str = "connecting"
+    #: When it was last looked for on the network (time.monotonic()).
+    _looked_up: float | None = None
     _stop: threading.Event = field(default_factory=threading.Event)
     _thread: threading.Thread | None = None
     _ws: Any = None
@@ -379,8 +433,43 @@ class PeerLink:
             self.state = "offline"
             if time.monotonic() - started > RETRY_MAX_S:
                 delay = RETRY_MIN_S
+            if self._relocate():
+                delay = RETRY_MIN_S
+                continue  # At its new address: connect again now.
             self._stop.wait(delay)
             delay = min(delay * 2, RETRY_MAX_S)
+
+    def _relocate(self) -> bool:
+        """Looks for the other computer on the network by its serverId (it
+        may have a new address, or listen on another port since a restart):
+        True when it answers somewhere else, with the certificate pinned at
+        pairing. Done at most every REDISCOVER_S."""
+        now = time.monotonic()
+        if self._looked_up is not None and now - self._looked_up < REDISCOVER_S:
+            return False
+        self._looked_up = now
+        try:
+            found = find_peer(self.peer.serverId, self.peer.fingerprint)
+        except Exception as exc:
+            logger.debug("[link] looking for %s: %s", self.peer.name, exc)
+            return False
+        current = (self.peer.host, self.peer.port)
+        for host, port in found:
+            if self._stop.is_set():
+                return False
+            if (host, port) == current or not _answers(host, port, self.peer.cert):
+                continue
+            logger.info(
+                "[link] %s moved from %s:%d to %s:%d",
+                self.peer.name,
+                *current,
+                host,
+                port,
+            )
+            self.peer.host, self.peer.port = host, port
+            self.on_moved(self.peer)
+            return True
+        return False
 
     def _session(self) -> None:
         from websockets.exceptions import ConnectionClosed, InvalidStatus
@@ -867,12 +956,23 @@ class LinkPeers:
             return self._links.get(server_id)
 
     def _connect(self, peer: Peer) -> None:
-        running = PeerLink(peer, self._local(), on_unauthorized=self._lost_key)
+        running = PeerLink(
+            peer,
+            self._local(),
+            on_unauthorized=self._lost_key,
+            on_moved=self._moved,
+        )
         with self._lock:
             if peer.serverId in self._links:
                 return
             self._links[peer.serverId] = running
         running.start()
+
+    def _moved(self, peer: Peer) -> None:
+        """Keeps the new address of a paired computer found elsewhere."""
+        with self._lock:
+            if self._peers.get(peer.serverId) is peer:
+                self._save()
 
     def _lost_key(self, server_id: str) -> None:
         with self._lock:

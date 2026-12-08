@@ -8,13 +8,17 @@ playback to the other.
 
 from __future__ import annotations
 
+import json
+import socket
 import threading
 import time
 from pathlib import Path
 
 import pytest
 
+from mornye import link_server
 from mornye.core import subsonic
+from mornye.core.connect import link_peers
 from mornye.core.connect.hub import get_connect_hub, reset_connect_hubs
 from mornye.core.connect.link_bridge import phone_device_id
 from mornye.core.connect.link_peers import (
@@ -404,3 +408,158 @@ def test_the_computer_it_moved_to_keeps_its_own_controls(pair_of):
     env["hub_b"].report_state("b-win", {**playing, "volume": 0.3})
     assert _until(lambda: a_sees(playing=True, volume=0.3))
     assert env["hub_a"].active_id == there
+
+
+# ── a paired computer found again at a new address ──
+
+
+def _closed_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def _moved_away(env, monkeypatch, found) -> tuple[str, list]:
+    """Pairs, then the other computer "moves": the address saved here no
+    longer answers, and mDNS gives ``found(fingerprint)`` for its id."""
+    server_id = _pair(env)
+    peers = env["a"]
+    peers.stop()
+    peer = peers._peers[server_id]
+    peer.port = _closed_port()
+    looked: list = []
+
+    def find(sid, fingerprint, timeout_s=0.0):
+        looked.append((sid, fingerprint))
+        return found(fingerprint) if sid == server_id else []
+
+    monkeypatch.setattr(link_peers, "find_peer", find)
+    peers.start()
+    return server_id, looked
+
+
+def test_a_computer_with_a_new_address_is_found_by_its_id(pair_of, monkeypatch):
+    env = pair_of
+    b = env["b"]
+    gone = _closed_port()
+    server_id, looked = _moved_away(
+        env,
+        monkeypatch,
+        # Each address it announces is tried: the first no longer answers.
+        lambda fp: (
+            [("127.0.0.1", gone), ("127.0.0.1", b.port)] if fp == b.fingerprint else []
+        ),
+    )
+    assert _until(lambda: env["a"].status()[0]["state"] == "connected", 30.0)
+    assert looked and looked[0] == (server_id, b.fingerprint)
+    (status,) = env["a"].status()
+    assert status["address"] == f"127.0.0.1:{b.port}"
+    (saved,) = json.loads((env["a"].dir / PEERS_FILE).read_text())
+    assert (saved["host"], saved["port"]) == ("127.0.0.1", b.port)
+    assert env["hub_a"].device(peer_device_id(server_id)) is not None
+
+
+def test_another_certificate_at_the_new_address_is_ignored(
+    pair_of, monkeypatch, tmp_path
+):
+    env = pair_of
+    impostor = LinkServer(
+        tmp_path / "c", bind="127.0.0.1", advertise=False, pair_interval_s=0
+    )
+    assert impostor.start()["running"]
+    try:
+        # Announced under its id, but with another certificate.
+        server_id, looked = _moved_away(
+            env, monkeypatch, lambda fp: [("127.0.0.1", impostor.port)]
+        )
+        assert _until(lambda: looked)
+        time.sleep(0.5)
+        (status,) = env["a"].status()
+        assert status["state"] != "connected"
+        assert status["address"] != f"127.0.0.1:{impostor.port}"
+        (saved,) = json.loads((env["a"].dir / PEERS_FILE).read_text())
+        assert saved["port"] != impostor.port
+    finally:
+        env["a"].stop()
+        impostor.stop()
+
+
+def test_it_is_looked_for_at_most_every_so_often(pair_of, monkeypatch):
+    env = pair_of
+    monkeypatch.setattr(link_peers, "RETRY_MIN_S", 0.05)
+    monkeypatch.setattr(link_peers, "RETRY_MAX_S", 0.05)
+    _, looked = _moved_away(env, monkeypatch, lambda fp: [])
+    assert _until(lambda: looked)
+    time.sleep(0.6)  # Many tries meanwhile, one look.
+    assert len(looked) == 1
+
+
+def test_find_peer_keeps_every_address_of_the_right_certificate(monkeypatch):
+    entry = {
+        "serverId": "srv-b",
+        "host": "10.0.0.5",
+        "addresses": ["10.0.0.5", "192.168.1.5"],
+        "port": 47711,
+        "fingerprint": "AB" * 32,
+    }
+    monkeypatch.setattr(
+        link_peers, "_browse", lambda timeout_s, exclude="", want="": {"srv-b": entry}
+    )
+    assert link_peers.find_peer("srv-b", "ab" * 32) == [
+        ("10.0.0.5", 47711),
+        ("192.168.1.5", 47711),
+    ]
+    assert link_peers.find_peer("srv-b", "cd" * 32) == []
+    assert link_peers.find_peer("srv-x", "ab" * 32) == []
+
+
+# ── this computer announced again on a new network ──
+
+
+class _Announced:
+    def __init__(self, addresses):
+        self.addresses = addresses
+
+    def parsed_addresses(self):
+        return list(self.addresses)
+
+
+class _Zeroconf:
+    def unregister_service(self, info):
+        pass
+
+    def close(self):
+        pass
+
+
+def test_a_new_lan_address_is_announced_again(tmp_path, monkeypatch):
+    server = LinkServer(
+        tmp_path / "s", bind="127.0.0.1", advertise=False, pair_interval_s=0
+    )
+    assert server.start()["running"]
+    addresses = ["192.168.1.20"]
+    announced: list[list[str]] = []
+
+    def advertise():
+        announced.append(list(addresses))
+        server._zeroconf = (_Zeroconf(), _Announced(addresses))
+
+    monkeypatch.setattr(link_server, "NETWORK_CHECK_S", 0.05)
+    monkeypatch.setattr(link_server, "lan_addresses", lambda: list(addresses))
+    monkeypatch.setattr(server, "_advertise", advertise)
+    server._zeroconf = (_Zeroconf(), _Announced(["192.168.1.20"]))
+    stop = threading.Event()
+    watch = threading.Thread(target=server._watch_network, args=(stop,))
+    watch.start()
+    try:
+        time.sleep(0.3)
+        assert announced == []  # Same network: nothing to do.
+        addresses[:] = ["10.0.0.7"]
+        assert _until(lambda: announced == [["10.0.0.7"]], 5.0)
+        addresses[:] = []  # Offline for a moment: the last one stays.
+        time.sleep(0.3)
+        assert announced == [["10.0.0.7"]]
+    finally:
+        stop.set()
+        watch.join(5)
+        server.stop()
