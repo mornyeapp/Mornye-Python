@@ -405,6 +405,7 @@ ALLOWED_METHODS: set[str] = {
     "connect_resolve",
     "connect_speaker_status",
     "connect_speaker_set",
+    "connect_web_players_set",
     # Settings › Storage (api_mixins/storage.py). Clearing and compacting are
     # admin-only in multi-user mode (STORAGE_ADMIN_METHODS).
     "storage_usage",
@@ -460,6 +461,7 @@ LINK_ADMIN_METHODS = {
 #: it can read (core/connect/speaker.py): turning it on is the admin's call.
 CONNECT_ADMIN_METHODS = {
     "connect_speaker_set",
+    "connect_web_players_set",
 }
 
 #: A backup carries Settings, which every account shares, and restoring one

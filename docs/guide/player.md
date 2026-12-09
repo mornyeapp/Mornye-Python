@@ -183,7 +183,9 @@ shows "Allow …?" (with the device's name) with Allow and Deny, and the request
 Settings › Mornye Link too. **Trust this network** (off by default) pairs
 devices on the local network at once — only on a network where you trust
 every device, since anyone on it could then browse, download and play the
-library.
+library. It is ignored while a public address is set
+(`MORNYE_LINK_PUBLIC_URL`): a port forward, Docker's port proxy, Tailscale
+Funnel or a tunnel can make a connection from the internet look local.
 
 **Other computers** (Settings › Mornye Link) finds the computers running
 Mornye on the network, or takes an address. **Connect** asks there to allow
@@ -238,7 +240,12 @@ Last.fm's "now playing" show what that device plays; scrobbling stays with
 the device that plays. Each device's name is set in Settings ›
 Player. In `--web`, an admin can let the server play out loud through its
 own audio output (**Use the server as a speaker**, or
-`MORNYE_CONNECT_SERVER_SPEAKER=1`); it needs libmpv on the server.
+`MORNYE_CONNECT_SERVER_SPEAKER=1`); it needs libmpv on the server. Every
+open web page is a device too, so music can be sent to the browser it is
+open in. On a server nobody listens at, such as a NAS, an admin can turn
+off **Web pages can play** (or set `MORNYE_CONNECT_WEB_PLAYERS=0`): the
+pages still play their own songs and steer other devices, but phones no
+longer list them in **Play on** and nothing can be sent to them.
 
 ## Casting
 

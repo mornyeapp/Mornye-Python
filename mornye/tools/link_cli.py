@@ -211,7 +211,10 @@ def _print_status(status: dict[str, Any]) -> None:
     if not status.get("discovery"):
         reason = status.get("discoveryError") or "off"
         print(f"Found on the network (mDNS): no ({reason}); add the address by hand")
-    print(f"Trust this network: {'on' if status.get('trustNetwork') else 'off'}")
+    trust = "on" if status.get("trustNetwork") else "off"
+    if status.get("trustNetworkIgnored"):
+        trust += " (ignored: a public address is set)"
+    print(f"Trust this network: {trust}")
     _print_pairing(status)
     if not status.get("pairing"):
         for address in status.get("addresses") or []:

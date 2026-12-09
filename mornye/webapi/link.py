@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 
 from ..core import link
 from ..core import subsonic as sub
+from .body import BodyTooLarge, read_body
 from .subsonic import build_subsonic_router
 
 if TYPE_CHECKING:
@@ -30,6 +31,9 @@ logger = logging.getLogger(__name__)
 HELLO_TIMEOUT_S = 60.0
 #: How long ``POST pair/wait`` holds the request open for an answer.
 PAIR_WAIT_S = 25.0
+#: ``pair/wait`` requests held open at once. Each holds a worker thread for
+#: up to PAIR_WAIT_S, and anyone can send them: past this, 429.
+MAX_PAIR_WAITS = 2 * link.MAX_PENDING_REQUESTS
 #: Link error codes as HTTP statuses (rust_backend/crates/link api.rs).
 _STATUS = {
     "invalid": 400,
@@ -41,6 +45,9 @@ _STATUS = {
 CLOSE_UNAUTHORIZED = 4401
 CLOSE_REPLACED = 4409
 MAX_BODY = 8 << 20
+#: The pairing routes answer before any key is checked, and their JSON is a
+#: few short strings.
+MAX_PAIR_BODY = 64 << 10
 
 
 def _error(status: int, code: str, message: str = "") -> JSONResponse:
@@ -269,11 +276,10 @@ def build_link_app(server: LinkServer) -> FastAPI:
                 status_code=429,
                 headers={"Retry-After": str(retry_after)},
             )
-        declared = request.headers.get("content-length", "")
-        if declared.isdigit() and int(declared) > MAX_BODY:
-            return _error(413, "too_large")
         try:
-            body = json.loads(await request.body() or b"null")
+            body = json.loads(await read_body(request, MAX_PAIR_BODY) or b"null")
+        except BodyTooLarge:
+            return _error(413, "too_large")
         except ValueError:
             body = None
         if not isinstance(body, dict):
@@ -328,15 +334,17 @@ def build_link_app(server: LinkServer) -> FastAPI:
             }
         )
 
-    async def _json_body(request: Request) -> dict[str, Any] | None:
-        declared = request.headers.get("content-length", "")
-        if declared.isdigit() and int(declared) > MAX_BODY:
-            return None
+    async def _json_body(
+        request: Request, limit: int = MAX_PAIR_BODY
+    ) -> dict[str, Any] | None:
         try:
-            body = json.loads(await request.body() or b"null")
-        except ValueError:
+            body = json.loads(await read_body(request, limit) or b"null")
+        except (BodyTooLarge, ValueError):
             return None
         return body if isinstance(body, dict) else None
+
+    #: ``pair/wait`` requests being held open (one event loop: no lock).
+    waits = {"open": 0}
 
     def _paired(record: link.Device) -> dict[str, Any]:
         return {
@@ -365,7 +373,7 @@ def build_link_app(server: LinkServer) -> FastAPI:
         name = text("name")[:80] or device_id
         platform = text("platform")[:40] or "unknown"
         address = _peer(request).removeprefix("::ffff:")
-        if server.store.trust_network and link.is_local_address(address):
+        if server.network_trusted() and link.is_local_address(address):
             record = await run_in_threadpool(
                 server.store.upsert, device_id, name, platform
             )
@@ -394,12 +402,19 @@ def build_link_app(server: LinkServer) -> FastAPI:
             return _error(400, "invalid", "The body must be a JSON object")
         request_id = str(body.get("requestId") or "")
         device_id = str(body.get("deviceId") or "")
+        if waits["open"] >= MAX_PAIR_WAITS:
+            return JSONResponse(
+                {"error": "rate_limited"}, status_code=429, headers={"Retry-After": "5"}
+            )
+        waits["open"] += 1
         try:
             req = await run_in_threadpool(
                 server.pair_requests.wait, request_id, device_id, PAIR_WAIT_S
             )
         except link.PairError:
             return _error(404, "not_found")
+        finally:
+            waits["open"] -= 1
         if req.status == "approved" and req.record is not None:
             return JSONResponse(_paired(req.record))
         return JSONResponse({"status": req.status})
@@ -499,10 +514,10 @@ def build_link_app(server: LinkServer) -> FastAPI:
             if method == "GET":
                 args: dict[str, Any] = dict(request.query_params)
             else:
-                declared = request.headers.get("content-length", "")
-                if declared.isdigit() and int(declared) > MAX_BODY:
+                try:
+                    raw = await read_body(request, MAX_BODY)
+                except BodyTooLarge:
                     return _error(413, "too_large")
-                raw = await request.body()
                 try:
                     args = json.loads(raw) if raw.strip() else {}
                 except ValueError:

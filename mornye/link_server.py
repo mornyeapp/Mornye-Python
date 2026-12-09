@@ -401,6 +401,9 @@ class LinkServer:
             "pairing": self.pairing.current() if running else None,
             "requests": self.pair_requests.pending() if running else [],
             "trustNetwork": self.store.trust_network,
+            # On, but not applied: see network_trusted.
+            "trustNetworkIgnored": self.store.trust_network
+            and not self.network_trusted(),
             "sendFormat": self.store.send_format,
             "directSource": (
                 direct.public() if (direct := self.store.direct_source) else None
@@ -650,7 +653,21 @@ class LinkServer:
 
     def set_trust_network(self, on: bool) -> dict[str, Any]:
         self.store.set_trust_network(bool(on))
+        if on and not self.network_trusted():
+            logger.warning(
+                "[link] Trust this network is ignored: a public address is set"
+            )
         return self.status()
+
+    def network_trusted(self) -> bool:
+        """Whether a device on the local network pairs without a PIN.
+
+        Never with a public address (MORNYE_LINK_PUBLIC_URL): what forwards
+        the internet to this server (a NAT port forward, Docker's port
+        proxy, Tailscale Funnel, a tunnel) often connects from a private
+        address of its own, so a stranger would look local and pair at once.
+        """
+        return self.store.trust_network and not self.public_url
 
     def set_send_format(self, fmt: str) -> dict[str, Any]:
         from .core.connect.link_send_format import normalize

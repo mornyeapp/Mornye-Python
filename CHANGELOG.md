@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Web pages out of Play on**: in `--web`, an admin can turn off Settings › Mornye Connect › **Web pages can play** (or set `MORNYE_CONNECT_WEB_PLAYERS=0`) so a server nobody listens at, such as a NAS, no longer shows its open web pages as somewhere for phones to play. The pages still play and steer other devices.
 - **Mornye Link remote access**: advertise a public TCP passthrough address and configure a trusted TLS-terminating proxy with client-IP forwarding, PIN attempt limits, and optional experimental public-TLS metadata. The current phone app still requires TLS passthrough; public-TLS client support is proposed upstream.
 - **Link collections sync**: paired phones exchange loved songs, wishlists, playlists, playlist tracks and favorite artists, with offline paging, deletion tombstones and deterministic conflict resolution. Player favorites, Player playlists and the paired Subsonic stars and playlists share the collection store; tracks missing from the library are retained for other devices.
 - **Link listening history sync**: playback totals from the Player, paired phones and forwarded Subsonic scrobbles merge by author and day without double-counting retries. Missing history covers can be requested as bounded thumbnails; each host stores received artwork locally.
@@ -86,6 +87,7 @@
 
 ### Fixed
 
+- **Link before pairing**: request bodies are limited while they arrive, so one sent in chunks can no longer fill the server's memory before any key is checked (pairing: 64 KB; Subsonic form posts: 8 MB); at most 10 `pair/wait` requests are held open at once; and **Trust this network** is ignored while `MORNYE_LINK_PUBLIC_URL` is set, since a forwarder can make the internet look local.
 - **Docker: `PUID`/`PGID` are honoured on their own** (#306): the image no longer starts as UID 1000, which could never become another user, so `PUID`/`PGID` without `user: "0:0"` were ignored and a volume owned by someone else crashed the app on every start. The entrypoint now starts as root only to chown the data directories to `PUID:PGID` (default `1000:1000`) and drops to them before anything else runs. `GUID` is accepted as an alias of `PGID`, and a `user:` that overrides `PUID`/`PGID` is now reported. `user: "0:0"` without `PUID` now runs as `1000:1000`; set `PUID=0` for root. See [Docker](docs/guide/docker.md#user-and-permissions-puid--pgid).
 - **Large queues start downloading at once** (#302): every link of a selection was resolved before the first download began, so 2,389 queued tracks meant 5–10 minutes with nothing happening. Links now go in chunks of 100, each downloading as soon as it is resolved, with track numbers still counting 1..N. The queue view draws 200 rows at a time (*Show more* for the rest), downloads in progress first, so a long queue no longer freezes the page.
 - **`--lrc-dir`, `--save-lrc`, `--save-canvas`, `--canvas-dir` and `--canvas-providers` work with `--web`** (#301): they were silently dropped. They are now handed to the server as the matching `MORNYE_*` setting; a flag on the command line wins over the environment.

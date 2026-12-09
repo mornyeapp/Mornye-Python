@@ -811,3 +811,11 @@ def test_a_phone_does_not_take_over_a_computer_that_plays(bridge):
     )
     assert get_connect_hub(None).active_id == "mac"
     assert _page_commands(bridge) == []
+
+
+def test_phones_do_not_list_web_pages_that_cannot_play(bridge):
+    hub = get_connect_hub(None)
+    hub.register("tab", "Mornye on Docker", "browser", can_play=False)
+    hub.register("tab2", "Firefox", "browser")
+    ids = [d["id"] for d in bridge.devices_json(None)["devices"]]
+    assert "tab" not in ids and "tab2" in ids and "mac" in ids
