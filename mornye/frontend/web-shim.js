@@ -205,7 +205,7 @@
     // Mornye Connect: this account's devices (api_mixins/connect.py).
     'connect_register', 'connect_heartbeat', 'connect_unregister', 'connect_rename',
     'connect_devices', 'connect_report_state', 'connect_command', 'connect_transfer',
-    'connect_resolve', 'connect_speaker_status', 'connect_speaker_set',
+    'connect_resolve', 'connect_speaker_status', 'connect_speaker_set', 'connect_web_players_set',
     'list_extension_settings', 'get_extension_settings', 'get_lyrics_extensions',
     'save_extension_settings', 'reset_extension_settings',
     'run_extension_setting_action', 'set_extension_local_network',

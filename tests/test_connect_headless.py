@@ -259,3 +259,20 @@ def test_the_speaker_switch_is_saved_and_the_env_forces_it(monkeypatch, tmp_path
     assert speaker.speaker_enabled() is False
     monkeypatch.setattr(speaker, "env_value", lambda name, default=None: "1")
     assert speaker.speaker_enabled() is True and speaker.forced_by_env() is True
+
+
+def test_the_web_players_switch_is_saved_and_the_env_turns_it_off(
+    monkeypatch, tmp_path
+):
+    from mornye.core.connect import speaker
+
+    monkeypatch.setattr(speaker, "data_path", lambda *parts: tmp_path.joinpath(*parts))
+    monkeypatch.setattr(speaker, "env_value", lambda name, default=None: "")
+    assert speaker.web_players_enabled() is True
+    speaker.set_web_players_enabled(False)
+    assert speaker.web_players_enabled() is False
+    speaker.set_web_players_enabled(True)
+    assert speaker.web_players_enabled() is True
+    monkeypatch.setattr(speaker, "env_value", lambda name, default=None: "0")
+    assert speaker.web_players_enabled() is False
+    assert speaker.web_players_forced_off() is True

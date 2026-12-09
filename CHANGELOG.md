@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Web pages out of Play on**: in `--web`, an admin can turn off Settings › Mornye Connect › **Web pages can play** (or set `MORNYE_CONNECT_WEB_PLAYERS=0`) so a server nobody listens at, such as a NAS, no longer shows its open web pages as somewhere for phones to play. The pages still play and steer other devices.
 - **Mornye Link remote access**: advertise a public TCP passthrough address and configure a trusted TLS-terminating proxy with client-IP forwarding, PIN attempt limits, and optional experimental public-TLS metadata. The current phone app still requires TLS passthrough; public-TLS client support is proposed upstream.
 - **Link collections sync**: paired phones exchange loved songs, wishlists, playlists, playlist tracks and favorite artists, with offline paging, deletion tombstones and deterministic conflict resolution. Player favorites, Player playlists and the paired Subsonic stars and playlists share the collection store; tracks missing from the library are retained for other devices.
 - **Link listening history sync**: playback totals from the Player, paired phones and forwarded Subsonic scrobbles merge by author and day without double-counting retries. Missing history covers can be requested as bounded thumbnails; each host stores received artwork locally.

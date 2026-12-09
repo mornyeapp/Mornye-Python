@@ -360,6 +360,10 @@ class LinkConnect:
         target_id, _ = self.target(viewer)
         devices = []
         for d in snap["devices"]:
+            if d["kind"] == "browser" and not d["canPlay"] and not d["active"]:
+                # A web page the admin keeps out of "Play on" (Settings →
+                # Mornye Connect): the phones have nothing to send it.
+                continue
             entry = {
                 "id": d["id"],
                 "name": d["name"],

@@ -240,7 +240,12 @@ Last.fm's "now playing" show what that device plays; scrobbling stays with
 the device that plays. Each device's name is set in Settings ›
 Player. In `--web`, an admin can let the server play out loud through its
 own audio output (**Use the server as a speaker**, or
-`MORNYE_CONNECT_SERVER_SPEAKER=1`); it needs libmpv on the server.
+`MORNYE_CONNECT_SERVER_SPEAKER=1`); it needs libmpv on the server. Every
+open web page is a device too, so music can be sent to the browser it is
+open in. On a server nobody listens at, such as a NAS, an admin can turn
+off **Web pages can play** (or set `MORNYE_CONNECT_WEB_PLAYERS=0`): the
+pages still play their own songs and steer other devices, but phones no
+longer list them in **Play on** and nothing can be sent to them.
 
 ## Casting
 
