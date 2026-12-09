@@ -78,6 +78,31 @@ and limited to one every 30 seconds; if another scan is running, the change is
 retried after 10 seconds. A Subsonic app's **Rescan** / `startScan` operation
 is still available for an immediate manual scan.
 
+## Downloads from the phone
+
+In `--web` mode, Link takes downloads from paired phones into the same
+download queue as the web page, under the Link account
+(`MORNYE_LINK_ACCOUNT` in `--web-multiuser`). The phone can send an album,
+playlist, artist or song link, or up to 500 songs it picked (their title,
+artists, album and ISRC, not the files). The server downloads them with its
+own extensions and quality settings into `MORNYE_DOWNLOAD_DIR`, scans them,
+and the phone sees them in the server's library.
+
+From the version that announces `downloads.jobs`, the phone shows the queue
+as whole jobs (title, cover, "7 of 12", the song downloading, the error) and
+can pause, resume, cancel and retry each one. Only the Link account's own jobs
+are listed or controlled. Older phone apps, and phones paired with an older
+server, see a flat list of songs instead. "Remove completed" only hides jobs
+on the phone; the server's history is kept.
+
+Nothing else has to be configured on the server: there is no separate token,
+pairing is the permission. To make this server the one a phone downloads on
+when it is paired with several computers, choose it in the phone app under
+**Settings → Mornye on other devices → Server for downloads**. The phone
+side is described in Mornye's
+[Downloads on a server](https://github.com/mornyeapp/Mornye/blob/main/docs/server_downloads.md);
+the wire format is in [the Link protocol](../architecture/link-protocol.md).
+
 ## Back up Link identity
 
 Stop Mornye before making a consistent backup. Back up the full
