@@ -183,7 +183,9 @@ shows "Allow …?" (with the device's name) with Allow and Deny, and the request
 Settings › Mornye Link too. **Trust this network** (off by default) pairs
 devices on the local network at once — only on a network where you trust
 every device, since anyone on it could then browse, download and play the
-library.
+library. It is ignored while a public address is set
+(`MORNYE_LINK_PUBLIC_URL`): a port forward, Docker's port proxy, Tailscale
+Funnel or a tunnel can make a connection from the internet look local.
 
 **Other computers** (Settings › Mornye Link) finds the computers running
 Mornye on the network, or takes an address. **Connect** asks there to allow

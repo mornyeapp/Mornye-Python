@@ -29,9 +29,14 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from ..core import stream_transcode as st
 from ..core import subsonic as sub
 from ..core.media_server import parse_range
+from .body import BodyTooLarge, read_body
 from .subsonic_on_demand import OnDemand, is_remote
 
 logger = logging.getLogger(__name__)
+
+#: A form POST body: read before the credentials in it are checked, so
+#: bounded. Thousands of song ids in one createPlaylist still fit.
+MAX_FORM_BODY = 8 << 20
 
 _XMLNS = "http://subsonic.org/restapi"
 _COVER_NAMES = ("cover.jpg", "folder.jpg", "front.jpg", "cover.png", "folder.png")
@@ -64,7 +69,9 @@ async def _params(request: Request) -> dict[str, list[str]]:
     if request.method == "POST" and content_type.startswith(
         "application/x-www-form-urlencoded"
     ):
-        body = (await request.body()).decode("utf-8", errors="replace")
+        body = (await read_body(request, MAX_FORM_BODY)).decode(
+            "utf-8", errors="replace"
+        )
         for key, field in parse_qsl(body, keep_blank_values=True):
             out.setdefault(key, []).append(field)
     return out
@@ -1100,7 +1107,10 @@ def build_subsonic_router(
 
     @router.api_route("/{method}", methods=["GET", "POST"])
     async def rest(method: str, request: Request) -> Response:
-        params = await _params(request)
+        try:
+            params = await _params(request)
+        except BodyTooLarge:
+            return Response("Request body too large", status_code=413)
         name = method[:-5] if method.endswith(".view") else method
         if authenticate is None and not sub.enabled():
             return _error(
