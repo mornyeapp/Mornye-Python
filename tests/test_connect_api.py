@@ -156,3 +156,36 @@ def test_bad_input_is_an_error_not_an_exception():
     assert page.connect_report_state("x", "nope")["code"] == "invalid"
     assert page.connect_transfer("x", {"items": []})["status"] == "error"
     assert connect_mixin._error(RuntimeError("boom"))["code"] == "unavailable"
+
+
+class WebPage(Page):
+    """A page of `mornye --web`."""
+
+    def __init__(self, owner: str = "") -> None:
+        super().__init__(owner)
+        self._ws_broadcast = lambda *a, **k: None
+
+
+def test_web_pages_out_of_play_on_cannot_be_played_on(monkeypatch, tmp_path):
+    from mornye.core.connect import speaker
+
+    monkeypatch.setattr(speaker, "data_path", lambda *parts: tmp_path.joinpath(*parts))
+    monkeypatch.setattr(speaker, "env_value", lambda name, default=None: "")
+    page = WebPage()
+    page.connect_register("tab", "Tab")
+    assert page.connect_speaker_status()["webPlayers"] is True
+    status = page.connect_web_players_set(False)
+    assert status["webPlayers"] is False
+    tab = next(d for d in page.connect_devices()["devices"] if d["id"] == "tab")
+    assert tab["canPlay"] is False and tab["name"] == "Tab"
+    # A page opened afterwards is registered the same way.
+    WebPage().connect_register("tab2", "Tab 2")
+    devices = {d["id"]: d for d in page.connect_devices()["devices"]}
+    assert devices["tab2"]["canPlay"] is False
+    page.connect_web_players_set(True)
+    devices = {d["id"]: d for d in page.connect_devices()["devices"]}
+    assert devices["tab"]["canPlay"] and devices["tab2"]["canPlay"]
+
+
+def test_the_web_players_switch_is_for_web_only():
+    assert Page().connect_web_players_set(False)["status"] == "error"

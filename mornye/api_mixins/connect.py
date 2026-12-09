@@ -120,7 +120,9 @@ class ConnectMixin:
             hub.expire()
             self._connect_attach_server(hub)
             device_id = str(device_id or "")
-            snap = hub.register(device_id, name or "", kind)
+            snap = hub.register(
+                device_id, name or "", kind, can_play=self._connect_page_plays(kind)
+            )
             device = hub.device(device_id)
             assert device is not None
             return _ok(
@@ -205,11 +207,48 @@ class ConnectMixin:
 
         attach_server_devices(hub)
 
+    def _connect_page_plays(self, kind: str) -> bool:
+        """A web page is somewhere to play unless the admin turned that off
+        (Settings → Mornye Connect); the desktop window always is."""
+        if kind != "browser" or not self._connect_web():
+            return True
+        from ..core.connect import speaker
+
+        return speaker.web_players_enabled()
+
+    def connect_web_players_set(self, enabled: bool) -> dict:
+        """Lets the web pages show up in "Play on", or not (admin-only over
+        HTTP: webapp.py's CONNECT_ADMIN_METHODS). The pages open now follow
+        at once."""
+        try:
+            if not self._connect_web():
+                raise CommandError("invalid", "Web players are for --web only")
+            from ..core.connect import speaker
+
+            speaker.set_web_players_enabled(bool(enabled))
+            hub = self._connect_hub()
+            plays = speaker.web_players_enabled()
+            for device in hub.snapshot()["devices"]:
+                if device["kind"] == "browser" and device["canPlay"] != plays:
+                    hub.register(
+                        device["id"], device["name"], "browser", can_play=plays
+                    )
+            return self.connect_speaker_status()
+        except Exception as exc:
+            return _error(exc)
+
     def connect_speaker_status(self) -> dict:
         """Settings → Mornye Connect: the server speaker switch."""
         try:
             if not self._connect_web():
-                return _ok(supported=False, enabled=False, available=False, reason="")
+                return _ok(
+                    supported=False,
+                    enabled=False,
+                    available=False,
+                    reason="",
+                    webPlayers=True,
+                    webPlayersForced=False,
+                )
             from ..core.connect import speaker
 
             available, reason = speaker.speaker_available()
@@ -219,6 +258,8 @@ class ConnectMixin:
                 forced=speaker.forced_by_env(),
                 available=available,
                 reason=reason,
+                webPlayers=speaker.web_players_enabled(),
+                webPlayersForced=speaker.web_players_forced_off(),
             )
         except Exception as exc:
             return _error(exc)

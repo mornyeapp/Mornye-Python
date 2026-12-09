@@ -35,6 +35,7 @@ SETTINGS_FILE = "connect.json"
 DEVICE_ID = "server-speaker"
 
 _TRUE = {"1", "true", "yes", "on"}
+_FALSE = {"0", "false", "no", "off"}
 _lock = threading.Lock()
 _speaker: HeadlessPlayer | None = None
 
@@ -64,6 +65,27 @@ def set_speaker_enabled(on: bool) -> None:
     if not speaker_enabled():
         close_server_speaker()
         close_cast_receivers()
+
+
+def web_players_forced_off() -> bool:
+    """``MORNYE_CONNECT_WEB_PLAYERS=0``: no web page is a player."""
+    return (env_value("MORNYE_CONNECT_WEB_PLAYERS", "") or "").strip().lower() in _FALSE
+
+
+def web_players_enabled() -> bool:
+    """Whether the server's web pages show up in "Play on" as somewhere to
+    play (on unless an admin turned it off). A page always plays its own
+    songs; turned off, the phones do not list it and nothing is sent to it,
+    for a server nobody listens at, such as a NAS."""
+    if web_players_forced_off():
+        return False
+    return _settings().get("webPlayers") is not False
+
+
+def set_web_players_enabled(on: bool) -> None:
+    settings = _settings()
+    settings["webPlayers"] = bool(on)
+    write_json_atomic(data_path(SETTINGS_FILE), settings)
 
 
 def speaker_available() -> tuple[bool, str]:

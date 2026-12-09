@@ -190,6 +190,7 @@ them.
 | --- | --- | --- |
 | `MORNYE_WEB_TOKEN` | none | Shared secret for the web GUI (same as `--web-token`) |
 | `MORNYE_CONNECT_SERVER_SPEAKER` | off | `1` lets Mornye Connect play through the server's own audio output (needs libmpv) — see [The Player](player.md#mornye-link-and-mornye-connect) |
+| `MORNYE_CONNECT_WEB_PLAYERS` | on | `0` keeps the server's web pages out of **Play on** on phones and other devices (Settings › Mornye Connect › **Web pages can play**) — see [The Player](player.md#mornye-link-and-mornye-connect) |
 | `MORNYE_LINK` | the page's switch | `1` starts Mornye Link for the phone app with the container. Set `MORNYE_LINK_PORT` (e.g. `47710`) and publish it as `47710:47710/tcp`; the phone will not find the container by itself unless it uses `network_mode: host`, so add it by the server's address. Pair with `docker exec <container> mornye link pair` — see [Mornye Link on a server](player.md#mornye-link-on-a-server-with-no-screen) |
 | `MORNYE_LINK_NAME`, `MORNYE_LINK_PORT`, `MORNYE_LINK_BIND`, `MORNYE_LINK_ACCOUNT` | none | Name, fixed port, bind address and (multi-user) account of Mornye Link |
 | `MORNYE_LINK_PUBLIC_URL` | none | Public `host[:port]` / `https://host[:port]` shown by Link for TCP passthrough; does not configure DNS or port forwarding |

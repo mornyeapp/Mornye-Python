@@ -1415,10 +1415,144 @@ def _delivered_tier(path: str) -> tuple[str, str] | None:
     return "LOSSLESS", desc
 
 
+# ── Files a strict tier pass turned down ────────────────────────────────────
+# Quality fallback asks every service for Hi-Res before any for Lossless
+# (DownloadService walks the tiers). A 16-bit file served in the Hi-Res pass
+# used to be deleted, and the Lossless pass then downloaded the same 16-bit
+# song again from the first service: 20 MB thrown away per track, and a
+# second chance to hit a 429. The file is now set aside next to where it was
+# written, and the next pass whose tier it meets takes it before asking any
+# service. Process-wide, because each service runs in its own engine.
+
+
+@dataclass
+class _HeldFile:
+    held_path: str
+    original_path: str
+    provider: str
+    tier: str
+    fmt: str | None
+    handles_metadata_injection: bool
+
+
+_HELD: dict[str, _HeldFile] = {}
+_HELD_LOCK = threading.Lock()
+_HELD_PREFIX = ".mornye-held-"
+
+
+def _hold_key(metadata: Any, output_dir: str) -> str:
+    """One track in one folder: the same song downloaded into two folders
+    (two accounts, a playlist subfolder) never shares a held file."""
+    # The id before the ISRC: an extension can write an ISRC it found back
+    # onto the metadata (see _download_one_pass_async), the id stays put.
+    ident = (
+        getattr(metadata, "id", "")
+        or getattr(metadata, "isrc", "")
+        or f"{getattr(metadata, 'title', '')}|{getattr(metadata, 'artists', '')}"
+    )
+    return f"{os.path.abspath(output_dir)}::{ident}"
+
+
+def _discard_held(key: str | None) -> None:
+    if not key:
+        return
+    with _HELD_LOCK:
+        held = _HELD.pop(key, None)
+    if held is not None:
+        with contextlib.suppress(OSError):
+            Path(held.held_path).unlink()
+
+
+def _hold_below_tier_file(
+    key: str, result: DownloadResult, provider: Any, tier: str
+) -> bool:
+    """Sets the file aside for a later pass; False when it was not kept (a
+    better one is already held, or it could not be moved)."""
+    path = Path(str(result.file_path))
+    held_path = path.with_name(f"{_HELD_PREFIX}{uuid.uuid4().hex}{path.suffix}")
+    with _HELD_LOCK:
+        current = _HELD.get(key)
+        if current is not None and _TIER_RANK[current.tier] >= _TIER_RANK[tier]:
+            return False
+        try:
+            os.replace(path, held_path)
+        except OSError:
+            return False
+        _HELD[key] = _HeldFile(
+            held_path=str(held_path),
+            original_path=str(path),
+            provider=str(getattr(provider, "name", result.provider or "")),
+            tier=tier,
+            fmt=result.format,
+            handles_metadata_injection=bool(
+                getattr(provider, "handles_metadata_injection", False)
+            ),
+        )
+    if current is not None:
+        with contextlib.suppress(OSError):
+            Path(current.held_path).unlink()
+    return True
+
+
+def _take_held(key: str, opts: DownloadOptions) -> _HeldFile | None:
+    """The held file, when this pass accepts its tier: any tier in the last,
+    permissive pass, otherwise one at least as good as the pass asks for."""
+    with _HELD_LOCK:
+        held = _HELD.get(key)
+        if held is None:
+            return None
+        if not Path(held.held_path).is_file():
+            _HELD.pop(key, None)
+            return None
+        if not opts.allow_fallback:
+            required = _required_tier(opts.quality)
+            if required is not None and _TIER_RANK[held.tier] < _TIER_RANK[required]:
+                return None
+        return _HELD.pop(key)
+
+
+class _HeldFileProvider:
+    """Hands back a held file as if its service had just downloaded it, so it
+    goes through the same checks, tagging and transcode as any download."""
+
+    def __init__(self, held: _HeldFile) -> None:
+        self._held = held
+        self.name = held.provider
+        self.handles_metadata_injection = held.handles_metadata_injection
+
+    def select_quality(self, *args: Any, **kwargs: Any) -> Any:  # noqa: ARG002
+        return None
+
+    def set_progress_callback(self, callback: Any) -> None:  # noqa: ARG002
+        return None
+
+    async def download_track_async(
+        self,
+        metadata: Any,
+        output_dir: str,  # noqa: ARG002
+        **kwargs: Any,  # noqa: ARG002
+    ) -> DownloadResult:
+        held = self._held
+        try:
+            await asyncio.to_thread(os.replace, held.held_path, held.original_path)
+        except OSError as exc:
+            return DownloadResult.fail(held.provider, f"Held file is gone: {exc}")
+        logger.info(
+            "[%s] Using the file already downloaded in the stricter pass: %s — %s",
+            held.provider,
+            getattr(metadata, "artists", ""),
+            getattr(metadata, "title", ""),
+        )
+        return DownloadResult.ok(
+            held.provider, held.original_path, cast(Any, held.fmt or "flac")
+        )
+
+
 async def _reject_quality_downgrade_async(
     result: DownloadResult,
     opts: DownloadOptions,
     provider: Any,
+    hold_key: str | None = None,
 ) -> DownloadResult:
     """`result` unchanged, or a failure when quality fallback is off and the
     provider quietly served less than the requested quality.
@@ -1452,8 +1586,17 @@ async def _reject_quality_downgrade_async(
         wanted,
         reason,
     )
-    with contextlib.suppress(OSError):
-        Path(result.file_path).unlink()
+    # In a tier pass the file is what a later, lower pass would download
+    # again: kept for it (see _HeldFile). With fallback really off it is
+    # not wanted at all.
+    kept = (
+        bool(getattr(opts, "quality_tier_pass", False))
+        and hold_key is not None
+        and _hold_below_tier_file(hold_key, result, provider, delivered[0])
+    )
+    if not kept:
+        with contextlib.suppress(OSError):
+            Path(result.file_path).unlink()
     return DownloadResult.fail(
         provider.name,
         f"Quality below requested: got {delivered[1]}, wanted {wanted} ({reason})",
@@ -1530,6 +1673,52 @@ async def _download_one_pass_async(
     position: int = 1,
     is_album: bool = False,
 ) -> DownloadResult:
+    """One pass, with the file an earlier tier pass set aside (_HeldFile).
+
+    Taken here, so it is accounted for however the pass ends: a held file
+    the pass did not get to use (its service left out by the circuit, the
+    run stopped) goes back for the next pass, and a track that ends up
+    downloaded leaves nothing held behind.
+    """
+    key = _hold_key(metadata, output_dir)
+    held = _take_held(key, opts)
+    result: DownloadResult | None = None
+    try:
+        result = await _download_one_pass_inner_async(
+            metadata,
+            output_dir,
+            providers,
+            opts,
+            position,
+            is_album,
+            hold_key=key,
+            held=held,
+        )
+        return result
+    finally:
+        if held is not None and Path(held.held_path).is_file():
+            with _HELD_LOCK:
+                current = _HELD.get(key)
+                if current is None:
+                    _HELD[key] = held
+            if current is not None:
+                with contextlib.suppress(OSError):
+                    Path(held.held_path).unlink()
+        if result is not None and result.success:
+            _discard_held(key)
+
+
+async def _download_one_pass_inner_async(
+    metadata: TrackMetadata,
+    output_dir: str,
+    providers: list[BaseProvider],
+    opts: DownloadOptions,
+    position: int = 1,
+    is_album: bool = False,
+    *,
+    hold_key: str | None = None,
+    held: _HeldFile | None = None,
+) -> DownloadResult:
     """One full pass over the providers for a single track.
 
     Attempts the download across all providers in order, with per-track
@@ -1559,6 +1748,10 @@ async def _download_one_pass_async(
                 f"No enabled provider offers {_TIER_LABELS[requested_tier]} "
                 f"({_strict_reason(opts)})",
             )
+    # A file an earlier, stricter tier pass set aside goes first when this
+    # pass accepts it: no service is asked for the same song again.
+    if held is not None:
+        providers = [cast(Any, _HeldFileProvider(held)), *providers]
     errors: dict[str, str] = {}
     #: Providers that answered "not there" (see _definitive_failure).
     settled: set[str] = set()
@@ -1928,6 +2121,7 @@ async def _download_one_pass_async(
                     result,
                     opts,
                     provider,
+                    hold_key=hold_key,
                 )
                 if not result.success:
                     _restore_metadata(metadata, requested)

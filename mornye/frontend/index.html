@@ -2005,6 +2005,13 @@
                 <span class="toggle-sl"></span>
               </label>
             </div>
+            <div class="s-row hidden" id="connect-web-players-row">
+              <span class="s-label">Web pages can play<small id="connect-web-players-hint">Pages of this server show up in "Play on" on your phones and other devices. Turn off for a server nobody listens at, such as a NAS. Admins only.</small></span>
+              <label class="toggle">
+                <input type="checkbox" id="connect-web-players" data-onchange="connectToggleWebPlayers(this.checked)">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
           </div>
           <!-- Last.fm scrobbling (core/scrobbler.py). Desktop only; drawn by
                loadIntegrationSettings(). The secret is never sent back. -->

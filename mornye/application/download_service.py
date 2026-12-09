@@ -391,7 +391,12 @@ class DownloadService:
             )
             attempts = _quality_attempts(request, candidates, provider_executor)
             tier_shown: str | None = None
-            for candidate, tier, permissive in attempts:
+            # An album/playlist run that got some of its tracks: kept as the
+            # source's outcome while the later attempts go after the rest,
+            # so a later service failing outright does not turn the tracks
+            # already downloaded into a failed album.
+            partial: tuple[str, DownloadResult] | None = None
+            for attempt_index, (candidate, tier, permissive) in enumerate(attempts):
                 provider = candidate.name
                 if tier is not None:
                     if quality_adapter is None:
@@ -485,6 +490,28 @@ class DownloadService:
                     on_rate_limited=pause_after_provider_429,
                 )
                 if last_error is None:
+                    missing = getattr(provider_executor, "incomplete_tracks", 0)
+                    kept = getattr(provider_executor, "last_result", None)
+                    if (
+                        isinstance(missing, int)
+                        and missing > 0
+                        and attempt_index < len(attempts) - 1
+                        and isinstance(kept, DownloadResult)
+                    ):
+                        # A collection link is one source: the tracks this
+                        # service did not have go to the next service or
+                        # tier, as a single track's would. The ones already
+                        # on disk are skipped on the next run.
+                        logger.info(
+                            "[downloader] %s: %d track(s) not downloaded from "
+                            "%s, trying the next service",
+                            source,
+                            missing,
+                            provider,
+                        )
+                        partial = (provider, kept)
+                        continue
+                    partial = None
                     break
                 if not ProviderExecutor.is_retryable(last_error, policy):
                     continue
@@ -494,6 +521,13 @@ class DownloadService:
                         "Quality tiers require a legacy download adapter"
                     )
                 quality_adapter.use_quality(None)
+            structured_result = getattr(provider_executor, "last_result", None)
+            if partial is not None and (
+                last_error is not None
+                or not isinstance(structured_result, DownloadResult)
+            ):
+                provider, structured_result = partial
+                last_error = None
             if last_error is not None:
                 result_error = (
                     last_error.result
@@ -535,7 +569,6 @@ class DownloadService:
                 )
                 continue
 
-            structured_result = getattr(provider_executor, "last_result", None)
             if not isinstance(structured_result, DownloadResult):
                 failed.append(
                     DownloadFailure(

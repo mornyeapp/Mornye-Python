@@ -1015,7 +1015,16 @@ async function loadConnectSettings() {
   const status = await linkCall('connect_speaker_status');
   const row = $('connect-speaker-row');
   row.classList.toggle('hidden', !status?.supported);
+  $('connect-web-players-row')?.classList.toggle('hidden', !status?.supported);
   if (!status?.supported) return;
+  const web = $('connect-web-players');
+  if (web) {
+    web.checked = !!status.webPlayers;
+    web.disabled = !!status.webPlayersForced;
+    $('connect-web-players-hint').textContent = status.webPlayersForced
+      ? 'Off through MORNYE_CONNECT_WEB_PLAYERS.'
+      : 'Pages of this server show up in "Play on" on your phones and other devices. Turn off for a server nobody listens at, such as a NAS. Admins only.';
+  }
   const box = $('connect-speaker');
   box.checked = !!status.enabled;
   box.disabled = !!status.forced || (!status.available && !status.enabled);
@@ -1043,6 +1052,12 @@ async function connectSaveName(value) {
 
 async function connectToggleSpeaker(on) {
   const res = await linkCall('connect_speaker_set', !!on);
+  if (!res || res.status !== 'ok') toastMgr.error(res?.error || 'Only an admin can change this.');
+  loadConnectSettings();
+}
+
+async function connectToggleWebPlayers(on) {
+  const res = await linkCall('connect_web_players_set', !!on);
   if (!res || res.status !== 'ok') toastMgr.error(res?.error || 'Only an admin can change this.');
   loadConnectSettings();
 }

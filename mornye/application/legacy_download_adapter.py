@@ -33,6 +33,9 @@ class LegacyDownloadAdapter(ProviderExecutor):
         self._prefetched = prefetched or {}
         self._options = options
         self._last_result: DownloadResult | None = None
+        #: Tracks of the last collection run that were neither downloaded
+        #: nor already on disk (see incomplete_tracks).
+        self._incomplete_tracks = 0
         self._forward_metadata = forward_metadata
         #: (tier, allow_fallback) for the next provider runs, set by
         #: DownloadService while it walks the quality tiers; None keeps the
@@ -59,6 +62,19 @@ class LegacyDownloadAdapter(ProviderExecutor):
     def last_result(self) -> DownloadResult | None:
         """Return the latest structured result exposed by the legacy engine."""
         return self._last_result
+
+    @property
+    def incomplete_tracks(self) -> int:
+        """How many tracks the last album/playlist run did not get.
+
+        A collection link runs as one source, and its result is the first
+        track's: an album where the first service lacked five songs at the
+        requested tier came back as a success, and DownloadService never
+        asked the next service (or the next tier) for those five. This count
+        is what lets it go on. Always 0 after a single-track run, whose own
+        result already says whether it failed.
+        """
+        return self._incomplete_tracks
 
     @property
     def forwards_metadata(self) -> bool:
@@ -190,6 +206,7 @@ class LegacyDownloadAdapter(ProviderExecutor):
 
     async def execute(self, provider: str, source: str) -> None:
         self._last_result = None
+        self._incomplete_tracks = 0
         downloader = self._provider_downloader(provider)
         batch_runner = getattr(downloader, "run_tracks_async", None)
         # Only a source that *is* one of the prefetched tracks goes through the
@@ -221,6 +238,20 @@ class LegacyDownloadAdapter(ProviderExecutor):
                 self._last_result = self._result_from_engine(
                     downloader, provider, source
                 )
+            self._incomplete_tracks = self._count_incomplete(downloader)
+
+    @staticmethod
+    def _count_incomplete(downloader: object) -> int:
+        results = getattr(downloader, "_last_results", {})
+        if not isinstance(results, dict):
+            return 0
+        return sum(
+            1
+            for result in results.values()
+            if isinstance(result, DownloadResult)
+            and not result.success
+            and not result.skipped
+        )
 
     def _result_from_engine(
         self, downloader: object, provider: str, source: str
