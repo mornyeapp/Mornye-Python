@@ -33,7 +33,8 @@ The phone app's Link protocol (version 1), as the Rust desktop serves it
   (core/connect/link_together.py);
 - any other ``/mornye/v1/<op>``: ``404 not_found``. ``features`` in ``info``
   and ``welcome`` lists what came after protocol 1 (FEATURES); downloads,
-  open and library jobs are advertised when their handlers are ready.
+  downloads.jobs, open and library jobs are advertised when their handlers
+  are ready.
 - ``_mornye._tcp`` over mDNS (``zeroconf``) with TXT ``v``, ``id``, ``fp``
   and ``pf``, so the phone finds the computer on the same Wi-Fi; where
   multicast is blocked the phone adds it by its address.
@@ -341,6 +342,11 @@ class LinkServer:
         features = list(FEATURES)
         if self.connect.download_queue is not None:
             features.extend(("downloads", "open"))
+            # Whole jobs with their progress, and pause/resume/cancel/retry
+            # (core/connect/link_bridge.py, docs/architecture/link-protocol.md).
+            # Only on a queue that has those controls.
+            if callable(getattr(self.connect.download_queue, "retry", None)):
+                features.append("downloads.jobs")
         if self.connect.library_jobs is not None:
             features.append("library.jobs")
         body["features"] = features

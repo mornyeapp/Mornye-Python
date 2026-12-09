@@ -15,6 +15,7 @@ that uses it checks `features` first.
 | `playlists` | The Player's playlists, read and edited from the phone |
 | `pair.request` | Pairing without a PIN: allowed with a click, or trusted network |
 | `downloads`, `open` | Queue downloads on the host and open an HTTP(S) link in its browser |
+| `downloads.jobs` | The download queue as whole jobs with their progress; pause, resume, cancel, retry |
 
 `collections` is part of Link protocol 1 and is available without a feature
 flag.
@@ -377,7 +378,100 @@ same account queue and download worker as the web app. Status changes reach
 connected phones as full `downloads.changed` snapshots; phones that send
 `downloads.subscribe` receive an initial snapshot and subsequent
 `downloads.delta` frames. The host bounds each request to 500 tracks and each
-snapshot to 200 entries.
+snapshot to 200 entries. `POST downloads` answers `{"queued": n}` and, from a
+host with `downloads.jobs`, also `"job": "<id>"`: the job the request became.
+
+The flat list does not change for `downloads.jobs`. A job that is paused is
+listed as `queued` there, and a cancelled one as `failed`, the states an app
+that predates `downloads.jobs` knows.
+
+## `downloads.jobs`: whole jobs, their progress and controls
+
+Announced with `downloads` when the host's queue has per-job controls (the
+web app's persistent queue does). An app without it falls back to the flat
+list above.
+
+### `GET downloads?jobs=1`
+
+The account's jobs, newest first, at most 100:
+
+```json
+{"jobs": [{
+  "id": "3f2a…", "title": "Road trip", "kind": "playlist",
+  "cover": "https://…/cover.jpg", "status": "downloading",
+  "total": 12, "completed": 6, "failed": 0, "skipped": 1,
+  "current": "Song seven", "created_at": 1765300000.5,
+  "finished_at": null, "error": null
+}]}
+```
+
+- `title`: the playlist or collection name the job was queued with; else the
+  album, for an album; else the first track's title (`"Title + 3"` for more);
+  else the link.
+- `kind`: `album`, `playlist`, `artist` or `track` from the link it was
+  queued from; else `playlist` with a playlist name, `track` for one track,
+  `album` when every track has the same album, and `tracks` otherwise.
+- `cover`: the job's cover, else its first track's `cover_url`; `""` when
+  there is none.
+- `status`: `queued`, `downloading`, `paused`, `completed`, `failed` or
+  `cancelled`. `completed` says the job ran to the end, not that every track
+  was found: see `failed`.
+- `total`: tracks in the job. `completed`, `failed`, `skipped`: tracks done
+  so far in this run, downloaded, not found, and already on disk. They count
+  from zero each time the job runs again (resumed, retried, or restarted
+  with the server), so a file downloaded before comes back as `skipped`.
+- `current`: while `downloading`, the first track not yet counted, which is
+  the one downloading (or one of them, with parallel downloads); else `""`.
+- `created_at`, `finished_at`: seconds since the epoch; `finished_at` is
+  `null` until the job is `completed`, `failed` or `cancelled`.
+- `error`: why the job failed (`"Cancelled."` for a cancelled one), else
+  `null`.
+
+### `POST downloads/<job>/pause|resume|cancel|retry`
+
+Each answers the job as above, after the change:
+
+- `pause`: a `queued` job becomes `paused` and is not run. A `downloading`
+  one finishes the tracks in flight, starts no more and then becomes
+  `paused`; the answer still says `downloading`. Pausing a paused job is a
+  no-op.
+- `resume`: a `paused` job is `queued` again, behind what is already
+  waiting. Resuming a queued or downloading job is a no-op.
+- `cancel`: a `queued` or `paused` job becomes `cancelled` at once; a
+  `downloading` one is stopped and becomes `cancelled` when the download has
+  stopped.
+- `retry`: a `failed` or `cancelled` job, or a `completed` one with failed
+  tracks, is `queued` again; tracks already on disk are skipped.
+
+A running download the host has no way to stop or wind down (rare: an old
+REST job naming its own folder) runs to its end and ends as it would have,
+not `paused` or `cancelled`.
+
+Errors: a job of another account is `not_found`, the same as one that does
+not exist, so a multi-user server tells no account about another's jobs. An
+action the job's state does not allow (resuming a completed job) is
+`409 conflict`. "Remove completed" has no op: the app hides jobs on its side.
+
+### Socket: `downloads.subscribe` with `"jobs": 1`
+
+```json
+{"type": "downloads.subscribe", "jobs": 1}
+```
+
+The host answers with `downloads.jobs.changed` (`{"jobs": […]}`, as the
+`GET`) and then sends `downloads.jobs.delta` whenever a job changes, a track
+finishes or a job is added or drops out of the 100:
+
+```json
+{"type": "downloads.jobs.delta", "jobs": [<changed jobs>],
+ "removed": ["<id>"], "order": ["<id>", …]}
+```
+
+`order` is there only when the order changed. Each phone has its own
+baseline: a delta is relative to the last frame that phone was sent, and
+subscribing again (after a reconnect) starts with a full snapshot. A phone
+subscribed to jobs gets no `downloads.changed`/`downloads.delta` frames; a
+later `downloads.subscribe` without `jobs` switches it back to the flat list.
 
 `POST /mornye/v1/open` accepts `{"url":"https://…"}` and opens an HTTP(S)
 link with the host's browser handler. Other schemes are rejected.

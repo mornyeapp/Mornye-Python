@@ -27,6 +27,20 @@ where it was: the thread that was running it died with the process, so the
 only honest reading of that row is "started, outcome unknown". Handlers must
 therefore tolerate being run twice for the same payload — the download path
 does, because every provider skips a track whose file is already on disk.
+
+Controls and progress
+---------------------
+One job can be paused, resumed, cancelled or retried on its own (pause(),
+resume(), cancel(), retry(); Mornye Link's ``downloads/<job>/...`` ops call
+them). A job waiting its turn changes state at once. A running one cannot be
+stopped from here, since the queue does not know what its handler does: the
+handler reaches the job it runs through current_job() and binds its own stop
+and finish switches to it (app.py does, with the batch's stop and finish
+events), so cancel() stops the batch and pause() lets the tracks in flight
+finish, and the job ends cancelled or paused instead of done. The same
+handle counts the tracks finished, failed and skipped, so a client sees
+"7 of 12" rather than a job that is only running or done. A handler that
+binds nothing still works: its job just runs to the end.
 """
 
 from __future__ import annotations
@@ -48,9 +62,25 @@ class JobStatus(str, Enum):
     RUNNING = "running"
     DONE = "done"
     FAILED = "failed"
+    #: Held back by pause(): not run until resume() queues it again.
+    PAUSED = "paused"
+    #: Stopped by cancel(); retry() runs it again.
+    CANCELLED = "cancelled"
 
 
-_FINISHED_STATUSES = frozenset({JobStatus.DONE, JobStatus.FAILED})
+_FINISHED_STATUSES = frozenset({JobStatus.DONE, JobStatus.FAILED, JobStatus.CANCELLED})
+
+#: Set by the worker for the job its handler is running (see current_job()).
+_running = threading.local()
+
+
+def current_job() -> JobControl | None:
+    """The job the calling worker thread is running, or None outside one.
+
+    A handler calls it to bind its stop and finish switches (JobControl.bind)
+    and to report each finished track (JobControl.track_finished).
+    """
+    return getattr(_running, "control", None)
 
 
 class QueueFullError(RuntimeError):
@@ -81,6 +111,17 @@ class Job:
     finished_at: float | None = None
     result: object = None
     error: str | None = None
+    #: Tracks finished so far in this run, by outcome (see JobControl).
+    completed: int = 0
+    failed: int = 0
+    skipped: int = 0
+
+    def progress(self) -> dict[str, int]:
+        return {
+            "completed": self.completed,
+            "failed": self.failed,
+            "skipped": self.skipped,
+        }
 
     def to_dict(self) -> dict:
         # `result` is deliberately excluded: it's whatever the handler
@@ -98,6 +139,36 @@ class Job:
             "finished_at": self.finished_at,
             "error": self.error,
         }
+
+
+class JobControl:
+    """A handler's handle on the job it runs (see current_job())."""
+
+    def __init__(self, queue: JobQueue, job_id: str) -> None:
+        self._queue = queue
+        self.job_id = job_id
+
+    def bind(
+        self,
+        *,
+        stop: Callable[[], None] | None = None,
+        finish: Callable[[], None] | None = None,
+    ) -> None:
+        """`stop` cuts the job short (cancel()); `finish` lets what is in
+        flight end and starts nothing more (pause()). One already asked for
+        is called at once."""
+        self._queue._bind(self.job_id, stop=stop, finish=finish)
+
+    def track_finished(self, result: object, _metadata: object = None) -> None:
+        """One track is over. Shaped as a post-download hook (core/hooks.py),
+        so it can be appended to a batch's hooks as it is."""
+        if getattr(result, "skipped", False):
+            outcome = "skipped"
+        elif getattr(result, "success", False):
+            outcome = "completed"
+        else:
+            outcome = "failed"
+        self._queue._count(self.job_id, outcome)
 
 
 class JobQueue:
@@ -153,6 +224,10 @@ class JobQueue:
         # write lands, leaving an orphan row that nothing ever cleans up.
         self._persist_lock = threading.Lock()
         self._change_listeners: list[Callable[[str], None]] = []
+        # What pause() and cancel() asked of a running job, and the switches
+        # its handler bound to act on that (see JobControl.bind).
+        self._requested: dict[str, str] = {}
+        self._switches: dict[str, dict[str, Callable[[], None]]] = {}
 
         # Restore before the workers start, so a recovered job cannot be
         # picked up while the rest of the backlog is still being read.
@@ -211,6 +286,13 @@ class JobQueue:
                 finished_at=row["finished_at"],
                 error=row["error"],
             )
+            progress = db.loads(_column(row, "progress"), {}) or {}
+            if isinstance(progress, dict):
+                for outcome in ("completed", "failed", "skipped"):
+                    try:
+                        setattr(job, outcome, max(0, int(progress.get(outcome) or 0)))
+                    except (TypeError, ValueError):
+                        pass
             if job.status in (JobStatus.QUEUED, JobStatus.RUNNING):
                 # See the module docstring: RUNNING means "the process died
                 # mid-job", which is indistinguishable from queued as far as
@@ -238,13 +320,16 @@ class JobQueue:
                     """
                     INSERT INTO jobs (
                         id, owner, payload, status,
-                        created_at, started_at, finished_at, error, kind
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        created_at, started_at, finished_at, error, kind,
+                        progress
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
+                        payload     = excluded.payload,
                         status      = excluded.status,
                         started_at  = excluded.started_at,
                         finished_at = excluded.finished_at,
-                        error       = excluded.error
+                        error       = excluded.error,
+                        progress    = excluded.progress
                     """,
                     (
                         job.id,
@@ -256,6 +341,7 @@ class JobQueue:
                         job.finished_at,
                         job.error,
                         self._kind,
+                        db.dumps(job.progress()),
                     ),
                 )
         except Exception:
@@ -410,6 +496,149 @@ class JobQueue:
             self._notify_changed(job.owner)
         return len(cancelled)
 
+    # ── One job ───────────────────────────────────────────────────────────
+    #
+    # Each returns a snapshot of the job after the change, None when there is
+    # no such job for `owner` (whose job it is not, is not told apart from one
+    # that does not exist), and raises ValueError when the job is in a state
+    # the change makes no sense in (resuming a finished one, say).
+
+    def pause(self, job_id: str, owner: str) -> Job | None:
+        """Holds a waiting job back; a running one finishes the tracks in
+        flight, starts no more, and ends paused."""
+        finish = None
+        with self._lock:
+            job = self._owned_locked(job_id, owner)
+            if job is None:
+                return None
+            if job.status is JobStatus.QUEUED:
+                job.status = JobStatus.PAUSED
+            elif job.status is JobStatus.RUNNING:
+                if self._requested.get(job_id) != "cancel":
+                    self._requested[job_id] = "pause"
+                    finish = self._switches.get(job_id, {}).get("finish")
+            elif job.status is not JobStatus.PAUSED:
+                raise ValueError(f"A {job.status.value} download cannot be paused")
+        return self._changed(job, finish)
+
+    def resume(self, job_id: str, owner: str) -> Job | None:
+        """Queues a paused job again, at the back of the queue."""
+        with self._lock:
+            job = self._owned_locked(job_id, owner)
+            if job is None:
+                return None
+            if job.status in (JobStatus.QUEUED, JobStatus.RUNNING):
+                if self._requested.get(job_id) == "pause":
+                    # Too late to take back the finish switch; the job still
+                    # ends paused, but is queued again as soon as it does.
+                    self._requested[job_id] = "resume"
+                return replace(job)
+            if job.status is not JobStatus.PAUSED:
+                raise ValueError(f"A {job.status.value} download cannot be resumed")
+            self._requeue_locked(job)
+        self._queue.put(job.id)
+        return self._changed(job)
+
+    def cancel(self, job_id: str, owner: str) -> Job | None:
+        """Drops a waiting or paused job; stops a running one."""
+        stop = None
+        with self._lock:
+            job = self._owned_locked(job_id, owner)
+            if job is None:
+                return None
+            if job.status in (JobStatus.QUEUED, JobStatus.PAUSED):
+                job.status = JobStatus.CANCELLED
+                job.error = "Cancelled."
+                job.finished_at = time.time()
+            elif job.status is JobStatus.RUNNING:
+                self._requested[job_id] = "cancel"
+                stop = self._switches.get(job_id, {}).get("stop")
+            elif job.status is not JobStatus.CANCELLED:
+                raise ValueError(f"A {job.status.value} download cannot be cancelled")
+        return self._changed(job, stop)
+
+    def retry(self, job_id: str, owner: str) -> Job | None:
+        """Runs a failed or cancelled job again, or a finished one with
+        failed tracks. Tracks already on disk are skipped by the download."""
+        with self._lock:
+            job = self._owned_locked(job_id, owner)
+            if job is None:
+                return None
+            retryable = job.status in (JobStatus.FAILED, JobStatus.CANCELLED) or (
+                job.status is JobStatus.DONE and job.failed > 0
+            )
+            if not retryable:
+                raise ValueError(f"A {job.status.value} download cannot be retried")
+            if "_stop_generation" in job.payload:
+                # The Stop that cancelled it bumped the generation the job
+                # was queued under; carried over, it would cancel the retry
+                # before it started (see app.py's _run_download_job).
+                job.payload = {
+                    k: v for k, v in job.payload.items() if k != "_stop_generation"
+                }
+            self._requeue_locked(job)
+        self._queue.put(job.id)
+        return self._changed(job)
+
+    def _owned_locked(self, job_id: str, owner: str) -> Job | None:
+        job = self._jobs.get(job_id)
+        if job is None or job.owner != owner:
+            return None
+        return job
+
+    @staticmethod
+    def _requeue_locked(job: Job) -> None:
+        job.status = JobStatus.QUEUED
+        job.error = None
+        job.result = None
+        job.started_at = None
+        job.finished_at = None
+        job.completed = job.failed = job.skipped = 0
+
+    def _changed(self, job: Job, switch: Callable[[], None] | None = None) -> Job:
+        """Persists and announces a change made under the lock, then flips
+        the running job's switch, if one was asked for, outside it."""
+        with self._lock:
+            snapshot = replace(job)
+        with self._persist_lock:
+            self._write(snapshot)
+        if switch is not None:
+            try:
+                switch()
+            except Exception:
+                logger.debug("[JobQueue] Job switch failed", exc_info=True)
+        self._notify_changed(snapshot.owner)
+        return snapshot
+
+    def _bind(
+        self,
+        job_id: str,
+        *,
+        stop: Callable[[], None] | None,
+        finish: Callable[[], None] | None,
+    ) -> None:
+        with self._lock:
+            switches = self._switches.setdefault(job_id, {})
+            if stop is not None:
+                switches["stop"] = stop
+            if finish is not None:
+                switches["finish"] = finish
+            asked = self._requested.get(job_id)
+        due = {"cancel": stop, "pause": finish}.get(asked or "")
+        if due is not None:
+            due()
+
+    def _count(self, job_id: str, outcome: str) -> None:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None or job.status is not JobStatus.RUNNING:
+                return
+            setattr(job, outcome, getattr(job, outcome) + 1)
+            snapshot = replace(job)
+        with self._persist_lock:
+            self._write(snapshot)
+        self._notify_changed(snapshot.owner)
+
     def _worker_loop(self) -> None:
         while True:
             job_id = self._queue.get()
@@ -420,17 +649,25 @@ class JobQueue:
                         continue
                     job.status = JobStatus.RUNNING
                     job.started_at = time.time()
+                    # A job run again (restored, resumed, retried) counts
+                    # from zero: what is already on disk comes back skipped.
+                    job.completed = job.failed = job.skipped = 0
+                    self._requested.pop(job_id, None)
+                    self._switches.pop(job_id, None)
                 self._write(job)
                 self._notify_changed(job.owner)
 
                 result = error = None
                 status = JobStatus.DONE
+                _running.control = JobControl(self, job_id)
                 try:
                     result = self._handler(job.payload)
                 except Exception as exc:
                     status = JobStatus.FAILED
                     error = str(exc)
                     logger.exception("[JobQueue] Job %s failed", job_id)
+                finally:
+                    _running.control = None
 
                 # The transition to a terminal state happens under the lock
                 # that list_all() reads under, so a reader can never observe
@@ -438,18 +675,50 @@ class JobQueue:
                 # here as well as in submit(): a queue that is drained and
                 # then goes quiet would otherwise keep every completed job
                 # until somebody happened to submit another one.
+                requeue = False
                 with self._lock:
+                    asked = self._requested.pop(job_id, None)
+                    bound = self._switches.pop(job_id, {})
                     job.result = result
                     job.error = error
                     job.status = status
                     job.finished_at = time.time()
+                    # A request is honoured only if the handler bound the
+                    # switch that acts on it: one that bound none ran to its
+                    # end, and saying "cancelled" or "paused" would be false.
+                    if asked == "cancel" and "stop" not in bound:
+                        asked = None
+                    elif asked in ("pause", "resume") and "finish" not in bound:
+                        asked = None
+                    if asked == "cancel":
+                        job.status = JobStatus.CANCELLED
+                        job.error = "Cancelled."
+                    elif asked == "pause":
+                        job.status = JobStatus.PAUSED
+                        job.error = None
+                        job.finished_at = None
+                    elif asked == "resume":
+                        # Paused and resumed while its tracks in flight were
+                        # finishing: straight back in line.
+                        self._requeue_locked(job)
+                        requeue = True
                     evicted = self._evict_finished_locked()
                 with self._persist_lock:
                     self._write(job)
                     self._forget(evicted)
+                if requeue:
+                    self._queue.put(job_id)
                 self._notify_changed(job.owner)
             finally:
                 self._queue.task_done()
                 from . import db
 
                 db.close_thread_connection()
+
+
+def _column(row: object, name: str) -> object:
+    """`row[name]`, or None for a row read before the column existed."""
+    try:
+        return row[name]  # type: ignore[index]
+    except (IndexError, KeyError):
+        return None

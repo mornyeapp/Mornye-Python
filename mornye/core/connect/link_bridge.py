@@ -76,6 +76,95 @@ def phone_device_id(device_id: str) -> str:
     return PHONE_PREFIX + device_id
 
 
+#: Jobs in a ``downloads.jobs`` snapshot, newest first.
+DOWNLOAD_JOBS_LIMIT = 100
+
+#: ``POST downloads/<job>/<action>``, each a JobQueue method of that name.
+DOWNLOAD_JOB_ACTIONS = frozenset({"pause", "resume", "cancel", "retry"})
+
+_JOB_STATUS = {
+    "queued": "queued",
+    "running": "downloading",
+    "done": "completed",
+    "failed": "failed",
+    "paused": "paused",
+    "cancelled": "cancelled",
+}
+
+
+def _truthy(value: Any) -> bool:
+    """A flag from a JSON body (1, true) or a query string ("1", "true")."""
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "yes"}
+    return value is True or (isinstance(value, int) and value == 1)
+
+
+def _job_kind(payload: dict[str, Any], tracks: list[dict[str, Any]]) -> str:
+    """album, playlist, artist or track for a link; else from the tracks."""
+    url = str(payload.get("source_url") or "").lower()
+    for kind in ("playlist", "album", "artist", "track"):
+        if f"/{kind}/" in url or f":{kind}:" in url:
+            return kind
+    if payload.get("playlist_name"):
+        return "playlist"
+    if len(tracks) == 1:
+        return "track"
+    albums = {str(track.get("album") or "") for track in tracks}
+    if len(albums) == 1 and "" not in albums:
+        return "album"
+    return "tracks"
+
+
+def download_job_json(job: Any) -> dict[str, Any]:
+    """One queued download as ``downloads.jobs`` describes it."""
+    payload = getattr(job, "payload", None) or {}
+    tracks = [t for t in payload.get("tracks") or [] if isinstance(t, dict)]
+    first = tracks[0] if tracks else {}
+    kind = _job_kind(payload, tracks)
+    title = str(payload.get("playlist_name") or payload.get("collection_name") or "")
+    if not title and kind == "album":
+        title = str(first.get("album") or "")
+    if not title and tracks:
+        title = str(first.get("title") or first.get("name") or "")
+        if len(tracks) > 1:
+            title = f"{title} + {len(tracks) - 1}"
+    if not title:
+        title = str(payload.get("source_url") or payload.get("url") or "")
+    cover = str(
+        payload.get("cover")
+        or payload.get("cover_url")
+        or first.get("cover_url")
+        or first.get("coverUrl")
+        or ""
+    )
+    status = getattr(getattr(job, "status", None), "value", "queued")
+    completed = int(getattr(job, "completed", 0) or 0)
+    failed = int(getattr(job, "failed", 0) or 0)
+    skipped = int(getattr(job, "skipped", 0) or 0)
+    current = ""
+    done = completed + failed + skipped
+    if status == "running" and done < len(tracks):
+        # Tracks finish in about the order they were queued; the first one
+        # not yet counted is the one downloading (one of them, with several
+        # in parallel).
+        current = str(tracks[done].get("title") or tracks[done].get("name") or "")
+    return {
+        "id": str(getattr(job, "id", "")),
+        "title": title,
+        "kind": kind,
+        "cover": cover,
+        "status": _JOB_STATUS.get(status, status),
+        "total": len(tracks),
+        "completed": completed,
+        "failed": failed,
+        "skipped": skipped,
+        "current": current,
+        "created_at": getattr(job, "created_at", None),
+        "finished_at": getattr(job, "finished_at", None),
+        "error": getattr(job, "error", None),
+    }
+
+
 class LinkConnect:
     """One per Link server. ``send(device_id, message)`` writes a frame to a
     phone's socket from any thread; ``connected()`` lists the phones with a
@@ -161,6 +250,10 @@ class LinkConnect:
         self.download_api: Callable[[str | None], Any] | None = None
         self._download_unlisten: Callable[[], None] | None = None
         self._download_baselines: dict[str, list[dict[str, Any]] | None] = {}
+        # Phones that asked for whole jobs (downloads.subscribe with jobs: 1)
+        # rather than the flat list of tracks, and what each was last sent.
+        self._download_job_baselines: dict[str, list[dict[str, Any]] | None] = {}
+        self._download_push_lock = threading.RLock()
         self.transfers: Any = None
         self.library_jobs: Any = None
         self.router = LinkHostRouter()
@@ -193,6 +286,10 @@ class LinkConnect:
             "downloads",
             ("GET", "POST"),
             lambda _op, method, args, device: self._downloads(method, args, device),
+        )
+        self.router.register_prefix(
+            "downloads",
+            lambda op, method, args, device: self._download_job_op(op, method),
         )
         self.router.register(
             "open", "POST", lambda _op, _method, args, device: self._open(args)
@@ -404,7 +501,9 @@ class LinkConnect:
         with self._lock:
             self._last_sent.pop(device_id, None)
             self._saved_play_queues.pop(device_id, None)
-        self._download_baselines.pop(device_id, None)
+        with self._download_push_lock:
+            self._download_baselines.pop(device_id, None)
+            self._download_job_baselines.pop(device_id, None)
         self.together.disconnected(device_id)
         self.phone_library.disconnected(device_id)
         if self.transfers is not None:
@@ -416,8 +515,16 @@ class LinkConnect:
         if not isinstance(message, dict):
             return
         if message.get("type") == "downloads.subscribe":
-            self._download_baselines[device_id] = None
-            self._send_download_snapshot(device_id)
+            with self._download_push_lock:
+                # One stream per phone: whole jobs for an app that knows
+                # downloads.jobs, the flat track list for one that does not.
+                if _truthy(message.get("jobs")):
+                    self._download_baselines.pop(device_id, None)
+                    self._download_job_baselines[device_id] = None
+                else:
+                    self._download_job_baselines.pop(device_id, None)
+                    self._download_baselines[device_id] = None
+                self._send_download_snapshot(device_id)
             return
         if self.transfers is not None and self.transfers.on_message(device_id, message):
             return
@@ -679,11 +786,15 @@ class LinkConnect:
             raise CommandError("unavailable", "Downloads are not available")
         entries = []
         for job in queue.list_for(str(owner or "")):
+            # The flat list predates paused and cancelled jobs; an app that
+            # reads it knows only these four states.
             status = {
                 "queued": "queued",
                 "running": "downloading",
                 "done": "completed",
                 "failed": "failed",
+                "paused": "queued",
+                "cancelled": "failed",
             }.get(job.status.value, job.status.value)
             tracks = job.payload.get("tracks") or []
             for index, raw in enumerate(tracks):
@@ -703,35 +814,98 @@ class LinkConnect:
                 )
         return {"items": entries[-200:]}
 
+    def _download_jobs_snapshot(self, owner: str | None) -> dict[str, Any]:
+        """``downloads.jobs``: the owner's jobs, newest first, at most
+        DOWNLOAD_JOBS_LIMIT."""
+        queue = self.download_queue
+        if queue is None:
+            raise CommandError("unavailable", "Downloads are not available")
+        jobs = list(queue.list_for(str(owner or "")))
+        jobs.sort(key=lambda job: getattr(job, "created_at", 0.0) or 0.0, reverse=True)
+        return {"jobs": [download_job_json(job) for job in jobs[:DOWNLOAD_JOBS_LIMIT]]}
+
     def _send_download_snapshot(self, device_id: str | None = None) -> None:
+        with self._download_push_lock:
+            connected = self._connected()
+            recipients = [device_id] if device_id else connected
+            flat: list[dict[str, Any]] | None = None
+            whole: list[dict[str, Any]] | None = None
+            for recipient in recipients:
+                if recipient not in connected:
+                    continue
+                try:
+                    if recipient in self._download_job_baselines:
+                        if whole is None:
+                            whole = self._download_jobs_snapshot(self._owner())["jobs"]
+                        self._push_download_list(
+                            recipient,
+                            whole,
+                            self._download_job_baselines,
+                            "downloads.jobs",
+                            "jobs",
+                        )
+                    else:
+                        # Every other phone gets the flat list, subscribed or
+                        # not, as it always has.
+                        if flat is None:
+                            flat = self._download_snapshot(self._owner())["items"]
+                        self._push_download_list(
+                            recipient,
+                            flat,
+                            self._download_baselines,
+                            "downloads",
+                            "items",
+                        )
+                except CommandError:
+                    return
+
+    def _push_download_list(
+        self,
+        recipient: str,
+        entries: list[dict[str, Any]],
+        baselines: dict[str, list[dict[str, Any]] | None],
+        prefix: str,
+        key: str,
+    ) -> None:
+        """``<prefix>.changed`` with every entry the first time, then
+        ``<prefix>.delta`` with what changed since the last one sent."""
+        before = baselines.get(recipient)
+        if before is None:
+            message: dict[str, Any] = {"type": f"{prefix}.changed", key: entries}
+        else:
+            old = {entry["id"]: entry for entry in before}
+            ids = [entry["id"] for entry in entries]
+            changed = [entry for entry in entries if old.get(entry["id"]) != entry]
+            removed = [entry_id for entry_id in old if entry_id not in ids]
+            order_changed = list(old) != ids
+            if not changed and not removed and not order_changed:
+                return
+            message = {"type": f"{prefix}.delta", key: changed, "removed": removed}
+            if order_changed:
+                message["order"] = ids
+        self._send(recipient, message)
+        baselines[recipient] = list(entries)
+
+    def _download_job_op(self, op: str, method: str) -> dict[str, Any]:
+        """``POST downloads/<job>/pause|resume|cancel|retry``: the job after
+        the change. Someone else's job is ``not_found``, as a missing one."""
+        parts = op.split("/")
+        if len(parts) != 3 or method != "POST":
+            raise CommandError("invalid", f"{method} is not allowed for {op}")
+        _, job_id, action = parts
+        if action not in DOWNLOAD_JOB_ACTIONS or not job_id:
+            raise CommandError("not_found", f"No such op: {op}")
+        queue = self.download_queue
+        change = getattr(queue, action, None)
+        if queue is None or not callable(change):
+            raise CommandError("not_found", "Download controls are not available")
         try:
-            snapshot = self._download_snapshot(self._owner())
-        except CommandError:
-            return
-        items = snapshot["items"]
-        recipients = [device_id] if device_id else self._connected()
-        for recipient in recipients:
-            if recipient in self._connected():
-                before = self._download_baselines.get(recipient)
-                if before is None:
-                    message = {"type": "downloads.changed", "items": items}
-                else:
-                    old = {item["id"]: item for item in before}
-                    ids = [item["id"] for item in items]
-                    changed = [item for item in items if old.get(item["id"]) != item]
-                    removed = [item_id for item_id in old if item_id not in ids]
-                    order_changed = list(old) != ids
-                    if not changed and not removed and not order_changed:
-                        continue
-                    message = {
-                        "type": "downloads.delta",
-                        "items": changed,
-                        "removed": removed,
-                    }
-                    if order_changed:
-                        message["order"] = ids
-                self._send(recipient, message)
-                self._download_baselines[recipient] = list(items)
+            job = change(job_id, str(self._owner() or ""))
+        except ValueError as exc:
+            raise CommandError("conflict", str(exc)) from None
+        if job is None:
+            raise CommandError("not_found", "No such download")
+        return download_job_json(job)
 
     def _downloads(
         self, method: str, args: dict[str, Any], device_id: str
@@ -740,6 +914,8 @@ class LinkConnect:
             raise CommandError("not_found", "Downloads are not available")
         owner = str(self._owner() or "")
         if method == "GET":
+            if _truthy(args.get("jobs")):
+                return self._download_jobs_snapshot(owner)
             return self._download_snapshot(owner)
         url = args.get("url")
         if isinstance(url, str) and url.strip():
@@ -828,14 +1004,19 @@ class LinkConnect:
             "session": getattr(api, "_session_id", ""),
         }
         try:
-            self.download_queue.submit(owner, payload)
+            job = self.download_queue.submit(owner, payload)
         except Exception as exc:
             from ..job_queue import QueueFullError
 
             if isinstance(exc, QueueFullError):
                 raise CommandError("unavailable", "Download queue is full") from exc
             raise
-        return {"queued": len(tracks)}
+        result: dict[str, Any] = {"queued": len(tracks)}
+        job_id = getattr(job, "id", None)
+        if isinstance(job_id, str) and job_id:
+            # downloads.jobs: which job this request became.
+            result["job"] = job_id
+        return result
 
     def _open(self, args: dict[str, Any]) -> dict[str, bool]:
         url = args.get("url")

@@ -706,6 +706,10 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
         END
         """,
     ),
+    # v24 — how far a queued download has got (core/job_queue.py): the
+    # tracks finished, failed and skipped so far, as JSON. A finished job
+    # restored after a restart still says "12 of 12" rather than "0 of 12".
+    ("ALTER TABLE jobs ADD COLUMN progress TEXT NOT NULL DEFAULT '{}'",),
 )
 
 
