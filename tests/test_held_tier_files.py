@@ -30,7 +30,10 @@ class FakeProvider:
 
     async def download_track_async(self, metadata, output_dir, **kwargs):
         self.calls += 1
-        path = Path(output_dir) / f"{metadata.title} - {self.name}.flac"
+        # No colon in the name: on Windows "a:b" writes the stream "b" of
+        # the file "a" (NTFS alternate data streams), not a file "a:b".
+        safe = self.name.replace(":", "-")
+        path = Path(output_dir) / f"{metadata.title} - {safe}.flac"
         path.write_bytes(b"audio from " + self.name.encode())
         return DownloadResult.ok(self.name, str(path), "flac")
 
@@ -91,7 +94,7 @@ def test_the_lossless_pass_uses_the_file_the_hi_res_pass_turned_down(engine, tmp
 
     assert not first.success
     assert "Quality below requested" in (first.error or "")
-    assert not (tmp_path / "Song - ext:amazon.flac").exists()
+    assert not (tmp_path / "Song - ext-amazon.flac").exists()
     assert len(_held_files(tmp_path)) == 1
 
     second = _pass(tmp_path, [tidal], "LOSSLESS", strict=False)
@@ -100,7 +103,7 @@ def test_the_lossless_pass_uses_the_file_the_hi_res_pass_turned_down(engine, tmp
     assert second.provider == "ext:amazon"
     assert tidal.calls == 0
     assert amazon.calls == 1
-    kept = tmp_path / "Song - ext:amazon.flac"
+    kept = tmp_path / "Song - ext-amazon.flac"
     assert kept.read_bytes() == b"audio from ext:amazon"
     assert _held_files(tmp_path) == []
 
