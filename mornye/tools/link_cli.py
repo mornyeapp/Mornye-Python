@@ -215,6 +215,13 @@ def _print_status(status: dict[str, Any]) -> None:
     if status.get("trustNetworkIgnored"):
         trust += " (ignored: a public address is set)"
     print(f"Trust this network: {trust}")
+    if status.get("downloadsAvailable") is False:
+        downloads = "not available (only with --web)"
+    else:
+        downloads = "on" if status.get("acceptDownloads", True) else "off"
+        if status.get("acceptDownloadsFixed"):
+            downloads += " (set by MORNYE_LINK_DOWNLOADS)"
+    print(f"Accept downloads from phones: {downloads}")
     _print_pairing(status)
     if not status.get("pairing"):
         for address in status.get("addresses") or []:

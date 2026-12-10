@@ -111,7 +111,11 @@ class FailedTracksMixin:
         if callable(list_for):
             owner = getattr(self, "owner", "") or ""
             for job in list_for(owner):
-                if job.status in (JobStatus.QUEUED, JobStatus.RUNNING):
+                if job.status in (
+                    JobStatus.QUEUED,
+                    JobStatus.RUNNING,
+                    JobStatus.PAUSED,
+                ):
                     keys.update(job.payload.get("retry_keys") or ())
         return keys
 

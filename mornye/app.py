@@ -2563,6 +2563,14 @@ class MornyeAPI(
             finish_event = threading.Event()
             self._active_download_events.add(stop_event)
             self._active_finish_events.add(finish_event)
+        from .core.job_queue import current_job
+
+        job = current_job()
+        if job is not None:
+            # A queued job (run_download_job, in the queue's worker): its own
+            # Cancel stops this batch, its Pause lets it finish what is in
+            # flight (core/job_queue.py, JobControl).
+            job.bind(stop=stop_event.set, finish=finish_event.set)
         lock_acquired = False
         try:
             self._await_download_slot(selected_indices)
@@ -3123,6 +3131,13 @@ class MornyeAPI(
             )
             deferred_download_hooks: list[tuple[Any, Any]] = []
             post_delivery_hooks = [log_hook, failed_hook]
+            from .core.job_queue import current_job
+
+            queued_job = current_job()
+            if queued_job is not None:
+                # "7 of 12" for the queued job this batch is (Mornye Link's
+                # downloads.jobs reads it).
+                post_delivery_hooks.append(queued_job.track_finished)
             # Notifications configured by the environment (MORNYE_NOTIFY and
             # friends): a GUI or --web download has no --notify flag, and a
             # container is exactly where nobody watches the run (issue #254).

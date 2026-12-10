@@ -1233,6 +1233,7 @@ function renderLink(s) {
     </div>`).join('');
   $('link-trust-row').classList.toggle('hidden', !on);
   $('link-trust').checked = !!s.trustNetwork;
+  renderLinkDownloads(s, on);
   $('link-send-format-row').classList.toggle('hidden', !on);
   $('link-send-format').value = s.sendFormat || '';
   renderLinkDirect(s);
@@ -1334,6 +1335,26 @@ async function toggleLinkTrust(on) {
     if (!ok) { $('link-trust').checked = false; return; }
   }
   const status = await linkCall('link_set_trust_network', !!on);
+  if (status) renderLink(status);
+}
+
+// "Accept downloads from phones" (link_server.py, set_accept_downloads). Only
+// `--web` has the queue phones download into; MORNYE_LINK_DOWNLOADS fixes it.
+function renderLinkDownloads(s, on) {
+  const box = $('link-downloads');
+  const available = !!s.downloadsAvailable;
+  const fixed = !!s.acceptDownloadsFixed;
+  $('link-downloads-row').classList.toggle('hidden', !on);
+  box.checked = available && !!s.acceptDownloads;
+  box.disabled = !available || fixed;
+  let hint = 'Paired phones can start downloads on this computer and follow them. Only in --web mode.';
+  if (!available) hint = 'Paired phones can start downloads on this computer and follow them. Only in --web mode: not available here.';
+  else if (fixed) hint = 'Paired phones can start downloads on this computer and follow them. Set by MORNYE_LINK_DOWNLOADS.';
+  $('link-downloads-hint').textContent = hint;
+}
+
+async function toggleLinkDownloads(on) {
+  const status = await linkCall('link_set_accept_downloads', !!on);
   if (status) renderLink(status);
 }
 

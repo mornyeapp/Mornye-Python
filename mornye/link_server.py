@@ -33,7 +33,8 @@ The phone app's Link protocol (version 1), as the Rust desktop serves it
   (core/connect/link_together.py);
 - any other ``/mornye/v1/<op>``: ``404 not_found``. ``features`` in ``info``
   and ``welcome`` lists what came after protocol 1 (FEATURES); downloads,
-  open and library jobs are advertised when their handlers are ready.
+  downloads.jobs, open and library jobs are advertised when their handlers
+  are ready.
 - ``_mornye._tcp`` over mDNS (``zeroconf``) with TXT ``v``, ``id``, ``fp``
   and ``pf``, so the phone finds the computer on the same Wi-Fi; where
   multicast is blocked the phone adds it by its address.
@@ -68,6 +69,9 @@ NETWORK_CHECK_S = 10.0
 MAX_BODY = 8 << 20
 CLOSE_UNAUTHORIZED = 4401
 CLOSE_REPLACED = 4409
+#: What this server offers changed (``features``): the app reconnects at
+#: once and reads them again from ``welcome``, the one place it reads them.
+CLOSE_FEATURES_CHANGED = 1012
 
 
 #: What this server answers beyond Link protocol 1, in ``info`` and
@@ -219,6 +223,7 @@ class LinkServer:
         trusted_proxy: tuple[str, ...] = (),
         plain_http: bool = False,
         public_tls: bool = False,
+        accept_downloads: bool | None = None,
     ) -> None:
         self.dir = directory or link.link_dir()
         self.store = link.LinkStore(self.dir)
@@ -239,6 +244,9 @@ class LinkServer:
             ipaddress.ip_network(value, strict=False) for value in trusted_proxy
         )
         self.plain_http = bool(plain_http and self.trusted_proxy)
+        #: MORNYE_LINK_DOWNLOADS: accept downloads from phones or not,
+        #: whatever the page saved; None lets the page's switch decide.
+        self.fixed_accept_downloads = accept_downloads
         self._pin_failures: dict[str, list[float]] = {}
         #: This device serving its library to phones on signed urls
         #: ("Serve this library to phones", core/connect/link_direct.py).
@@ -286,6 +294,7 @@ class LinkServer:
             notify_pages=lambda group: self._emit_pages(PAGE_EVENT, {"group": group}),
         )
         self.connect.preferences = self.preferences
+        self.connect.accept_downloads = self.accepts_downloads
         self._library_watcher: Any = None
 
     # -- Mornye Connect -------------------------------------------------------
@@ -340,7 +349,18 @@ class LinkServer:
         # does, so an app knows this computer answers it (see FEATURES).
         features = list(FEATURES)
         if self.connect.download_queue is not None:
-            features.extend(("downloads", "open"))
+            # "Accept downloads from phones" off: the app hides its download
+            # actions; opening a link in the browser is still offered.
+            if self.accepts_downloads():
+                features.append("downloads")
+            features.append("open")
+            # Whole jobs with their progress, and pause/resume/cancel/retry
+            # (core/connect/link_bridge.py, docs/architecture/link-protocol.md).
+            # Only on a queue that has those controls.
+            if self.accepts_downloads() and callable(
+                getattr(self.connect.download_queue, "retry", None)
+            ):
+                features.append("downloads.jobs")
         if self.connect.library_jobs is not None:
             features.append("library.jobs")
         body["features"] = features
@@ -404,6 +424,11 @@ class LinkServer:
             # On, but not applied: see network_trusted.
             "trustNetworkIgnored": self.store.trust_network
             and not self.network_trusted(),
+            "acceptDownloads": self.accepts_downloads(),
+            # Set by MORNYE_LINK_DOWNLOADS: the switch cannot change it.
+            "acceptDownloadsFixed": self.fixed_accept_downloads is not None,
+            # Only `--web` has the download queue phones queue into.
+            "downloadsAvailable": self.connect.download_queue is not None,
             "sendFormat": self.store.send_format,
             "directSource": (
                 direct.public() if (direct := self.store.direct_source) else None
@@ -657,6 +682,35 @@ class LinkServer:
             logger.warning(
                 "[link] Trust this network is ignored: a public address is set"
             )
+        return self.status()
+
+    def accepts_downloads(self) -> bool:
+        """Whether paired phones may start downloads here: the
+        MORNYE_LINK_DOWNLOADS value when set, else the saved switch."""
+        if self.fixed_accept_downloads is not None:
+            return self.fixed_accept_downloads
+        return self.store.accept_downloads
+
+    def set_accept_downloads(self, on: bool) -> dict[str, Any]:
+        """ "Accept downloads from phones". Connected phones are told by
+        reconnecting: the app reads ``features`` from ``welcome`` only."""
+        before = self.accepts_downloads()
+        self.store.set_accept_downloads(bool(on))
+        if self.fixed_accept_downloads is not None and bool(on) != before:
+            logger.warning(
+                "[link] Accept downloads from phones is set by "
+                "MORNYE_LINK_DOWNLOADS; the switch is saved but not applied"
+            )
+        if self.accepts_downloads() != before:
+            logger.info(
+                "[link] downloads from phones %s",
+                "accepted" if self.accepts_downloads() else "refused",
+            )
+            if self.connect.download_queue is not None:
+                for device_id in self._connected_devices():
+                    self.disconnect(
+                        device_id, CLOSE_FEATURES_CHANGED, "features changed"
+                    )
         return self.status()
 
     def network_trusted(self) -> bool:
@@ -954,8 +1008,8 @@ _SERVER_LOCK = threading.Lock()
 
 def get_link_server(roots: Callable[[], list[str]] | None = None) -> LinkServer:
     """The process's Link server; `roots` (the library folders) is taken
-    from the first caller that gives one. MORNYE_LINK_NAME, _PORT and _BIND
-    (core/link_env.py) apply to it."""
+    from the first caller that gives one. MORNYE_LINK_NAME, _PORT, _BIND and
+    _DOWNLOADS (core/link_env.py) apply to it."""
     global _SERVER
     with _SERVER_LOCK:
         if _SERVER is None:
@@ -971,6 +1025,7 @@ def get_link_server(roots: Callable[[], list[str]] | None = None) -> LinkServer:
                 trusted_proxy=env.trusted_proxy,
                 plain_http=env.plain_http,
                 public_tls=env.public_tls,
+                accept_downloads=env.downloads,
             )
         elif roots is not None:
             _SERVER.roots = roots

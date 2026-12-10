@@ -64,6 +64,53 @@ and limited to one every 30 seconds; if another scan is running, the change is
 retried after 10 seconds. A Subsonic app's **Rescan** / `startScan` operation
 is still available for an immediate manual scan.
 
+## Downloads from the phone
+
+In `--web` mode, Link takes downloads from paired phones into the same
+download queue as the web page, under the Link account
+(`MORNYE_LINK_ACCOUNT` in `--web-multiuser`). The phone can send an album,
+playlist, artist or song link, or songs it picked (their title, artists,
+album and ISRC, not the files). One request holds at most 500 songs; the
+phone app splits a larger selection into several requests. The server
+downloads them with its own extensions and quality settings into
+`MORNYE_DOWNLOAD_DIR`, scans them, and the phone sees them in the server's
+library as soon as the scan tells it the catalog changed.
+
+From the version that announces `downloads.jobs`, the phone shows the queue
+as whole jobs with their title, cover, real progress ("7 of 12", with the
+songs not found or already on disk), the song downloading and the error. It
+can pause, resume, cancel and retry each one:
+
+- Pausing lets the songs in flight finish and starts no more.
+- Cancelling stops the download.
+- Retrying runs a failed or cancelled job again, skipping files already on
+  disk.
+
+Progress is kept across server restarts. Only the Link account's own jobs are
+listed or controlled; in the web page they are the same jobs. The phone can
+also alert when a job finishes, which needs `downloads.jobs`.
+
+Older phone apps, and phones paired with an older server, see a flat list of
+songs instead. A paused job shows there as waiting and a cancelled one as
+failed. "Remove completed" only hides jobs on the phone; the server's history
+is kept.
+
+To refuse downloads from phones, turn off **Accept downloads from phones** on
+the Mornye Link page, or set `MORNYE_LINK_DOWNLOADS=0` (`1` forces it on; the
+variable wins over the page). Phones already connected reconnect at once and
+hide their download actions; asking anyway gets "Downloads are turned off on
+this computer". Opening a link in the server's browser is not affected.
+`mornye link status` shows the setting. It exists only with `--web`: the
+desktop app has no queue for phones to download into.
+
+Nothing else has to be configured on the server: there is no separate token,
+pairing is the permission. To make this server the one a phone downloads on
+when it is paired with several computers, choose it in the phone app under
+**Settings → Mornye on other devices → Server for downloads**. The phone
+side is described in Mornye's
+[Downloads on a server](https://github.com/mornyeapp/Mornye/blob/main/docs/server_downloads.md);
+the wire format is in [the Link protocol](../architecture/link-protocol.md).
+
 ## Back up Link identity
 
 Stop Mornye before making a consistent backup. Back up the full

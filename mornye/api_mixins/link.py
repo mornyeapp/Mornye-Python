@@ -94,6 +94,11 @@ class LinkMixin:
         """Devices on the local network connect without a PIN or a click."""
         return self._link().set_trust_network(bool(on))
 
+    def link_set_accept_downloads(self, on: bool) -> dict[str, Any]:
+        """Paired phones may start downloads here ("Accept downloads from
+        phones"); MORNYE_LINK_DOWNLOADS overrides it."""
+        return self._link().set_accept_downloads(bool(on))
+
     def link_set_send_format(self, fmt: str) -> dict[str, Any]:
         """The format songs are sent in: "" (as stored, lossless), "aac",
         "opus" or "mp3" (core/connect/link_send_format.py)."""

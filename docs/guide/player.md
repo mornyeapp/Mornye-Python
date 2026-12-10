@@ -204,6 +204,7 @@ environment instead of the Link page:
 | `MORNYE_LINK_PORT` | 47710–47729, then any | The one port to listen on, so it can be published; nothing else is tried |
 | `MORNYE_LINK_BIND` | every interface | One IP address to listen on |
 | `MORNYE_LINK_ACCOUNT` | the first admin | With `--web-multiuser`: whose library and players the phones see |
+| `MORNYE_LINK_DOWNLOADS` | the page's switch (on) | `0` refuses downloads started from paired phones, `1` accepts them |
 
 Pairing, from a terminal on the same machine, as the user that runs Mornye
 (in Docker: `docker exec <container> mornye link pair`):
