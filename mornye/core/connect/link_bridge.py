@@ -826,7 +826,12 @@ class LinkConnect:
         if queue is None:
             raise CommandError("unavailable", "Downloads are not available")
         jobs = list(queue.list_for(str(owner or "")))
-        jobs.sort(key=lambda job: getattr(job, "created_at", 0.0) or 0.0, reverse=True)
+        # Oldest first with ties kept in submission order, then reversed: two
+        # jobs created within the clock's resolution (about 15 ms on Windows)
+        # still come out with the later submission first. `reverse=True`
+        # would keep tied jobs in their original, oldest-first order.
+        jobs.sort(key=lambda job: getattr(job, "created_at", 0.0) or 0.0)
+        jobs.reverse()
         return {"jobs": [download_job_json(job) for job in jobs[:DOWNLOAD_JOBS_LIMIT]]}
 
     def _send_download_snapshot(self, device_id: str | None = None) -> None:
