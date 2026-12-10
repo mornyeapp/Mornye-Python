@@ -143,6 +143,16 @@ def track_url(track: Any, source_url: str = "") -> str:
     return ""
 
 
+def described_track_key(track: Any, index: int) -> str:
+    """The key a track with no link of its own is downloaded under when it
+    came fully described (see app._run_download_batch's `described`).
+
+    Not a link and never fetched: it only pairs the track with its metadata
+    in the downloader's prefetched map, so it has to be unique in the batch.
+    """
+    return f"mornye-track:{index}:{getattr(track, 'id', '') or ''}"
+
+
 def _apple_storefront(source_url: str) -> str:
     """The two-letter storefront out of an Apple Music URL, or Apple's own
     default when the source does not name one.
