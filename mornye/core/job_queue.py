@@ -286,7 +286,11 @@ class JobQueue:
                 finished_at=row["finished_at"],
                 error=row["error"],
             )
-            progress = db.loads(_column(row, "progress"), {}) or {}
+            raw_progress = _column(row, "progress")
+            progress = (
+                db.loads(raw_progress if isinstance(raw_progress, str) else None, {})
+                or {}
+            )
             if isinstance(progress, dict):
                 for outcome in ("completed", "failed", "skipped"):
                     try:
