@@ -69,17 +69,31 @@ is still available for an immediate manual scan.
 In `--web` mode, Link takes downloads from paired phones into the same
 download queue as the web page, under the Link account
 (`MORNYE_LINK_ACCOUNT` in `--web-multiuser`). The phone can send an album,
-playlist, artist or song link, or up to 500 songs it picked (their title,
-artists, album and ISRC, not the files). The server downloads them with its
-own extensions and quality settings into `MORNYE_DOWNLOAD_DIR`, scans them,
-and the phone sees them in the server's library.
+playlist, artist or song link, or songs it picked (their title, artists,
+album and ISRC, not the files). One request holds at most 500 songs; the
+phone app splits a larger selection into several requests. The server
+downloads them with its own extensions and quality settings into
+`MORNYE_DOWNLOAD_DIR`, scans them, and the phone sees them in the server's
+library as soon as the scan tells it the catalog changed.
 
 From the version that announces `downloads.jobs`, the phone shows the queue
-as whole jobs (title, cover, "7 of 12", the song downloading, the error) and
-can pause, resume, cancel and retry each one. Only the Link account's own jobs
-are listed or controlled. Older phone apps, and phones paired with an older
-server, see a flat list of songs instead. "Remove completed" only hides jobs
-on the phone; the server's history is kept.
+as whole jobs with their title, cover, real progress ("7 of 12", with the
+songs not found or already on disk), the song downloading and the error. It
+can pause, resume, cancel and retry each one:
+
+- Pausing lets the songs in flight finish and starts no more.
+- Cancelling stops the download.
+- Retrying runs a failed or cancelled job again, skipping files already on
+  disk.
+
+Progress is kept across server restarts. Only the Link account's own jobs are
+listed or controlled; in the web page they are the same jobs. The phone can
+also alert when a job finishes, which needs `downloads.jobs`.
+
+Older phone apps, and phones paired with an older server, see a flat list of
+songs instead. A paused job shows there as waiting and a cancelled one as
+failed. "Remove completed" only hides jobs on the phone; the server's history
+is kept.
 
 Nothing else has to be configured on the server: there is no separate token,
 pairing is the permission. To make this server the one a phone downloads on
