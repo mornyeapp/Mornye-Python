@@ -193,7 +193,7 @@ them.
 | `MORNYE_CONNECT_WEB_PLAYERS` | on | `0` keeps the server's web pages out of **Play on** on phones and other devices (Settings › Mornye Connect › **Web pages can play**) — see [The Player](player.md#mornye-link-and-mornye-connect) |
 | `MORNYE_LINK` | the page's switch | `1` starts Mornye Link for the phone app with the container. Set `MORNYE_LINK_PORT` (e.g. `47710`) and publish it as `47710:47710/tcp`; the phone will not find the container by itself unless it uses `network_mode: host`, so add it by the server's address. Pair with `docker exec <container> mornye link pair` — see [Mornye Link on a server](player.md#mornye-link-on-a-server-with-no-screen) |
 | `MORNYE_LINK_NAME`, `MORNYE_LINK_PORT`, `MORNYE_LINK_BIND`, `MORNYE_LINK_ACCOUNT` | none | Name, fixed port, bind address and (multi-user) account of Mornye Link |
-| `MORNYE_LINK_DOWNLOADS` | the page's switch (on) | `0` refuses downloads started from paired phones, `1` accepts them (Mornye Link › **Accept downloads from phones**) — see [Mornye Link on a server](link-server.md#downloads-started-from-phones) |
+| `MORNYE_LINK_DOWNLOADS` | the page's switch (on) | `0` refuses downloads started from paired phones, `1` accepts them (Mornye Link › **Accept downloads from phones**) — see [Mornye Link on a server](link-server.md#downloads-from-the-phone) |
 | `MORNYE_LINK_PUBLIC_URL` | none | Public `host[:port]` / `https://host[:port]` shown by Link for TCP passthrough; does not configure DNS or port forwarding |
 | `MORNYE_LINK_TRUSTED_PROXY` | none | Comma-separated proxy IPs/CIDRs allowed to supply forwarding headers |
 | `MORNYE_LINK_PLAIN_HTTP` | off | `1` enables HTTP only when a trusted proxy list is configured; all other peers are rejected |
