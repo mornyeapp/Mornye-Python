@@ -370,7 +370,14 @@ them to its own player.
 ## `downloads` and `open`
 
 These features are announced when the web app has connected Link to its
-persistent download queue. `GET /mornye/v1/downloads` returns the newest 200
+persistent download queue. `downloads` (and `downloads.jobs`) are left out
+while **Accept downloads from phones** is off (the Link page, or
+`MORNYE_LINK_DOWNLOADS=0`, which wins over the page); `open` stays. Then every
+`downloads` op, `downloads/<job>/…` included, answers `404 not_found`
+"Downloads are turned off on this computer", and `downloads.subscribe` is
+ignored. When the setting changes, the host closes connected sockets with code
+`1012` ("features changed"): the app reconnects and reads the new `features`
+from `welcome`, the only place it reads them. `GET /mornye/v1/downloads` returns the newest 200
 queue tracks as `{"items":[{"id","title","artist","status","progress"}]}`.
 `POST downloads` accepts either `{"tracks":[…],"quality":"…",
 "playlistName":"…"}` or a supported Spotify/catalogue `{"url":"…"}`. Jobs use the

@@ -254,6 +254,9 @@ class LinkConnect:
         # rather than the flat list of tracks, and what each was last sent.
         self._download_job_baselines: dict[str, list[dict[str, Any]] | None] = {}
         self._download_push_lock = threading.RLock()
+        #: "Accept downloads from phones" (link_server.py): off, the
+        #: ``downloads`` ops are not_found and nothing is pushed.
+        self.accept_downloads: Callable[[], bool] = lambda: True
         self.transfers: Any = None
         self.library_jobs: Any = None
         self.router = LinkHostRouter()
@@ -515,6 +518,8 @@ class LinkConnect:
         if not isinstance(message, dict):
             return
         if message.get("type") == "downloads.subscribe":
+            if not self.accept_downloads():
+                return
             with self._download_push_lock:
                 # One stream per phone: whole jobs for an app that knows
                 # downloads.jobs, the flat track list for one that does not.
@@ -825,6 +830,8 @@ class LinkConnect:
         return {"jobs": [download_job_json(job) for job in jobs[:DOWNLOAD_JOBS_LIMIT]]}
 
     def _send_download_snapshot(self, device_id: str | None = None) -> None:
+        if not self.accept_downloads():
+            return
         with self._download_push_lock:
             connected = self._connected()
             recipients = [device_id] if device_id else connected
@@ -886,6 +893,10 @@ class LinkConnect:
         self._send(recipient, message)
         baselines[recipient] = list(entries)
 
+    def _refuse_turned_off_downloads(self) -> None:
+        if not self.accept_downloads():
+            raise CommandError("not_found", "Downloads are turned off on this computer")
+
     def _download_job_op(self, op: str, method: str) -> dict[str, Any]:
         """``POST downloads/<job>/pause|resume|cancel|retry``: the job after
         the change. Someone else's job is ``not_found``, as a missing one."""
@@ -895,6 +906,7 @@ class LinkConnect:
         _, job_id, action = parts
         if action not in DOWNLOAD_JOB_ACTIONS or not job_id:
             raise CommandError("not_found", f"No such op: {op}")
+        self._refuse_turned_off_downloads()
         queue = self.download_queue
         change = getattr(queue, action, None)
         if queue is None or not callable(change):
@@ -912,6 +924,7 @@ class LinkConnect:
     ) -> dict[str, Any]:
         if self.download_queue is None or self.download_api is None:
             raise CommandError("not_found", "Downloads are not available")
+        self._refuse_turned_off_downloads()
         owner = str(self._owner() or "")
         if method == "GET":
             if _truthy(args.get("jobs")):

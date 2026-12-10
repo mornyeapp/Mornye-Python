@@ -256,6 +256,8 @@ class LinkStore:
                 "name": str(raw.get("name") or ""),
                 "enabled": bool(raw.get("enabled", False)),
                 "trustNetwork": bool(raw.get("trustNetwork", False)),
+                # On unless turned off: a server.json from before has none.
+                "acceptDownloads": bool(raw.get("acceptDownloads", True)),
                 "sendFormat": str(raw.get("sendFormat") or ""),
                 "chosenName": str(raw.get("chosenName") or ""),
             }
@@ -322,6 +324,18 @@ class LinkStore:
         with self._lock:
             if self._server.get("trustNetwork", False) != on:
                 self._server["trustNetwork"] = on
+                self._save_server()
+
+    @property
+    def accept_downloads(self) -> bool:
+        """Paired phones may queue downloads here (feature ``downloads``).
+        On unless turned off, so an update changes nothing."""
+        return bool(self._server.get("acceptDownloads", True))
+
+    def set_accept_downloads(self, on: bool) -> None:
+        with self._lock:
+            if self.accept_downloads != on:
+                self._server["acceptDownloads"] = on
                 self._save_server()
 
     @property

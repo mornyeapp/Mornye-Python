@@ -1887,6 +1887,13 @@
                 <span class="toggle-sl"></span>
               </label>
             </div>
+            <div class="s-row hidden" id="link-downloads-row">
+              <span class="s-label">Accept downloads from phones<small id="link-downloads-hint">Paired phones can start downloads on this computer and follow them. Only in --web mode.</small></span>
+              <label class="toggle">
+                <input type="checkbox" id="link-downloads" data-onchange="toggleLinkDownloads(this.checked)">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
             <div class="s-row hidden" id="link-send-format-row">
               <span class="s-label">Send songs as<small>How songs go to your phones and other computers: a hand-off or "Send to phone". Lossless sends them as they are; a smaller format starts a hand-off sooner and takes less space on the phone. Only lossless songs are converted.</small></span>
               <select id="link-send-format" class="u-maxw-210" aria-label="Format songs are sent in" data-onchange="setLinkSendFormat(this.value)">

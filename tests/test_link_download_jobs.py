@@ -547,3 +547,160 @@ def test_a_handler_that_binds_nothing_runs_to_its_end(setup):
     queue.cancel(cancelled.id, OWNER)
     go.set()
     _wait_until(lambda: queue.get(cancelled.id).status is JobStatus.DONE)
+
+
+# ── "Accept downloads from phones" ────────────────────────────────────────
+
+
+def _server(tmp_path, **kwargs):
+    from mornye.link_server import LinkServer
+
+    server = LinkServer(tmp_path / "link", advertise=False, **kwargs)
+    server.connect.configure_download_queue(
+        JobQueue(lambda _payload: None),
+        lambda _owner: SimpleNamespace(_session_id="s"),
+    )
+    return server
+
+
+def test_accepting_downloads_is_on_by_default(tmp_path):
+    server = _server(tmp_path)
+    try:
+        assert server.store.accept_downloads is True
+        status = server.status()
+        assert status["acceptDownloads"] is True
+        assert status["acceptDownloadsFixed"] is False
+        assert status["downloadsAvailable"] is True
+        assert {"downloads", "downloads.jobs", "open"} <= set(
+            server.announce({})["features"]
+        )
+    finally:
+        server.connect.close()
+
+
+def test_turned_off_downloads_leave_the_features_and_refuse_the_ops(tmp_path):
+    server = _server(tmp_path)
+    frames: list[tuple[str, dict]] = []
+    server.connect._send = lambda device, message: frames.append((device, message))
+    server.connect._connected = lambda: ["p1"]
+    closed: list[tuple[str, int]] = []
+    server._connected_devices = lambda: ["p1", "p2"]
+    server.disconnect = lambda device, code, _reason: closed.append((device, code))
+    try:
+        status = server.set_accept_downloads(False)
+        assert status["acceptDownloads"] is False
+        features = server.announce({})["features"]
+        assert "downloads" not in features and "downloads.jobs" not in features
+        assert "open" in features
+        # Connected phones reconnect, and read the new features in welcome.
+        from mornye.link_server import CLOSE_FEATURES_CHANGED
+
+        assert closed == [
+            ("p1", CLOSE_FEATURES_CHANGED),
+            ("p2", CLOSE_FEATURES_CHANGED),
+        ]
+
+        for op, method, args in (
+            ("downloads", "GET", {}),
+            ("downloads", "GET", {"jobs": "1"}),
+            ("downloads", "POST", {"tracks": [{"id": "t", "title": "A"}]}),
+            ("downloads/abc/pause", "POST", {}),
+        ):
+            with pytest.raises(CommandError) as err:
+                server.connect.op(op, method, args, "p1")
+            assert err.value.code == "not_found", op
+            assert err.value.message == "Downloads are turned off on this computer"
+
+        server.connect.phone_message("p1", {"type": "downloads.subscribe", "jobs": 1})
+        server.connect.phone_message("p1", {"type": "downloads.subscribe"})
+        server.connect._download_queue_changed("")
+        assert frames == []
+        assert server.connect.download_queue.list_for("") == []
+
+        # Unchanged: nobody is disconnected again.
+        server.set_accept_downloads(False)
+        assert len(closed) == 2
+        server.set_accept_downloads(True)
+        assert "downloads.jobs" in server.announce({})["features"]
+        assert _op(server.connect, "downloads", "GET") == {"items": []}
+        assert len(closed) == 4
+    finally:
+        server.connect.close()
+
+
+def test_the_setting_is_kept_between_runs(tmp_path):
+    server = _server(tmp_path)
+    server.set_accept_downloads(False)
+    server.connect.close()
+    again = _server(tmp_path)
+    try:
+        assert again.accepts_downloads() is False
+    finally:
+        again.connect.close()
+
+
+@pytest.mark.parametrize(("value", "expected"), [("0", False), ("1", True)])
+def test_the_environment_wins_over_the_switch(tmp_path, value, expected):
+    from mornye.core.link_env import link_env
+
+    fixed = link_env({"MORNYE_LINK_DOWNLOADS": value}).downloads
+    assert fixed is expected
+    server = _server(tmp_path, accept_downloads=fixed)
+    closed: list[str] = []
+    server._connected_devices = lambda: ["p1"]
+    server.disconnect = lambda device, _code, _reason: closed.append(device)
+    try:
+        status = server.set_accept_downloads(not expected)
+        assert status["acceptDownloads"] is expected
+        assert status["acceptDownloadsFixed"] is True
+        assert ("downloads" in server.announce({})["features"]) is expected
+        # Saved for when the variable goes, but nothing changed now.
+        assert server.store.accept_downloads is (not expected)
+        assert closed == []
+    finally:
+        server.connect.close()
+
+
+def test_the_environment_variable_is_parsed_like_the_others(caplog):
+    from mornye.core.link_env import link_env
+
+    assert link_env({}).downloads is None
+    assert link_env({"MORNYE_LINK_DOWNLOADS": "off"}).downloads is False
+    assert link_env({"MORNYE_LINK_DOWNLOADS": "yes"}).downloads is True
+    assert link_env({"MORNYE_LINK_DOWNLOADS": "maybe"}).downloads is None
+    assert "MORNYE_LINK_DOWNLOADS" in caplog.text
+
+
+def test_without_a_queue_the_switch_is_not_available(tmp_path):
+    from mornye.link_server import LinkServer
+
+    server = LinkServer(tmp_path / "link", advertise=False)
+    try:
+        status = server.status()
+        assert status["downloadsAvailable"] is False
+        assert "open" not in server.announce({})["features"]
+    finally:
+        server.connect.close()
+
+
+@pytest.mark.parametrize(
+    ("status", "line"),
+    [
+        ({"acceptDownloads": True, "downloadsAvailable": True}, "on"),
+        ({"acceptDownloads": False, "downloadsAvailable": True}, "off"),
+        (
+            {
+                "acceptDownloads": False,
+                "acceptDownloadsFixed": True,
+                "downloadsAvailable": True,
+            },
+            "off (set by MORNYE_LINK_DOWNLOADS)",
+        ),
+        ({"downloadsAvailable": False}, "not available (only with --web)"),
+    ],
+)
+def test_mornye_link_status_says_it(capsys, status, line):
+    from mornye.tools import link_cli
+
+    link_cli._print_status({"name": "NAS", "port": 1, "devices": [], **status})
+    assert f"Accept downloads from phones: {line}\n" in capsys.readouterr().out

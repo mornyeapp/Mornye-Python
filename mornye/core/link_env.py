@@ -18,6 +18,9 @@ not with a click on the Link page:
 * ``MORNYE_LINK_TRUSTED_PROXY``: comma-separated proxy IPs/CIDRs allowed to
   supply forwarding headers; ``MORNYE_LINK_PLAIN_HTTP=1`` permits HTTP only
   from those proxies.
+* ``MORNYE_LINK_DOWNLOADS``: ``0`` refuses downloads started from paired
+  phones, ``1`` accepts them, whatever the Link page saved. Unset, the page's
+  switch decides (on by default).
 
 A value that does not parse is ignored with a warning, as in env_settings.py.
 """
@@ -49,6 +52,8 @@ class LinkEnv:
     trusted_proxy: tuple[str, ...] = ()
     plain_http: bool = False
     public_tls: bool = False
+    #: None when MORNYE_LINK_DOWNLOADS is unset: the saved switch decides.
+    downloads: bool | None = None
 
 
 def link_env(environ: dict[str, str] | None = None) -> LinkEnv:
@@ -173,6 +178,15 @@ def link_env(environ: dict[str, str] | None = None) -> LinkEnv:
     elif raw and raw not in _FALSE:
         logger.warning("Ignoring MORNYE_LINK_PUBLIC_TLS=%r: expected 1 or 0.", raw)
 
+    downloads: bool | None = None
+    raw = text("MORNYE_LINK_DOWNLOADS").lower()
+    if raw in _TRUE:
+        downloads = True
+    elif raw in _FALSE:
+        downloads = False
+    elif raw:
+        logger.warning("Ignoring MORNYE_LINK_DOWNLOADS=%r: expected 1 or 0.", raw)
+
     return LinkEnv(
         enabled=enabled,
         name=text("MORNYE_LINK_NAME")[:80],
@@ -183,6 +197,7 @@ def link_env(environ: dict[str, str] | None = None) -> LinkEnv:
         trusted_proxy=tuple(trusted_proxy),
         plain_http=plain_http,
         public_tls=public_tls,
+        downloads=downloads,
     )
 
 
