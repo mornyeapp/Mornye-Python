@@ -993,6 +993,7 @@ class LinkConnect:
                     or raw.get("artistName")
                     or raw.get("artist")
                     or "",
+                    **_phone_track_origin(raw),
                 }
                 try:
                     tracks.append(TrackMetadata.model_validate(normalized))
@@ -1003,7 +1004,14 @@ class LinkConnect:
             raise CommandError("invalid", "No tracks to queue")
         api = self.download_api(owner or None)
         quality = args.get("quality")
-        config: dict[str, Any] = {}
+        # The account's saved Settings, as the web page and the REST API
+        # (app.download_link_with_settings) download with; the phone's own
+        # quality and service go on top. Left empty, a phone's download ran
+        # on the defaults: FLAC whatever the page converts to, so songs
+        # already in the library as ALAC were not found and came again.
+        load_settings = getattr(api, "load_settings", None)
+        saved = load_settings() if callable(load_settings) else None
+        config: dict[str, Any] = dict(saved) if isinstance(saved, dict) else {}
         if isinstance(quality, str) and quality.strip():
             config["quality"] = quality.strip()[:40]
         service = args.get("service")
@@ -1020,6 +1028,10 @@ class LinkConnect:
             "collection_name": playlist_name,
             "config": config,
             "session": getattr(api, "_session_id", ""),
+            # Songs the phone picked come with their metadata: download them
+            # from it, not through a link they may not have (app.py).
+            # Tracks resolved here from a link are the server's own.
+            "described": not (isinstance(url, str) and url.strip()),
         }
         try:
             job = self.download_queue.submit(owner, payload)
@@ -1415,3 +1427,30 @@ class LinkConnect:
         if not is_file_id(stem) or ext.lower() not in AUDIO_EXTENSIONS or "/" in name:
             raise CommandError("invalid", "The name must be <32 hex>.<audio extension>")
         return self._received_dir() / f"{stem}.{ext.lower()}"
+
+
+def _phone_track_origin(raw: dict[str, Any]) -> dict[str, Any]:
+    """The service a song the phone sends came from, kept on the track.
+
+    The phone sends a song found through one of its extensions with that
+    extension's id (an Amazon ASIN, a Deezer number) and the extension's
+    name in ``source``. ``TrackMetadata`` has no ``source`` field and drops
+    it, so the downloader read the id as Spotify's. As ``provider_id`` and
+    ``source_extension`` in ``extra_info`` it reaches the providers the way
+    a result of the server's own search does: the matching extension is
+    asked for the song by its own id, the others search by ISRC and name.
+    """
+    source = raw.get("source")
+    if not isinstance(source, str) or not source.strip():
+        return {}
+    name = source.strip().lower()[:80]
+    extra = raw.get("extra_info")
+    if not isinstance(extra, dict):
+        extra = {}
+    return {
+        "extra_info": {
+            "provider_id": name,
+            "source_extension": name,
+            **extra,
+        }
+    }
