@@ -11,6 +11,14 @@ provider is left out of the rotation for `MORNYE_PROVIDER_CIRCUIT_COOLDOWN_S`
 seconds (300). Then one track tries it again: a success puts it back, a
 failure keeps it out for another cooldown. A threshold of 0 turns it off.
 
+When every provider a track can use is out, the track waits for the first
+one to come back rather than asking it anyway: a service that times out
+after 180 s would otherwise cost every track of the queue those 180 s and a
+"failed" in the report. Once a provider has been taken out
+`MORNYE_PROVIDER_CIRCUIT_GIVE_UP` times in a row (3) it is given up on:
+the tracks fail at once, saying the service is not answering, and one track
+per cooldown still probes it. 0 means never give up, wait as long as it takes.
+
 Only failures that say the provider is broken count. "Not found" is an
 answer — the provider is working, it just does not carry that track — so it
 resets the count, as a success does. The state is in memory: a restart
@@ -30,8 +38,10 @@ logger = logging.getLogger(__name__)
 
 THRESHOLD_ENV = "MORNYE_PROVIDER_CIRCUIT_THRESHOLD"
 COOLDOWN_ENV = "MORNYE_PROVIDER_CIRCUIT_COOLDOWN_S"
+GIVE_UP_ENV = "MORNYE_PROVIDER_CIRCUIT_GIVE_UP"
 _DEFAULT_THRESHOLD = 3
 _DEFAULT_COOLDOWN_S = 300.0
+_DEFAULT_GIVE_UP = 3
 
 
 class CircuitBreaker:
@@ -53,6 +63,8 @@ class CircuitBreaker:
         self.cooldown = max(0.0, cooldown)
         self.clock = clock
         self.failures = 0
+        #: How many times in a row it has opened, the first time included.
+        self.openings = 0
         self.opened_at: float | None = None
 
     @property
@@ -76,13 +88,14 @@ class CircuitBreaker:
         return max(0.0, self.cooldown - (self.clock() - self.opened_at))
 
     def success(self) -> None:
-        self.failures, self.opened_at = 0, None
+        self.failures, self.openings, self.opened_at = 0, 0, None
 
     def failure(self) -> bool:
         """Counts a failure; True when it opened (or re-opened) the circuit."""
         self.failures += 1
         if self.failures >= self.threshold or self.opened_at is not None:
             self.opened_at = self.clock()
+            self.openings += 1
             return True
         return False
 
@@ -169,6 +182,57 @@ def usable_providers(providers: list) -> list:
     return active
 
 
+def _give_up_after() -> int:
+    return max(0, int(_setting(GIVE_UP_ENV, _DEFAULT_GIVE_UP)))
+
+
+def select(providers: list) -> tuple[list, float, list[str]]:
+    """What a track should do with `providers` now.
+
+    Returns `(usable, wait_s, given_up)`:
+
+    - `usable` not empty: try these (as usable_providers() would, probe
+      included).
+    - `usable` empty and `wait_s` > 0: every provider is out; wait that long
+      and ask again.
+    - `usable` empty and `wait_s` == 0: every provider is out and has been
+      given up on (`given_up` names them); fail without asking.
+
+    Done under one lock, so of the tracks running alongside each other only
+    one takes the half-open probe and the others go on waiting.
+    """
+    if not enabled() or not providers:
+        return list(providers), 0.0, []
+    give_up = _give_up_after()
+    with _lock:
+        breakers = {
+            id(p): _breakers[p.name]
+            for p in providers
+            if getattr(p, "name", "") in _breakers
+        }
+        states = {key: b.state for key, b in breakers.items()}
+        active = [p for p in providers if states.get(id(p)) != "open"]
+        if active:
+            for p in active:
+                if states.get(id(p)) == "half_open":
+                    breakers[id(p)].allow()
+            skipped = [
+                (p.name, breakers[id(p)].remaining())
+                for p in providers
+                if states.get(id(p)) == "open"
+            ]
+        else:
+            waiting = [
+                b for b in breakers.values() if not give_up or b.openings < give_up
+            ]
+            if waiting:
+                return [], max(0.01, min(b.remaining() for b in waiting)), []
+            return [], 0.0, [p.name for p in providers]
+    for name, left in skipped:
+        logger.info("[circuit] Skipping %s: failing, retried in %d s", name, left)
+    return active, 0.0, []
+
+
 def _service_key(name: str) -> str:
     return (
         str(name or "")
@@ -207,6 +271,7 @@ def status() -> dict[str, dict[str, float | int | str]]:
             name: {
                 "state": b.state,
                 "failures": b.failures,
+                "openings": b.openings,
                 "retry_in_s": round(b.remaining()),
             }
             for name, b in _breakers.items()
@@ -220,6 +285,7 @@ def reset() -> None:
 
 __all__ = [
     "COOLDOWN_ENV",
+    "GIVE_UP_ENV",
     "THRESHOLD_ENV",
     "CircuitBreaker",
     "enabled",
@@ -227,6 +293,7 @@ __all__ = [
     "record_failure",
     "record_success",
     "reset",
+    "select",
     "status",
     "usable_providers",
 ]

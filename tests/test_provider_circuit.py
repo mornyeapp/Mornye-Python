@@ -219,3 +219,159 @@ def test_open_remaining_matches_every_spelling_of_a_service(monkeypatch) -> None
         assert pc.open_remaining("ext:tidal-web") == 0.0
     finally:
         pc.reset()
+
+
+# ---------------------------------------------------------------------------
+# Every provider out: wait for one, or give up on it
+# ---------------------------------------------------------------------------
+
+
+def test_each_opening_in_a_row_is_counted_and_a_success_clears_them() -> None:
+    clock = _Clock()
+    breaker = pc.CircuitBreaker(2, 60, clock)
+    breaker.failure()
+    breaker.failure()
+    assert breaker.openings == 1
+    clock.now += 60
+    breaker.allow()
+    breaker.failure()
+    assert breaker.openings == 2
+
+    breaker.success()
+    assert breaker.openings == 0
+
+
+def test_select_waits_when_every_provider_is_out(monkeypatch) -> None:
+    monkeypatch.setenv(pc.COOLDOWN_ENV, "60")
+    a, b = _P("a"), _P("b")
+    for _ in range(3):
+        pc.record_failure("a")
+        pc.record_failure("b")
+
+    usable, wait_s, given_up = pc.select([a, b])
+
+    assert usable == []
+    assert 0 < wait_s <= 60
+    assert given_up == []
+
+
+def test_select_keeps_the_working_providers_as_usable_providers_does() -> None:
+    broken, other = _P("ext:broken"), _P("ext:other")
+    for _ in range(3):
+        pc.record_failure("ext:broken")
+
+    assert pc.select([broken, other]) == ([other], 0.0, [])
+
+
+def test_select_lets_one_track_probe_and_the_others_wait(monkeypatch) -> None:
+    clock = _Clock()
+    breaker = pc._breakers["ext:down"] = pc.CircuitBreaker(1, 60, clock)
+    breaker.failure()
+    clock.now += 60
+    p = _P("ext:down")
+
+    assert pc.select([p]) == ([p], 0.0, [])
+    usable, wait_s, _ = pc.select([p])
+    assert usable == [] and wait_s == 60
+
+
+def test_select_gives_up_after_the_openings_set_in_the_environment(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv(pc.GIVE_UP_ENV, "2")
+    clock = _Clock()
+    breaker = pc._breakers["ext:down"] = pc.CircuitBreaker(1, 60, clock)
+    p = _P("ext:down")
+    breaker.failure()
+    assert pc.select([p])[1] > 0  # once: wait
+
+    clock.now += 60
+    breaker.allow()
+    breaker.failure()  # the probe fails too
+
+    assert pc.select([p]) == ([], 0.0, ["ext:down"])
+
+
+def test_a_give_up_of_zero_waits_forever(monkeypatch) -> None:
+    monkeypatch.setenv(pc.GIVE_UP_ENV, "0")
+    p = _P("ext:down")
+    for _ in range(20):
+        pc.record_failure("ext:down")
+
+    usable, wait_s, given_up = pc.select([p])
+    assert usable == [] and wait_s > 0 and given_up == []
+
+
+class _Timeouts(_Down):
+    """The qobuz-web of the log: every call times out after 180 s."""
+
+    name = "ext:qobuz-web"
+
+    def __init__(self, recover_after: int | None = None, tmp_path=None) -> None:
+        super().__init__(
+            "[ext:qobuz-web] NETWORK_ERROR: Timeout (180s) calling checkAvailability"
+        )
+        self.recover_after = recover_after
+        self._dir = tmp_path
+
+    async def download_track_async(self, metadata, output_dir, **kwargs):
+        self.calls += 1
+        if self.recover_after is not None and self.calls > self.recover_after:
+            path = self._dir / f"{metadata.id}.flac"
+            path.write_bytes(b"audio")
+            return DownloadResult.ok(self.name, str(path))
+        return DownloadResult.fail(self.name, self.error)
+
+
+@pytest.fixture()
+def _short_cooldown(monkeypatch):
+    monkeypatch.setenv(pc.COOLDOWN_ENV, "0.05")
+    monkeypatch.setattr(dl, "_CIRCUIT_POLL_S", 0.01)
+
+
+def test_the_only_provider_down_is_given_up_on_instead_of_asked_every_track(
+    tmp_path, _engine, _short_cooldown, monkeypatch
+) -> None:
+    monkeypatch.setenv(pc.GIVE_UP_ENV, "2")
+    down = _Timeouts()
+
+    results = _run(tmp_path, [down], 8)
+
+    # Three failures open it, one probe after the pause fails again: given
+    # up. The other four tracks are not sent to it.
+    assert down.calls == 4
+    assert not any(r.success for r in results)
+    assert all("not answering" in (r.error or "") for r in results[4:])
+
+
+def test_a_track_waits_for_the_only_provider_and_gets_it_when_it_is_back(
+    tmp_path, _engine, _short_cooldown
+) -> None:
+    flaky = _Timeouts(recover_after=3, tmp_path=tmp_path)
+
+    results = _run(tmp_path, [flaky], 6)
+
+    assert [r.success for r in results] == [False] * 3 + [True] * 3
+    assert flaky.calls == 6
+    assert pc.status()["ext:qobuz-web"]["openings"] == 0
+
+
+def test_a_stop_ends_the_wait(tmp_path, _engine, monkeypatch) -> None:
+    import threading
+
+    monkeypatch.setenv(pc.COOLDOWN_ENV, "600")
+    down = _Timeouts()
+    for _ in range(3):
+        pc.record_failure(down.name, down.error)
+    stop = threading.Event()
+    stop.set()
+    opts = dl.DownloadOptions(
+        output_dir=str(tmp_path), embed_lyrics=False, stop_event=stop
+    )
+
+    result = asyncio.run(
+        dl.download_one_async(_track("x"), str(tmp_path), cast(Any, [down]), opts)
+    )
+
+    assert not result.success
+    assert down.calls == 0
