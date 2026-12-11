@@ -1708,6 +1708,49 @@ async def _download_one_pass_async(
             _discard_held(key)
 
 
+#: How often a track waiting on open circuits checks for a stop or a probe.
+_CIRCUIT_POLL_S = 5.0
+
+
+async def _wait_for_a_working_provider_async(
+    providers: list[BaseProvider], opts: DownloadOptions, position: int
+) -> tuple[list, str | None]:
+    """The providers to try now, after waiting out open circuits if need be.
+
+    `(providers, None)` to go ahead; `([], reason)` when the track should
+    fail without asking anyone: every provider was given up on, or the run
+    was stopped while it waited.
+    """
+    from ..core import provider_circuit
+
+    announced = False
+    while True:
+        usable, wait_s, given_up = provider_circuit.select(providers)
+        if usable or not providers:
+            return usable, None
+        if not wait_s:
+            return [], (
+                f"{', '.join(given_up)} not answering (failed again after "
+                "every pause): skipped, try this track again later"
+            )
+        for event in (opts.stop_event, opts.finish_event):
+            if event is not None and event.is_set():
+                return [], "Stopped while waiting for a failing service"
+        if not announced:
+            announced = True
+            names = ", ".join(p.name for p in providers)
+            logger.info(
+                "[circuit] [#%d] every service is failing (%s): waiting %d s",
+                position,
+                names,
+                round(wait_s),
+            )
+            safe_tqdm_write(
+                f"  ⏸  [#{position}] {names} failing: waiting {round(wait_s)}s…"
+            )
+        await asyncio.sleep(min(wait_s, _CIRCUIT_POLL_S))
+
+
 async def _download_one_pass_inner_async(
     metadata: TrackMetadata,
     output_dir: str,
@@ -1819,9 +1862,14 @@ async def _download_one_pass_inner_async(
 
         # Paused (said when it works again) or failing over and over (see
         # core/provider_circuit.py): left out of the rotation for a while.
-        usable = provider_circuit.usable_providers(
-            provider_cooldown.usable_providers(providers)
+        # When that is every provider, the track waits for one to come back
+        # instead of asking it anyway, or fails at once once it is given up.
+        usable, circuit_error = await _wait_for_a_working_provider_async(
+            provider_cooldown.usable_providers(providers), opts, position
         )
+        if circuit_error is not None:
+            safe_tqdm_write(f"  ✗  [#{position}] {circuit_error}")
+            return DownloadResult.fail("none", circuit_error)
         if attempt > 0:
             # A provider that answered "not there" is not asked again: the
             # log of a track no service carries showed every provider asked
