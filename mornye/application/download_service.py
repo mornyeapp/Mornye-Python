@@ -450,6 +450,19 @@ class DownloadService:
                     },
                 )
                 last_error = None
+                if isinstance(provider_executor, LegacyDownloadAdapter):
+                    # The engine is handed this one service: when its circuit
+                    # opens partway through an album, the tracks left go to
+                    # the services after it instead of waiting for it.
+                    provider_executor.use_next_services(
+                        list(
+                            dict.fromkeys(
+                                later.name
+                                for later, _, _ in attempts[attempt_index + 1 :]
+                                if later.name != provider
+                            )
+                        )
+                    )
 
                 # The executor is bound as a default: the retry helper calls
                 # these within this iteration, and the binding keeps it so.

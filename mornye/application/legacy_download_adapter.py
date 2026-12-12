@@ -41,6 +41,9 @@ class LegacyDownloadAdapter(ProviderExecutor):
         #: DownloadService while it walks the quality tiers; None keeps the
         #: options' own quality.
         self._quality: tuple[str, bool] | None = None
+        #: The services DownloadService asks after the next provider run
+        #: (DownloadOptions.next_services).
+        self._next_services: list[str] = []
 
     @property
     def can_scope_quality(self) -> bool:
@@ -52,6 +55,11 @@ class LegacyDownloadAdapter(ProviderExecutor):
         """Run the next providers at `tier` (strict unless `allow_fallback`),
         or with the options' own quality again when `tier` is None."""
         self._quality = (tier, allow_fallback) if tier else None
+
+    def use_next_services(self, names: list[str]) -> None:
+        """Tell the next provider run which services come after it, so a
+        track whose service is failing is left to them instead of waiting."""
+        self._next_services = list(names)
 
     @property
     def downloader(self) -> Any:
@@ -195,6 +203,7 @@ class LegacyDownloadAdapter(ProviderExecutor):
 
         scoped_options = cast("DownloadOptions", copy.copy(self._options))
         scoped_options.services = [self._service_name(provider)]
+        scoped_options.next_services = list(self._next_services)
         if self._quality is not None:
             scoped_options.quality, scoped_options.allow_fallback = self._quality
             # Strict only because fallback walks the tiers (issue #300).
