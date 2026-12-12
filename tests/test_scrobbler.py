@@ -329,6 +329,7 @@ def test_librefm_signs_in_on_its_own_server_with_its_own_files(tmp_path) -> None
     assert url.startswith("https://libre.fm/api/auth/?")
     assert f"api_key={sc.LIBREFM_API_KEY}" in url
     assert _wait(lambda: librefm.connected)
+    assert _wait(lambda: not librefm.status()["authorising"])
     assert librefm.status()["status_text"] == "Connected as ada"
     assert (tmp_path / "librefm.json").exists()
     assert not (tmp_path / "lastfm.json").exists()

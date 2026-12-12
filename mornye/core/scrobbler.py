@@ -301,10 +301,10 @@ class LastFm:
             cfg = self._config
             if not cfg.enabled:
                 text = "Off"
-            elif self._authorising:
-                text = "Waiting for approval in your browser…"
             elif cfg.session:
                 text = f"Connected as {cfg.user or self._server.name}"
+            elif self._authorising:
+                text = "Waiting for approval in your browser…"
             elif self._auth_error:
                 text = self._auth_error
             elif not all(self._credentials()):
@@ -406,6 +406,7 @@ class LastFm:
                         self._config.session = str(session["key"])
                         self._config.user = str(session.get("name") or "")
                         self._auth_token = ""
+                        self._authorising = False
                         save_config(self._config, self._server)
                     self.flush()
                     return

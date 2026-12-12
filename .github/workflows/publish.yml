@@ -91,10 +91,15 @@ jobs:
           echo "Tag and pyproject version agree: $VERSION"
 
       - name: Build package
-        run: python -m build
+        run: |
+          rm -rf dist
+          python -m build
 
       - name: Validate distribution artifacts
-        run: python -m twine check dist/*
+        run: |
+          test "$(find dist -maxdepth 1 -type f -name '*.whl' | wc -l)" -eq 1
+          test "$(find dist -maxdepth 1 -type f -name '*.tar.gz' | wc -l)" -eq 1
+          python -m twine check dist/*
 
       - name: Publish package to PyPI
         # No `password:` — authentication is Trusted Publishing (OIDC), via
