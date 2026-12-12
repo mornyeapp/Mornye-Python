@@ -1719,11 +1719,11 @@ _CIRCUIT_POLL_S = 5.0
 
 def _working_next_service(opts: DownloadOptions) -> str | None:
     """The first service DownloadService asks after this run whose circuit
-    is not open, or None when there is none to hand the track to."""
+    is closed, or None when there is none to hand the track to."""
     from ..core import provider_circuit
 
     for name in getattr(opts, "next_services", None) or []:
-        if provider_circuit.open_remaining(name) <= 0:
+        if provider_circuit.is_closed(name):
             return name
     return None
 

@@ -264,6 +264,19 @@ def open_remaining(name: str) -> float:
         )
 
 
+def is_closed(name: str) -> bool:
+    """Whether `name` has no open or half-open circuit."""
+    if not enabled():
+        return True
+    key = _service_key(name)
+    with _lock:
+        for breaker_name, breaker in _breakers.items():
+            if _service_key(breaker_name) == key:
+                if breaker.state != "closed":
+                    return False
+        return True
+
+
 def status() -> dict[str, dict[str, float | int | str]]:
     """Every provider that has failed at least once since start-up."""
     with _lock:
@@ -289,6 +302,7 @@ __all__ = [
     "THRESHOLD_ENV",
     "CircuitBreaker",
     "enabled",
+    "is_closed",
     "open_remaining",
     "record_failure",
     "record_success",
