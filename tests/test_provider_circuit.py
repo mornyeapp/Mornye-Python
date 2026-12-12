@@ -375,3 +375,75 @@ def test_a_stop_ends_the_wait(tmp_path, _engine, monkeypatch) -> None:
 
     assert not result.success
     assert down.calls == 0
+
+
+# ---------------------------------------------------------------------------
+# One service per run (DownloadService): the tracks go on to the next one
+# ---------------------------------------------------------------------------
+
+
+class _TidalTimeouts(_Timeouts):
+    name = "ext:tidal-web"
+
+
+def _run_with_next(
+    tmp_path: Path, providers: list, count: int, next_services: list[str]
+) -> list[DownloadResult]:
+    opts = dl.DownloadOptions(
+        output_dir=str(tmp_path), embed_lyrics=False, next_services=next_services
+    )
+    return [
+        asyncio.run(
+            dl.download_one_async(
+                _track(str(i)), str(tmp_path), cast(Any, providers), opts
+            )
+        )
+        for i in range(count)
+    ]
+
+
+def test_a_failing_service_leaves_the_tracks_to_the_next_one_instead_of_waiting(
+    tmp_path, _engine, monkeypatch
+) -> None:
+    # The Tidal of the log: its circuit opened partway through an artist,
+    # and every track left waited 300 s for it although Qobuz, Deezer and
+    # Amazon came after it.
+    monkeypatch.setenv(pc.COOLDOWN_ENV, "600")
+    down = _TidalTimeouts()
+
+    results = _run_with_next(tmp_path, [down], 6, ["qobuz", "deezer"])
+
+    assert down.calls == 3
+    assert not any(r.success for r in results)
+    assert all("left to qobuz" in (r.error or "") for r in results[3:])
+
+
+def test_the_tracks_go_to_the_first_next_service_that_is_working(
+    tmp_path, _engine, monkeypatch
+) -> None:
+    monkeypatch.setenv(pc.COOLDOWN_ENV, "600")
+    for _ in range(3):
+        pc.record_failure("ext:qobuz-web", "HTTP 503")
+    down = _Down()
+    for _ in range(3):
+        pc.record_failure(down.name, down.error)
+
+    results = _run_with_next(tmp_path, [down], 1, ["qobuz", "deezer"])
+
+    assert down.calls == 0
+    assert "left to deezer" in (results[0].error or "")
+
+
+def test_it_still_waits_when_every_next_service_is_failing_too(
+    tmp_path, _engine, _short_cooldown
+) -> None:
+    for _ in range(3):
+        pc.record_failure("ext:qobuz-web", "HTTP 503")
+    flaky = _TidalTimeouts(recover_after=3, tmp_path=tmp_path)
+    # Its own name in the list (the same service at a lower tier) is not
+    # somewhere else to go.
+    flaky_name = flaky.name
+
+    results = _run_with_next(tmp_path, [flaky], 5, ["qobuz-web", flaky_name])
+
+    assert [r.success for r in results] == [False] * 3 + [True] * 2

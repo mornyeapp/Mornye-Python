@@ -211,6 +211,11 @@ class DownloadOptions:
     #: the next service. A file below that tier is then an expected answer,
     #: not a provider failure (issue #300).
     quality_tier_pass: bool = False
+    #: The services DownloadService asks after this run, when it hands the
+    #: engine one service at a time. A track whose services all have an
+    #: open circuit fails at once when one of these is working, so the next
+    #: service gets it, rather than waiting for this one to come back.
+    next_services: list[str] = field(default_factory=list)
     preferred_service: str | None = None
     fallback_services: bool = True
     inter_track_delay_s: float = 1.0
@@ -1712,14 +1717,26 @@ async def _download_one_pass_async(
 _CIRCUIT_POLL_S = 5.0
 
 
+def _working_next_service(opts: DownloadOptions) -> str | None:
+    """The first service DownloadService asks after this run whose circuit
+    is not open, or None when there is none to hand the track to."""
+    from ..core import provider_circuit
+
+    for name in getattr(opts, "next_services", None) or []:
+        if provider_circuit.open_remaining(name) <= 0:
+            return name
+    return None
+
+
 async def _wait_for_a_working_provider_async(
     providers: list[BaseProvider], opts: DownloadOptions, position: int
 ) -> tuple[list, str | None]:
     """The providers to try now, after waiting out open circuits if need be.
 
     `(providers, None)` to go ahead; `([], reason)` when the track should
-    fail without asking anyone: every provider was given up on, or the run
-    was stopped while it waited.
+    fail without asking anyone: every provider was given up on, the run was
+    stopped while it waited, or a service DownloadService asks after this
+    run is working (opts.next_services), which is then the one to ask.
     """
     from ..core import provider_circuit
 
@@ -1736,6 +1753,16 @@ async def _wait_for_a_working_provider_async(
         for event in (opts.stop_event, opts.finish_event):
             if event is not None and event.is_set():
                 return [], "Stopped while waiting for a failing service"
+        handed_to = _working_next_service(opts)
+        if handed_to is not None:
+            names = ", ".join(p.name for p in providers)
+            logger.info(
+                "[circuit] [#%d] %s failing: left to the next service (%s)",
+                position,
+                names,
+                handed_to,
+            )
+            return [], f"{names} failing: left to {handed_to}"
         if not announced:
             announced = True
             names = ", ".join(p.name for p in providers)

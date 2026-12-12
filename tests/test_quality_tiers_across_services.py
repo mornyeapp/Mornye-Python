@@ -249,3 +249,46 @@ def test_an_album_still_short_after_every_service_keeps_what_it_got(monkeypatch)
     # …and the album is not a failure for the tracks it did get.
     assert on_disk == {"t1", "t2"}
     assert not report.failed
+
+
+def test_each_run_is_told_which_services_come_after_it(monkeypatch):
+    # The engine of a run sees only its own service: without this list a
+    # circuit opening partway through an album made every track left wait
+    # for that service instead of going on to the next one.
+    seen: list[tuple[str, list[str]]] = []
+
+    class FakeDownloader:
+        def __init__(self, options):
+            self.options = options
+
+        async def run_async(self, source):
+            service = self.options.services[0]
+            seen.append((service, list(self.options.next_services)))
+            if self.options.allow_fallback:
+                return DownloadResult.ok(service, f"/music/{service}.flac")
+            return DownloadResult.fail(service, "Quality below requested")
+
+    monkeypatch.setattr(download_engine, "MornyeDownloader", FakeDownloader)
+    services = ["ext:tidal-web", "ext:qobuz-web"]
+    options = SimpleNamespace(
+        services=services, quality="HI_RES_LOSSLESS", allow_fallback=True
+    )
+    config = MornyeConfig()
+    config.download.services = services
+    config.download.quality = "HI_RES_LOSSLESS"
+    config.download.allow_fallback = True
+    config.download.retries = 0
+    asyncio.run(
+        DownloadService(
+            provider_resolver=ProviderResolver(
+                [ProviderProfile(name) for name in services]
+            ),
+            provider_executor=LegacyDownloadAdapter.from_options(options),
+        ).download(DownloadRequest(sources=["spotify:track:x"], config=config))
+    )
+
+    assert seen == [
+        ("ext:tidal-web", ["ext:qobuz-web"]),
+        ("ext:qobuz-web", ["ext:tidal-web"]),
+        ("ext:tidal-web", ["ext:qobuz-web"]),
+    ]
