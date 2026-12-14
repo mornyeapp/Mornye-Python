@@ -1734,3 +1734,17 @@ html[data-style="music"] .pl-row.playing :is(.pl-t, .pl-n) { color: var(--signal
    only a glow (Palette.stage); the blurred cover is dimmed to match, so a
    bright red sleeve no longer floods the window. */
 html[data-style="music"] #np-bg::after { background: rgba(var(--shade-rgb), .58); }
+
+/* An update waiting (showUpdateBadge in js/settings.js): the version at the
+   sidebar's foot gets an "Update" pill in the accent, and a click on either
+   opens the update dialog as before. Settings → System has the same
+   dialog for a window too narrow for the sidebar's labels. */
+html[data-style="music"] #sidebar > .sb-version.has-update {
+  display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+}
+html[data-style="music"] #sidebar > .sb-version.has-update::after {
+  content: "Update"; padding: 2px 8px; border-radius: 999px;
+  background: var(--signal); color: var(--signal-ink);
+  font-size: 11px; font-weight: 600;
+}
+html[data-style="music"] #sidebar > .sb-version.has-update:hover::after { filter: brightness(1.1); }

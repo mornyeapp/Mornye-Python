@@ -2232,7 +2232,16 @@
         </div>
 
         <div class="tc" id="tc-system" data-title="System">
-          <p class="tc-intro">Service status, logs, storage and backups.</p>
+          <p class="tc-intro">Updates, service status, logs, storage and backups.</p>
+          <!-- The way to the update dialog that is not the version label
+               (openUpdateDialog in js/settings.js; core/self_update.py). -->
+          <div class="s-section" id="update-section">
+            <div class="s-title">Updates</div>
+            <div class="s-row">
+              <span class="s-label">Mornye<small id="update-row-detail">Checks GitHub for a newer release and installs it the way this copy was installed.</small></span>
+              <button type="button" class="act-btn secondary" data-onclick="openUpdateDialog()">Check for Updates&hellip;</button>
+            </div>
+          </div>
           <div class="s-section status-panel">
             <div class="status-panel-header">
               <div>
