@@ -204,13 +204,23 @@ class _TransferProgress:
     poller stops guessing the moment the bridge starts reporting.
     """
 
-    __slots__ = ("bridge_reporting", "bytes_on_disk", "total_bytes")
+    __slots__ = ("bridge_reporting", "bytes_on_disk", "first_byte_at", "total_bytes")
 
     def __init__(self) -> None:
         self.bytes_on_disk = 0
         self.total_bytes = 0
         #: The bridge has sent at least one event carrying real byte counts.
         self.bridge_reporting = False
+        #: time.monotonic() when the first audio byte was seen, by the bridge
+        #: or on disk. Before it, the extension was still asking its service
+        #: for the stream (tickets, URLs, keys, rate-limit waits): the
+        #: "Download finished" line keeps that apart from the transfer.
+        self.first_byte_at: float | None = None
+
+    def saw_bytes(self, received: int | None) -> None:
+        """Note when the first byte of the transfer arrived."""
+        if self.first_byte_at is None and int(received or 0) > 0:
+            self.first_byte_at = time.monotonic()
 
     def note(
         self, received: int, total: int | None, *, from_bridge: bool = False
@@ -223,6 +233,7 @@ class _TransferProgress:
         poller to stand down. Tying the two together let a total-less
         transfer be overwritten by the poller's guesses.
         """
+        self.saw_bytes(received)
         self.bytes_on_disk = max(self.bytes_on_disk, int(received or 0))
         if total:
             self.total_bytes = int(total)
@@ -243,6 +254,34 @@ class _TransferProgress:
         if fraction >= 0.01 and self.bytes_on_disk > 0:
             return int(self.bytes_on_disk / min(1.0, fraction))
         return 0
+
+
+def _timing_note(
+    written: int,
+    elapsed: float,
+    started_at: float,
+    first_byte_at: float | None,
+    ended_at: float,
+) -> str:
+    """The bracket after "Download finished: … in N s".
+
+    The extension's download() first asks its service for the stream
+    (tickets, URLs, decryption keys, rate-limit waits) and only then moves
+    bytes. Dividing the file by the whole call made a 3-second transfer
+    after 10 seconds of waiting read as 2 MB/s. When the first byte was
+    seen, the two are reported apart and the speed is the transfer's own.
+    """
+    if not written or elapsed <= 0:
+        return ""
+    mb = written / (1024 * 1024)
+    if first_byte_at is None or not started_at <= first_byte_at < ended_at:
+        return f" ({mb / elapsed:.1f} MB/s)"
+    preparing = first_byte_at - started_at
+    transfer = ended_at - first_byte_at
+    return (
+        f" (preparing {preparing:.1f}s, transfer {transfer:.1f}s "
+        f"at {mb / transfer:.1f} MB/s)"
+    )
 
 
 class JSExtensionProvider(BaseProvider):
@@ -1132,6 +1171,8 @@ class JSExtensionProvider(BaseProvider):
                 `bytesReceived`/`bytesTotal` all along and JSRuntime already
                 offers them here; nothing was accepting them.
                 """
+                # Timed even with nobody listening: the finish line uses it.
+                transfer.saw_bytes(bytes_received)
                 if self._progress_cb is None or self._stop_requested():
                     # Nothing is listening to a cancelled run, and the UI
                     # that was has already given the terminal back.
@@ -1222,7 +1263,8 @@ class JSExtensionProvider(BaseProvider):
                 with contextlib.suppress(asyncio.CancelledError):
                     await poll_task
 
-            elapsed = time.monotonic() - download_started_at
+            download_ended_at = time.monotonic()
+            elapsed = download_ended_at - download_started_at
 
             if not dl_result or not dl_result.get("success"):
                 err = (dl_result or {}).get("error_message", "download failed")
@@ -1269,10 +1311,12 @@ class JSExtensionProvider(BaseProvider):
                 metadata.title,
                 _human_bytes(written),
                 elapsed,
-                (
-                    f" ({written / elapsed / (1024 * 1024):.1f} MB/s)"
-                    if elapsed > 0 and written
-                    else ""
+                _timing_note(
+                    written,
+                    elapsed,
+                    download_started_at,
+                    transfer.first_byte_at,
+                    download_ended_at,
                 ),
             )
 
@@ -1776,6 +1820,7 @@ class JSExtensionProvider(BaseProvider):
                 if size <= 0:
                     continue
 
+                transfer.saw_bytes(size)
                 transfer.bytes_on_disk = size
 
                 # The bridge is reporting real byte counts for this
