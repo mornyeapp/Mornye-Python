@@ -34,10 +34,10 @@ readability. Marked `text` rather than `bash` so nothing suggests otherwise.
                         [--no-fallback]
                         [--verbose]
                         [--no-lyrics]
-                        [--lyrics-providers spotify apple musixmatch amazon lrclib]
+                        [--lyrics-providers apple binilyrics lrclib]
                         [--apple-lyrics-line-synced]
                         [--no-enrich]
-                        [--enrich-providers deezer apple qobuz tidal]
+                        [--enrich-providers deezer apple]
                         [--retries N]
                         [--post-action none|open_folder|notify|command]
                         [--post-command "CMD with {folder} {succeeded} {skipped} {failed}"]
@@ -45,9 +45,9 @@ readability. Marked `text` rather than `bash` so nothing suggests otherwise.
                         [--save-profile NAME]
 ```
 
-```bash
-chmod +x Mornye-Linux-arm64
-./Mornye-Linux-arm64 url
+```text
+chmod +x Mornye-Linux-x86_64
+./Mornye-Linux-x86_64 url
                         output_dir
                         [--csv tracks.csv]
                         [--service ext:<id> [ext:<id> ...]]
@@ -59,6 +59,7 @@ chmod +x Mornye-Linux-arm64
                         [--use-artist-subfolders]
                         [--use-album-subfolders]
                         [--first-artist-only]
+                        [--artist-separator SEP]
                         [--qobuz-local-api URL]
                         [--tidal-api URL]
                         [--qobuz-api-key KEY]
@@ -67,10 +68,10 @@ chmod +x Mornye-Linux-arm64
                         [--no-fallback]
                         [--verbose]
                         [--no-lyrics]
-                        [--lyrics-providers spotify apple musixmatch amazon lrclib]
+                        [--lyrics-providers apple binilyrics lrclib]
                         [--apple-lyrics-line-synced]
                         [--no-enrich]
-                        [--enrich-providers deezer apple qobuz tidal]
+                        [--enrich-providers deezer apple]
                         [--retries N]
                         [--post-action none|open_folder|notify|command]
                         [--post-command "CMD with {folder} {succeeded} {skipped} {failed}"]

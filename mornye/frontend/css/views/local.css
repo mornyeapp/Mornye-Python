@@ -92,21 +92,6 @@
 }
 .local-drop-zone-text { font-size: var(--text-sm); }
 
-/* Fields of the view, at the console's field; :where() keeps the type
-   filter weightless. */
-#view-local input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="file"])),
-#view-local select {
-  height: var(--row);
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-1);
-  background-color: var(--raised);
-  color: var(--text);
-  font-family: var(--font);
-  font-size: var(--text-sm);
-  box-shadow: none;
-}
-#view-local input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="file"])):focus,
-#view-local select:focus { border-color: var(--signal-strong); box-shadow: none; outline: none; }
 #view-local input[type="checkbox"] { accent-color: var(--signal-strong); }
 
 /* The footer under the results: a ruled strip, not a tinted band. */

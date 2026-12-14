@@ -67,6 +67,12 @@ services:
       # Watchtower only recreates the container for a new image, so this is
       # what brings extension updates in between.
       MORNYE_EXT_UPDATE_INTERVAL: "${MORNYE_EXT_UPDATE_INTERVAL:-}"
+      # A provider failing 3 times in a row (timeout, 5xx, dropped connection)
+      # is skipped for 300 s, and given up on after 3 such pauses in a row.
+      # THRESHOLD=0 turns this off; GIVE_UP=0 waits as long as it takes.
+      MORNYE_PROVIDER_CIRCUIT_THRESHOLD: "${MORNYE_PROVIDER_CIRCUIT_THRESHOLD:-}"
+      MORNYE_PROVIDER_CIRCUIT_COOLDOWN_S: "${MORNYE_PROVIDER_CIRCUIT_COOLDOWN_S:-}"
+      MORNYE_PROVIDER_CIRCUIT_GIVE_UP: "${MORNYE_PROVIDER_CIRCUIT_GIVE_UP:-}"
 
       # --- Web GUI authentication -----------------------------------------
       # Required, not optional: `:?` makes the deploy fail with this message

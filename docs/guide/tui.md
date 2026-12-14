@@ -29,6 +29,7 @@ A sidebar on the left picks the panel; everything else is that panel.
 | **History** | Downloaded tracks and previously fetched links |
 | **Session** | Recent URLs and saved profiles |
 | **Library** | Saved SMB/WebDAV destinations and read-only library scans |
+| **Following** | Followed artists and playlists: follow a link, pause, resume or remove one |
 | **Extensions** | Registry links, installed providers and extension settings |
 | **Health** | Whether the lyrics providers are reachable |
 | **Signed** | Stored signed sessions and their status |
@@ -59,10 +60,12 @@ with the same grammar throughout:
   still missing. The two are deliberately separate: a message that scrolls
   the standing state away has cost you the thing you were watching.
 
-Nine themes, cycled with `t`, starting at Catppuccin Mocha: Mocha, Latte,
-Macchiato, Frappé, Nord, Tokyo Night, Dracula, Gruvbox, Rosé Pine. Every
-colour on the screen is a theme variable, so all nine look deliberate rather
-than one looking right and eight looking tinted.
+Thirteen themes, cycled with `t`, starting at Mornye's console dark theme:
+console dark and light, the earlier Mornye dark and light, then Catppuccin
+Mocha, Latte, Macchiato, Frappé, Nord, Tokyo Night, Dracula, Gruvbox and
+Rosé Pine. The one picked is remembered for the next start. Every colour on
+the screen is a theme variable, so all of them look deliberate rather than
+one looking right and the rest looking tinted.
 
 Everything degrades. `NO_COLOR`, `TERM=dumb`, or `MORNYE_PLAIN_TUI=1`
 switch the block art for a word, the box glyphs for ASCII, and the filled
@@ -72,7 +75,7 @@ that eats a quarter of a short screen is a logo in the way.
 
 Two things from MovieBox are deliberately not copied. It has **no sidebar** —
 its screens are a linear flow (search, then details, then play) navigated with
-`Tab`, where this has eight panels that are all live at once and a list of
+`Tab`, where this has thirteen panels that are all live at once and a list of
 them is the honest way to show that. And its posters are **images**, which a
 terminal cannot draw without sixel support that most do not have.
 
@@ -82,12 +85,15 @@ terminal cannot draw without sixel support that most do not have.
 | --- | --- |
 | `Ctrl+R` | Start the download |
 | `Ctrl+C` | Stop a running download (or quit when nothing is running) |
+| `Ctrl+F` | Let the tracks already downloading finish, start nothing else |
 | `Ctrl+L` | Show or hide the log pane |
+| `Ctrl+Y` | Copy the equivalent `mornye …` command |
+| `Ctrl+O` | Copy the whole log |
 | `Esc` | Close the log pane |
 | `/` | Jump to the search box |
 | `space` | On the Tracks panel: pick the track under the cursor |
 | `a` / `n` / `i` | On the Tracks panel: all, none, invert |
-| `t` | Cycle the theme (nine of them) |
+| `t` | Cycle the theme (thirteen of them) |
 | `?` | The key list, and a note on why settings go grey |
 | `q` | Quit |
 | `Tab` / `Shift+Tab`, `j` / `k` | Move between controls |
@@ -124,17 +130,18 @@ Three tiers, and no more:
 | --- | --- |
 | **HI_RES_LOSSLESS** | The best each provider has |
 | **LOSSLESS** | CD-quality FLAC/ALAC |
-| **DOLBY ATMOS** | Tidal only — offered only when Tidal is one of your providers |
+| **DOLBY ATMOS** | Only from services whose extension declares an Atmos quality (Tidal, Amazon) — offered only when one of them is among your providers |
 
 The canonical list in the code has six, but the other three are not choices
 worth making: `HI_RES` is a Qobuz-only spelling of the same thing, and `HIGH`
 and `LOW` are lossy tiers in a tool whose point is lossless. A saved profile
 carrying one of them is read as the tier that means the same thing.
 
-**Dolby Atmos** is a Tidal-exclusive stream. Pick it alongside other
-providers and Tidal serves Atmos while the rest serve their best lossless —
-which is what the command line already does, in
-`core.quality.quality_for_provider`. With Tidal not selected at all it means
+**Dolby Atmos** is served only by the services whose extension declares an
+Atmos quality (tidal-web's `DOLBY_ATMOS`, Amazon's AC-4 Atmos). Pick it
+alongside other providers and those serve Atmos while the rest serve their
+best lossless — which is what the command line already does, in
+`core.quality.quality_for_provider`. With no such service selected it means
 nothing, so it disappears from the menu and the setting falls back to Hi-Res
 Lossless.
 
@@ -287,3 +294,9 @@ exists to hand you the invocation.
 
 The TUI wants roughly 80×24. Below that Textual will still draw, but panels
 start to crowd. The command line has no such requirement.
+
+On a terminal that understands the XTerm resize sequence (Apple Terminal,
+iTerm2, WezTerm, Ghostty, kitty, the VS Code terminal) the TUI asks for a
+larger window when it starts, only ever growing it, and puts the old size back
+on exit if you have not resized it yourself. Set `MORNYE_TUI_NO_RESIZE=1` to
+turn this off.

@@ -18,8 +18,8 @@
 .stats-intro { margin: -4px 0 14px; line-height: 1.6; }
 .stats-actions { gap: 8px; }
 .stats-smb-controls { display: flex; align-items: center; gap: 8px; min-width: 0; }
-#stats-smb-destination { width: min(310px, 28vw); min-width: 200px; min-height: 38px; }
-#stats-smb-scan { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; white-space: nowrap; }
+#stats-smb-destination { width: min(310px, 28vw); min-width: 200px; }
+#stats-smb-scan { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); white-space: nowrap; }
 #stats-smb-scan svg { width: 16px; height: 16px; }
 #stats-smb-scan:disabled { opacity: .5; cursor: not-allowed; }
 .stats-smb-status {
@@ -78,16 +78,6 @@
 .stats-smb-status.error { color: var(--error); }
 .stats-source-note { color: var(--text-muted); font-size: var(--text-xs); }
 
-#view-stats select {
-  height: var(--row);
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-1);
-  background-color: var(--raised);
-  color: var(--text);
-  font-family: var(--font);
-  font-size: var(--text-sm);
-}
-#view-stats select:focus { border-color: var(--signal-strong); outline: none; }
 
 /* Totals: a row of readouts divided by rules, label under a big value. */
 .stat-tiles { gap: 0; border: 1px solid var(--rule); border-radius: var(--radius-1); }

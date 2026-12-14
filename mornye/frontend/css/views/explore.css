@@ -73,18 +73,8 @@
   font-weight: var(--weight-bold);
   letter-spacing: .02em;
 }
-#explore-source {
-  height: var(--row);
-  /* Room on the right for the chevron (--chevron) drawn on every select. */
-  padding: 0 calc(var(--space-6) + var(--space-1)) 0 var(--space-3);
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-1);
-  background-color: var(--raised);
-  color: var(--text);
-  font-family: var(--font);
-  font-size: var(--text-sm);
-}
-#explore-source:focus { border-color: var(--signal-strong); outline: none; }
+/* Room on the right for the chevron (--chevron) drawn on every select. */
+#explore-source { padding-right: calc(var(--space-6) + var(--space-1)); }
 
 .explore-section-title {
   margin: var(--space-6) 0 var(--space-3);

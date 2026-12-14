@@ -33,31 +33,24 @@ In the GUI's **Settings → Sources**, enabled providers are tried in the order 
 
 Mornye can probe the endpoints of the configured lyrics providers before embedding lyrics, to verify which lyric sources are currently reachable.
 
-This check is specifically about lyrics sources, not audio download providers. In Interactive Mode it runs automatically at startup. In code or scripts you can call it directly:
+This check is specifically about lyrics sources, not audio download providers. In the terminal UI it is the **Health** panel (run on demand, never on its own), and `mornye --health-check` prints it from the command line. In code or scripts you can call it directly:
 
 ```python
-from mornye.core.health_check import (
-    run_health_check,
-    print_health_report,
-    get_working_providers,
-)
-
 import asyncio
 from mornye.core.health_check import (
     run_health_check,
     print_health_report,
-    get_working_providers,
 )
 
 async def main():
     # Lyrics providers, not audio ones: run_health_check probes the
-    # servers listed in core/health_check.py (apple, lrclib,
-    # musixmatch, spotify, deezer, genius, netease, qq, youtube,
-    # kugou, binilyrics, unison, jiosaavn). An "ext:..." id matches nothing there.
+    # servers listed in core/health_check.py (apple, lyricsplus, lrcred,
+    # lrclib, spotify, binilyrics, unison, jiosaavn, kugou, qq, genius).
+    # An "ext:..." id matches nothing there.
     results = await run_health_check(["apple", "lrclib", "musixmatch"])
     print_health_report(results)
 
-    working = get_working_providers(results)
+    working = [r.provider for r in results if r.ok]
     print("Available providers:", working)
 
 asyncio.run(main())
@@ -68,7 +61,7 @@ asyncio.run(main())
 mornye https://open.spotify.com/track/... ./out --service ext:tidal-web ext:qobuz-web
 ```
 
-The health check runs in parallel with a configurable timeout (default: 5 s per endpoint) and never blocks your download if a check fails. In the GUI, the check reports provider-level availability and endpoint counts, without exposing individual raw endpoint URLs.
+The health check runs in parallel with a short timeout per endpoint (2 s to connect, 3 s to read) and never blocks your download if a check fails. In the GUI, the check reports provider-level availability and endpoint counts, without exposing individual raw endpoint URLs.
 
 ### Lyrics Provider Order
 
@@ -246,7 +239,7 @@ async def main():
 asyncio.run(main())
 ```
 
-Profiles are stored at `~/.cache/mornye/profiles.json`. In the Interactive Wizard, you are prompted to load a profile at startup and optionally save one at the end.
+Profiles are stored at `~/.mornye/.cache/profiles.json` (inside `$MORNYE_CACHE_DIR` when that is set). In the terminal UI, the **Session** panel loads and saves them.
 
 ### Batch Downloads
 
@@ -291,10 +284,10 @@ mornye https://open.spotify.com/album/... ./out \
 
 ### Per-Track Timeout
 
-Set `timeout_s` (Python) or `--timeout` (CLI) to cap the time Mornye will spend downloading a single track. If the download does not complete within the specified number of seconds, the process is terminated and the track is marked as failed — allowing the next extension or retry to take over.
+Set `timeout_s` (Python) or `--timeout` (CLI) to cap how long a provider attempt may wait: for its first byte and, after that, without any progress. A transfer that is still arriving is never cut off, however long the file; one that stalls for that many seconds is terminated and the track is marked as failed — allowing the next extension or retry to take over.
 
 ```bash
-# CLI — skip any track that takes more than 3 minutes
+# CLI — give up on an attempt that stalls for 3 minutes
 mornye https://open.spotify.com/album/... ./out --service ext:tidal-web --timeout 180
 ```
 
@@ -589,5 +582,80 @@ mornye https://open.spotify.com/track/... ./downloads \
 ```
 
 > **Note:** These values are also saved and restored when using `--save-profile` / `--profile`.
+
+### Settings from the Environment (`MORNYE_<SETTING>`)
+
+Every download setting below can also be given as an environment variable — `MORNYE_` plus the setting's name in capitals — which is how a container is configured (see [Docker](docker.md#environment-variables)):
+
+```bash
+MORNYE_SERVICES=ext:tidal-web,ext:qobuz-web
+MORNYE_QUALITY=HI_RES_LOSSLESS
+MORNYE_SAVE_LRC=true
+MORNYE_EXTENSION_QUALITY=amazon=ac4,tidal=LOSSLESS
+```
+
+- **On the command line** they are defaults: below `--profile` and the flags, above the config file.
+- **In the GUI and `--web`** a value set in the environment wins over the saved page settings, so a value in a compose file is not silently overridden by `gui-settings.json`.
+- Booleans take `1/true/yes/on` and `0/false/no/off`; lists are comma-separated; an empty value counts as unset. A value that does not parse is ignored with a warning instead of stopping the start-up.
+
+| Variable | Value | Same as |
+| --- | --- | --- |
+| `MORNYE_SERVICES` | list | `--service` |
+| `MORNYE_TIMEOUT_S` | number | `--timeout` |
+| `MORNYE_MAX_CONCURRENT_DOWNLOADS` | number | `--max-concurrent` |
+| `MORNYE_LOOP` | number | `--loop` |
+| `MORNYE_TRACK_MAX_RETRIES` | number | `--retries` |
+| `MORNYE_METADATA_DELAY_MIN_S` | number | `--metadata-delay-min` |
+| `MORNYE_METADATA_DELAY_MAX_S` | number | `--metadata-delay-max` |
+| `MORNYE_PROVIDER_DELAY_MIN_S` | number | `--provider-delay-min` |
+| `MORNYE_PROVIDER_DELAY_MAX_S` | number | `--provider-delay-max` |
+| `MORNYE_AUTO_RATE_LIMIT_COOLDOWN` | true/false | `--auto-rate-limit-cooldown` |
+| `MORNYE_LYRICS_PROVIDERS` | list | `--lyrics-providers` |
+| `MORNYE_APPLE_LYRICS_WORD_BY_WORD` | true/false | `false` = `--apple-lyrics-line-synced` |
+| `MORNYE_SAVE_LRC` | true/false | `--save-lrc` |
+| `MORNYE_LRC_LIBRARY_DIR` | text | `--lrc-dir` |
+| `MORNYE_SAVE_CANVAS` | true/false | `--save-canvas` |
+| `MORNYE_CANVAS_LIBRARY_DIR` | text | `--canvas-dir` |
+| `MORNYE_CANVAS_PROVIDERS` | list | `--canvas-providers` |
+| `MORNYE_ENRICH_METADATA` | true/false | `false` = `--no-enrich` |
+| `MORNYE_ENRICH_PROVIDERS` | list | `--enrich-providers` |
+| `MORNYE_POST_DOWNLOAD_ACTION` | text | `--post-action` |
+| `MORNYE_POST_DOWNLOAD_COMMAND` | text | `--post-command` |
+| `MORNYE_EXTENSION_QUALITY` | `service=id` pairs | `--ext-quality` |
+| `MORNYE_FILENAME_FORMAT` | text | `--filename-format` |
+| `MORNYE_USE_TRACK_NUMBERS` | true/false | `--use-track-numbers` |
+| `MORNYE_USE_ALBUM_TRACK_NUMBERS` | true/false | `--use-album-track-numbers` |
+| `MORNYE_USE_ARTIST_SUBFOLDERS` | true/false | `--use-artist-subfolders` |
+| `MORNYE_USE_ALBUM_SUBFOLDERS` | true/false | `--use-album-subfolders` |
+| `MORNYE_ALBUM_FOLDER_YEAR` | true/false | `--album-folder-year` |
+| `MORNYE_CREATE_PLAYLIST_SUBFOLDERS` | true/false | `--playlist-subfolders` |
+| `MORNYE_LIBRARY_SCAN_DIRS` | list | `--library-scan-dir` |
+| `MORNYE_FIRST_ARTIST_ONLY` | true/false | `--first-artist-only` |
+| `MORNYE_ARTIST_SEPARATOR` | text | `--artist-separator` |
+| `MORNYE_INCLUDE_FEATURING` | true/false | `--include-featuring` |
+| `MORNYE_QUALITY` | text | `--quality` |
+| `MORNYE_ALLOW_FALLBACK` | true/false | `--fallback` / `--no-fallback` |
+| `MORNYE_EMBED_LYRICS` | true/false | `false` = `--no-lyrics` |
+| `MORNYE_TRANSCODE_TO` | text | `--transcode` |
+| `MORNYE_TRANSCODE_BITRATE` | text | `--transcode-bitrate` |
+| `MORNYE_TRANSCODE_KEEP_ORIGINAL` | true/false | `--keep-original` |
+| `MORNYE_DOLBY_TO_AC3` | true/false | `--dolby-ac3` |
+| `MORNYE_DOLBY_AC3_KEEP_ORIGINAL` | true/false | `false` = `--dolby-ac3-replace` |
+| `MORNYE_TRANSCODE_MAX_SAMPLE_RATE` | number | `--transcode-max-rate` |
+| `MORNYE_TRANSCODE_MAX_BIT_DEPTH` | number | `--transcode-max-depth` |
+| `MORNYE_TRANSCODE_DITHER` | text | `--transcode-dither` |
+| `MORNYE_VERIFY_HIRES` | true/false | `--verify-hires` |
+| `MORNYE_REDOWNLOAD_FAKE_HIRES` | true/false | `--redownload-fake-hires` |
+
+Deliberately not settable this way: `tidal_custom_api` and `qobuz_local_api_url` (set the extension's `customEndpoint` setting instead, as above). A post-download *command* still needs `MORNYE_ALLOW_POST_COMMAND=1` to run from the GUI. The variables that are not download settings — storage paths, registries, Mornye Link, Subsonic, notifications, security switches and the rest — are listed in [Docker › Environment Variables](docker.md#environment-variables).
+
+A few only matter on a desktop or in a terminal:
+
+| Variable | Effect |
+| --- | --- |
+| `MORNYE_FOLDER_DIALOG=builtin` | The desktop app's **Choose Folder** uses the picker drawn in the page instead of the system dialog — for kiosk setups where a second window would open behind the app |
+| `MORNYE_LIBMPV` | Path to the libmpv library for the Player's native engine — see [The Player](player.md) |
+| `MORNYE_PLAIN_TUI=1` | ASCII boxes and bracketed badges in the terminal UI, as with `NO_COLOR` — see [Terminal UI](tui.md) |
+| `MORNYE_TUI_NO_RESIZE=1` | The terminal UI does not ask the terminal for a larger window |
 
 ---

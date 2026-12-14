@@ -9,8 +9,8 @@ Please report security issues **privately**, not as a public GitHub issue.
   already-established private channel. Do not publish sensitive details in a
   public issue.
 
-A useful report includes the version (`mornye --version` or
-`pip show mornye-python`), how Mornye was running (module import, CLI, `--gui`,
+A useful report includes the version (`pip show mornye`, or the version shown
+in the GUI), how Mornye was running (module import, CLI, `--gui`,
 `--web`, Docker), and the smallest set of steps that shows the problem.
 
 You will get an acknowledgement within a few days. Fixes ship in the next
@@ -54,17 +54,23 @@ that the operator did not choose:
 - **`--web` is unauthenticated by default** and binds to `127.0.0.1`.
   Exposing it further is opt-in (`--host`), and the server logs a warning
   when you do. `--web-token` and `--web-multiuser` exist for that case.
-- **`--web-multiuser` does not isolate accounts from each other.** All
-  sessions share one application instance, one download directory, and one
-  set of search results; accounts identify *who submitted a job*, not
-  separate tenants. See the note on `SESSION_COOKIE` in `webapp.py`.
+- **`--web-multiuser` is not hostile-tenant isolation.** Each account gets
+  its own application state — search results, a download folder under the
+  shared root, its own event stream — but installed extensions, the registry
+  configuration, the trust store and the HTTP connection pool are shared,
+  everything runs in one process as one OS user, and anyone who can install
+  an extension can affect everyone. See the note on `SESSION_COOKIE` in
+  `webapp.py`.
 - **`--post-action command` runs a shell command.** From the CLI this is the
   operator's own shell, so it grants nothing new. It is *not* accepted from
   the GUI/web bridge unless `MORNYE_ALLOW_POST_COMMAND=1` was set when the
   process started — a way to run one without that variable is a real finding.
 - **Installing an extension executes its code.** Checksums and Ed25519
   signatures tell you the package is the one the registry described; they
-  don't sandbox it.
+  don't sandbox it. JavaScript extensions run in their own `node` process
+  with an allowlisted environment and guards on private-network access and
+  file writes, but those guards run inside that process and are not a
+  security boundary; Python extensions run inside Mornye itself.
 - **Sessions live in memory** and are lost on restart.
 
 ## What the project does to reduce risk

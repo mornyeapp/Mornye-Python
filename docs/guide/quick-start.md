@@ -81,7 +81,7 @@ mornye --tui
 A sidebar gives you **Search** and **Tracks**, a **Queue** for work staged to
 start later, and **Live** for the run in progress. **History** keeps downloaded
 tracks and fetched links; **Library** manages saved SMB/WebDAV destinations;
-**Extensions** manages registry links and extension settings. **Session** holds
+**Following** lists followed artists and playlists; **Extensions** manages registry links and extension settings. **Session** holds
 recent URLs and saved profiles; **Health** checks lyric-provider availability;
 **Signed** shows stored signed-session status. **Command** shows the equivalent
 `mornye …` invocation. `Ctrl+R` starts a download, `Ctrl+L` shows the log,

@@ -31,6 +31,8 @@ body[data-style="music"] {
   --tracking-label: 0;
   --radius-1: 6px;
   --radius-2: 8px;
+  --radius-pill: 999px;
+  --page-x: 40px;
   --row: 34px;
   --row-head: 30px;
   --rail: 260px;

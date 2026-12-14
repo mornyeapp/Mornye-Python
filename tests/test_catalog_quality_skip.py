@@ -13,7 +13,7 @@ import asyncio
 import pytest
 
 from mornye.application.download_engine import _definitive_failure, _is_tier_miss
-from mornye.core.catalog_quality import metadata_hires, service_of
+from mornye.core.catalog_quality import availability_hires, metadata_hires, service_of
 from mornye.core.models import TrackMetadata
 from mornye.extensions.provider import JSExtensionProvider
 
@@ -86,7 +86,9 @@ def _metadata() -> TrackMetadata:
     )
 
 
-def _provider(name: str, raw_track: dict | None) -> JSExtensionProvider:
+def _provider(
+    name: str, raw_track: dict | None, quality: dict | None = None
+) -> JSExtensionProvider:
     instance = JSExtensionProvider.__new__(JSExtensionProvider)
     instance.name = name
     instance._stop_requested = lambda: False
@@ -99,6 +101,8 @@ def _provider(name: str, raw_track: dict | None) -> JSExtensionProvider:
         answer = {"available": True, "track_id": "t1"}
         if raw_track is not None:
             answer["prepared_context"] = {"raw_track": raw_track}
+        if quality is not None:
+            answer["quality"] = quality
         return answer
 
     def download(*args, **kwargs):
@@ -195,3 +199,81 @@ def test_a_tier_pass_treats_the_skip_as_a_tier_miss():
         "Quality below requested: catalogue lists 16-bit, wanted HI_RES_LOSSLESS "
         "(nothing downloaded)",
     )
+
+
+# ---------------------------------------------------------------------------
+# The extension's own ``quality`` object (what the track list's check shows)
+# ---------------------------------------------------------------------------
+
+
+def _avail(raw_track=None, quality=None) -> dict:
+    answer: dict = {"available": True, "track_id": "t1"}
+    if raw_track is not None:
+        answer["prepared_context"] = {"raw_track": raw_track}
+    if quality is not None:
+        answer["quality"] = quality
+    return answer
+
+
+@pytest.mark.parametrize(
+    ("service", "quality", "expected"),
+    [
+        ("qobuz", {"max_bit_depth": 16, "max_sampling_rate": 44.1}, False),
+        ("qobuz", {"max_bit_depth": 24, "max_sampling_rate": 96}, True),
+        ("qobuz", {"quality_label": "16bit/44.1kHz", "hires": False}, False),
+        ("qobuz", {"hires": None}, None),
+        ("tidal", {"hires": False, "max_quality": "LOSSLESS"}, False),
+        ("tidal", {"quality_label": "16bit/44.1kHz"}, False),
+        ("tidal", {"hires": True, "max_quality": "HI_RES_LOSSLESS"}, True),
+        # MQA is no refusal, whatever the flag says.
+        ("tidal", {"hires": False, "max_quality": "MQA"}, None),
+        ("tidal", {"quality_label": "MQA"}, None),
+        # A label and a flag that disagree say nothing.
+        ("tidal", {"hires": False, "quality_label": "24bit"}, None),
+        ("tidal", {"hires": None, "max_quality": "UNKNOWN"}, None),
+        # Services that report no Hi-Res listing are never refused.
+        ("amazon", {"max_bit_depth": 16}, None),
+    ],
+)
+def test_quality_object_without_a_raw_listing(service, quality, expected):
+    assert availability_hires(service, _avail(quality=quality))[0] is expected
+    # An empty raw track is no listing either.
+    assert availability_hires(service, _avail({}, quality))[0] is expected
+
+
+def test_a_raw_listing_outweighs_the_quality_object():
+    # tidal-web reports hires False for a LOSSLESS listing tagged MQA; the
+    # host reads that raw listing as ambiguous and keeps doing so.
+    raw = {"audioQuality": "LOSSLESS", "mediaMetadata": {"tags": ["MQA"]}}
+    assert availability_hires("tidal", _avail(raw, {"hires": False}))[0] is None
+    raw = {"maximum_bit_depth": 24}
+    assert availability_hires("qobuz", _avail(raw, {"max_bit_depth": 16}))[0] is True
+
+
+@pytest.mark.parametrize(
+    ("name", "quality", "listing"),
+    [
+        ("ext:qobuz-web", {"max_bit_depth": 16, "max_sampling_rate": 44.1}, "16-bit"),
+        ("ext:tidal-web", {"hires": False, "max_quality": "LOSSLESS"}, "LOSSLESS"),
+    ],
+)
+def test_strict_hires_skips_on_the_quality_object(tmp_path, name, quality, listing):
+    provider = _provider(name, None, quality)
+
+    result = _run(provider, tmp_path, quality="HI_RES_LOSSLESS", allow_fallback=False)
+
+    assert provider.downloaded is False
+    assert result.error.startswith("Quality below requested")
+    assert f"catalogue lists {listing}," in result.error
+
+
+@pytest.mark.parametrize(
+    "quality",
+    [{"hires": None}, {"max_quality": "MQA", "hires": True}, {"max_bit_depth": 24}],
+)
+def test_an_unknown_or_hires_quality_object_downloads(tmp_path, quality):
+    provider = _provider("ext:tidal-web", None, quality)
+
+    _run(provider, tmp_path, quality="HI_RES_LOSSLESS", allow_fallback=False)
+
+    assert provider.downloaded is True

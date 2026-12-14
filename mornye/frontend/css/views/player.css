@@ -242,7 +242,6 @@
 #view-player input[type="search"] {
   box-sizing: border-box;
 }
-#view-player .act-btn { padding: 0 18px; white-space: nowrap; }
 #view-player .act-btn svg { flex-shrink: 0; }
 #view-player input[type="search"] { padding: 0 14px; }
 #view-player select { padding-left: 12px; padding-right: 30px; }
@@ -274,17 +273,11 @@
 #view-player .ppt-link-go:hover:not(:disabled) { background: var(--signal); color: var(--signal-ink); }
 #view-player .ppt-link-go:disabled { opacity: .5; cursor: default; }
 #view-player .ppt-link:has(input:placeholder-shown) .ppt-link-go { opacity: .55; }
-#view-player .player-playlist-tools .act-btn { min-height: var(--row); }
 .player-add-select {
   display: inline-flex; align-items: center; gap: 8px; color: var(--text-muted);
   font-size: var(--text-xs); white-space: nowrap;
 }
-#view-player .player-add-select select {
-  max-width: 220px; height: var(--row); min-height: var(--row);
-  border: 1px solid var(--control-border); border-radius: var(--radius-1);
-  background: var(--raised); color: var(--text); font-family: var(--font);
-  font-size: var(--text-sm);
-}
+#view-player .player-add-select select { max-width: 220px; }
 .pl-row .pl-main { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .pl-main-info { min-width: 0; }
 .pl-row-action {
@@ -442,26 +435,6 @@
 }
 
 /* ── Player page ─────────────────────────────────────────────────────── */
-#view-player .act-btn,
-#view-player select,
-#view-player input[type="text"],
-#view-player input[type="search"] {
-  height: var(--row);
-  min-height: var(--row);
-  font-size: var(--text-sm);
-}
-#view-player input[type="text"],
-#view-player input[type="url"],
-#view-player input[type="search"],
-#view-player select {
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-1);
-  background-color: var(--raised);
-  color: var(--text);
-  font-family: var(--font);
-}
-#view-player input:focus,
-#view-player select:focus { border-color: var(--signal-strong); outline: none; box-shadow: none; }
 
 .player-toolbar { background: var(--ground); border-bottom: 1px solid var(--rule); }
 .pt-group { border-radius: var(--radius-1); box-shadow: none; }

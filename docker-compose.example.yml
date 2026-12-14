@@ -90,7 +90,7 @@ services:
       # MORNYE_LYRICS_PROVIDERS: "apple,binilyrics,lrclib"
       # MORNYE_SAVE_LRC: "false"
       # MORNYE_ENRICH_METADATA: "true"
-      # MORNYE_ENRICH_PROVIDERS: "deezer,apple,qobuz,tidal"
+      # MORNYE_ENRICH_PROVIDERS: "deezer,apple"
       # MORNYE_TRANSCODE_TO: "alac"
       # MORNYE_VERIFY_HIRES: "false"
     volumes:

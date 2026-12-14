@@ -8,7 +8,7 @@ Feishin, DSub, Substreamer, Tempo, Sonixd and the rest. Browse by artist and
 album, search, stream, star, keep playlists, and pick up a play queue on
 another device where you left it.
 
-It is **off** until you give it a password.
+It is **off** until you give it a password or an API key.
 
 ## Turning it on
 
@@ -16,7 +16,7 @@ It is **off** until you give it a password.
 | --- | --- |
 | `MORNYE_SUBSONIC_PASSWORD` | The password apps sign in with. Setting it turns the API on. |
 | `MORNYE_SUBSONIC_USER` | The user name to go with it (default `mornye`). |
-| `MORNYE_SUBSONIC_API_KEY` | Optional: an OpenSubsonic API key, for apps that sign in with one instead. |
+| `MORNYE_SUBSONIC_API_KEY` | Optional: an OpenSubsonic API key, for apps that sign in with one instead. Setting it alone also turns the API on. |
 
 ```bash
 export MORNYE_SUBSONIC_PASSWORD="a long random password"

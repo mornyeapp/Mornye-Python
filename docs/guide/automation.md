@@ -109,11 +109,11 @@ mornye <url> ~/Music --notify webhook --notify-url https://example.com/hook
 
 | Flag | Values |
 | --- | --- |
-| `--notify` | `webhook`, `discord`, `telegram`, `ntfy` |
+| `--notify` | `webhook`, `discord`, `telegram`, `ntfy`. Falls back to `$MORNYE_NOTIFY` (which also covers the GUI and `--web`). |
 | `--notify-url` | Destination. Falls back to `$MORNYE_NOTIFY_URL`. |
 | `--notify-token` | Bearer token (ntfy, webhook) or bot token (Telegram). Falls back to `$MORNYE_NOTIFY_TOKEN`. |
-| `--notify-chat-id` | Telegram only. |
-| `--notify-on` | `summary` (default), `success`, `failure`, `both` |
+| `--notify-chat-id` | Telegram only. Falls back to `$MORNYE_NOTIFY_CHAT_ID`. |
+| `--notify-on` | `summary` (default), `success`, `failure`, `both`. Falls back to `$MORNYE_NOTIFY_ON`. |
 
 `summary` sends one message for the whole run, listing only the failures —
 which is what you want for a 300-track discography. The other three send one

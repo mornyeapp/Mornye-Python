@@ -243,15 +243,25 @@
    anyway — there is nothing in them to break. */
 .s-label { min-width: 0; }
 
-select, input[type="text"], input[type="password"], input[type="number"] {
+/* The one field of the app: every text field and select, in every view,
+   on the control scale (md). The views used to restate this box each with
+   its own height and font; they no longer do. */
+select, input[type="text"], input[type="password"], input[type="number"], input[type="search"], input[type="url"] {
   /* background-color, not the `background` shorthand: the select below
      paints its chevron as a background-image, and a shorthand here (or
      in the dark-theme override) would quietly erase it. */
-  background-color: var(--surface); color: var(--text);
-  border: 1.5px solid var(--rule);
-  padding: 7px 11px; outline: none;
-  font-family: var(--font); font-size: 12.5px; cursor: pointer;
+  height: var(--control-md);
+  background-color: var(--raised); color: var(--text);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-1);
+  padding: 0 var(--space-3); outline: none;
+  font-family: var(--font); font-size: var(--text-sm); cursor: pointer;
   transition: border-color var(--motion) var(--ease), box-shadow var(--motion) var(--ease), background-color var(--motion) var(--ease);
+}
+textarea {
+  background-color: var(--raised); color: var(--text);
+  border: 1px solid var(--control-border); border-radius: var(--radius-1);
+  font-family: var(--font); font-size: var(--text-sm);
 }
 /* A native select renders in the OS's own font and chrome — the one
    control in the window that was still being drawn by something other
@@ -271,9 +281,10 @@ select:hover,
 input[type="text"]:hover, input[type="password"]:hover, input[type="number"]:hover {
   border-color: var(--rule-strong);
 }
-select:focus, input:focus {
-  border-color: var(--signal);
-  box-shadow: 0 0 0 3px var(--signal-strong);
+select:focus, input:focus, textarea:focus {
+  border-color: var(--signal-strong);
+  box-shadow: none;
+  outline: none;
 }
 input[type="number"] { width: 70px; text-align: center; }
 input[type="text"].full { width: 100%; }
@@ -404,9 +415,13 @@ input[type="checkbox"], input[type="radio"], progress {
     flex: 1 1 100%;
     min-width: 0;
     max-width: none;
-    min-height: 44px;
   }
-  .page-btn { min-height: 40px; }
+}
+/* The control scale under a finger: the 40–44px hit targets both
+   platforms' guidance asks for, one step up for every size, so a phone
+   keeps the same sm/md/lg relations as the desktop, whatever the density. */
+@media (max-width: 700px) {
+  :root, :root[data-density] { --control-sm: 32px; --control-md: 40px; --control-lg: 44px; }
 }
 
 /* Track row action column: see the note in views/home.css. */
@@ -428,15 +443,6 @@ input[type="checkbox"], input[type="radio"], progress {
   box-shadow: none;
 }
 
-select,
-input[type="text"],
-input[type="password"],
-input[type="number"],
-input[type="search"],
-textarea {
-  border-radius: 10px;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .act-btn:hover {
     transform: none;
@@ -453,8 +459,8 @@ textarea {
 }
 
 .act-btn {
-  min-height: var(--row);
-  height: var(--row);
+  min-height: var(--control-md);
+  height: var(--control-md);
   gap: var(--space-2);
   padding: 0 var(--space-3);
   border: 1px solid var(--control-border);
@@ -484,7 +490,7 @@ textarea {
 .act-btn:focus-visible { outline: 1px solid var(--signal-strong); outline-offset: 2px; }
 
 .page-btn {
-  height: var(--row);
+  height: var(--control-md);
   padding: 0 var(--space-3);
   border: 1px solid var(--control-border);
   border-radius: var(--radius-1);
@@ -595,13 +601,13 @@ textarea {
 
 /* The structure above restates the controls under .s-actions (view headers) and in a
    late rebrand layer with a 12px radius; answered at the same specificity.
-   The phone keeps its 44px height from the phone rules (max-width: 700px). */
+   On a phone the control scale itself grows (see the 700px block above). */
 .act-btn, .page-btn, .mode-btn, .s-actions .act-btn {
   border-radius: var(--radius-1);
   font-family: var(--font);
 }
 .s-actions .act-btn {
-  min-height: var(--row);
+  min-height: var(--control-md);
   padding: 0 var(--space-3);
   font-size: var(--text-sm);
 }
@@ -609,7 +615,6 @@ textarea {
 .s-actions .act-btn.secondary:hover { background: var(--raised); color: var(--text); border-color: var(--text-2); }
 .s-actions .act-btn.primary { background: var(--signal); color: var(--signal-ink); border-color: var(--signal); }
 .s-actions .act-btn.primary:hover { background: var(--signal); border-color: var(--signal-strong); }
-@media (max-width: 700px) { .s-actions .act-btn { min-height: 44px; } }
 
 /* A list row whose cover is missing shows the panel, not the logo's petrol;
    a failed row carries the error rule on its left edge, like a track row. */
