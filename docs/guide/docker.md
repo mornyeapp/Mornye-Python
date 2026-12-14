@@ -233,7 +233,7 @@ them.
 | `MORNYE_LRC_LIBRARY_DIR` | none | Also collects every lyric into this container path as `Artist - Title.lrc` (same as `--lrc-dir`) |
 | `MORNYE_SAVE_CANVAS` | off | `1` also saves each track's Spotify Canvas next to it (same as `--save-canvas`) |
 | `MORNYE_CANVAS_LIBRARY_DIR` | none | Also collects every Canvas into this container path (same as `--canvas-dir`) |
-| `MORNYE_LYRICS_JELLYFIN_COMPAT` | off | `1` keeps word-by-word lyrics readable in Jellyfin clients |
+| `MORNYE_LYRICS_JELLYFIN_COMPAT` | off | `1` keeps word-by-word lyrics readable in Jellyfin clients. It reaches only tracks downloaded afterwards; `python -m mornye.tools.jellyfin_lyrics_gap DIR` reports the files already on disk, and `--apply` rewrites their lyrics in place (offline, timings unchanged) |
 | `MORNYE_ANIMATED_ARTWORKS_ENABLED` | off | `1` enables animated album artwork by default; the Metadata Enrichment setting can override it |
 | `MORNYE_ANIMATED_ARTWORKS_API_URL` | `https://artwork.m8tec.top` | API root for the [Apple Music Animated Artworks](https://github.com/m8tec/apple-music-animated-artworks) service; use your own instance URL to self-host |
 
