@@ -149,7 +149,10 @@ When `$HOME` is not writable (a read-only root, or a UID other than 1000) the en
 
 Everything is optional except `MORNYE_REGISTRIES`. An empty value is the same as unset, so a compose file can pass `"${NAME:-}"` for all of them.
 
-For settings exposed as `MORNYE_<SETTING>`, the environment value takes
+Every download setting can also be set as `MORNYE_<SETTING>`
+(`MORNYE_SERVICES`, `MORNYE_QUALITY`, `MORNYE_TRANSCODE_TO`…); the full list is
+in [Configuration › Settings from the Environment](configuration.md#settings-from-the-environment-mornye_setting).
+For those, the environment value takes
 precedence over saved GUI settings in `--web` mode. Recreate the container
 after changing Compose values; the persistent settings volume will not revert
 them.
@@ -183,6 +186,15 @@ them.
 | `MORNYE_EXT_UPDATE_INTERVAL` | `3600` | Seconds between checks for newer extension versions; `0` = only at start |
 | `MORNYE_ENRICH_EXTENSIONS` | on | `0` stops extensions from contributing metadata |
 | `MORNYE_CLOUD_ENDPOINTS` | off | `1` fetches the published endpoint list instead of reading the local copy |
+| `MORNYE_EXT_STORAGE_NO_KEYRING` | off | `1` never uses the OS credential store for the key of extensions' saved storage |
+
+**Downloads**
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `MORNYE_PROVIDER_CIRCUIT_THRESHOLD` | `3` | Failures in a row (timeouts, 5xx, dropped connections) after which a provider is skipped for a while; `0` turns this off — see [Extensions](extensions.md#extensions) |
+| `MORNYE_PROVIDER_CIRCUIT_COOLDOWN_S` | `300` | Seconds a failing provider is skipped before one track tries it again |
+| `MORNYE_PROVIDER_CIRCUIT_GIVE_UP` | `3` | Skips in a row after which a provider is given up on and its tracks fail at once; `0` = wait as long as it takes |
 
 **Web GUI and automation**
 
@@ -199,8 +211,12 @@ them.
 | `MORNYE_LINK_PLAIN_HTTP` | off | `1` enables HTTP only when a trusted proxy list is configured; all other peers are rejected |
 | `MORNYE_LINK_PUBLIC_TLS` | off | Provisional `info` / `welcome` public TLS advertisement; requires an explicit HTTPS public URL and client support |
 | `MORNYE_LIBRARY_SCAN_DIRS` | none | Extra comma-separated library roots; add a volume for every container path you list |
-| `MORNYE_NOTIFY_URL`, `MORNYE_NOTIFY_TOKEN` | none | Fallbacks for `--notify-url` / `--notify-token` — see [Automation](automation.md) |
+| `MORNYE_NOTIFY`, `MORNYE_NOTIFY_URL`, `MORNYE_NOTIFY_TOKEN`, `MORNYE_NOTIFY_CHAT_ID`, `MORNYE_NOTIFY_ON` | none | Fallbacks for `--notify`, `--notify-url`, `--notify-token`, `--notify-chat-id`, `--notify-on`; `MORNYE_NOTIFY` also turns notifications on for `--web` — see [Automation](automation.md#notifications---notify) |
 | `MORNYE_LIBRARY_USER`, `MORNYE_LIBRARY_TOKEN` | none | Music-server credentials for `--library-rescan` — see [Automation](automation.md) |
+| `MORNYE_SUBSONIC_USER`, `MORNYE_SUBSONIC_PASSWORD`, `MORNYE_SUBSONIC_API_KEY` | off | The Subsonic / OpenSubsonic API under `/rest`, on while a password or API key is set — see [Subsonic](subsonic.md) |
+| `MORNYE_SUBSONIC_ON_DEMAND` | off | `1` lets Subsonic apps find and play tracks the library does not have yet — see [Subsonic](subsonic.md#playing-what-the-library-does-not-have) |
+| `MORNYE_WATCHTOWER_TOKEN`, `MORNYE_WATCHTOWER_URL` | none, `http://watchtower:8080` | "Update now" through Watchtower — see [Updating](#updating) |
+| `MORNYE_LASTFM_API_KEY`, `MORNYE_LASTFM_SECRET` | none | The Last.fm application's key and secret, for a build that does not carry them (a source checkout, a custom image) |
 | `MORNYE_PROGRESS_BARS` | auto | `0` = plain log lines, `1` = animated bars — see [Logs](#logs-in-headless-environments) |
 
 **Metadata and lyrics**
@@ -209,6 +225,9 @@ them.
 | --- | --- | --- |
 | `MORNYE_APPLE_MEDIA_USER_TOKEN` | none | Apple Music user token, for Apple metadata and lyrics |
 | `MORNYE_APPLE_STOREFRONT` | `us` | Apple Music storefront (country code) |
+| `MORNYE_GENIUS_TOKEN` | none | Genius client access token, for the `genius` lyrics provider |
+| `MORNYE_SONGLINK_API_KEY` | none | Song.link (Odesli) API key; without it Song.link is never asked when looking a track up on other services |
+| `MORNYE_METADATA_MERGE` | on | `0` uses an installed metadata extension only when the built-in lookup fails, instead of merging its fields in |
 | `MORNYE_APPLE_LYRICS_TRANSLATION`, `MORNYE_APPLE_LYRICS_PRONUNCIATION` | off | Also fetch translated / romanised Apple lyrics |
 | `MORNYE_SAVE_LRC` | off | `1` also writes each track's lyrics as an `.lrc` next to it (same as `--save-lrc`) |
 | `MORNYE_LRC_LIBRARY_DIR` | none | Also collects every lyric into this container path as `Artist - Title.lrc` (same as `--lrc-dir`) |
