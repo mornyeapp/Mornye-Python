@@ -45,6 +45,10 @@ curl -b jar localhost:8000/api/v1/info
 | `POST` | `/api/v1/downloads` | Queue a download. **202** with a job. |
 | `GET` | `/api/v1/downloads` | The caller's jobs. |
 | `GET` | `/api/v1/downloads/{id}` | One job. |
+| `POST` | `/api/v1/downloads/{id}/pause` | Pause a queued job. Single-user only. |
+| `POST` | `/api/v1/downloads/{id}/resume` | Resume a paused job. Single-user only. |
+| `POST` | `/api/v1/downloads/{id}/cancel` | Cancel a job. Single-user only. |
+| `POST` | `/api/v1/downloads/{id}/retry` | Retry a job. Single-user only. |
 | `GET` | `/api/v1/history` | What has actually been downloaded. |
 | `GET` | `/api/v1/stats` | The same log as a dashboard: totals, rankings, activity. |
 | `POST` | `/api/v1/csv/resolve` | A CSV of tracks → links. Downloads nothing. |
@@ -76,6 +80,11 @@ curl localhost:8000/api/v1/downloads/a1b2…
 In multi-user mode a job is visible only to the account that submitted it, and
 an id belonging to someone else answers **404**, not 403 — whether it exists
 is not something to let an account probe for.
+
+In single-user mode a job can also be paused, resumed, cancelled or retried
+(`POST /api/v1/downloads/{id}/pause`, `/resume`, `/cancel`, `/retry`); each
+answers with the updated job, **409** when the job's state does not allow it.
+In `--web-multiuser` these four answer **404**.
 
 ### The dashboard
 
