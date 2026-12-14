@@ -26,17 +26,15 @@
 | `create_playlist_subfolders` | `bool` | `False` | Creates a subfolder per playlist when downloading one, in addition to any artist/album subfolders. Album downloads get an album folder only from `use_album_subfolders`. |
 | `first_artist_only` | `bool` | `False` | Uses only the first artist in tags and filename. |
 | `artist_separator` | `str` | `None` | Custom separator (e.g. `", "` or `" / "`) to join multiple artists into a single string in tags, instead of using standard multi-value fields. Useful for players like Rekordbox. |
-| `include_featuring` | `bool` | `False` | When downloading an artist discography, also includes tracks where the artist appears as a featured artist. |
+| `include_featuring` | `bool` | `True` | When downloading an artist discography, also includes tracks where the artist appears as a featured artist. (The CLI's `--include-featuring` is off by default.) |
+| `library_scan_dirs` | `list` | `None` | Folders that already hold music (an older library, another downloader's output). Tracks found there are not downloaded again, and a playlist's M3U links to them where they are. Also `MORNYE_LIBRARY_SCAN_DIRS`. |
 | `max_concurrent_downloads` | `int` | `2` | How many tracks to download in parallel. |
-| `metadata_delay_min_s` / `metadata_delay_max_s` | `float` | `0` / `0` | Random minimum/maximum seconds between metadata requests. |
-| `provider_delay_min_s` / `provider_delay_max_s` | `float` | `0` / `0` | Random minimum/maximum seconds between provider attempts. |
-| `auto_rate_limit_cooldown` | `bool` | `true` | Pause all new requests after HTTP 429, honoring `Retry-After` or using 60 seconds. |
 | `tidal_custom_api` | `str` | `None` | Sets `tidal-web`'s `customEndpoint` (a hifi-api compatible server) for this run — see [Passing Settings to an Extension](configuration.md#passing-settings-to-an-extension-eg-a-self-hosted-api-instance). |
-| `timeout_s` | `int` | `None` | Per-track download timeout in seconds. If a single track download does not complete within this time, the process is terminated and the track is marked as failed. Mornye then moves on to the next extension or retry. Set to `None` (default) to disable the timeout. |
+| `timeout_s` | `int` | `None` | Per-track download timeout in seconds. It bounds the time until the first byte arrives and, after that, only a stall with no progress: a large file still arriving on a slow connection is not cancelled. A track that times out is marked as failed and Mornye moves on to the next extension or retry. Set to `None` (default) to disable the timeout. |
 | `loop` | `int` | `None` | Duration in minutes to keep retrying permanently failed tracks after a full session completes. |
 | `track_max_retries` | `int` | `0` | Extra download attempts per track when all extensions fail on the first try. Each retry cycles through all configured extensions again with exponential backoff (2 s → 4 s → 8 s …, capped at 30 s). |
-| `quality` | `str` | `"LOSSLESS"` | Requested profile: `LOSSLESS` or `HI_RES_LOSSLESS`. `DOLBY_ATMOS` is also accepted but is Tidal-exclusive — any other provider falls back to `HI_RES_LOSSLESS` instead. Legacy provider-specific values are accepted and normalized. |
-| `allow_fallback` | `bool` | `True` | For `HI_RES_LOSSLESS`, allows fallback to `LOSSLESS` when the higher-resolution tier is unavailable. For a `DOLBY_ATMOS` request that returns HTTP 502, Mornye tries `HI_RES_LOSSLESS` and then `LOSSLESS`; with fallback disabled, that provider fails with a Dolby Atmos availability error and the next provider is tried. With fallback disabled, a file below the requested tier (for example 16-bit/44.1 kHz for a Hi-Res request, or lossy audio for `LOSSLESS`) is deleted and the next provider is tried at the same quality; the track fails only when no provider delivers it. A `DOLBY_ATMOS` request is sent only to providers whose extension declares an Atmos quality option (Tidal, Amazon), and a file that arrives without Dolby audio is rejected. |
+| `quality` | `str` | `"LOSSLESS"` | Requested profile: `LOSSLESS` or `HI_RES_LOSSLESS`. `DOLBY_ATMOS` is also accepted: services whose extension offers an Atmos quality use it, the others fall back to `HI_RES_LOSSLESS`. Legacy provider-specific values are accepted and normalized. |
+| `allow_fallback` | `bool` | `True` | For `HI_RES_LOSSLESS`, allows fallback to `LOSSLESS` when the higher-resolution tier is unavailable. The tiers are tried one after the other, every service at each: every service is asked for Hi-Res first, and only then the first service again for Lossless. A 16-bit file turned down in the Hi-Res pass is kept aside and used by the Lossless pass instead of being downloaded again. For a `DOLBY_ATMOS` request that returns HTTP 502, Mornye tries `HI_RES_LOSSLESS` and then `LOSSLESS`; with fallback disabled, that provider fails with a Dolby Atmos availability error and the next provider is tried. With fallback disabled, a file below the requested tier (for example 16-bit/44.1 kHz for a Hi-Res request, or lossy audio for `LOSSLESS`) is deleted and the next provider is tried at the same quality; the track fails only when no provider delivers it. In a strict Hi-Res pass, a Qobuz or TIDAL track that the service's own catalogue explicitly lists at 16-bit is turned down before anything is downloaded. A `DOLBY_ATMOS` request is sent only to providers whose extension declares an Atmos quality option (Tidal, Amazon), and a file that arrives without Dolby audio is rejected. |
 | `log_level` | `int` | `logging.WARNING` | Python logging level. |
 | `embed_lyrics` | `bool` | `True` | Whether to fetch and embed synchronized lyrics (LRC) into the audio file. |
 | `lyrics_providers` | `list` | `["apple", "binilyrics", "lrclib"]` | Priority order of lyrics providers. All are queried at once; the answers are read back in this order, so the first entry that has lyrics wins. Put `apple` first for word-by-word timing. |
@@ -47,17 +45,27 @@
 | `canvas_library_dir` | `str` | `None` | Also collect every canvas into this folder as `Artist - Title`, with the same extension `save_canvas` would give it. |
 | `canvas_providers` | `list` | `["spotify", "paxsenix"]` | Where a canvas is looked up, in order: `spotify` asks Spotify's own `canvaz-cache` endpoint, `paxsenix` goes through the public JSON wrapper. |
 | `enrich_metadata` | `bool` | `True` | Enables multi-provider metadata enrichment (HD covers, BPM, labels, etc.). |
-| `enrich_providers` | `list` | `["deezer", "apple", "qobuz", "tidal"]` | Priority order of metadata providers to attempt. `soundcloud` is also accepted but isn't on by default. |
+| `enrich_providers` | `list` | `["deezer", "apple"]` | Priority order of metadata providers to attempt: `deezer` and `apple`. |
 | `qobuz_token` | `str` | `None` | Optional setting forwarded to the installed Qobuz extension, if it supports it. Has no built-in behavior of its own. |
 | `qobuz_local_api_url` | `str` | `None` | Sets `qobuz-web`'s `customEndpoint` (a qobuz-rest-api compatible server) for this run — see [Passing Settings to an Extension](configuration.md#passing-settings-to-an-extension-eg-a-self-hosted-api-instance). |
-| `use_extensions_fallback` | `bool` | `True` | Whether to automatically fall back to another installed extension for the same alias if one fails. Set to `False` to use only the extensions explicitly listed in `services`. |
-| `transcode_to` | `str` | `None` | Converts every finished track to this format: `"flac"`, `"alac"` (`.m4a`), `"wav"`, `"aiff"`, `"wavpack"` (`.wv`), `"tta"` or `"mp3"` (see [Transcoding](configuration.md#transcoding)). The lossless targets keep the sample rate and bit depth of the source. `None` keeps the extension's original format. Requires `ffmpeg`. |
+| `transcode_to` | `str` | `None` | Converts every finished track to this format: `"flac"`, `"alac"` (`.m4a`), `"wav"`, `"aiff"`, `"wavpack"` (`.wv`), `"tta"`, `"mp3"`, `"aac"` (`.m4a`) or `"opus"` (see [Transcoding](configuration.md#transcoding)). The lossless targets keep the sample rate and bit depth of the source. `None` keeps the extension's original format. Requires `ffmpeg`. |
 | `transcode_bitrate` | `str` | `"320k"` | Bitrate used by the lossy `transcode_to` targets, e.g. `"320k"`, `"256k"`, `"192k"`. Ignored by the lossless ones. |
 | `transcode_keep_original` | `bool` | `False` | Keeps the original downloaded file next to the converted one. By default the source is deleted once the conversion succeeds. |
+| `transcode_max_sample_rate` / `transcode_max_bit_depth` | `int` | `0` / `0` | Caps for converted files: a source above them is brought down (the sample rate within its 44.1k/48k family, the bit depth to 16 or 24 with dither). `0` means no cap — see [Transcoding](configuration.md#transcoding). |
+| `transcode_dither` | `str` | `"tpdf"` | Dither used when a bit-depth cap applies: `"tpdf"` or `"tpdf_hp"` (high-pass TPDF). |
+| `dolby_to_ac3` | `bool` | `True` | Also saves Dolby Digital Plus (E-AC-3) downloads as a Dolby Digital 5.1 (AC-3, 640k) copy, `… (AC-3).m4a`, for a receiver on an S/PDIF link. Only E-AC-3 files are touched. |
+| `dolby_ac3_keep_original` | `bool` | `True` | With `dolby_to_ac3`, keeps the E-AC-3 original beside the AC-3 copy. `False` replaces it. |
+| `save_animated_artwork` | `bool` | `None` | Saves the album's animated artwork as `cover.webp` — see [Animated album artwork](configuration.md#animated-album-artwork). `None` follows `MORNYE_ANIMATED_ARTWORKS_ENABLED` (off unless set). |
+| `animated_artwork_api_url` | `str` | `None` | API root for animated artwork; `None` uses `MORNYE_ANIMATED_ARTWORKS_API_URL`, or `https://artwork.m8tec.top`. |
 | `verify_hires` | `bool` | `False` | Runs a spectral-analysis QA check after each successful lossless download, flagging files that declare a high sample rate but lack real content above standard-definition frequencies (possible upsampling), and files whose declared bit depth is padding (24-bit carrying a 16-bit master). Nothing extra to install. Never fails or delays a download — see [Hi-Res Verification](configuration.md#hi-res-verification). |
 | `redownload_fake_hires` | `bool` | `False` | Acts on a `verify_hires` finding instead of only logging it: the flagged file is set aside, the track is downloaded again at `LOSSLESS`, and the flagged file is deleted only once the replacement is on disk (if every extension fails, the original is restored). Implies `verify_hires=True`, and only applies when a Hi-Res quality was requested — see [Hi-Res Verification](configuration.md#hi-res-verification). |
 | `post_download_action` | `str` | `"none"` | Action after all downloads finish: `"none"`, `"open_folder"`, `"notify"`, `"command"`. |
 | `post_download_command` | `str` | `""` | Shell command to run when `post_download_action="command"`. Supports `{folder}`, `{succeeded}`, `{skipped}`, `{failed}` placeholders; quote `{folder}` in your template (e.g. `'{folder}'`) since the substituted path may contain spaces. |
+| `resume` | `bool` | `True` | Continues an interrupted transfer from its `.part` file. `False` is the CLI's `--no-resume` — see [Resuming interrupted downloads](automation.md#resuming-interrupted-downloads). |
+| `post_download_hooks` | `list` | `None` | Your own Python, called after every finished track, as `"module:function"` strings (the CLI's `--post-hook`) — see [Post-download hooks](automation.md#post-download-hooks---post-hook). |
+| `sync_extensions` | `bool` | `True` | Starts the extension manager on entry, installing the extensions configured for download. `False` skips that step. |
+| `batch_tracks` | `bool` | `False` | `Mornye()` only. Treats a list `url` as individual tracks downloaded in one run, instead of one collection per URL, so `max_concurrent_downloads` applies across them. |
+| `prefetched_tracks` | `dict` | `None` | `Mornye()` only, with `batch_tracks`: link → `TrackMetadata` already in hand, so those tracks are not looked up again. |
 
 ### Filename Format Placeholders & Custom Formatting
 
@@ -155,8 +163,9 @@ Mornye(
 | `--registries` | | `None` | An extension-registry JSON URL to add before running; repeat the flag for each one. Alternative to `MORNYE_REGISTRIES` or a `.env` file. Must be `https://`. Persisted to `~/.mornye/registry_settings.json`, so you only need to pass it once — see [Extensions](extensions.md#extensions). |
 | `--filename-format` | `-f` | `{title} - {artist}` | Filename template with placeholders. |
 | `--output-path` | `-o` | `None` | Exact output file path for single track downloads. Ignored for albums, playlists and discographies. |
-| `--quality` | `-q` | `LOSSLESS` | Requested profile: `LOSSLESS` or `HI_RES_LOSSLESS`. `DOLBY_ATMOS` is also accepted but is Tidal-exclusive — any other provider falls back to `HI_RES_LOSSLESS` instead. Legacy provider-specific values are accepted and normalized. |
-| `--fallback` | | `True` | Let a provider serve a lower tier when the requested `--quality` is unavailable for a track. A Dolby Atmos HTTP 502 also tries `HI_RES_LOSSLESS`, then `LOSSLESS`. Enabled by default; the flag exists to override a profile that disabled it. |
+| `--quality` | `-q` | `LOSSLESS` | Requested profile: `LOSSLESS` or `HI_RES_LOSSLESS`. `DOLBY_ATMOS` is also accepted: services whose extension offers an Atmos quality use it, the others fall back to `HI_RES_LOSSLESS`. Legacy provider-specific values are accepted and normalized. |
+| `--ext-quality` | | `None` | `SERVICE=ID`: use one of an extension's own quality options for a service, e.g. `--ext-quality amazon=ac4`. Repeatable; overrides `--quality` for that service. `--ext-settings <extension>` lists the ids. Also `MORNYE_EXTENSION_QUALITY=amazon=ac4,tidal=LOSSLESS`. |
+| `--fallback` | | `True` | Let a lower tier be served when the requested `--quality` is unavailable for a track. The tiers are tried one after the other, every service at each — Hi-Res from every service first, then Lossless — and a 16-bit file turned down in the Hi-Res pass is reused by the Lossless pass rather than downloaded again. A Dolby Atmos HTTP 502 also tries `HI_RES_LOSSLESS`, then `LOSSLESS`. Enabled by default; the flag exists to override a profile that disabled it. |
 | `--no-fallback` | | | Never accept a lower tier than `--quality`: a lower-tier file is discarded and the next provider is tried at the same quality; the track fails only when none has it. A Dolby Atmos HTTP 502 fails that provider with an availability error and the next provider is tried. |
 | `--use-track-numbers` | | `False` | Prefix filenames with track numbers. |
 | `--use-album-track-numbers` | | `False` | Use the track's original album number instead of queue position. |
@@ -172,18 +181,26 @@ Mornye(
 | `--qobuz-local-api` | | `None` | Sets `qobuz-web`'s `customEndpoint` for this run. |
 | `--tidal-api` | | `None` | Sets `tidal-web`'s `customEndpoint` for this run. |
 | `--qobuz-api-key` | | `None` | Sets `qobuz-web`'s `customEndpointApiKey` (sent as `X-API-Key` to the custom endpoint) for this run. |
-| `--timeout` | | `180` | Maximum seconds allowed for each provider attempt. If a track download stalls or takes longer than this limit, it is forcibly terminated and marked as failed, then Mornye moves to the next extension or retry. |
+| `--timeout` | | `180` | Seconds a provider attempt may take to deliver its first byte and, after that, to go without any progress. A transfer that is still progressing is not cancelled; one that stalls is terminated and marked as failed, then Mornye moves to the next extension or retry. |
 | `--loop` | `-l` | `None` | Keep retrying permanently failed tracks every N minutes. |
 | `--watch` | | `None` | Re-run this exact command every N minutes, forever, instead of exiting after one pass. See [Watch Mode](configuration.md#watch-mode-keep-syncing-on-an-interval). |
 | `--retries` | | `0` | Extra per-track download attempts on failure. Cycles through all configured extensions with exponential backoff. |
+| `--metadata-delay-min` / `--metadata-delay-max` | | `0` / `0` | Random minimum/maximum seconds between metadata requests. |
+| `--provider-delay-min` / `--provider-delay-max` | | `0` / `0` | Random minimum/maximum seconds between provider attempts. |
+| `--auto-rate-limit-cooldown` / `--no-auto-rate-limit-cooldown` | | on | Pause all new requests after HTTP 429, honoring `Retry-After`. |
 | `--max-concurrent` | | `2` | How many tracks to download at once. Each track still tries its providers in order/fallback on its own — this only controls how many tracks run simultaneously. Use `1` for fully sequential downloads with no interleaved console output. |
 | `--playlist` | `-p` | `None` | Playlist URL to sync; repeat once per playlist. All tracks go to a single destination folder, shared tracks are downloaded once, and each playlist gets its own M3U file (see [Multiple Playlists in One Folder](configuration.md#multiple-playlists-in-one-folder)). |
 | `--m3u` | | `m3u8` | Playlist file written for each `--playlist`: `m3u8`, `m3u` or `none`. Rewritten only when its content changed. |
-| `--transcode` | | `none` | Convert every downloaded track to this format: `none`, `flac`, `alac`, `wav`, `aiff`, `wavpack`, `tta` or `mp3`. Requires `ffmpeg`. |
+| `--transcode` | | `none` | Convert every downloaded track to this format: `none`, `flac`, `alac`, `wav`, `aiff`, `wavpack`, `tta`, `mp3`, `aac` or `opus`. Requires `ffmpeg`. |
 | `--mp3` | | | Shorthand for `--transcode mp3`. |
 | `--alac` | | | Shorthand for `--transcode alac` — lossless `.m4a`, read natively by macOS. |
 | `--transcode-bitrate` | | `320k` | Bitrate used by the lossy `--transcode` targets, e.g. `320k`, `256k`, `192k`. Ignored by the lossless ones. |
 | `--keep-original` | | `False` | Keep the original downloaded file alongside the transcoded one. |
+| `--transcode-max-rate` | | `0` | Cap the sample rate of converted files (Hz), within the 44.1k/48k family; `0` = no cap. |
+| `--transcode-max-depth` | | none | Cap the bit depth of converted files: `16` or `24`. |
+| `--transcode-dither` | | `tpdf` | Dither for a bit-depth cap: `tpdf` or `tpdf_hp` (high-pass TPDF). |
+| `--dolby-ac3` / `--no-dolby-ac3` | | on | Also save Dolby Digital Plus (E-AC-3) downloads as Dolby Digital 5.1 (AC-3, 640k), beside the original as `… (AC-3).m4a`. Only E-AC-3 files are touched. |
+| `--dolby-ac3-replace` | | off | With `--dolby-ac3`, replace the E-AC-3 original with the AC-3 copy instead of keeping both. |
 | `--verify-hires` | | `False` | Runs a spectral-analysis QA check after each successful lossless download, flagging files that declare a high sample rate but lack real content above standard-definition frequencies (possible upsampling), and files whose declared bit depth is padding (24-bit carrying a 16-bit master). Nothing extra to install. Never fails or delays a download — see [Hi-Res Verification](configuration.md#hi-res-verification). |
 | `--redownload-fake-hires` | | `False` | Acts on a `certain` or `likely` `--verify-hires` finding instead of only logging it (a `suspect`, which may be a genuine filtered master, is only reported): the flagged file is set aside, the track is downloaded again at `LOSSLESS`, and the flagged file is deleted only once the replacement is on disk (if every extension fails, the original is restored). Implies `--verify-hires`, and only applies when a Hi-Res quality was requested — see [Hi-Res Verification](configuration.md#hi-res-verification). |
 | `--verbose` | `-v` | `False` | Enable debug logging. |
@@ -197,7 +214,9 @@ Mornye(
 | `--canvas-dir` | `DIR` | — | Also collect every canvas into `DIR` as `Artist - Title`, with the extension of the media Spotify serves (usually `.mp4`, `.jpg` for a still). |
 | `--canvas-providers` | | `spotify paxsenix` | Where a canvas is looked up, in order. |
 | `--no-enrich` | | `False` | Disable multi-provider metadata enrichment (enrichment is enabled by default). |
-| `--enrich-providers` | | `deezer apple qobuz tidal` | Metadata enrichment provider priority order. `soundcloud` is also accepted but isn't on by default. |
+| `--enrich-providers` | | `deezer apple` | Metadata enrichment provider priority order; accepts `deezer` and `apple`. |
+| `--animated-artwork` / `--no-animated-artwork` | | off | Save the album's animated artwork as `cover.webp` — see [Animated album artwork](configuration.md#animated-album-artwork). Defaults to `MORNYE_ANIMATED_ARTWORKS_ENABLED`. |
+| `--animated-artwork-api-url` | | `https://artwork.m8tec.top` | API root for animated artwork. |
 | `--post-action` | | `none` | Action after all downloads finish: `none`, `open_folder`, `notify`, `command`. |
 | `--post-command` | | `""` | Shell command for `--post-action=command`. Placeholders: `{folder}`, `{succeeded}`, `{skipped}`, `{failed}`; quote `{folder}` in your template (e.g. `'{folder}'`) since the substituted path may contain spaces. |
 | `--profile` | | `None` | Load a saved profile. CLI flags override profile values. |
@@ -219,5 +238,13 @@ Mornye(
 | `--trust-key-list` | | | List trusted key names/public keys. |
 | `--ext-scaffold` | | | Generate a new extension skeleton: `--ext-scaffold NAME [--runtime python\|javascript] [--output-dir DIR]`. See [Developing Extensions](extensions.md#developing-extensions). |
 | `--ext-dry-run` | | | Validate an extension (directory or packaged ZIP) without installing it or contacting any registry: `--ext-dry-run PATH`. |
+| `--ext-settings` / `--ext-set` | | | Show an extension's settings and quality options (`--ext-settings ID`), or save one (`--ext-set ID.KEY=VALUE`, repeatable) — see [Passing Settings to an Extension](configuration.md#passing-settings-to-an-extension-eg-a-self-hosted-api-instance). |
+| `--min-trust-tier` | | `unverified` | Refuse registry extensions below `unverified`, `checksum-only` or `signed`. Falls back to `MORNYE_MIN_TRUST` — see [Registry Trust](extensions.md#registry-trust-signed-extensions). |
+| `--network-destination` | | `None` | Send completed files to a saved SMB, WebDAV or HTTP(S) destination by its ID (`--smb-destination` is an alias) — see [Network Destinations](network-destinations.md). |
+| `--health-check` | | | Probe the lyrics providers' servers and the installed extensions, print the report and exit. Narrow it with `--lyrics-providers`. |
+| `--signed-sessions` | | | List the stored signed sessions and exit (`--signed-sessions-clear`, `--signed-sessions-prune` to remove them). |
+| `--self-update` | | | Update Mornye to the latest release the way it was installed (pip, pipx, uv, the `.dmg` app, the Windows installer, the AppImage or a single-file build); in Docker, through Watchtower when `MORNYE_WATCHTOWER_TOKEN` is set. |
+
+Other flags are covered with their feature: `--csv*` in [Downloading from a CSV](csv.md); `--json`, `--post-hook`, `--no-resume`, `--notify*`, `--library-rescan`, `--write-m3u` and `--stats` in [Automation & Operations](automation.md); the `--subscribe*`/`--upgrade*` family in [Following Artists](subscriptions.md); `--split-cue` in [Following Artists](subscriptions.md); `--dedup*` and the tagging tools in [Local Tagging](local-tagging.md).
 
 ---
