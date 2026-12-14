@@ -42,6 +42,9 @@
   --space-8: 32px;
   --row: 32px;
   --row-head: 28px;
+  --control-sm: 28px;
+  --control-md: 32px;
+  --control-lg: 40px;
   --titlebar: 32px;
   --dock: 40px;
   --rail: 176px;

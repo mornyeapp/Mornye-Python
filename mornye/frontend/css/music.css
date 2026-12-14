@@ -58,26 +58,57 @@ html[data-style="music"] #explore-greeting {
   font-family: var(--font-display); font-size: 34px; font-weight: 700;
   letter-spacing: -.02em; line-height: 1.15;
 }
-html[data-style="music"] .s-header { padding: 32px 40px 18px; }
+html[data-style="music"] .s-header { padding: var(--space-8) var(--page-x) 18px; }
 
-/* Buttons: pills. The primary action is the white pill (dark) or the
-   signal pill (light), as a music app's Play/Preview. */
+/* Buttons: pills on the control scale (tokens: --control-sm/md/lg).
+   md is the default; a page head, a toolbar or a card takes sm, a button
+   beside a page's main 40px field takes lg (both below). The primary action
+   is the white pill (dark) or the signal pill (light), as a music app's
+   Play/Preview: same size as its neighbours, only its colour sets it apart. */
 html[data-style="music"] .act-btn,
 html[data-style="music"] .page-btn {
-  height: 32px; min-height: 32px; padding: 0 14px;
-  border: 0; border-radius: 16px;
+  height: var(--control-md); min-height: var(--control-md); padding: 0 var(--space-4);
+  border: 0; border-radius: var(--radius-pill);
   background: var(--m-fill-2); color: var(--text);
-  font-size: 13px; font-weight: 600;
+  font-size: var(--text-md); font-weight: 600;
 }
 html[data-style="music"] .act-btn:hover,
 html[data-style="music"] .page-btn:hover { background: var(--selected); border-color: transparent; }
 html[data-style="music"] .act-btn.primary,
 html[data-style="music"] .act-btn.primary:hover {
-  height: 36px; min-height: 36px; padding: 0 22px; border-radius: 24px;
   background: var(--m-key); color: var(--m-key-ink); border: 0;
-  font-size: 15px;
 }
 html[data-style="music"] .act-btn.primary:hover { filter: brightness(.92); }
+/* sm: page heads, list toolbars, cards and inline row actions. */
+html[data-style="music"] :where(.s-header, .player-libbar, #weekly-list, #local-footer, #tc-extensions .s-section > .s-row) .act-btn,
+html[data-style="music"] .sub-actions .sub-btn {
+  height: var(--control-sm); min-height: var(--control-sm); padding: 0 var(--space-3);
+  border-radius: var(--radius-pill); font-size: var(--text-md);
+}
+/* lg: the button that goes with a page's main field. */
+html[data-style="music"] :where(#view-local .local-drop-main, #view-following .m-follow-card > .s-row) .act-btn {
+  height: var(--control-lg); min-height: var(--control-lg); padding: 0 var(--space-5);
+  font-size: var(--text-lg);
+}
+
+/* Fields: every text field and select of the look, one box on the same
+   scale (md). :where() keeps them weightless, so a field framed by its
+   own box (.tb-field, .s-search) still draws nothing of its own. */
+html[data-style="music"] :where(select, input[type="text"], input[type="search"], input[type="url"], input[type="password"], input[type="number"]) {
+  height: var(--control-md); min-height: 0; padding-top: 0; padding-bottom: 0;
+  border: 1px solid var(--rule); border-radius: var(--radius-2);
+  background-color: var(--m-fill); color: var(--text);
+  font-size: var(--text-md);
+}
+html[data-style="music"] :where(select, input[type="text"], input[type="search"], input[type="url"], input[type="password"], input[type="number"]):focus {
+  border-color: var(--rule-strong); box-shadow: none;
+}
+/* sm: a select in a page head or on a card, beside sm buttons. */
+html[data-style="music"] :where(.s-header, .m-feed-pick, .sub-actions) :where(select) { height: var(--control-sm); }
+/* lg: a page's main field. */
+html[data-style="music"] :is(#urlInput, #local-path-input, #subscription-url-input) {
+  height: var(--control-lg); border-radius: var(--radius-2); font-size: var(--text-lg);
+}
 
 /* Segmented controls (queue filters and the like). */
 html[data-style="music"] .seg-tab {
@@ -88,27 +119,22 @@ html[data-style="music"] .seg-tab.active { background: var(--m-fill-2); color: v
 
 /* ── Home: title, fetch field, recommendations ──────────────────────── */
 html[data-style="music"] #home-hero { display: none; }
-html[data-style="music"] #search-bar { padding: 20px 40px 8px; border-bottom: 0; }
+html[data-style="music"] #search-bar { padding: 20px var(--page-x) 8px; border-bottom: 0; }
 html[data-style="music"] .search-container { gap: 10px; }
-html[data-style="music"] #urlInput {
-  height: 40px; border-radius: 10px;
-  background: var(--m-fill); border: 1px solid var(--rule);
-  font-family: var(--font); font-size: 14px;
-}
-html[data-style="music"] #urlInput:focus { border-color: var(--rule-strong); }
+html[data-style="music"] #urlInput { font-family: var(--font); }
 html[data-style="music"] .mode-btn {
-  height: 40px; border-radius: 10px; border: 0;
+  height: var(--control-lg); border-radius: var(--radius-2); border: 0;
   background: var(--m-fill); color: var(--text-2);
 }
 html[data-style="music"] .mode-btn:hover,
 html[data-style="music"] .mode-btn.active { background: var(--m-fill-2); color: var(--text); }
 html[data-style="music"] #fetchBtn {
-  width: auto; min-width: 40px; height: 40px; padding: 0 14px;
-  border: 0; border-radius: 20px;
+  width: auto; min-width: var(--control-lg); height: var(--control-lg); padding: 0 var(--space-5);
+  border: 0; border-radius: var(--radius-pill);
   background: var(--m-key); color: var(--m-key-ink);
 }
-html[data-style="music"] #main-split { padding: 0 40px; }
-html[data-style="music"] #status-bar { margin: 8px 40px 0; border-radius: 10px; }
+html[data-style="music"] #main-split { padding: 0 var(--page-x); }
+html[data-style="music"] #status-bar { margin: 8px var(--page-x) 0; border-radius: 10px; }
 
 /* Recent fetches and the feed share #recent-wrap: shelf titles in the
    17px bold of a music app, artwork with rounded corners. */
@@ -159,9 +185,6 @@ html[data-style="music"] .explore-card-subtitle { font-size: 13px; color: var(--
 html[data-style="music"] #recent-wrap #explore-feed { margin-top: 18px; }
 html[data-style="music"] #recent-wrap .explore-head { margin-bottom: 0; }
 html[data-style="music"] #recent-wrap #explore-greeting { font-size: 22px; }
-html[data-style="music"] #explore-feed .explore-head select {
-  height: 30px; border-radius: 8px; border: 1px solid var(--rule); background: var(--m-fill);
-}
 /* …and its first shelf drawn as Top Picks: taller cards, the artwork on
    top and a panel under it with what the item is. */
 html[data-style="music"] #recent-wrap #explore-sections > div:first-child .explore-grid {
@@ -223,8 +246,6 @@ html[data-style="music"] #album-card.artist-mode { padding: 0; border-radius: 0;
 
 /* Track list: zebra rows, no rules between them. */
 html[data-style="music"] #track-controls { margin-top: 18px; }
-html[data-style="music"] #trackSearch,
-html[data-style="music"] #sort-select { border-radius: 8px; background: var(--m-fill); border-color: var(--rule); }
 html[data-style="music"] .track-table-header {
   border: 0; font-size: 11px; font-weight: 600; color: var(--text-muted);
   letter-spacing: normal; text-transform: none;
@@ -282,7 +303,7 @@ html[data-style="music"] .np-title { font-family: var(--font-display); }
 
 /* ── Settings: grouped rows on a rounded panel ───────────────────────── */
 html[data-style="music"] .tab-bar {
-  display: inline-flex; width: auto; margin: 0 40px 6px; padding: 2px; gap: 0;
+  display: inline-flex; width: auto; margin: 0 var(--page-x) 6px; padding: 2px; gap: 0;
   border: 0; border-radius: 9px; background: var(--m-fill);
 }
 html[data-style="music"] .stab {
@@ -292,7 +313,7 @@ html[data-style="music"] .stab {
 html[data-style="music"] .stab svg { width: 15px; height: 15px; }
 html[data-style="music"] .stab:hover { background: transparent; color: var(--text); }
 html[data-style="music"] .stab.active { background: var(--m-fill-2); color: var(--text); box-shadow: 0 1px 3px rgba(var(--shade-rgb), .25); }
-html[data-style="music"] #view-settings .s-body { padding-left: 40px; padding-right: 40px; }
+html[data-style="music"] #view-settings .s-body { padding-left: var(--page-x); padding-right: var(--page-x); }
 html[data-style="music"] #view-settings .s-section {
   padding: 4px 16px; margin-bottom: 22px;
   border: 1px solid var(--rule); border-radius: 12px; background: var(--m-fill);
@@ -390,16 +411,12 @@ html[data-style="music"] body.sidebar-collapsed #sidebar > .sb-version { display
 /* Home: the title row with the feed's source beside it. */
 html[data-style="music"] .m-home-head {
   display: flex; align-items: flex-end; justify-content: space-between; gap: 16px;
-  padding: 32px 40px 0;
+  padding: var(--space-8) var(--page-x) 0;
 }
 html[data-style="music"] .m-home-head h1 {
   margin: 0; font-family: var(--font-display); font-size: 34px; font-weight: 700; letter-spacing: -.02em; color: var(--text);
 }
 html[data-style="music"] .m-feed-pick { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
-html[data-style="music"] .m-feed-pick select {
-  height: 30px; padding: 0 28px 0 10px; border-radius: 8px; border: 1px solid var(--rule);
-  background-color: var(--m-fill); color: var(--text); font-size: 13px;
-}
 html[data-style="music"]:has(#home-edit-modal:not(.hidden)) .m-feed-pick select {
   transform: scale(.92); transform-origin: right center;
 }
@@ -412,8 +429,8 @@ html[data-style="music"] #searchModeToggle,
 html[data-style="music"] #csvBtn,
 html[data-style="music"] #fetchBtn > svg { display: none; }
 html[data-style="music"] .m-seg {
-  display: inline-flex; align-items: center; height: 40px; padding: 3px; gap: 0;
-  border-radius: 10px; background: var(--m-fill); flex: none;
+  display: inline-flex; align-items: center; height: var(--control-lg); padding: 3px; gap: 0;
+  border-radius: var(--radius-2); background: var(--m-fill); flex: none;
 }
 html[data-style="music"] .m-seg button {
   height: 100%; padding: 0 14px; border: 0; border-radius: 7px;
@@ -422,13 +439,13 @@ html[data-style="music"] .m-seg button {
 html[data-style="music"] .m-seg button:hover { color: var(--text); }
 html[data-style="music"] .m-seg button.on { background: var(--m-fill-2); color: var(--text); box-shadow: 0 1px 3px rgba(var(--shade-rgb), .25); }
 html[data-style="music"] .m-fetch-label { display: inline; }
-html[data-style="music"] #fetchBtn { padding: 0 22px; font: 600 15px var(--font); }
+html[data-style="music"] #fetchBtn { font: 600 var(--text-lg) var(--font); }
 
 /* The download dock on Home: the "Downloading …" line under the fetch
    bar, instead of the floating pill it is on every other page. */
 html[data-style="music"] #view-home #queue-dock {
   position: relative; left: auto; right: auto; bottom: auto; transform: none;
-  width: auto; margin: 4px 40px 0; height: 52px;
+  width: auto; margin: 4px var(--page-x) 0; height: 52px;
   background: var(--m-fill); border: 1px solid var(--rule); border-radius: 12px;
   -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none;
 }
@@ -555,20 +572,22 @@ html[data-style="music"] #view-settings.active {
 html[data-style="music"] #view-settings > .tab-bar {
   grid-row: 2; grid-column: 1; justify-self: start;
   display: inline-flex; flex-direction: row; align-items: center; gap: 0;
-  max-width: calc(100% - 80px); margin: 0 40px 10px; padding: 3px;
-  border: 0; border-radius: 10px; background: var(--m-fill);
+  max-width: calc(100% - 2 * var(--page-x)); margin: 0 var(--page-x) 10px; padding: 2px;
+  border: 0; border-radius: 9px; background: var(--m-fill);
   overflow-x: auto; scrollbar-width: none;
 }
+/* The tabs are a segmented control: the seg-tabs' sm height and type. */
 html[data-style="music"] #view-settings > .tab-bar .stab {
-  width: auto; padding: 5px 12px; border: 0; border-radius: 7px; font-weight: 500;
+  width: auto; height: var(--control-sm); min-height: var(--control-sm); padding: 0 var(--space-3);
+  border: 0; border-radius: 7px; font-size: var(--text-md); font-weight: 500;
 }
 html[data-style="music"] #view-settings > .tab-bar .stab.active { background: var(--m-fill-2); font-weight: 500; }
 html[data-style="music"] #view-settings > .tab-bar .stab.active svg { color: var(--text); }
 html[data-style="music"] #view-settings > .tab-bar .s-search {
-  order: 99; min-width: 170px; margin: 0 0 0 6px; height: 28px;
+  order: 99; min-width: 170px; margin: 0 0 0 6px; height: var(--control-sm);
   border: 0; border-radius: 7px; background: var(--m-fill-2);
 }
-html[data-style="music"] #view-settings > .s-body { grid-row: 3; grid-column: 1; padding: 6px 40px 40px; }
+html[data-style="music"] #view-settings > .s-body { grid-row: 3; grid-column: 1; padding: 6px var(--page-x) var(--page-x); }
 html[data-style="music"] #view-settings > .s-body > .tc { max-width: none; }
 
 /* Lists (History, Queue, playlists): rows of a music app, a hairline
@@ -610,7 +629,7 @@ html[data-style="music"] #recent-wrap #explore-sections > div:first-child .explo
 html[data-style="music"] .search-container { flex-wrap: nowrap; }
 html[data-style="music"] .search-container > .mode-wrap { order: 0; flex: none; }
 html[data-style="music"] .search-container > .url-wrap { order: 0; flex: 1 1 auto; width: auto; min-width: 0; }
-html[data-style="music"] .search-container > #pasteBtn { order: 0; flex: none; width: 40px; height: 40px; border: 0; border-radius: 10px; background: var(--m-fill); }
+html[data-style="music"] .search-container > #pasteBtn { order: 0; flex: none; width: var(--control-lg); height: var(--control-lg); border: 0; border-radius: var(--radius-2); background: var(--m-fill); }
 html[data-style="music"] .search-container > #fetchBtn { order: 0; flex: none; }
 @media (max-width: 700px) {
   html[data-style="music"] .search-container { flex-wrap: wrap; }
@@ -664,15 +683,15 @@ html[data-style="music"] body.sidebar-collapsed .nav-btn.m-search {
 html[data-style="music"] .m-only.m-alt { display: inline; }
 html[data-style="music"] .m-hide { display: none; }
 
-/* Page heads: the big title, a line under it, the actions at the right on
-   the title's baseline. */
+/* Page heads: the big title, a line under it, the actions at the right,
+   centred on the title as in Settings (the one head without a line). */
 html[data-style="music"] :is(#view-local, #view-following, #view-stats, #view-queue, #view-history) > .s-header {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: 16px;
-  padding: 32px 40px 22px;
+  padding: var(--space-8) var(--page-x) 22px;
 }
 html[data-style="music"] :is(#view-local, #view-following, #view-stats, #view-queue, #view-history) > .s-header > h1 { grid-column: 1; grid-row: 1; margin: 0; }
 html[data-style="music"] :is(#view-local, #view-following, #view-stats, #view-queue, #view-history) > .s-header > .s-actions {
-  grid-column: 2; grid-row: 1 / span 2; align-self: end; display: flex; gap: 8px; align-items: center;
+  grid-column: 2; grid-row: 1; align-self: center; display: flex; gap: var(--space-2); align-items: center;
 }
 html[data-style="music"] .s-header > .m-sub,
 html[data-style="music"] #view-history #hist-totals {
@@ -683,19 +702,19 @@ html[data-style="music"] .s-header > .m-sub:empty { display: none; }
 /* History's totals are its subtitle: its actions box only holds them. */
 html[data-style="music"] #view-history > .s-header > .s-actions { display: contents; }
 html[data-style="music"] .player-heading p { font-size: 15px; color: var(--text-2); }
-html[data-style="music"] .s-header .act-btn.secondary { height: 28px; min-height: 28px; padding: 0 12px; border-radius: 14px; }
-html[data-style="music"] .s-header .act-btn.primary { height: 28px; min-height: 28px; padding: 0 12px; border-radius: 14px; font-size: 13px; }
 
-/* Page bodies line up with the 40px of the heads. */
-html[data-style="music"] :is(#view-queue, #view-history) > .page-body { padding: 0 40px 40px; max-width: none; }
-html[data-style="music"] :is(#view-local, #view-following, #view-stats) > .s-body { padding: 0 40px 40px; }
+/* Page bodies line up with the page margin (--page-x) of the heads. */
+html[data-style="music"] :is(#view-queue, #view-history) > .page-body { padding: 0 var(--page-x) var(--page-x); max-width: none; }
+html[data-style="music"] :is(#view-local, #view-following, #view-stats) > .s-body { padding: 0 var(--page-x) var(--page-x); }
+/* Logs has no head: its panel keeps the same page margins as every view. */
+html[data-style="music"] #view-logs { padding: var(--space-8) var(--page-x) var(--page-x); }
 
 /* Toolbars: search fields and selects of a music app. */
 html[data-style="music"] .tb-field,
 html[data-style="music"] .pt-search,
 html[data-style="music"] .pt-sort,
 html[data-style="music"] .player-add-select select {
-  height: 32px; border: 1px solid var(--rule); border-radius: 8px; background: var(--m-fill);
+  height: var(--control-md); border: 1px solid var(--rule); border-radius: var(--radius-2); background: var(--m-fill);
 }
 html[data-style="music"] .tb-field.tb-search { width: 260px; flex: none; }
 html[data-style="music"] .page-toolbar { gap: 10px; margin-bottom: 18px; }
@@ -846,8 +865,8 @@ html[data-style="music"] #view-queue #sq-list .page-row { grid-template-columns:
 html[data-style="music"] #view-queue #sq-list .pr-meta { font-size: 12px; color: var(--text-muted); }
 
 /* ── Library (Songs, Albums, Artists, Playlists) ─────────────────────── */
-html[data-style="music"] #view-player > .s-header { padding: 32px 40px 18px; }
-html[data-style="music"] #view-player #player-body { padding: 0 40px 40px; }
+html[data-style="music"] #view-player > .s-header { padding: var(--space-8) var(--page-x) 18px; }
+html[data-style="music"] #view-player #player-body { padding: 0 var(--page-x) var(--page-x); }
 /* The library's folder: one quiet line, not a panel. */
 html[data-style="music"] .player-libbar {
   padding: 0; border: 0; background: transparent; box-shadow: none; gap: 10px;
@@ -855,14 +874,13 @@ html[data-style="music"] .player-libbar {
 html[data-style="music"] .player-libbar .plb-icon { display: none; }
 html[data-style="music"] .player-libbar #plb-name { font-size: 13px; font-weight: 400; color: var(--text-2); }
 html[data-style="music"] .player-libbar .plb-stats { font-size: 13px; color: var(--text-muted); }
-html[data-style="music"] .player-libbar .act-btn { height: 28px; min-height: 28px; border-radius: 14px; }
 /* Play is the white pill, Shuffle a grey one, apart. */
 html[data-style="music"] .pt-group { gap: 8px; box-shadow: none; }
 html[data-style="music"] .pt-btn,
 html[data-style="music"] .pt-btn:first-child,
 html[data-style="music"] .pt-btn:last-child {
-  height: 28px; padding: 0 12px; gap: 6px; border: 0; border-radius: 14px;
-  background: var(--m-fill-2); color: var(--text); font-size: 13px; font-weight: 600;
+  height: var(--control-sm); padding: 0 var(--space-3); gap: 6px; border: 0; border-radius: var(--radius-pill);
+  background: var(--m-fill-2); color: var(--text); font-size: var(--text-md); font-weight: 600;
 }
 html[data-style="music"] .pt-btn:hover { background: var(--selected); border: 0; }
 html[data-style="music"] .pt-btn.primary,
@@ -916,8 +934,6 @@ html[data-style="music"] #view-local .local-drop-icon {
 }
 html[data-style="music"] #view-local .local-drop-icon svg { width: 26px; height: 26px; color: currentColor; }
 html[data-style="music"] #view-local .local-drop-zone-text { font-size: 17px; font-weight: 600; color: var(--text); }
-html[data-style="music"] #view-local #local-path-input { height: 40px; border-radius: 10px; background: var(--m-fill); border: 1px solid var(--rule); font-size: 14px; }
-html[data-style="music"] #view-local .local-drop-main .act-btn { height: 36px; min-height: 36px; padding: 0 22px; border-radius: 24px; font-size: 15px; }
 html[data-style="music"] #view-local .local-help { margin-top: 10px; font-size: 13px; color: var(--text-2); }
 html[data-style="music"] #view-local .local-empty {
   border: 0; background: transparent; color: var(--text-2);
@@ -925,11 +941,10 @@ html[data-style="music"] #view-local .local-empty {
 html[data-style="music"] #view-local .local-empty-icon { border-radius: 14px; background: var(--m-fill); }
 /* The selection and its actions: a bar above the rows. */
 html[data-style="music"] #view-local #local-footer {
-  margin: 0 40px 18px; padding: 10px 12px;
+  margin: 0 var(--page-x) 18px; padding: 10px 12px;
   border: 1px solid var(--rule); border-radius: 10px; background: var(--m-fill);
 }
-html[data-style="music"] #view-local #local-footer .act-btn.primary { height: 28px; min-height: 28px; padding: 0 12px; border-radius: 14px; font-size: 13px; }
-html[data-style="music"] #view-local .local-search { height: 32px; border: 1px solid var(--rule); border-radius: 8px; background: var(--m-fill); }
+html[data-style="music"] #view-local .local-search { height: var(--control-md); border: 1px solid var(--rule); border-radius: var(--radius-2); background: var(--m-fill); }
 html[data-style="music"] #local-track-rows { gap: 0 !important; }
 html[data-style="music"] #local-track-rows > .local-row { border: 0; border-radius: 6px; padding: 8px 12px; background: transparent; }
 html[data-style="music"] #local-track-rows > .local-row:nth-child(even) { background: var(--m-zebra); }
@@ -946,9 +961,6 @@ html[data-style="music"] #view-local #dedup-results-wrap { border: 1px solid var
 /* ── Stats: tiles with the label on top, the rankings as cards two by two
    with smooth bars ──────────────────────────────────────────────────── */
 html[data-style="music"] #view-stats .stats-intro { display: none; }
-html[data-style="music"] #view-stats #stats-period,
-html[data-style="music"] #view-stats #stats-smb-destination { height: 28px; min-height: 28px; padding-top: 0; padding-bottom: 0; line-height: 26px; border-radius: 8px; background-color: var(--m-fill); border-color: var(--rule); }
-html[data-style="music"] #view-stats #stats-smb-scan { min-height: 28px; height: 28px; }
 html[data-style="music"] #stats-body {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start;
 }
@@ -1006,12 +1018,7 @@ html[data-style="music"] #view-following .m-follow-card {
 html[data-style="music"] #view-following .m-follow-card > .s-title,
 html[data-style="music"] #view-following .m-follow-card > p { display: none; }
 html[data-style="music"] #view-following .m-follow-card > .s-row { gap: 10px; align-items: center; flex-wrap: nowrap; }
-html[data-style="music"] #view-following #subscription-url-input { height: 40px; border-radius: 10px; background-color: var(--m-fill); border-color: var(--rule); font-size: 14px; }
-html[data-style="music"] #view-following .m-follow-card select { height: 32px; border-radius: 8px; background-color: var(--m-fill); border-color: var(--rule); font-size: 14px; }
-html[data-style="music"] #view-following .m-follow-card > .s-row > .act-btn {
-  height: 36px; min-height: 36px; padding: 0 22px; border-radius: 24px; font-size: 15px;
-  background: var(--m-key); color: var(--m-key-ink);
-}
+html[data-style="music"] #view-following .m-follow-card > .s-row > .act-btn { background: var(--m-key); color: var(--m-key-ink); }
 html[data-style="music"] .m-bulk-toggle {
   display: inline-block; margin-top: 10px; padding: 0 6px; height: 28px; border: 0; background: none;
   font: 600 13px var(--font); color: var(--text); cursor: pointer;
@@ -1032,7 +1039,6 @@ html[data-style="music"] #view-following .s-title {
   margin: 0 0 10px; padding: 0; font-size: 17px; font-weight: 700; color: var(--text);
 }
 html[data-style="music"] #weekly-section > .s-row { margin-bottom: 10px; }
-html[data-style="music"] #weekly-section #weekly-days { height: 28px; border-radius: 8px; background-color: var(--m-fill); border-color: var(--rule); }
 html[data-style="music"] #weekly-status { font-size: 13px; color: var(--text-2); }
 html[data-style="music"] #weekly-list {
   display: grid !important; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px;
@@ -1045,7 +1051,6 @@ html[data-style="music"] #weekly-list .weekly-row { display: grid; grid-template
 html[data-style="music"] #weekly-list .weekly-day { grid-column: 1 / -1; }
 html[data-style="music"] #weekly-list .weekly-title { font-size: 14px; }
 html[data-style="music"] #weekly-list .weekly-artist { font-size: 13px; color: var(--text-2); }
-html[data-style="music"] #weekly-list .act-btn { height: 28px; min-height: 28px; border-radius: 14px; }
 /* Followed artists and playlists: round photos (square covers for
    playlists) in a grid, the controls under each. */
 html[data-style="music"] #subscription-list.sort-list {
@@ -1068,8 +1073,7 @@ html[data-style="music"] .sub-facts,
 html[data-style="music"] .sub-meta { font-size: 12px; color: var(--text-2); white-space: normal; }
 html[data-style="music"] .sub-meta { color: var(--text-muted); }
 html[data-style="music"] .sub-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
-html[data-style="music"] .sub-actions select { width: 100%; height: 28px; border-radius: 8px; background-color: var(--m-fill); border-color: var(--rule); font-size: 12px; }
-html[data-style="music"] .sub-actions .sub-btn { height: 24px; min-height: 24px; padding: 0 10px; border-radius: 12px; font-size: 12px; }
+html[data-style="music"] .sub-actions select { width: 100%; }
 
 @media (max-width: 1100px) {
   html[data-style="music"] #stats-body { grid-template-columns: minmax(0, 1fr); }
@@ -1185,8 +1189,6 @@ html[data-style="music"] #tc-extensions .s-section > p + .s-row:not(:has(input))
   color: var(--text); font-size: 13px; font-weight: 600; box-shadow: none;
 }
 html[data-style="music"] #tc-extensions .s-section > p + .s-row:not(:has(input)) .act-btn:hover { color: var(--signal-text, var(--signal)); }
-html[data-style="music"] #tc-extensions .s-section > .s-row:has(input) input { height: 32px; border-radius: 8px; }
-html[data-style="music"] #tc-extensions .s-section > .s-row .act-btn { height: 28px; min-height: 28px; padding: 0 12px; border-radius: 14px; }
 html[data-style="music"] #tc-extensions .sort-list > .sort-item {
   margin: 0; padding: 10px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
 }
@@ -1203,11 +1205,6 @@ html[data-style="music"] #tc-extensions .s-section > .s-row .act-btn.primary {
 }
 /* Playlist / album head: Play, Shuffle, Edit and Export as separate pills. */
 html[data-style="music"] .pl-detail-actions { gap: 8px; flex-wrap: wrap; }
-/* Selects squeezed to 28–32px keep their text whole: no vertical padding,
-   the line centred by its own height. */
-html[data-style="music"] :is(#weekly-days, #subscription-groups, #subscription-interval) {
-  padding-top: 0; padding-bottom: 0; line-height: normal;
-}
 
 /* ── Now Playing, like the mockup ────────────────────────────────────── */
 /* The cover itself, blurred and saturated, is the backdrop (the average
@@ -1382,10 +1379,10 @@ html[data-style="music"] .np-more { border-radius: 50%; }
 html[data-style="music"] #view-player.is-artist-page > .s-header,
 html[data-style="music"] #view-player.is-artist-page #player-toolbar,
 html[data-style="music"] #view-player.is-artist-page #player-libbar { display: none; }
-html[data-style="music"] #view-player.is-artist-page #player-scroll { margin: 0 -40px; padding: 0 40px; }
+html[data-style="music"] #view-player.is-artist-page #player-scroll { margin: 0 calc(-1 * var(--page-x)); padding: 0 var(--page-x); }
 html[data-style="music"] #view-player.is-artist-page .pl-artist-hero {
   margin: 0 -40px; min-height: min(62vh, 560px);
-  place-items: end center; padding: 72px 40px 34px; border-radius: 0;
+  place-items: end center; padding: 72px var(--page-x) 34px; border-radius: 0;
 }
 html[data-style="music"] .pl-artist-hero .pl-artist-hero-bg { inset: 0; filter: saturate(1.05) brightness(.8); transform: none; }
 html[data-style="music"] .pl-artist-hero::after {
@@ -1430,13 +1427,12 @@ html[data-style="music"] .pl-shelf-row > .pl-card { margin: 0; padding: 0; backg
 
 /* Playlists toolbar: the link field as a music app's search field. */
 html[data-style="music"] #view-player .ppt-link {
-  height: 32px; border: 1px solid var(--rule); border-radius: 8px; background: var(--m-fill);
+  height: var(--control-md); border: 1px solid var(--rule); border-radius: var(--radius-2); background: var(--m-fill);
 }
 html[data-style="music"] #view-player .ppt-link:focus-within { border-color: var(--rule-strong); }
 html[data-style="music"] #view-player .ppt-link input[type="url"] { font-size: 13px; }
-html[data-style="music"] #view-player .ppt-link-go { height: 24px; border-radius: 12px; background: var(--m-fill-2); font-size: 12px; }
+html[data-style="music"] #view-player .ppt-link-go { height: var(--control-sm); border-radius: var(--radius-pill); background: var(--m-fill-2); font-size: var(--text-sm); }
 html[data-style="music"] #view-player .ppt-link-go:hover:not(:disabled) { background: var(--signal); color: var(--signal-ink); }
-html[data-style="music"] #view-player .player-playlist-tools .act-btn { height: 32px; min-height: 32px; }
 
 /* The fetch loader: rounder bars, a little larger, the label in the music
    look's own size. */
@@ -1474,7 +1470,7 @@ html[data-style="music"][data-artist-tint]:has(#view-home.active #album-card.art
    wrapping row of the view; everything else keeps a full line. */
 html[data-style="music"] #view-player.is-songs {
   flex-flow: row wrap; align-content: flex-start; align-items: center; column-gap: 10px;
-  padding: 32px 40px 40px;
+  padding: var(--space-8) var(--page-x) var(--page-x);
 }
 html[data-style="music"] #view-player.is-songs :is(#player-body, #player-toolbar, #player-toolbar > .pt-row) { display: contents; }
 html[data-style="music"] #view-player.is-songs > *,
@@ -1598,6 +1594,13 @@ html[data-style="music"] #view-player.is-songs .pl-row-more:hover { color: var(-
   html[data-style="music"] body.web-mode.has-dock.has-player #content { padding-bottom: 140px; }
 
   /* Page heads and bodies: 16px margins instead of the desktop's 40. */
+  html[data-style="music"],
+  html[data-style="music"] body { --page-x: 16px; }
+  /* Following's link row (it wraps, see the 700px block above): the field
+     on its line, the two selects sharing the next, Follow under them. */
+  html[data-style="music"] #view-following .m-follow-card > .s-row > input { flex-basis: 100%; min-width: 0; }
+  html[data-style="music"] #view-following .m-follow-card > .s-row > select { flex: 1 1 0; max-width: none; }
+  html[data-style="music"] #view-following .m-follow-card > .s-row > .act-btn { flex: 1 1 100%; }
   html[data-style="music"] :is(#view-local, #view-following, #view-stats, #view-queue, #view-history) > .s-header {
     padding: 20px 16px 16px; column-gap: 10px;
   }

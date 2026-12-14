@@ -747,6 +747,9 @@ body.web-mode #np-view > .np-drag { display: none; }
 :root[data-density="compact"] {
   --row: 28px;
   --row-head: 24px;
+  --control-sm: 24px;
+  --control-md: 28px;
+  --control-lg: 36px;
   --space-3: 8px;
   --space-4: 12px;
   --space-5: 16px;

@@ -268,6 +268,12 @@ V2_SPACE: dict[str, str] = {
 V2_SIZE: dict[str, str] = {
     "row": "32px",
     "row-head": "28px",
+    # One height scale for every control (buttons, fields, selects, chips):
+    # sm in page heads, toolbars and cards, md everywhere else, lg beside a
+    # page's main field (Home's link, Fix Local Files' path, Following's URL).
+    "control-sm": "28px",
+    "control-md": "32px",
+    "control-lg": "40px",
     "titlebar": "32px",
     "dock": "40px",
     "rail": "176px",
