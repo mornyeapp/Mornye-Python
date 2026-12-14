@@ -892,27 +892,20 @@ class JSExtensionProvider(BaseProvider):
         """Why a strict Hi-Res request stops before the download, or "".
 
         The catalogue metadata checkAvailability() already fetched says
-        what the service has. When it explicitly lists the track at 16-bit,
-        the file would only be downloaded for the engine to delete it, so
-        the same "Quality below requested" answer is given up front. A
-        listing that is missing or ambiguous changes nothing.
+        what the service has, and failing that the ``quality`` object the
+        extension reports (core/catalog_quality.availability_hires). When
+        it explicitly lists the track at 16-bit, the file would only be
+        downloaded for the engine to delete it, so the same "Quality below
+        requested" answer is given up front. A listing that is missing or
+        ambiguous changes nothing.
         """
         if allow_fallback or requested not in ("HI_RES_LOSSLESS", "HI_RES"):
             return ""
-        from mornye.core.catalog_quality import (
-            describe_listing,
-            metadata_hires,
-            service_of,
-        )
+        from mornye.core.catalog_quality import availability_hires, service_of
 
-        context = avail.get("prepared_context")
-        raw_track = context.get("raw_track") if isinstance(context, dict) else None
-        service = service_of(self.name)
-        if not isinstance(raw_track, dict):
+        hires, listing = availability_hires(service_of(self.name), avail)
+        if hires is not False:
             return ""
-        if metadata_hires(service, raw_track) is not False:
-            return ""
-        listing = describe_listing(service, raw_track)
         logger.info(
             "[%s] Catalogue lists the track at %s, wanted %s: skipped before "
             "download (quality fallback is off)",

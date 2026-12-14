@@ -6,6 +6,10 @@ With quality fallback off and Hi-Res requested, a track the catalogue
 explicitly lists at 16-bit can be turned down before its file is
 downloaded only for the engine to delete it.
 
+When the raw track carries no listing, the ``quality`` object the
+extension returns from checkAvailability() (the one the track list's
+quality check shows) is read instead.
+
 The answer is three-valued and deliberately cautious: only an explicit
 16-bit listing is False. Anything missing or ambiguous is None, and the
 download goes ahead with the file itself checked afterwards, as before.
@@ -73,6 +77,82 @@ def metadata_hires(service: str, track: Any) -> bool | None:
     if service == "tidal":
         return _tidal_hires(track)
     return None
+
+
+#: Raw-catalogue fields that carry a quality listing, per service. A raw
+#: track with any of them is the listing; one without leaves the decision to
+#: what the extension reports.
+_LISTING_FIELDS = {
+    "qobuz": ("maximum_bit_depth", "hires", "hires_streamable"),
+    "tidal": ("audioQuality", "mediaMetadata"),
+}
+
+#: TIDAL's ``audio_quality`` labels (tidal-web's tidalAudioQualityLabel)
+#: that are explicitly below Hi-Res. "MQA" and "24bit" are not refusals.
+_TIDAL_LOW_LABELS = {"16BIT/44.1KHZ", "320KBPS", "96KBPS"}
+
+
+def _label_hires(service: str, label: Any) -> bool | None:
+    """The extension's ``audio_quality`` label: "16bit/44.1kHz", "24bit", …"""
+    text = re.sub(r"\s+", "", str(label or "")).upper()
+    if not text:
+        return None
+    if service == "qobuz":
+        match = re.match(r"(\d+)BIT", text)
+        return int(match.group(1)) > 16 if match else None
+    if service == "tidal":
+        if text in _TIDAL_LOW_LABELS:
+            return False
+        return True if text == "24BIT" else None
+    return None
+
+
+def _reported_hires(service: str, quality: dict) -> bool | None:
+    """The ``quality`` object checkAvailability() returns: the same one the
+    track list's quality check reads (core/track_quality.py)."""
+    depth = int(_number(quality.get("max_bit_depth")))
+    if depth:
+        return depth > 16
+    if service == "tidal" and str(quality.get("max_quality") or "").upper() == "MQA":
+        return None
+    label = _label_hires(service, quality.get("quality_label"))
+    hires = quality.get("hires")
+    flag = hires if isinstance(hires, bool) else None
+    # A label and a flag that disagree are no listing to skip on.
+    if None not in (label, flag) and label != flag:
+        return None
+    return flag if flag is not None else label
+
+
+def availability_hires(service: str, avail: Any) -> tuple[bool | None, str]:
+    """Hi-Res verdict, and a few words for the log, from a whole
+    checkAvailability() answer.
+
+    The raw catalogue track decides when it carries a listing: the
+    extensions derive their ``quality`` object from it, and the host reads
+    it more cautiously (TIDAL's MQA). Only a raw track without one, or none
+    at all, leaves the verdict to the extension's ``quality`` object.
+    """
+    if service not in _LISTING_FIELDS or not isinstance(avail, dict):
+        return None, ""
+    context = avail.get("prepared_context")
+    raw_track = context.get("raw_track") if isinstance(context, dict) else None
+    if isinstance(raw_track, dict) and any(
+        raw_track.get(field) is not None for field in _LISTING_FIELDS[service]
+    ):
+        return metadata_hires(service, raw_track), describe_listing(service, raw_track)
+
+    quality = avail.get("quality")
+    if not isinstance(quality, dict):
+        return None, ""
+    verdict = _reported_hires(service, quality)
+    if verdict is not False:
+        return verdict, ""
+    depth = int(_number(quality.get("max_bit_depth")))
+    listing = f"{depth}-bit" if depth else str(quality.get("quality_label") or "")
+    if not listing and service == "tidal":
+        listing = str(quality.get("max_quality") or "")
+    return False, listing or "no Hi-Res"
 
 
 def describe_listing(service: str, track: dict) -> str:
