@@ -25,6 +25,7 @@ try {
   // (or hide every label) when Music is restored on launch.
   if (
     document.documentElement.getAttribute('data-style') !== 'music'
+    && document.documentElement.getAttribute('data-style') !== 'modern'
     && localStorage.getItem('mornye-sidebar') === 'collapsed'
   ) document.body.classList.add('sidebar-collapsed');
 } catch (e) {}

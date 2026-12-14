@@ -512,12 +512,13 @@ function changeDensity() {
 }
 
 // ── Interface style ────────────────────────────────────────────────────────
-// 'console' is the monospace console look; 'music' the music-app look
+// 'console' is the monospace console look; 'modern' the SpotiFLAC-style
+// look (css/modern.css, js/modern.js); 'music' the music-app look
 // (css/music-tokens.css + css/music.css, keyed off data-style="music" on
 // <html> and <body>). Stored like the density: localStorage for the next
 // first paint (boot-head.js), the settings blob, and gui-settings.json
 // (save_style). Must match MornyeAPI.STYLES in app.py.
-const STYLES = ['music', 'console'];
+const STYLES = ['music', 'console', 'modern'];
 
 function isMusicStyle() {
   return document.documentElement.getAttribute('data-style') === 'music';
@@ -527,17 +528,18 @@ function applyStyle(style) {
   const val = STYLES.includes(style) ? style : STYLES[0];
   for (const el of [document.documentElement, document.body]) {
     if (!el) continue;
-    if (val === 'music') el.setAttribute('data-style', 'music');
-    else el.removeAttribute('data-style');
+    if (val === 'console') el.removeAttribute('data-style');
+    else el.setAttribute('data-style', val);
   }
   // Music has a labelled sidebar and deliberately hides the collapse
   // control. Remove a stale Console preference at runtime too, so a style
   // switch cannot leave it compressed for the rest of the session.
-  if (val === 'music') {
+  if (val !== 'console') {
     document.body.classList.remove('sidebar-collapsed');
     try { localStorage.setItem('mornye-sidebar', 'expanded'); } catch (e) {}
   }
   mountHomeFeed(val === 'music');
+  if (typeof applyModernLayout === 'function') applyModernLayout(val === 'modern');
   // History's rows carry the covers only in the music look: redrawn on a
   // switch either way.
   if ($('view-history')?.classList.contains('active')) loadHistory();

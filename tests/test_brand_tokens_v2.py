@@ -106,11 +106,12 @@ def test_textual_theme_builds(mode: str) -> None:
 #: accents.css is left out with tokens.css: like it, it defines token values
 #: (the --signal of each accent choice, voce 28) rather than using them.
 #: music-tokens.css likewise: the token values of the music look (Settings →
-#: Interface Style), which css/music.css builds on.
+#: Interface Style), which css/music.css builds on; modern-tokens.css the
+#: same for the Modern look and css/modern.css.
 SHEETS = sorted(
     str(p.relative_to(TOKENS_CSS.parent))
     for p in TOKENS_CSS.parent.rglob("*.css")
-    if p.name not in ("tokens.css", "accents.css", "music-tokens.css")
+    if p.name not in ("tokens.css", "accents.css", "music-tokens.css", "modern-tokens.css")
 )
 
 
@@ -150,13 +151,15 @@ def test_every_token_a_stylesheet_names_exists(sheet: str) -> None:
             (TOKENS_CSS.parent / "layout.css").read_text(encoding="utf-8"),
         )
     )
-    # The music look's own names (--m-*), defined with its token values.
-    defined |= set(
-        re.findall(
-            r"--([\w-]+):",
-            (TOKENS_CSS.parent / "music-tokens.css").read_text(encoding="utf-8"),
+    # The music and Modern looks' own names (--m-*, --mo-*), defined with
+    # their token values.
+    for look in ("music-tokens.css", "modern-tokens.css"):
+        defined |= set(
+            re.findall(
+                r"--([\w-]+):",
+                (TOKENS_CSS.parent / look).read_text(encoding="utf-8"),
+            )
         )
-    )
     script = app_source()
     defined |= set(re.findall(r"setProperty\(\s*'--([\w-]+)'", script))
     defined |= set(re.findall(r"--([\w-]+):\$\{", script))

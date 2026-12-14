@@ -1093,8 +1093,10 @@ class MornyeAPI(
 
     #: The look of the GUI: "console" is the monospace console look,
     #: "music" the music-app look (frontend/css/music-tokens.css and
-    #: music.css, keyed off data-style="music" on <html> and <body>).
-    STYLES = ("music", "console")
+    #: music.css, keyed off data-style="music" on <html> and <body>),
+    #: "modern" the SpotiFLAC-style look (css/modern.css and js/modern.js,
+    #: keyed off data-style="modern").
+    STYLES = ("music", "console", "modern")
 
     def save_style(self, style: str) -> dict:
         """Persists the interface style, same reasoning as save_theme()."""

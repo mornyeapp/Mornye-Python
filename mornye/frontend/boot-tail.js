@@ -28,6 +28,7 @@
     'js/following.js',
     'js/services.js',
     'js/radio.js',
+    'js/modern.js',
   ];
   // inline-handlers.js first: it binds the data-on<event>="…" handlers of
   // the markup above, which a Content-Security-Policy without

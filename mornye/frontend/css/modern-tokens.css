@@ -1,0 +1,195 @@
+/* frontend/css/modern-tokens.css — the token values of the Modern look
+   (Settings → General → Interface Style → Modern), a copy of SpotiFLAC
+   7.2.2's interface: shadcn/ui's "neutral" base colour with an accent
+   theme on top (frontend/src/lib/themes.ts and index.css upstream, MIT).
+
+   Like music-tokens.css this sheet defines values and css/modern.css
+   builds on the names only. The oklch values upstream are written here as
+   the hex they resolve to (Tailwind v4's neutral and accent scales).
+
+   The --mo-* names mirror shadcn's: --mo-bg (background), --mo-card,
+   --mo-primary (the accent: filled buttons, the active page), --mo-muted
+   and --mo-accent (the quiet greys), --mo-border, --mo-input, --mo-ring,
+   --mo-destructive. The console's semantic tokens are set from them too,
+   so whatever modern.css does not rewrite still follows the look. */
+
+:root[data-style="modern"],
+body[data-style="modern"] {
+  --font: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: var(--font);
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 18px;
+  --text-2xl: 24px;
+  --tracking-label: 0;
+  --radius-1: 6px;
+  --radius-2: 10px;
+  --row: 36px;
+  --row-head: 40px;
+  --rail: 56px;
+  --dock: 56px;
+  --motion: 150ms;
+
+  --mo-radius: 10px;
+  --mo-radius-md: 8px;
+  --mo-radius-sm: 6px;
+  --mo-radius-xl: 14px;
+
+  --mo-bg: #0a0a0a;
+  --mo-fg: #fafafa;
+  --mo-card: #171717;
+  --mo-popover: #171717;
+  --mo-primary: #973c00;
+  --mo-primary-fg: #fffbeb;
+  --mo-primary-soft: rgba(151, 60, 0, .14);
+  --mo-primary-soft-2: rgba(151, 60, 0, .26);
+  --mo-primary-hover: rgba(151, 60, 0, .9);
+  --mo-primary-text: #fe9a00;
+  --mo-muted: #262626;
+  --mo-muted-fg: #a1a1a1;
+  --mo-accent: #262626;
+  --mo-accent-half: rgba(38, 38, 38, .5);
+  --mo-border: rgba(255, 255, 255, .1);
+  --mo-input: rgba(255, 255, 255, .15);
+  --mo-input-bg: rgba(255, 255, 255, .045);
+  --mo-input-hover: rgba(255, 255, 255, .075);
+  --mo-ring: #737373;
+  --mo-ring-soft: rgba(115, 115, 115, .5);
+  --mo-destructive: #ff6467;
+  --mo-destructive-bg: rgba(231, 0, 11, .6);
+  --mo-destructive-soft: rgba(255, 100, 103, .1);
+  --mo-on-destructive: #ffffff;
+  --mo-shadow-xs: 0 1px 2px rgba(0, 0, 0, .05);
+  --mo-shadow-sm: 0 1px 3px rgba(0, 0, 0, .1), 0 1px 2px -1px rgba(0, 0, 0, .1);
+  --mo-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, .25), 0 4px 6px -4px rgba(0, 0, 0, .2);
+  --mo-overlay: rgba(0, 0, 0, .5);
+  --mo-bar: rgba(10, 10, 10, .8);
+  --mo-ok: #05df72;
+  --mo-warn: #fdc700;
+  --mo-tile-green: #008236;
+  --mo-tile-violet: #7008e7;
+  --mo-tile-rose: #c70036;
+  --mo-tile-blue: #155dfc;
+  --mo-tile-amber: #bb4d00;
+  --mo-tile-teal: #00786f;
+  --mo-tile-ink: #ffffff;
+
+  --ground: var(--mo-bg);
+  --surface: var(--mo-card);
+  --raised: var(--mo-card);
+  --selected: var(--mo-accent);
+  --rule: var(--mo-border);
+  --rule-strong: var(--mo-input);
+  --control-border: var(--mo-input);
+  --text: var(--mo-fg);
+  --text-2: var(--mo-fg);
+  --text-muted: var(--mo-muted-fg);
+  --signal: var(--mo-primary);
+  --signal-strong: var(--mo-primary);
+  --signal-text: var(--mo-primary-text);
+  --signal-ink: var(--mo-primary-fg);
+  --ok: var(--mo-ok);
+  --error: var(--mo-destructive);
+  --scrim: var(--mo-overlay);
+  --overlay: var(--mo-overlay);
+  --elevation-overlay: var(--mo-shadow-lg), 0 0 0 1px var(--mo-border);
+}
+
+html.light-theme[data-style="modern"],
+body.light-theme[data-style="modern"] {
+  --mo-bg: #ffffff;
+  --mo-fg: #0a0a0a;
+  --mo-card: #ffffff;
+  --mo-popover: #ffffff;
+  --mo-primary: #bb4d00;
+  --mo-primary-soft: rgba(187, 77, 0, .1);
+  --mo-primary-soft-2: rgba(187, 77, 0, .2);
+  --mo-primary-hover: rgba(187, 77, 0, .9);
+  --mo-primary-text: #bb4d00;
+  --mo-muted: #f5f5f5;
+  --mo-muted-fg: #737373;
+  --mo-accent: #f5f5f5;
+  --mo-accent-half: #f5f5f5;
+  --mo-border: #e5e5e5;
+  --mo-input: #e5e5e5;
+  --mo-input-bg: transparent;
+  --mo-input-hover: #f5f5f5;
+  --mo-ring: #a1a1a1;
+  --mo-ring-soft: rgba(161, 161, 161, .5);
+  --mo-destructive: #e7000b;
+  --mo-destructive-bg: #e7000b;
+  --mo-destructive-soft: rgba(231, 0, 11, .08);
+  --mo-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, .1), 0 4px 6px -4px rgba(0, 0, 0, .1);
+  --mo-bar: rgba(255, 255, 255, .8);
+  --mo-ok: #00a63e;
+  --mo-warn: #d08700;
+}
+
+/* The accents of Settings → Appearance as SpotiFLAC's accent themes: the
+   primary is Tailwind's 800 step in dark and 700 in light. */
+html[data-style="modern"][data-accent="teal"], body[data-style="modern"][data-accent="teal"] {
+  --mo-primary: #005f5a; --mo-primary-fg: #f0fdfa; --mo-primary-text: #00d5be;
+  --mo-primary-soft: rgba(0, 95, 90, .18); --mo-primary-soft-2: rgba(0, 95, 90, .3); --mo-primary-hover: rgba(0, 95, 90, .9);
+}
+html.light-theme[data-style="modern"][data-accent="teal"], body.light-theme[data-style="modern"][data-accent="teal"] {
+  --mo-primary: #00786f; --mo-primary-text: #00786f;
+  --mo-primary-soft: rgba(0, 120, 111, .1); --mo-primary-soft-2: rgba(0, 120, 111, .2); --mo-primary-hover: rgba(0, 120, 111, .9);
+}
+html[data-style="modern"][data-accent="green"], body[data-style="modern"][data-accent="green"] {
+  --mo-primary: #016630; --mo-primary-fg: #f0fdf4; --mo-primary-text: #05df72;
+  --mo-primary-soft: rgba(1, 102, 48, .18); --mo-primary-soft-2: rgba(1, 102, 48, .3); --mo-primary-hover: rgba(1, 102, 48, .9);
+}
+html.light-theme[data-style="modern"][data-accent="green"], body.light-theme[data-style="modern"][data-accent="green"] {
+  --mo-primary: #008236; --mo-primary-text: #008236;
+  --mo-primary-soft: rgba(0, 130, 54, .1); --mo-primary-soft-2: rgba(0, 130, 54, .2); --mo-primary-hover: rgba(0, 130, 54, .9);
+}
+html[data-style="modern"][data-accent="blue"], body[data-style="modern"][data-accent="blue"] {
+  --mo-primary: #193cb8; --mo-primary-fg: #eff6ff; --mo-primary-text: #51a2ff;
+  --mo-primary-soft: rgba(25, 60, 184, .18); --mo-primary-soft-2: rgba(25, 60, 184, .3); --mo-primary-hover: rgba(25, 60, 184, .9);
+}
+html.light-theme[data-style="modern"][data-accent="blue"], body.light-theme[data-style="modern"][data-accent="blue"] {
+  --mo-primary: #1447e6; --mo-primary-text: #1447e6;
+  --mo-primary-soft: rgba(20, 71, 230, .1); --mo-primary-soft-2: rgba(20, 71, 230, .2); --mo-primary-hover: rgba(20, 71, 230, .9);
+}
+html[data-style="modern"][data-accent="purple"], body[data-style="modern"][data-accent="purple"] {
+  --mo-primary: #6e11b0; --mo-primary-fg: #faf5ff; --mo-primary-text: #c27aff;
+  --mo-primary-soft: rgba(110, 17, 176, .18); --mo-primary-soft-2: rgba(110, 17, 176, .3); --mo-primary-hover: rgba(110, 17, 176, .9);
+}
+html.light-theme[data-style="modern"][data-accent="purple"], body.light-theme[data-style="modern"][data-accent="purple"] {
+  --mo-primary: #8200db; --mo-primary-text: #8200db;
+  --mo-primary-soft: rgba(130, 0, 219, .1); --mo-primary-soft-2: rgba(130, 0, 219, .2); --mo-primary-hover: rgba(130, 0, 219, .9);
+}
+html[data-style="modern"][data-accent="pink"], body[data-style="modern"][data-accent="pink"] {
+  --mo-primary: #a3004c; --mo-primary-fg: #fdf2f8; --mo-primary-text: #fb64b6;
+  --mo-primary-soft: rgba(163, 0, 76, .18); --mo-primary-soft-2: rgba(163, 0, 76, .3); --mo-primary-hover: rgba(163, 0, 76, .9);
+}
+html.light-theme[data-style="modern"][data-accent="pink"], body.light-theme[data-style="modern"][data-accent="pink"] {
+  --mo-primary: #c6005c; --mo-primary-text: #c6005c;
+  --mo-primary-soft: rgba(198, 0, 92, .1); --mo-primary-soft-2: rgba(198, 0, 92, .2); --mo-primary-hover: rgba(198, 0, 92, .9);
+}
+html[data-style="modern"][data-accent="orange"], body[data-style="modern"][data-accent="orange"] {
+  --mo-primary: #9f2d00; --mo-primary-fg: #fff7ed; --mo-primary-text: #ff8904;
+  --mo-primary-soft: rgba(159, 45, 0, .18); --mo-primary-soft-2: rgba(159, 45, 0, .3); --mo-primary-hover: rgba(159, 45, 0, .9);
+}
+html.light-theme[data-style="modern"][data-accent="orange"], body.light-theme[data-style="modern"][data-accent="orange"] {
+  --mo-primary: #ca3500; --mo-primary-text: #ca3500;
+  --mo-primary-soft: rgba(202, 53, 0, .1); --mo-primary-soft-2: rgba(202, 53, 0, .2); --mo-primary-hover: rgba(202, 53, 0, .9);
+}
+html[data-style="modern"][data-accent="red"], body[data-style="modern"][data-accent="red"] {
+  --mo-primary: #9f0712; --mo-primary-fg: #fef2f2; --mo-primary-text: #ff6467;
+  --mo-primary-soft: rgba(159, 7, 18, .18); --mo-primary-soft-2: rgba(159, 7, 18, .3); --mo-primary-hover: rgba(159, 7, 18, .9);
+}
+html.light-theme[data-style="modern"][data-accent="red"], body.light-theme[data-style="modern"][data-accent="red"] {
+  --mo-primary: #c10007; --mo-primary-text: #c10007;
+  --mo-primary-soft: rgba(193, 0, 7, .1); --mo-primary-soft-2: rgba(193, 0, 7, .2); --mo-primary-hover: rgba(193, 0, 7, .9);
+}
+html[data-style="modern"][data-accent="cyan"], body[data-style="modern"][data-accent="cyan"] {
+  --mo-primary: #005f78; --mo-primary-fg: #ecfeff; --mo-primary-text: #00d3f2;
+  --mo-primary-soft: rgba(0, 95, 120, .18); --mo-primary-soft-2: rgba(0, 95, 120, .3); --mo-primary-hover: rgba(0, 95, 120, .9);
+}
+html.light-theme[data-style="modern"][data-accent="cyan"], body.light-theme[data-style="modern"][data-accent="cyan"] {
+  --mo-primary: #007595; --mo-primary-text: #007595;
+  --mo-primary-soft: rgba(0, 117, 149, .1); --mo-primary-soft-2: rgba(0, 117, 149, .2); --mo-primary-hover: rgba(0, 117, 149, .9);
+}

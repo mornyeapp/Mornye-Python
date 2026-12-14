@@ -33,6 +33,9 @@ document.write('<link rel="stylesheet" href="css/utilities.css?_=' + Date.now() 
 // nothing in the console look. Last, so they win the ties.
 document.write('<link rel="stylesheet" href="css/music-tokens.css?_=' + Date.now() + '">');
 document.write('<link rel="stylesheet" href="css/music.css?_=' + Date.now() + '">');
+// The SpotiFLAC-style look, scoped to data-style="modern" the same way.
+document.write('<link rel="stylesheet" href="css/modern-tokens.css?_=' + Date.now() + '">');
+document.write('<link rel="stylesheet" href="css/modern.css?_=' + Date.now() + '">');
 // Theme, applied before the first paint. app.js used to do this only from
 // its 'pywebviewready' handler, which meant the window painted light and
 // then flipped — and in --web mode that event never fires until you are
@@ -79,7 +82,8 @@ document.write('<link rel="stylesheet" href="css/music.css?_=' + Date.now() + '"
   // Density (N4), for the same reason: the rows would jump once
   // applyDensity() runs. boot-body.js copies it onto <body>.
   try {
-    if (localStorage.getItem('mornye-style') !== 'console') document.documentElement.setAttribute('data-style', 'music');
+    var _st = localStorage.getItem('mornye-style');
+    if (_st !== 'console') document.documentElement.setAttribute('data-style', _st === 'modern' ? 'modern' : 'music');
   } catch (e) {}
   try {
     var _d = localStorage.getItem('mornye-density');
