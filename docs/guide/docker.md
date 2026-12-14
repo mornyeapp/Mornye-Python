@@ -343,6 +343,14 @@ Track [3/24] Track Title — Artist Name (Album Name)
 
 Progress lines are throttled to at most one per 25% and per 10 seconds, so a track costs a handful of lines rather than one per received chunk.
 
+At `--log-level INFO`, each JavaScript extension download ends with a line that keeps the time the extension spent getting the stream (tickets, stream URLs, keys, rate-limit waits) apart from the transfer itself, so the speed is the transfer's own:
+
+```text
+[ext:qobuz-web] Download finished: 'Track Title' — 30.6 MB in 13.4s (preparing 10.8s, transfer 2.6s at 11.8 MB/s)
+```
+
+When no first byte was seen, the bracket is only the average speed, `(2.3 MB/s)`.
+
 The console shows an expected provider failure as one line, without its traceback. Every error is also written, with its full traceback, to `errors.log` in the cache folder (`$MORNYE_CACHE_DIR`, by default `$MORNYE_DATA_DIR/.cache`), which rotates at 1 MB and keeps two older files.
 
 Set `MORNYE_PROGRESS_BARS` to override the detection in either direction:
