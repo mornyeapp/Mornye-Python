@@ -28,7 +28,7 @@ using the existing output-folder setting or CLI output argument:
 Mornye does not attempt to mount or reconnect a disconnected operating-system
 mount. The account running Mornye must have write access. In Docker, the path
 must exist inside the container; a host mount is not automatically visible
-there. See [Docker](docker.md#network-destinations-in-docker).
+there. See [Docker network destinations](#docker-network-destinations).
 
 ## Saved SMB destination profiles
 
