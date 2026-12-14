@@ -154,7 +154,30 @@ def test_the_first_byte_is_the_first_nonzero_count():
     assert transfer.first_byte_at == first
 
 
-def test_the_finish_line_splits_preparing_from_transfer(provider, tmp_path, caplog):
+class _Clock:
+    """time, with a monotonic() that moves 1 s per reading.
+
+    The real clock cannot be used: on Windows it ticks every ~15 ms, and a
+    stub download that takes no time reads as "0.0s" with no split.
+    """
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def monotonic(self) -> float:
+        self.now += 1.0
+        return self.now
+
+    def __getattr__(self, name):
+        import time
+
+        return getattr(time, name)
+
+
+def test_the_finish_line_splits_preparing_from_transfer(
+    provider, tmp_path, caplog, monkeypatch
+):
+    monkeypatch.setattr("mornye.extensions.provider.time", _Clock())
     provider._progress_cb = None  # nobody listening: still timed
 
     def download(method, *args, progress_cb=None, **kwargs):

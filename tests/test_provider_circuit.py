@@ -323,6 +323,22 @@ class _Timeouts(_Down):
         return DownloadResult.fail(self.name, self.error)
 
 
+class _ProbeThenLongCooldown(_Timeouts):
+    """A short cooldown lets track 4 probe without a real wait; after that
+    probe the cooldown is a real one, as in production.
+
+    Left at 0.05 s, a slow CI runner spends longer than that on each
+    track, the circuit half-opens again before every one of them and each
+    takes another probe (5 or 6 calls instead of 4).
+    """
+
+    async def download_track_async(self, metadata, output_dir, **kwargs):
+        result = await super().download_track_async(metadata, output_dir, **kwargs)
+        if self.calls == 4:
+            pc._breakers[self.name].cooldown = 600.0
+        return result
+
+
 @pytest.fixture()
 def _short_cooldown(monkeypatch):
     monkeypatch.setenv(pc.COOLDOWN_ENV, "0.05")
@@ -333,7 +349,7 @@ def test_the_only_provider_down_is_given_up_on_instead_of_asked_every_track(
     tmp_path, _engine, _short_cooldown, monkeypatch
 ) -> None:
     monkeypatch.setenv(pc.GIVE_UP_ENV, "2")
-    down = _Timeouts()
+    down = _ProbeThenLongCooldown()
 
     results = _run(tmp_path, [down], 8)
 
