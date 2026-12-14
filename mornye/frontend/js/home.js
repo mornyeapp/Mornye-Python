@@ -47,10 +47,12 @@ function homeSongItem(s) {
   return { path: s.path, title: s.title || s.path.split(/[\\/]/).pop(), artist: s.artist || '', album: s.album || '' };
 }
 
-function playHomeSongs(songs, index = 0, shuffle) {
+// `from` names the list in Up Next's "Playing from" (a mix's title, a shelf).
+function playHomeSongs(songs, index = 0, shuffle, from = '') {
   const items = (songs || []).filter(s => s && s.path).map(homeSongItem);
   if (!items.length) { toastMgr.error('Nothing to play here.'); return; }
-  startPlayback(items, Math.min(index, items.length - 1), shuffle, false);
+  const context = from ? { label: from, kind: 'view', id: 'home' } : undefined;
+  startPlayback(items, Math.min(index, items.length - 1), shuffle, false, context);
 }
 
 async function renderPersonalHome({ force = false } = {}) {
@@ -285,7 +287,7 @@ async function openHomePin(key) {
   // Genres and folders have no page in the Library: they play.
   const res = await apiSafe(window.pywebview?.api?.get_home_pin_songs?.(key));
   if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Could not open this pin.'); return; }
-  playHomeSongs(res.songs, 0, true);
+  playHomeSongs(res.songs, 0, true, pin.title);
 }
 
 async function pinToHome(pin) {
@@ -411,8 +413,8 @@ async function resetEditHome() {
       const mix = personalHome?.sections?.mixes?.[Number(mixMenu.dataset.homeMixMenu)];
       if (!mix) return;
       openActionMenu(mixMenu, [
-        { label: 'Play', action: () => playHomeSongs(mix.songs, 0, false) },
-        { label: 'Shuffle', action: () => playHomeSongs(mix.songs, 0, true) },
+        { label: 'Play', action: () => playHomeSongs(mix.songs, 0, false, mix.title) },
+        { label: 'Shuffle', action: () => playHomeSongs(mix.songs, 0, true, mix.title) },
         { label: 'Save as Playlist', submenu: () => playlistPickerItems(mix.songs.map(homeSongItem)) },
       ], mix.title);
       return;
@@ -426,15 +428,15 @@ async function resetEditHome() {
     }
     if (t.closest('[data-home-open-radio]')) { openRadio('podcasts'); return; }
     const quick = t.closest('[data-home-quick]');
-    if (quick) { playHomeSongs(quickPlayQueue(personalHome.sections.quickPlay, Number(quick.dataset.homeQuick)), 0, false); return; }
+    if (quick) { playHomeSongs(quickPlayQueue(personalHome.sections.quickPlay, Number(quick.dataset.homeQuick)), 0, false, homeTitleOf('quickPlay')); return; }
     const pin = t.closest('[data-home-pin]');
     if (pin) { openHomePin(pin.dataset.homePin); return; }
     const mix = t.closest('[data-home-mix]');
-    if (mix) { playHomeSongs(personalHome.sections.mixes[Number(mix.dataset.homeMix)]?.songs, 0, false); return; }
+    if (mix) { const m = personalHome.sections.mixes[Number(mix.dataset.homeMix)]; playHomeSongs(m?.songs, 0, false, m?.title); return; }
     const album = t.closest('[data-home-album]');
     if (album) { openHomeAlbum(album.dataset.homeAlbum, album.dataset.albumTitle); return; }
     const repeat = t.closest('[data-home-repeat]');
-    if (repeat) { playHomeSongs(personalHome.sections.onRepeat.songs, Number(repeat.dataset.homeRepeat), false); return; }
+    if (repeat) { playHomeSongs(personalHome.sections.onRepeat.songs, Number(repeat.dataset.homeRepeat), false, homeTitleOf('onRepeat')); return; }
     const reco = t.closest('[data-home-reco]');
     if (reco) {
       const track = personalHome.sections.recommended?.[Number(reco.dataset.homeReco)];

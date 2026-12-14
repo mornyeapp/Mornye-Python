@@ -2450,11 +2450,17 @@ function libArtistTracks(key) {
 
 function playLibraryGroup(kind, key, shuffle) {
   let tracks = [];
-  if (kind === 'album') tracks = libAll().albums.find(a => a.key === key)?.tracks || [];
-  else {
+  let context = null;
+  if (kind === 'album') {
+    const album = libAll().albums.find(a => a.key === key);
+    tracks = album?.tracks || [];
+    if (album) context = { label: album.title, kind: 'album', id: album.key };
+  } else {
     tracks = libArtistTracks(key);
+    const artist = libAll().artists.find(a => a.key === key);
+    if (artist) context = { label: artist.name, kind: 'artist', id: artist.key };
   }
-  if (tracks.length) startPlayback(libQueueItems(tracks), 0, !!shuffle, false);
+  if (tracks.length) startPlayback(libQueueItems(tracks), 0, !!shuffle, false, context);
 }
 
 // ── Smart playlists (api_mixins/player_playlists.py, core/smart_playlists.py) ─

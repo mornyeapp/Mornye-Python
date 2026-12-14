@@ -1365,3 +1365,21 @@ html.art-tinted .side-panel { background: color-mix(in srgb, var(--art-tint) 10%
   background-repeat: no-repeat;
   background-attachment: local;
 }
+
+/* ── Up Next's "Playing from", Recent (js/side-panel.js) ───────────────── */
+.sp-from {
+  display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap;
+  margin: 6px 0 2px; font-size: 13px; color: var(--text-2);
+}
+.sp-from-link {
+  min-width: 0; max-width: 100%; padding: 0; border: 0; background: none;
+  color: var(--text); font: inherit; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+button.sp-from-link { cursor: pointer; }
+button.sp-from-link:hover { text-decoration: underline; }
+button.sp-from-link:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; border-radius: 3px; }
+.sp-row[data-r] { grid-template-columns: 40px minmax(0, 1fr) auto; cursor: pointer; }
+.sp-row[data-r]:hover { background: var(--m-fill-2, var(--raised)); }
+.sp-row[data-r]:focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
+.sp-row[data-r] .sp-row-d { font-size: 12px; }

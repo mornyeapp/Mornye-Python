@@ -24,6 +24,10 @@ function playerTakeReason() {
 let playerOrder = [];       // indices into playerQueue, in the order they play
 let playerPos = -1;         // where playerIndex sits in playerOrder
 let playerShuffle = false;
+// Where the queue came from ("Playing from …" in Up Next): { label, kind,
+// id }, kind one of playlist, album, artist, tab (a Library page), view, or
+// '' for a list with no page of its own. Null when nothing says.
+let playerContext = null;
 let playerRepeat = 'off';   // 'off' | 'all' | 'one'
 let playerToken = 0;
 let playerSeeking = false;
@@ -97,8 +101,10 @@ function playerCycleRepeat() {
 
 // `shuffle`: true/false sets the mode (the Play all / Shuffle buttons); leave
 // it undefined to keep whatever the player is set to (clicking a row).
-function startPlayback(items, index, shuffle, openView) {
+// `context` names where the songs come from; without it, the page in view.
+function startPlayback(items, index, shuffle, openView, context) {
   if (!items.length) return;
+  playerContext = context === undefined ? playerGuessContext() : context;
   if (playerEngine.kind === 'remote') {
     // Spotify Connect: a song picked on a remote plays where the music is.
     connectStartRemote(items, index, shuffle);
@@ -115,13 +121,46 @@ function startPlayback(items, index, shuffle, openView) {
   loadPlayerTrack(first);
 }
 
+// The page in view when a song was picked there: the Library page it shows,
+// or the view itself.
+function playerGuessContext() {
+  const view = document.querySelector('#content > .view.active')?.id.replace(/^view-/, '') || '';
+  if (view === 'player' && typeof lib !== 'undefined') {
+    if (lib.playlist) {
+      const p = lib.playlists.find(x => x.id === lib.playlist);
+      if (p) return { label: p.name, kind: 'playlist', id: p.id };
+    }
+    if (lib.album) {
+      const a = libAll().albums.find(x => x.key === lib.album);
+      if (a) return { label: a.title, kind: 'album', id: a.key };
+    }
+    if (lib.artist) {
+      const a = libAll().artists.find(x => x.key === lib.artist);
+      if (a) return { label: a.name, kind: 'artist', id: a.key };
+    }
+    return { label: LIB_TITLES[lib.tab] || 'Library', kind: 'tab', id: lib.tab };
+  }
+  const NAMES = { home: 'Home', radio: 'Radio', local: 'Fix Local Files', explore: 'Explore', following: 'Following' };
+  return NAMES[view] ? { label: NAMES[view], kind: 'view', id: view } : null;
+}
+
+// Opens the page the queue came from.
+function openPlayerContext(ctx = playerContext) {
+  if (!ctx) return;
+  if (ctx.kind === 'playlist') openLibraryPlaylist(ctx.id);
+  else if (ctx.kind === 'album') { if (enterLibrary()) openPlayerAlbum(ctx.id); }
+  else if (ctx.kind === 'artist') { if (enterLibrary()) openPlayerArtist(ctx.id); }
+  else if (ctx.kind === 'tab') openLibrary(ctx.id);
+  else if (ctx.kind === 'view') switchView(ctx.id);
+}
+
 function playLocal(index) {
   const items = localScanData.map(e => ({
     path: e.file_path,
     title: e.old_title || e.guessed_title || e.file_path.split(/[\\/]/).pop(),
     artist: e.old_artist || e.guessed_artist || '',
   }));
-  startPlayback(items, index, undefined, true);
+  startPlayback(items, index, undefined, true, { label: 'Fix Local Files', kind: 'view', id: 'local' });
 }
 
 // ── Playback engine ─────────────────────────────────────────────────────────

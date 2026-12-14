@@ -248,7 +248,7 @@ function spokenStationItem(st) {
 function playStation(st) {
   if (!st) return;
   apiSafe(spokenApi()?.radio_click?.(st.uuid || ''));
-  startPlayback([spokenStationItem(st)], 0, false, false);
+  startPlayback([spokenStationItem(st)], 0, false, false, { label: st.name || 'Radio', kind: 'view', id: 'radio' });
 }
 
 async function toggleSaveStation(st) {
@@ -404,7 +404,8 @@ function playEpisode(list, i) {
   // playSpokenStream).
   const first = items[i];
   spoken.pendingSeek = !first.stream && first.resume > 0 ? { path: first.path, position: first.resume } : null;
-  startPlayback(items, i, false, false);
+  const from = list === 'show' ? spoken.show?.title : 'New episodes';
+  startPlayback(items, i, false, false, { label: from || 'Podcasts', kind: 'view', id: 'radio' });
 }
 
 async function toggleShowAutoDownload() {
@@ -578,7 +579,7 @@ function playBook(book, part = 0, position = 0) {
   if (!book?.parts?.length) return;
   const index = Math.max(0, Math.min(book.parts.length - 1, Number(part) || 0));
   spoken.pendingSeek = position > 0 ? { path: book.parts[index].path, position: Number(position) } : null;
-  startPlayback(bookQueueItems(book), index, false, false);
+  startPlayback(bookQueueItems(book), index, false, false, { label: book.title || 'Audiobook', kind: 'view', id: 'radio' });
 }
 
 function resumeBook() {

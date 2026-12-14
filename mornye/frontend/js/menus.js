@@ -571,7 +571,8 @@ function markPlayingRow() {
     const discoSong = e.target.closest('[data-disco-song]');
     if (discoSong) {
       const tracks = libAll().albums.find(a => a.key === discoSong.dataset.discoSong)?.tracks || [];
-      if (tracks.length) startPlayback(libQueueItems(tracks), Number(discoSong.dataset.n) || 0, false, false);
+      const album = libAll().albums.find(a => a.key === discoSong.dataset.discoSong);
+      if (tracks.length) startPlayback(libQueueItems(tracks), Number(discoSong.dataset.n) || 0, false, false, { label: album.title, kind: 'album', id: album.key });
       return;
     }
     const menu = e.target.closest('[data-group-menu],[data-top-menu]');
@@ -598,7 +599,7 @@ function markPlayingRow() {
       e.stopPropagation();
       const playlist = lib.playlists.find(p => p.id === d.playPlayerPlaylist);
       const playable = (playlist?.tracks || []).filter(t => !libTrackMissing(t));
-      if (playable.length) startPlayback(libQueueItems(playable), 0, false, false);
+      if (playable.length) startPlayback(libQueueItems(playable), 0, false, false, { label: playlist.name, kind: 'playlist', id: playlist.id });
       else if (playlist) toastMgr.info('None of these songs is downloaded yet.');
       return;
     }
@@ -606,7 +607,7 @@ function markPlayingRow() {
       e.stopPropagation();
       const playlist = lib.playlists.find(p => p.id === d.shufflePlayerPlaylist);
       const playable = (playlist?.tracks || []).filter(t => !libTrackMissing(t));
-      if (playable.length) startPlayback(libQueueItems(playable), 0, true, false);
+      if (playable.length) startPlayback(libQueueItems(playable), 0, true, false, { label: playlist.name, kind: 'playlist', id: playlist.id });
       else if (playlist) toastMgr.info('None of these songs is downloaded yet.');
       return;
     }
