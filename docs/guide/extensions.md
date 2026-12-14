@@ -28,7 +28,7 @@ export MORNYE_REGISTRIES="https://example.com/my-registry.json"
 MORNYE_REGISTRIES=https://example.com/my-registry.json
 ```
 
-**CLI flag** (`--registries`, repeat once per URL) — persisted to `~/.mornye/registry_settings.json`, so you only need to pass it once and it's picked up on every future run, exactly like a registry added from the GUI/Interactive wizard:
+**CLI flag** (`--registries`, repeat once per URL) — persisted to `~/.mornye/registry_settings.json`, so you only need to pass it once and it's picked up on every future run, exactly like a registry added from the GUI or the terminal UI:
 
 ```bash
 mornye --registries https://example.com/my-registry.json URL ./out
@@ -56,7 +56,7 @@ async with AsyncMornye(
     await client.download_track("https://open.spotify.com/track/...")
 ```
 
-**Interactive wizard / GUI** — both expose a registry manager (add, remove, list, and see where each URL came from) without touching environment variables or files by hand.
+**Terminal UI / GUI** — the TUI's **Extensions** panel and the GUI both expose a registry manager (add, remove, list, and see where each URL came from) without touching environment variables or files by hand.
 
 All of these feed into the same merged, deduplicated list (`extensions.registry_config.effective_urls()`), regardless of which entry point you use — the CLI, the GUI, and the Python API all end up contacting the same registries.
 
@@ -91,8 +91,17 @@ connection; "track not found" does not count — is skipped for five minutes,
 so the rest of the queue goes straight to the others; then one track tries
 it again. `MORNYE_PROVIDER_CIRCUIT_THRESHOLD` (3) and
 `MORNYE_PROVIDER_CIRCUIT_COOLDOWN_S` (300) change the numbers, and a
-threshold of `0` turns this off. When every extension is being skipped,
-all of them are tried anyway.
+threshold of `0` turns this off.
+
+When every extension a track can use is being skipped, the track is handed to
+the next service in the list if that one is working (it counts as not
+downloaded here, and the next service's pass picks it up). Only when there is
+no working service after it does the track wait for the first skipped one to
+come back, rather than asking a service that is timing out anyway. A provider
+that has been taken out `MORNYE_PROVIDER_CIRCUIT_GIVE_UP` times in a row (3)
+is given up on: its tracks fail at once, saying the service is not answering,
+while one track per cooldown still tries it. `0` means never give up. The
+state is in memory, so a restart starts every provider afresh.
 
 > **Note:** If Node.js is not installed, Mornye automatically attempts to install it the first time a JavaScript extension is used, printing progress as it goes (`core/node_check.py`) — it never escalates privileges itself (no `sudo`/`runas` is ever added on your behalf), so on Linux it works out of the box only when already running as root, and otherwise tells you the exact command to run yourself. (The Docker image needs neither: Node.js is installed at build time, and the container runs as a non-root user.) A startup check (same idea as the ffmpeg one) also warns upfront if Node.js is missing, independent of whether the auto-install ends up working.
 >
@@ -240,8 +249,17 @@ export MORNYE_EXT_ENV_PASSTHROUGH="MY_PROVIDER_KEY,OTHER_VAR"
 
 `MORNYE_EXT_NO_SANDBOX=1` restores the old behaviour wholesale.
 
+Two preloads injected into that process narrow it further. `_netguard.js`
+refuses connections to private and local addresses (checked again after DNS
+resolves), except a host you typed into one of the extension's
+`"grantsNetwork"` settings; `MORNYE_EXT_ALLOW_PRIVATE_NETWORK=1` switches it
+off. `_fsguard.js` lets the extension write only to the file it was asked to
+produce, its own directory and a temporary directory (plus
+`MORNYE_EXT_WRITABLE_DIRS`); `MORNYE_EXT_ALLOW_ANY_WRITE=1` switches it off.
+
 **This is not a security boundary.** The extension still runs as the same OS
-user, can still open sockets and write files. It removes an accidental
+user, and both guards run inside its own process, where code set on
+defeating them could. It removes an accidental
 handover of credentials and caps obvious resource exhaustion; it does not
 contain a hostile extension. Real isolation needs a container or a separate
 user account.
