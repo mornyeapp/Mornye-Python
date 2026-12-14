@@ -649,4 +649,13 @@ MORNYE_EXTENSION_QUALITY=amazon=ac4,tidal=LOSSLESS
 
 Deliberately not settable this way: `tidal_custom_api` and `qobuz_local_api_url` (set the extension's `customEndpoint` setting instead, as above). A post-download *command* still needs `MORNYE_ALLOW_POST_COMMAND=1` to run from the GUI. The variables that are not download settings — storage paths, registries, Mornye Link, Subsonic, notifications, security switches and the rest — are listed in [Docker › Environment Variables](docker.md#environment-variables).
 
+A few only matter on a desktop or in a terminal:
+
+| Variable | Effect |
+| --- | --- |
+| `MORNYE_FOLDER_DIALOG=builtin` | The desktop app's **Choose Folder** uses the picker drawn in the page instead of the system dialog — for kiosk setups where a second window would open behind the app |
+| `MORNYE_LIBMPV` | Path to the libmpv library for the Player's native engine — see [The Player](player.md) |
+| `MORNYE_PLAIN_TUI=1` | ASCII boxes and bracketed badges in the terminal UI, as with `NO_COLOR` — see [Terminal UI](tui.md) |
+| `MORNYE_TUI_NO_RESIZE=1` | The terminal UI does not ask the terminal for a larger window |
+
 ---
