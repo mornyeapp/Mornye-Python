@@ -151,6 +151,7 @@ renders it usefully. Every page below is the same text that used to be here.
 | [Following Artists](docs/guide/subscriptions.md) | Subscriptions, new-release checks, downloading a whole catalogue, scheduled playlist monitoring, and the library-upgrade pass |
 | [REST API](docs/guide/rest-api.md) | The versioned `/api/v1` surface, quotas and the admin endpoints |
 | [The Player](docs/guide/player.md) | The built-in player and its native engine; Home and the listening record, Discord and Last.fm, Mornye Link and Connect, casting |
+| [Mornye Link on a server](docs/guide/link-server.md) | Docker, pairing without a screen, multiple library folders, backups and network access |
 | [Subsonic](docs/guide/subsonic.md) | Playing the library from Symfonium, Feishin, DSub and other Subsonic apps |
 | [Docker](docs/guide/docker.md) | Headless and NAS setups |
 | [CLI](docs/guide/cli.md) | The standalone executables |
