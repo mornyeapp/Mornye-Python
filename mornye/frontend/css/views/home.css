@@ -417,7 +417,7 @@
   flex-shrink: 0; /* Impedisce che il menu si rimpicciolisca o si sposti male */
 }
 #trackSearch {
-  width: 100%; padding: 7px 11px 7px 30px;
+  width: 100%; padding: 0 var(--space-3) 0 30px;
   outline: none; transition: border-color var(--motion) var(--ease);
   user-select: text;
 }
@@ -427,12 +427,11 @@
   color: var(--text-muted); pointer-events: none; font-size: var(--text-lg);
 }
 .sort-wrap { display: flex; align-items: center; gap: 6px; }
+/* The field itself is the shared one (legacy.css); room for the chevron. */
 #sort-select {
-  padding: 6px 28px 6px 10px; background-color: var(--raised);
-  border: 1.5px solid var(--rule); border-radius: var(--radius-1);
-  color: var(--text-2); font-family: var(--font); font-size: var(--text-md);
-  outline: none; cursor: pointer;
-  background-position: right 8px center;
+  padding-right: calc(var(--space-6) + var(--space-1));
+  color: var(--text-2);
+  background-position: right var(--space-2) center;
 }
 
 /* ── Text Search Results ── */
@@ -1403,17 +1402,6 @@ body:has(#album-card:not(.hidden)) #fetchBtn {
 #album-tech .tech-barcode { border-radius: 0; }
 
 /* ── Track controls ───────────────────────────────────────────────────── */
-#trackSearch {
-  height: var(--row);
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-1);
-  background: var(--raised);
-  color: var(--text);
-  font-family: var(--font);
-  font-size: var(--text-sm);
-  box-shadow: none;
-}
-#trackSearch:focus { border-color: var(--signal-strong); box-shadow: none; }
 
 /* ── Track table: rows on rules, no cards ────────────────────────────── */
 #track-table-wrap { padding: 0 var(--space-5) var(--space-4); }
@@ -2209,9 +2197,9 @@ html[data-style="music"] .m-home-actions {
 /* A pill the height of the source picker beside it, so the two read as one
    row of page actions. */
 .m-home-link {
-  display: inline-flex; align-items: center; height: 30px; padding: 0 12px;
-  border: 1px solid var(--rule); border-radius: 8px; background: var(--m-fill, var(--raised));
-  color: var(--text); font: 500 13px var(--font); white-space: nowrap; cursor: pointer;
+  display: inline-flex; align-items: center; height: var(--control-sm); padding: 0 var(--space-3);
+  border: 1px solid var(--rule); border-radius: var(--radius-2); background: var(--m-fill, var(--raised));
+  color: var(--text); font: 500 var(--text-md) var(--font); white-space: nowrap; cursor: pointer;
 }
 .m-home-link:hover { background: var(--m-fill-2, var(--raised)); }
 
