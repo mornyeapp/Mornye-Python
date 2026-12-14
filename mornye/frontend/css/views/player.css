@@ -1346,3 +1346,22 @@ html[data-style="music"] #np-view.is-paused .np-cover-wrap { box-shadow: 0 14px 
   #np-view, #np-view.hidden { transform: none; transition: none; }
   .np-cover-wrap { transition: none; }
 }
+
+/* ── Colour from the cover (js/art-tint.js) ──────────────────────────────
+   --art-tint is the song playing's cover colour, --page-tint the album or
+   playlist page's, both already moved to a lightness that sits behind text.
+   The player bar and the side column carry a little of the first; the page
+   is washed in the second from the top, scrolling away with the header. */
+@property --art-tint { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --page-tint { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@media (prefers-reduced-motion: no-preference) {
+  html { transition: --art-tint .45s ease; }
+  #content { transition: --page-tint .45s ease; }
+}
+html.art-tinted #player-bar { background: color-mix(in srgb, var(--art-tint) 14%, var(--surface)); }
+html.art-tinted .side-panel { background: color-mix(in srgb, var(--art-tint) 10%, var(--surface, var(--ground))); }
+#content:has(> #view-player.active.page-tinted) {
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--page-tint) 75%, transparent) 0, transparent 460px);
+  background-repeat: no-repeat;
+  background-attachment: local;
+}

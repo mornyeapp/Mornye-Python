@@ -1624,3 +1624,13 @@ html[data-style="music"] #view-player.is-songs .pl-row-more:hover { color: var(-
      bar has no room for: it is the way into the library here. */
   html[data-style="music"] body.web-mode #nav-player { display: flex; }
 }
+
+/* ── Colour from the cover (js/art-tint.js, css/views/player.css) ────────
+   The floating player keeps its frosted glass, with the cover's colour in
+   it. */
+html[data-style="music"].art-tinted #player-bar { background: color-mix(in srgb, var(--art-tint) 28%, var(--m-pill)); }
+/* #content already eases its background here (the artist tint above); the
+   page tint eases with it. */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-style="music"] #content { transition: background-color var(--motion) ease, background var(--motion) ease, --page-tint .45s ease; }
+}
