@@ -2203,6 +2203,56 @@ html[data-style="music"] .m-home-actions {
 }
 .m-home-link:hover { background: var(--m-fill-2, var(--raised)); }
 
+/* Jump back in (js/home.js, 'shortcuts'): wide tiles, the cover at the left
+   edge and the name beside it, two to a row (four in a wide window), with
+   a play button that shows on hover, as Spotifast's Home lays them out. */
+/* Counted from the page's own width, not the window's: the side column
+   takes its share. */
+html[data-style="music"] #m-home-shortcuts { container-type: inline-size; }
+html[data-style="music"] .m-shortcuts {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+}
+@container (min-width: 960px) {
+  html[data-style="music"] .m-shortcuts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+html[data-style="music"] .m-shortcut {
+  position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; height: 56px;
+  padding-right: 10px; border-radius: 6px; overflow: hidden; cursor: pointer;
+  background: var(--m-fill, var(--raised));
+  transition: background var(--motion-fast, .12s) ease;
+}
+html[data-style="music"] .m-shortcut:hover { background: var(--m-fill-2, var(--raised)); }
+html[data-style="music"] .m-shortcut:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+html[data-style="music"] .m-shortcut > img,
+html[data-style="music"] .m-shortcut > .explore-cover-blank {
+  flex: none; width: 56px; height: 56px; object-fit: cover; border-radius: 0;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 2px 0 8px rgba(var(--shade-rgb), .18);
+}
+html[data-style="music"] .m-shortcut-title {
+  flex: 1; min-width: 0; font-size: 14px; font-weight: 700; color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+html[data-style="music"] .m-shortcut-play {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--signal); color: var(--player-main-ink); cursor: pointer;
+  box-shadow: 0 4px 10px rgba(var(--shade-rgb), .3);
+  opacity: 0; transform: translateY(2px);
+  transition: opacity var(--motion-fast, .12s) ease, transform var(--motion-fast, .12s) ease;
+}
+html[data-style="music"] .m-shortcut-play svg { width: 15px; height: 15px; margin-left: 2px; }
+html[data-style="music"] .m-shortcut:hover .m-shortcut-play,
+html[data-style="music"] .m-shortcut:focus-within .m-shortcut-play,
+html[data-style="music"] .m-shortcut-play:focus-visible { opacity: 1; transform: none; }
+@media (hover: none) {
+  html[data-style="music"] .m-shortcut-play { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-style="music"] .m-shortcut,
+  html[data-style="music"] .m-shortcut-play { transition: none; }
+}
+
 /* Quick play: nine covers, three by three, the title over each. */
 html[data-style="music"] .m-quick {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-width: 480px;

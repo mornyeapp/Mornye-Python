@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 #: Sections in the order Home ships. Saved layouts store the names.
 SECTIONS = (
+    "shortcuts",
     "topPicks",
     "recentlyPlayed",
     "quickPlay",
@@ -52,6 +53,7 @@ SECTIONS = (
 OFF_BY_DEFAULT = frozenset({"unfinished", "onRepeat"})
 
 SECTION_NAMES = {
+    "shortcuts": "Jump back in",
     "topPicks": "Top picks",
     "recentlyPlayed": "Recently played",
     "quickPlay": "Quick play",
@@ -65,6 +67,7 @@ SECTION_NAMES = {
 }
 
 SECTION_ABOUT = {
+    "shortcuts": "Your pins and the albums you played lately, as a grid of tiles at the top",
     "topPicks": "Today's mixes and playlists from your recommendations source",
     "recentlyPlayed": "Albums you played lately",
     "quickPlay": "Songs you play most and the day's picks from your Library, one tap from playing",
@@ -1009,6 +1012,43 @@ def recently_played(
     return list(albums.values())
 
 
+#: Tiles in the shortcut grid at the top of Home.
+SHORTCUT_COUNT = 8
+
+
+def shortcuts(
+    pins: list[dict], albums: list[dict], limit: int = SHORTCUT_COUNT
+) -> list[dict]:
+    """The grid at the top of Home (as Spotifast and Spotify lay it out): the
+    pins first, then the albums played lately that are not pinned, each as
+    {kind, id, title, cover_path}."""
+    out: list[dict] = []
+    seen: set[str] = set()
+    for pin in pins:
+        key = pin_key(pin)
+        if key in seen:
+            continue
+        seen.add(key)
+        tile = {"kind": pin["kind"], "id": pin["id"], "title": pin["title"]}
+        if pin.get("cover_path"):
+            tile["cover_path"] = pin["cover_path"]
+        out.append(tile)
+    for album in albums:
+        key = pin_key({"kind": "album", "id": album["key"]})
+        if key in seen or not album.get("title"):
+            continue
+        seen.add(key)
+        out.append(
+            {
+                "kind": "album",
+                "id": album["key"],
+                "title": album["title"],
+                "cover_path": album["cover_path"],
+            }
+        )
+    return out[:limit]
+
+
 def on_repeat(owner: str, library: list[dict], now: datetime, limit: int = 12) -> dict:
     """The most played Library songs of the last 30 days; Library albums
     (the newest first) while nothing is recorded."""
@@ -1465,8 +1505,12 @@ def home(
         plays = play_counts(owner, now, 90)
         past = play_counts(owner, now, 275, before_days=90)
         sections["mixes"] = build_mixes(library, plays, past, now)
-    if shows["recentlyPlayed"]:
+    if shows["recentlyPlayed"] or shows["shortcuts"]:
         sections["recentlyPlayed"] = recently_played(owner, library, now)
+    if shows["shortcuts"]:
+        sections["shortcuts"] = shortcuts(load_pins(owner), sections["recentlyPlayed"])
+    if not shows["recentlyPlayed"]:
+        sections.pop("recentlyPlayed", None)
     if shows["onRepeat"]:
         sections["onRepeat"] = on_repeat(owner, library, now)
     if shows["unfinished"]:
