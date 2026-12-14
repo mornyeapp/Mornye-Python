@@ -1634,3 +1634,103 @@ html[data-style="music"].art-tinted #player-bar { background: color-mix(in srgb,
 @media (prefers-reduced-motion: no-preference) {
   html[data-style="music"] #content { transition: background-color var(--motion) ease, background var(--motion) ease, --page-tint .45s ease; }
 }
+
+/* ══ FLACintosh: the same window as the macOS player ═══════════════════
+   FLACintosh (the family's native player for macOS and Windows) looks
+   like the system's own music app; this block brings the web window to
+   the same shapes, measured from FLACintosh at 1440×840. The colours are
+   its --m-* names in css/music-tokens.css.
+
+   Sidebar: the window's grey with a black hairline, headings in sentence
+   case, 30px rows, the page you are on as a solid accent row with white
+   glyph and text. */
+html[data-style="music"] #sidebar {
+  padding: 22px 12px 14px 14px;
+  background: var(--m-sidebar);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  border-right: 1px solid var(--m-divider);
+}
+html[data-style="music"] .sb-group {
+  padding: 14px 8px 3px; font-size: 11px; font-weight: 600;
+  letter-spacing: normal; text-transform: none; color: var(--text-muted);
+}
+html[data-style="music"] .nav-btn { height: 30px; padding: 0 8px; gap: 8px; border-radius: 6px; font-size: 13px; }
+html[data-style="music"] .nav-btn svg { width: 17px; height: 17px; color: var(--text-2); }
+html[data-style="music"] .nav-btn.active,
+html[data-style="music"] .nav-btn.active:hover {
+  background: var(--m-nav-active, var(--signal)); color: var(--m-nav-active-ink, var(--signal-ink)); font-weight: 400;
+}
+html[data-style="music"] .nav-btn.active svg,
+html[data-style="music"] .nav-btn.active:hover svg { color: var(--m-nav-active-ink, var(--signal-ink)); }
+html[data-style="music"] .nav-btn.active .nav-badge { background: var(--m-nav-active-ink, var(--signal-ink)); color: var(--m-nav-active, var(--signal)); }
+html[data-style="music"] :is(#nav-logs, #nav-settings).active { color: var(--m-nav-active-ink, var(--signal-ink)); }
+html[data-style="music"] .nav-btn.m-search { height: 28px; border-radius: 6px; }
+html[data-style="music"] .sb-pl-item { height: 32px; }
+html[data-style="music"] .sb-pl-item .sb-pl-art { width: 22px; height: 22px; border-radius: 4px; }
+
+/* Page titles: 30px bold, as FLACintosh's "Home" and "Albums". */
+html[data-style="music"] .s-header h1,
+html[data-style="music"] #explore-greeting { font-size: 30px; letter-spacing: -.01em; }
+
+/* Buttons: grey rounded rectangles (radius 6) instead of pills; the
+   primary action of a dialog is the accent, as a macOS default button. */
+html[data-style="music"] :is(.act-btn, .page-btn, .pt-btn, .pt-btn:first-child, .pt-btn:last-child, .sub-actions .sub-btn) {
+  border-radius: 6px; background: var(--m-btn); font-weight: 500;
+}
+html[data-style="music"] :is(.act-btn, .page-btn, .pt-btn):hover { background: var(--m-btn-hover); }
+html[data-style="music"] .act-btn.primary,
+html[data-style="music"] .act-btn.primary:hover { background: var(--signal); color: var(--signal-ink); }
+/* Play and Shuffle on a library page: the same grey pair, 100px wide. */
+html[data-style="music"] .pt-btn.primary,
+html[data-style="music"] .pt-btn.primary:hover { background: var(--m-btn); color: var(--text); }
+html[data-style="music"] .pt-btn.primary:hover { background: var(--m-btn-hover); }
+html[data-style="music"] :is(.pt-group, .pl-detail-actions) > .pt-btn { min-width: 100px; justify-content: center; }
+html[data-style="music"] .pl-detail-actions .pl-more-btn { min-width: 0; width: 30px; border-radius: 6px; }
+
+/* Albums: 24px between covers, rounded 6, the title in semibold and the
+   artist in grey on the line under it. */
+html[data-style="music"] .player-grid { grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 26px 24px; }
+/* No negative margin: player.css pulls a card out by its 8px padding so
+   the hover fill reaches past the cover, but this look has neither, and
+   the pull made each card 16px wider than its column, cover touching
+   cover. */
+html[data-style="music"] .player-grid > .pl-card { margin: 0; }
+html[data-style="music"] .pl-card-art .pl-cover { border-radius: 6px; }
+html[data-style="music"] .pl-card-t { font-size: 13px; font-weight: 600; }
+html[data-style="music"] .pl-card-a { font-size: 13px; color: var(--text-2); }
+
+/* An album or playlist page: the 264px cover beside its facts, centred on
+   it; the kind in small capitals, the title, the artist in the accent. */
+html[data-style="music"] .pl-detail-head {
+  grid-template-columns: 264px minmax(0, 1fr); gap: 30px; align-items: center;
+  padding-bottom: 22px; border-bottom: 0;
+}
+html[data-style="music"] .pl-detail-cover { width: 264px; border-radius: 8px; box-shadow: var(--m-shadow-art); }
+html[data-style="music"] .pl-detail-kind {
+  font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2);
+}
+html[data-style="music"] .pl-detail-title { font-size: 26px; line-height: 1.15; }
+html[data-style="music"] :is(.pl-detail-artists, .pl-detail-artist) { font-size: 20px; font-weight: 500; color: var(--signal-text); }
+html[data-style="music"] .pl-detail-meta { font-size: 12px; color: var(--text-2); }
+html[data-style="music"] .pl-detail-actions { margin-top: 10px; }
+/* A fetched album: the same cover and the artist in the accent. */
+html[data-style="music"] #album-cover { width: 264px; height: 264px; border-radius: 8px; }
+html[data-style="music"] #album-artist { color: var(--signal-text); font-size: 20px; font-weight: 500; }
+html[data-style="music"] #album-type-badge { font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); }
+
+/* The library toolbar (Play, Shuffle, search) on no band of its own: its
+   flat --ground covered the page's cover tint and read as a black strip.
+   It stays put (player.css: position static) and the rows scroll in their
+   own box, so nothing shows through. */
+html[data-style="music"] #view-player .player-toolbar { background: transparent; border-bottom: 0; }
+
+/* Track rows: rounded 8, the playing one in the accent instead of a fill. */
+html[data-style="music"] :is(.pl-row, .track-row) { border-radius: 8px; }
+html[data-style="music"] .pl-row.playing { background: transparent; }
+html[data-style="music"] .player-list > .pl-row.playing:nth-child(even) { background: var(--m-zebra); }
+html[data-style="music"] .pl-row.playing :is(.pl-t, .pl-n) { color: var(--signal-text); }
+
+/* Now Playing: FLACintosh's stage is dark whatever the cover, its colours
+   only a glow (Palette.stage); the blurred cover is dimmed to match, so a
+   bright red sleeve no longer floods the window. */
+html[data-style="music"] #np-bg::after { background: rgba(var(--shade-rgb), .58); }
