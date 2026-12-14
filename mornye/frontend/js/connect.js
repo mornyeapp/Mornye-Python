@@ -259,7 +259,7 @@ function renderConnectPanel() {
   // Above the player bar, wherever the look puts it (the music look floats it).
   const bar = $('player-bar');
   const top = bar && !bar.classList.contains('hidden') ? bar.getBoundingClientRect().top : innerHeight;
-  $('connect-panel').style.bottom = `${Math.max(12, innerHeight - top + 10)}px`;
+  $('connect-panel').style.bottom = `${Math.max(12, innerHeight - top + 10) / cssPageZoom()}px`;
   const current = playerCast && playerEngine.active === playerCast ? playerCastDeviceId
     : (playerEngine.kind === 'remote' ? connect.remoteId : '');
   const entries = connectPanelEntries();

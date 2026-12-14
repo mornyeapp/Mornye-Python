@@ -1416,7 +1416,7 @@ function describeError(message, what) {
     return {
       kind: 'setup',
       title: pretty ? `${pretty} extension needed` : 'No extension installed',
-      body: `${what} runs through extensions, and ${pretty ? `the ${pretty} one` : 'none'} is installed yet. `
+      body: `${what} runs through extensions, and ${pretty ? `the ${pretty} one is not` : 'none is'} installed yet. `
         + 'Add one from Settings → Extensions, then try again.',
       action: { label: 'Open Extensions', onclick: 'openExtensionsSettings()' },
       detail: text,
@@ -1447,7 +1447,9 @@ function describeError(message, what) {
   };
 }
 
-function errorStateHTML(info, retry) {
+// `back`, when given, is the handler of a Back button: a failed search or
+// link replaces Home's feed with this card, and Back puts the feed back.
+function errorStateHTML(info, retry, back = '') {
   const icon = info.kind === 'setup'
     ? '<path d="M12 2v4"/><path d="M12 18v4"/><path d="m4.93 4.93 2.83 2.83"/><path d="m16.24 16.24 2.83 2.83"/><path d="M2 12h4"/><path d="M18 12h4"/><circle cx="12" cy="12" r="3"/>'
     : info.kind === 'network'
@@ -1456,6 +1458,7 @@ function errorStateHTML(info, retry) {
   const buttons = [
     info.action ? `<button type="button" class="act-btn primary" data-onclick="${info.action.onclick}">${escHtml(info.action.label)}</button>` : '',
     retry ? `<button type="button" class="act-btn secondary" data-onclick="${retry}">Try again</button>` : '',
+    back ? `<button type="button" class="act-btn secondary" data-onclick="${back}">Back</button>` : '',
   ].join('');
   return `<div class="error-state ${info.kind}" role="alert">
     <div class="es-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></div>
@@ -1482,7 +1485,7 @@ window.app_handle_provider_search_error = function(message) {
   // "Unable to retrieve data" toast on top of it said the same thing less well.
   setFetchingState('hide');
   const info = describeError(message, 'Search');
-  $('track-rows').innerHTML = errorStateHTML(info, info.kind === 'setup' ? '' : 'onFetch()');
+  $('track-rows').innerHTML = errorStateHTML(info, info.kind === 'setup' ? '' : 'onFetch()', 'closeAlbumCard()');
   $('track-controls').classList.add('hidden');
   $('track-table-wrap').classList.remove('hidden');
   // One error, one place (redesign §8): the card says it, the status line
@@ -1490,6 +1493,24 @@ window.app_handle_provider_search_error = function(message) {
   setStatus('', false);
   // Quiet: into the Logs panel, without a second toast for the same failure.
   logMessage(`Provider search error: ${message}`, 'error-quiet');
+  $('urlInput').disabled = false;
+  $('fetchBtn').disabled = false;
+};
+
+// A link that could not be fetched (fetch_metadata in app.py). The loader
+// showSkeletonTracks() put up made way for nothing before: it stayed, with
+// Fetch disabled and the feed hidden. Now the same card as a failed search,
+// with Try again and Back.
+window.app_handle_fetch_error = function(payload) {
+  const message = payload && typeof payload === 'object' ? payload.message : payload;
+  setFetchingState('hide');
+  clearSearchUI();
+  $('album-card')?.classList.add('hidden');
+  const info = describeError(message, 'This link');
+  $('track-rows').innerHTML = errorStateHTML(info, info.kind === 'setup' ? '' : 'onFetch()', 'closeAlbumCard()');
+  $('track-controls').classList.add('hidden');
+  $('track-table-wrap').classList.remove('hidden');
+  setStatus('', false);
   $('urlInput').disabled = false;
   $('fetchBtn').disabled = false;
 };

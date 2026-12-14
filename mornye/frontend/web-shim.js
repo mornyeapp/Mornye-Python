@@ -345,6 +345,7 @@
     'app_dedup_error',
     'app_dedup_results',
     'app_download_finished',
+    'app_handle_fetch_error',
     'app_handle_provider_search_error',
     'app_handle_provider_search_results',
     'app_library_dedup_error',

@@ -79,18 +79,24 @@ function openActionMenu(anchor, items, title = '', at = null) {
     el.querySelector('.am-item:not(:disabled)')?.focus({ preventScroll: true });
   };
   const place = () => {
+    // All in viewport pixels, then divided by the body's CSS zoom: the menu
+    // lives in <body>, so its left/top are scaled by that zoom again.
+    const z = cssPageZoom();
     const r = at ? { left: at.x, right: at.x, top: at.y, bottom: at.y } : anchor.getBoundingClientRect();
-    const w = el.offsetWidth, h = el.offsetHeight;
+    const box = el.getBoundingClientRect();
+    const w = box.width, h = box.height;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    let left, top;
     if (at) {
-      el.style.left = `${Math.min(window.innerWidth - w - 8, Math.max(8, at.x))}px`;
-      el.style.top = `${Math.min(window.innerHeight - h - 8, Math.max(8, at.y))}px`;
-      return;
+      left = Math.min(vw - w - 8, Math.max(8, at.x));
+      top = Math.min(vh - h - 8, Math.max(8, at.y));
+    } else {
+      left = Math.min(vw - w - 8, Math.max(8, r.right - w));
+      top = r.bottom + 6;
+      if (top + h > vh - 8) top = Math.max(8, r.top - h - 6);
     }
-    let left = Math.min(window.innerWidth - w - 8, Math.max(8, r.right - w));
-    let top = r.bottom + 6;
-    if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
-    el.style.left = `${left}px`;
-    el.style.top = `${top}px`;
+    el.style.left = `${Math.max(8, left) / z}px`;
+    el.style.top = `${Math.max(8, top) / z}px`;
   };
   const onDown = e => { if (!el.contains(e.target) && !anchor.contains(e.target)) closeActionMenu(); };
   const onKey = e => {

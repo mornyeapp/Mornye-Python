@@ -1700,8 +1700,9 @@ async function onFetch() {
       await window.pywebview.api.fetch_metadata(url);
       // We do not unlock the UI here. Wait for Python callbacks!
     } catch (e) {
-      logMessage('Fetch error: ' + e, 'error');
-      setFetchingState('error'); // Sblocca in caso di crash Python
+      logMessage('Fetch error: ' + e, 'error-quiet');
+      // The card with Try again and Back, not the loader left up.
+      window.app_handle_fetch_error(String(e));
     }
   } else {
     // Demo mode

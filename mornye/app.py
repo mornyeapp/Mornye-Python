@@ -1928,7 +1928,10 @@ class MornyeAPI(
             if not tracks:
                 if playcount_task is not None:
                     playcount_task.cancel()
-                self.log("No tracks found at this URL.", "error")
+                # -quiet: the error card on Home says it (app_handle_fetch_error).
+                self.log("No tracks found at this URL.", "error-quiet")
+                self.set_progress("")
+                self._push_fetch_error("No tracks found at this URL.", url)
                 return
 
             self.current_tracks = tracks
@@ -2191,8 +2194,17 @@ class MornyeAPI(
                 self._start_isrc_playcounts(track_data, list_id)
 
         except Exception as e:
-            self.log(f"Error fetching metadata: {e!s}", "error")
-            self.set_progress("Error.")
+            self.log(f"Error fetching metadata: {e!s}", "error-quiet")
+            self.set_progress("")
+            self._push_fetch_error(str(e), url)
+
+    def _push_fetch_error(self, message: str, url: str) -> None:
+        """Tells Home a link fetch failed: without it the loader stayed up,
+        Fetch stayed disabled and the feed stayed hidden, with no way back."""
+        try:
+            self._push("app_handle_fetch_error", {"message": message, "url": url})
+        except Exception:
+            _quiet_log.debug("could not push app_handle_fetch_error", exc_info=True)
 
     # ── Phase 2: Download ─────────────────────────────────────────────────────
 

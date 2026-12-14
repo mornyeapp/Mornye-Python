@@ -488,6 +488,15 @@ function applyPageZoom(factor) {
     .catch(() => setCss(factor !== 1));
 }
 
+// The CSS zoom on <body> (data-zoom="css"), 1 when the window zooms
+// natively. Coordinates from the viewport (clientX, getBoundingClientRect,
+// innerWidth) must be divided by it before they go into a fixed element's
+// left/top inside <body>, or the zoom scales them a second time.
+function cssPageZoom() {
+  if (!document.documentElement.hasAttribute('data-zoom')) return 1;
+  return parseFloat(getComputedStyle(document.body).zoom) || 1;
+}
+
 function changeDensity() {
   const val = $('config-density')?.value || 'comfortable';
   applyDensity(val);
