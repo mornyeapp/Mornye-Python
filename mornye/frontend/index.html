@@ -72,6 +72,15 @@
       <img src="assets/icons/logo-transparent.png" alt="" class="sb-logo">
       <span class="sb-name">Mornye</span>
       <span id="sb-version" class="sb-version clickable-version" role="link" tabindex="0" data-activate data-onclick="openUpdateDialog()" title="Check for updates">v...</span>
+      <!-- Back and Forward through the pages visited (js/nav-history.js). -->
+      <span class="sb-history" role="group" aria-label="History">
+        <button type="button" id="nav-back" class="sb-hist-btn" data-onclick="navBack()" title="Back (⌘[)" aria-label="Back" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
+        <button type="button" id="nav-forward" class="sb-hist-btn" data-onclick="navForward()" title="Forward (⌘])" aria-label="Forward" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+        </button>
+      </span>
     </div>
     <!-- The music look's search field (.m-only: hidden in the console look):
          a button that opens Home in search mode, see musicSearch(). -->

@@ -23,6 +23,7 @@
     'js/library.js',
     'js/menus.js',
     'js/side-panel.js',
+    'js/nav-history.js',
     'js/following.js',
     'js/services.js',
     'js/radio.js',

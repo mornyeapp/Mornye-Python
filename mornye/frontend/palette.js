@@ -68,6 +68,8 @@
     ['Finish current tracks, then stop', 'Action', () => window.finishCurrentDownloads()],
     ['Retry failed tracks', 'Action', () => window.retryFailedTracks()],
     ['Check providers', 'Action', () => { settingsTab('system')(); window.checkAll(); }],
+    ['Back', 'Go to', () => window.navBack(), `${MOD}[`],
+    ['Forward', 'Go to', () => window.navForward(), `${MOD}]`],
     ['Play / pause', 'Player', () => window.playerToggle()],
     ['Open Now Playing', 'Player', () => window.openNowPlaying()],
     ['Theme: dark', 'Appearance', setTheme('dark')],
