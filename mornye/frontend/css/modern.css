@@ -67,7 +67,12 @@ body[data-style="modern"] ::selection { background: var(--mo-primary); color: va
      py-14 (it starts under the bar), 40px square buttons 8px apart. */
   body[data-style="modern"] #sidebar {
     position: fixed; left: 0; top: 0; bottom: 0;
-    width: 56px; padding: 56px 0 12px; gap: 8px;
+    width: 56px; padding: 56px 0 12px;
+    /* With the library's four rows the rail holds up to 15 icons: on a
+       short window the icons and their spacing shrink (to 30px and 2px)
+       so the last ones stay on screen; from about 820px tall they are
+       SpotiFLAC's 40px, 8px apart. */
+    gap: clamp(2px, calc((100vh - 700px) / 16), 8px);
     align-items: center;
     background: var(--mo-card);
     border-right: 1px solid var(--mo-border);
@@ -78,10 +83,10 @@ body[data-style="modern"] ::selection { background: var(--mo-primary); color: va
   body[data-style="modern"] .sb-group,
   body[data-style="modern"] .sb-playlists,
   body[data-style="modern"] .sb-collapse,
-  body[data-style="modern"] .nav-lib,
+  body[data-style="modern"] .nav-lib:not(#nav-lib-artists, #nav-lib-albums, #nav-lib-songs, #nav-lib-playlists),
   body[data-style="modern"] .m-search { display: none !important; }
   body[data-style="modern"] .nav-btn {
-    width: 40px; height: 40px; padding: 0; margin: 0;
+    width: 40px; height: clamp(30px, calc((100vh - 96px) / 15 - 2px), 40px); padding: 0; margin: 0;
     justify-content: center; gap: 0;
     border: 0; border-radius: var(--mo-radius-md);
     background: transparent; color: var(--mo-fg);
@@ -112,6 +117,10 @@ body[data-style="modern"] ::selection { background: var(--mo-primary); color: va
   body[data-style="modern"] #nav-following { order: 3; }
   body[data-style="modern"] #nav-radio { order: 4; }
   body[data-style="modern"] #nav-player { order: 5; }
+  /* The library's own pages, as the other looks have them: Artists,
+     Albums, Songs and Playlists, in Edit Library's order (they follow
+     #nav-player in the markup, applyLibrarySections), where Player was. */
+  body[data-style="modern"] .nav-lib { order: 5; }
   body[data-style="modern"] #nav-queue { order: 6; }
   body[data-style="modern"] #nav-history { order: 7; }
   body[data-style="modern"] #nav-settings { order: 8; }
@@ -566,11 +575,10 @@ body[data-style="modern"] #pagetion-controls { padding: 12px; border-top: 1px so
 
 /* ═══ Shell, Mornye's own parts ═══════════════════════════════════════
    SpotiFLAC has no library and no player; here they take the same
-   pieces: the library is one icon on the rail (the Player page, whose
-   tabs are Songs, Albums, Artists…), and the player bar is a bg-card
-   strip with a border-t, right of the rail. */
+   pieces: the library's pages are icons on the rail (Artists, Albums,
+   Songs, Playlists; #nav-player stays hidden, as in layout.css), and the
+   player bar is a bg-card strip with a border-t, right of the rail. */
 @media (min-width: 701px) {
-  body[data-style="modern"] #nav-player { display: flex; }
   body[data-style="modern"].has-player #app-body { margin-bottom: 0; }
   body[data-style="modern"].has-player #content { bottom: var(--player-h); }
   body[data-style="modern"].has-player.has-dock #content { bottom: calc(var(--player-h) + var(--dock-h)); }

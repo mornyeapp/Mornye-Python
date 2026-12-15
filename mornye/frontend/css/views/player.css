@@ -425,6 +425,10 @@
 .pt-colhead .c-sort.is-sorted { color: var(--text); }
 .pt-colhead .c-sort.is-sorted::after { content: ' ▲'; font-size: 9px; vertical-align: 1px; }
 .pt-colhead .c-sort.is-sorted.is-reversed::after { content: ' ▼'; }
+/* `all: unset` above also unsets .m-only's display:none: the music look's
+   Artist/Album/Year/Date Added headings then spilled onto a second row in
+   the other looks, whose rows have no such cells. music.css shows them. */
+.pt-colhead .m-only { display: none; }
 .pt-colhead .c-dur { text-align: right; }
 .pt-colhead .c-fmt { text-align: left; }
 
