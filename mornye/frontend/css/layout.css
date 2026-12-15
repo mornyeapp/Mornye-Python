@@ -16,6 +16,8 @@
    anything outside it falls back to the system stacks in the tokens. */
 @font-face { font-family: 'JetBrains Mono'; src: url('../assets/fonts/JetBrainsMono-Variable.woff2') format('woff2');
   font-weight: 100 800; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Figtree'; src: url('../assets/fonts/Figtree-Variable.ttf') format('truetype');
+  font-weight: 300 900; font-style: normal; font-display: swap; }
 
 /* The theme class is on <html> as well as <body> (setThemeClass() in
    app.js): `html { background: var(--ground) }` resolves on <html>, which
