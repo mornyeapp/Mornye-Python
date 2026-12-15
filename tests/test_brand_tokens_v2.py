@@ -20,9 +20,9 @@ HEX = re.compile(r"^#[0-9a-f]{6}$")
 
 
 def test_tokens_css_is_the_generated_copy() -> None:
-    assert TOKENS_CSS.read_text(encoding="utf-8") == bt.v2_tokens_css(), (
-        "frontend/css/tokens.css is out of date: run `python -m mornye.branding_tokens`"
-    )
+    assert (
+        TOKENS_CSS.read_text(encoding="utf-8") == bt.v2_tokens_css()
+    ), "frontend/css/tokens.css is out of date: run `python -m mornye.branding_tokens`"
 
 
 def test_primitives_are_plain_lowercase_hex() -> None:
@@ -81,9 +81,9 @@ def test_motion_never_exceeds_120ms() -> None:
 def test_flat_elevation() -> None:
     """Separation is a rule, never a shadow with blur."""
     for name, value in bt.V2_ELEVATION.items():
-        assert value == "none" or re.fullmatch(r"0 0 0 1px var\(--[\w-]+\)", value), (
-            name
-        )
+        assert value == "none" or re.fullmatch(
+            r"0 0 0 1px var\(--[\w-]+\)", value
+        ), name
 
 
 def test_one_font_family() -> None:
