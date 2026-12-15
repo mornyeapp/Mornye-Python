@@ -164,161 +164,6 @@ body[data-style="modern"] ::selection { background: var(--mo-primary); color: va
 
 /* ═══ Primitives ══════════════════════════════════════════════════════ */
 
-/* Button: inline-flex, h-9, px-4, rounded-md, text-sm, font-medium,
-   gap-2, 16px icons. Primary is the filled accent; secondary is shadcn's
-   "outline"; ghost and danger ("destructive") as upstream. */
-body[data-style="modern"] .act-btn,
-body[data-style="modern"] .btn,
-body[data-style="modern"] .page-btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  height: 36px; padding: 0 16px;
-  border-radius: var(--mo-radius-md);
-  font-family: var(--font); font-size: 14px; font-weight: 500;
-  letter-spacing: 0; text-transform: none;
-  white-space: nowrap; cursor: pointer;
-  border: 1px solid transparent;
-  box-shadow: none;
-  transition: background-color var(--motion), color var(--motion), border-color var(--motion), opacity var(--motion);
-}
-body[data-style="modern"] .act-btn:has(> svg) { padding: 0 12px; }
-body[data-style="modern"] .act-btn svg,
-body[data-style="modern"] .btn svg { width: 16px; height: 16px; flex-shrink: 0; }
-body[data-style="modern"] .act-btn.primary,
-body[data-style="modern"] .btn.primary {
-  background: var(--mo-primary); color: var(--mo-primary-fg); border-color: transparent;
-}
-body[data-style="modern"] .act-btn.primary:hover:not(:disabled),
-body[data-style="modern"] .btn.primary:hover:not(:disabled) { background: var(--mo-primary-hover); }
-body[data-style="modern"] .act-btn.secondary,
-body[data-style="modern"] .btn:not(.primary),
-body[data-style="modern"] .page-btn {
-  background: var(--mo-input-bg); color: var(--mo-fg);
-  border-color: var(--mo-input);
-  box-shadow: var(--mo-shadow-xs);
-}
-body[data-style="modern"] .act-btn.secondary:hover:not(:disabled),
-body[data-style="modern"] .btn:not(.primary):hover:not(:disabled),
-body[data-style="modern"] .page-btn:hover:not(:disabled) { background: var(--mo-input-hover); color: var(--mo-fg); }
-body[data-style="modern"] .act-btn.ghost {
-  background: transparent; border-color: transparent; color: var(--mo-fg); box-shadow: none;
-}
-body[data-style="modern"] .act-btn.ghost:hover:not(:disabled) { background: var(--mo-accent-half); }
-body[data-style="modern"] .act-btn.danger {
-  background: var(--mo-destructive-bg); color: var(--mo-on-destructive); border-color: transparent;
-}
-body[data-style="modern"] .act-btn.danger:hover:not(:disabled) { opacity: .9; }
-body[data-style="modern"] .act-btn:disabled,
-body[data-style="modern"] .btn:disabled { opacity: .5; cursor: default; pointer-events: none; }
-body[data-style="modern"] .act-btn:focus-visible,
-body[data-style="modern"] .btn:focus-visible {
-  outline: none; border-color: var(--mo-ring);
-  box-shadow: 0 0 0 3px var(--mo-ring-soft);
-}
-
-/* Input: h-9, rounded-md, border-input, bg-input/30 in dark, px-3,
-   text-sm, the 3px ring on focus. */
-body[data-style="modern"] input[type="text"],
-body[data-style="modern"] input[type="search"],
-body[data-style="modern"] input[type="number"],
-body[data-style="modern"] input[type="url"],
-body[data-style="modern"] input[type="password"],
-body[data-style="modern"] input[type="email"],
-body[data-style="modern"] input:not([type]),
-body[data-style="modern"] textarea,
-body[data-style="modern"] select {
-  font-family: var(--font); font-size: 14px;
-  color: var(--mo-fg);
-  background-color: var(--mo-input-bg);
-  border: 1px solid var(--mo-input);
-  border-radius: var(--mo-radius-md);
-  box-shadow: var(--mo-shadow-xs);
-  transition: border-color var(--motion), box-shadow var(--motion);
-}
-body[data-style="modern"] input[type="text"],
-body[data-style="modern"] input[type="search"],
-body[data-style="modern"] input[type="number"],
-body[data-style="modern"] input[type="url"],
-body[data-style="modern"] input[type="password"],
-body[data-style="modern"] input[type="email"],
-body[data-style="modern"] input:not([type]),
-body[data-style="modern"] select { height: 36px; padding: 0 12px; }
-body[data-style="modern"] textarea { padding: 8px 12px; }
-body[data-style="modern"] select { padding-right: 32px; background-position: right 10px center; background-size: 16px; }
-body[data-style="modern"] input::placeholder,
-body[data-style="modern"] textarea::placeholder { color: var(--mo-muted-fg); opacity: 1; }
-body[data-style="modern"] input:focus,
-body[data-style="modern"] textarea:focus,
-body[data-style="modern"] select:focus {
-  outline: none;
-  border-color: var(--mo-ring);
-  box-shadow: 0 0 0 3px var(--mo-ring-soft);
-}
-
-/* A toolbar field: the input with its icon inside (relative, pl-9). */
-body[data-style="modern"] .tb-field {
-  position: relative; display: inline-flex; align-items: center;
-  height: 36px; padding: 0; gap: 0;
-  border: 0; background: transparent; box-shadow: none;
-}
-body[data-style="modern"] .tb-field > svg {
-  position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
-  width: 16px; height: 16px; color: var(--mo-muted-fg); pointer-events: none; z-index: 1;
-}
-body[data-style="modern"] .tb-field input,
-body[data-style="modern"] .tb-field select { padding-left: 36px; width: 100%; }
-body[data-style="modern"] .tb-field.tb-search { min-width: 220px; }
-body[data-style="modern"] .tb-grow { flex: 1; }
-body[data-style="modern"] .tb-field.tb-select select { font-weight: 500; }
-
-/* Switch: h-5 w-9, rounded-full, the 16px thumb; checked is primary. */
-body[data-style="modern"] .toggle {
-  position: relative; display: inline-block;
-  width: 36px; height: 20px; flex-shrink: 0;
-}
-body[data-style="modern"] .toggle input { position: absolute; opacity: 0; width: 0; height: 0; }
-body[data-style="modern"] .toggle-sl {
-  position: absolute; inset: 0;
-  border-radius: 999px; border: 1px solid transparent;
-  background: var(--mo-input);
-  box-shadow: var(--mo-shadow-xs);
-  cursor: pointer;
-  transition: background-color var(--motion);
-}
-body[data-style="modern"] .toggle-sl::before {
-  content: ''; position: absolute;
-  left: 1px; top: 1px; width: 16px; height: 16px;
-  border-radius: 999px;
-  background: var(--mo-fg);
-  box-shadow: var(--mo-shadow-lg);
-  transform: none;
-  transition: transform var(--motion), background-color var(--motion);
-}
-body[data-style="modern"] .toggle input:checked + .toggle-sl { background: var(--mo-primary); }
-body[data-style="modern"] .toggle input:checked + .toggle-sl::before { transform: translateX(16px); background: var(--mo-primary-fg); }
-body[data-style="modern"] .toggle input:focus-visible + .toggle-sl { box-shadow: 0 0 0 3px var(--mo-ring-soft); }
-body[data-style="modern"] .toggle input:disabled + .toggle-sl { opacity: .5; cursor: default; }
-
-/* Checkbox: size-4, rounded-[4px], border-input; checked is primary. */
-body[data-style="modern"] input[type="checkbox"]:not(.toggle input) {
-  -webkit-appearance: none; appearance: none;
-  width: 16px; height: 16px; margin: 0; flex-shrink: 0;
-  border: 1px solid var(--mo-input); border-radius: 4px;
-  background: var(--mo-input-bg);
-  box-shadow: var(--mo-shadow-xs);
-  display: inline-grid; place-content: center;
-  cursor: pointer;
-}
-body[data-style="modern"] input[type="checkbox"]:not(.toggle input)::before {
-  content: ''; width: 9px; height: 9px;
-  clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
-  background: var(--mo-primary-fg);
-  transform: scale(0);
-}
-body[data-style="modern"] input[type="checkbox"]:not(.toggle input):checked { background: var(--mo-primary); border-color: var(--mo-primary); }
-body[data-style="modern"] input[type="checkbox"]:not(.toggle input):checked::before { transform: scale(1); }
-
-body[data-style="modern"] input[type="range"] { accent-color: var(--mo-primary); }
-
 /* Page header: the h1 is text-2xl font-bold; the actions sit right. */
 body[data-style="modern"] .s-header {
   display: flex; align-items: center; justify-content: space-between;
@@ -338,47 +183,8 @@ body[data-style="modern"] .view-head h1 {
 body[data-style="modern"] .s-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 body[data-style="modern"] .page-body { display: flex; flex-direction: column; gap: 16px; padding: 0; }
 body[data-style="modern"] .page-totals { font-size: 14px; color: var(--mo-muted-fg); }
-
-/* Tabs, the way SpotiFLAC's Queue, Settings and Tools draw them: a row of
-   small buttons over a border-b, the active one filled with the accent
-   and squared off at the bottom (size="sm", rounded-b-none). */
-body[data-style="modern"] .seg-tabs,
-body[data-style="modern"] .tab-bar {
-  display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap;
-  padding: 0; margin: 0;
-  background: transparent; border: 0;
-  border-bottom: 1px solid var(--mo-border);
-  border-radius: 0; box-shadow: none;
-}
-body[data-style="modern"] .seg-tab,
-body[data-style="modern"] .stab {
-  display: inline-flex; align-items: center; gap: 6px;
-  height: 32px; padding: 0 10px;
-  border: 0; border-radius: var(--mo-radius-md) var(--mo-radius-md) 0 0;
-  background: transparent; color: var(--mo-fg);
-  font-family: var(--font); font-size: 14px; font-weight: 500;
-  box-shadow: none; cursor: pointer;
-  transition: background-color var(--motion), color var(--motion);
-}
 body[data-style="modern"] .seg-tab svg,
 body[data-style="modern"] .stab svg { width: 16px; height: 16px; flex-shrink: 0; stroke-width: 2; }
-body[data-style="modern"] .seg-tab:hover:not(.active),
-body[data-style="modern"] .stab:hover:not(.active) { background: var(--mo-accent-half); }
-body[data-style="modern"] .seg-tab.active,
-body[data-style="modern"] .stab.active {
-  background: var(--mo-primary); color: var(--mo-primary-fg);
-}
-body[data-style="modern"] .seg-count {
-  min-width: 0; padding: 0; margin-left: 2px;
-  background: transparent; color: inherit;
-  font-size: 12px; font-weight: 500; opacity: .8;
-}
-
-/* The toolbar under the tabs: search, filter, actions, in one row. */
-body[data-style="modern"] .page-toolbar {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  padding: 0; margin: 0; border: 0; background: transparent;
-}
 body[data-style="modern"] .tb-spacer { flex: 1; }
 
 /* A list page as SpotiFLAC's tables: rounded-lg border, rows with a
@@ -463,21 +269,6 @@ body[data-style="modern"] .url-wrap { order: 1; flex: 1; position: relative; min
 body[data-style="modern"] #pasteBtn { order: 3; }
 body[data-style="modern"] #fetchBtn { order: 4; }
 body[data-style="modern"] .url-icon { display: none; }
-body[data-style="modern"] #urlInput {
-  width: 100%; height: 36px; padding: 0 12px;
-  font-size: 14px;
-}
-body[data-style="modern"] .mode-btn {
-  height: 36px; min-width: 36px; padding: 0 10px; gap: 6px;
-  display: inline-flex; align-items: center; justify-content: center;
-  border: 1px solid var(--mo-input); border-radius: var(--mo-radius-md);
-  background: var(--mo-input-bg); color: var(--mo-fg);
-  box-shadow: var(--mo-shadow-xs);
-  font-family: var(--font); font-size: 14px; font-weight: 500;
-  text-transform: none; letter-spacing: 0;
-}
-body[data-style="modern"] .mode-btn:hover { background: var(--mo-input-hover); }
-body[data-style="modern"] .mode-btn.active { border-color: var(--mo-primary); color: var(--mo-primary-text); }
 body[data-style="modern"] #pasteBtn,
 body[data-style="modern"] #csvBtn { width: 36px; padding: 0; }
 body[data-style="modern"] .mode-btn-icon svg { width: 16px; height: 16px; }
@@ -730,17 +521,7 @@ body[data-style="modern"] .page-row .pr-actions {
   display: flex; justify-content: flex-end; gap: 4px;
   opacity: 1;
 }
-body[data-style="modern"] .row-btn {
-  width: 32px; height: 32px; padding: 0;
-  display: inline-flex; align-items: center; justify-content: center;
-  border: 0; border-radius: var(--mo-radius-md);
-  background: transparent; color: var(--mo-fg); box-shadow: none;
-  opacity: 1; cursor: pointer;
-}
 body[data-style="modern"] .row-btn svg { width: 16px; height: 16px; }
-body[data-style="modern"] .row-btn:hover { background: var(--mo-accent); }
-body[data-style="modern"] .row-btn.accent { color: var(--mo-primary-text); }
-body[data-style="modern"] .row-btn[title^="Remove"] { color: var(--mo-destructive); }
 body[data-style="modern"] .page-row .m-only { display: none !important; }
 
 /* Queue: the live downloads, a card under the table (SpotiFLAC shows
@@ -777,21 +558,6 @@ body[data-style="modern"] #view-queue #sq-list.is-empty > .empty-state .es-icon 
   width: 64px; height: 64px; border-radius: 999px; margin: 0 0 12px;
 }
 body[data-style="modern"] #view-queue #sq-list.is-empty > .empty-state .es-icon svg { width: 32px; height: 32px; }
-
-/* History: its tabs are the underlined kind (HistoryPage's Download /
-   Fetches), not the filled buttons of Queue and Settings. */
-body[data-style="modern"] #view-history .seg-tabs { gap: 24px; }
-body[data-style="modern"] #view-history .seg-tab {
-  height: 36px; padding: 0 2px; margin-bottom: -1px;
-  border-radius: 0; background: transparent;
-  border-bottom: 2px solid transparent;
-  color: var(--mo-muted-fg);
-}
-body[data-style="modern"] #view-history .seg-tab:hover:not(.active) { background: transparent; color: var(--mo-fg); }
-body[data-style="modern"] #view-history .seg-tab.active {
-  background: transparent; color: var(--mo-fg);
-  border-bottom-color: var(--mo-primary);
-}
 body[data-style="modern"] .mo-thead + .page-list { margin-top: -16px; }
 body[data-style="modern"] .live-search { height: 36px; }
 body[data-style="modern"] .live-search #queue-search {
@@ -811,34 +577,7 @@ body[data-style="modern"] #view-settings.active {
   overflow: visible;
 }
 body[data-style="modern"] #view-settings > .s-header { margin-bottom: 24px; }
-body[data-style="modern"] #view-settings > .tab-bar {
-  flex-direction: row; align-items: flex-end; gap: 8px;
-  padding: 0; margin: 0;
-  border: 0; border-bottom: 1px solid var(--mo-border);
-  overflow-x: auto; overflow-y: hidden;
-  flex-wrap: nowrap;
-}
-body[data-style="modern"] #view-settings > .tab-bar .stab {
-  width: auto; height: 32px; padding: 0 10px; margin: 0;
-  justify-content: center;
-  border-radius: var(--mo-radius-md) var(--mo-radius-md) 0 0;
-  font-weight: 500; white-space: nowrap;
-}
-body[data-style="modern"] #view-settings > .tab-bar .stab.active { color: var(--mo-primary-fg); font-weight: 500; }
 body[data-style="modern"] #view-settings > .tab-bar .stab.active svg { color: var(--mo-primary-fg); }
-body[data-style="modern"] .tab-bar .s-search {
-  order: 99; margin: 0 0 6px auto;
-  width: 200px; flex-shrink: 0;
-  height: 32px; padding: 0 10px; gap: 8px;
-  border: 1px solid var(--mo-input); border-radius: var(--mo-radius-md);
-  background: var(--mo-input-bg); color: var(--mo-muted-fg);
-  box-shadow: var(--mo-shadow-xs);
-}
-body[data-style="modern"] .tab-bar .s-search:focus-within { border-color: var(--mo-ring); box-shadow: 0 0 0 3px var(--mo-ring-soft); }
-body[data-style="modern"] .tab-bar .s-search input {
-  height: 100%; padding: 0; border: 0; background: transparent; box-shadow: none;
-  font-size: 13px; min-width: 0; width: 100%;
-}
 body[data-style="modern"] #view-settings > .s-body { padding: 24px 0 32px; }
 body[data-style="modern"] .tc-intro { font-size: 14px; color: var(--mo-muted-fg); margin: 0 0 24px; max-width: none; }
 
@@ -885,7 +624,6 @@ body[data-style="modern"] .s-label small {
 body[data-style="modern"] .s-row:has(> .toggle) {
   display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: flex-start;
 }
-body[data-style="modern"] .s-row:has(> .toggle) > .toggle { margin-top: 1px; }
 body[data-style="modern"] .s-row:has(> .toggle) > .s-label { flex: 1; }
 /* A select or a field: the label above it (space-y-2). */
 body[data-style="modern"] .s-row:has(> select),
@@ -895,20 +633,7 @@ body[data-style="modern"] .s-row:has(> .accent-picker),
 body[data-style="modern"] .s-row:has(> .volume-control) {
   display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
 }
-body[data-style="modern"] .s-row > select { width: auto; min-width: 160px; max-width: 100%; }
-body[data-style="modern"] .s-row > input[type="text"],
-body[data-style="modern"] .s-row > input[type="number"] { width: 100%; }
 body[data-style="modern"] .accent-dot { width: 12px; height: 12px; border: 0; background: var(--mo-primary); }
-body[data-style="modern"] #view-settings > .tab-bar { flex-wrap: wrap; overflow: visible; scrollbar-width: none; }
-body[data-style="modern"] #view-settings > .tab-bar::-webkit-scrollbar { display: none; }
-body[data-style="modern"] .stab::before,
-body[data-style="modern"] .stab::after,
-body[data-style="modern"] .seg-tab::before,
-body[data-style="modern"] .seg-tab::after { display: none !important; }
-body[data-style="modern"] #view-settings > .tab-bar .stab.active {
-  background: var(--mo-primary); border: 0; box-shadow: none;
-}
-body[data-style="modern"] #view-settings > .tab-bar .stab:hover:not(.active) { background: var(--mo-accent-half); }
 
 /* ═══ Tools (Fix Local Files) ═════════════════════════════════════════
    ToolsPage.tsx: "Tools", then a two-column grid of cards (rounded-xl
@@ -1002,10 +727,7 @@ body[data-style="modern"] #logArea {
   background: var(--mo-card);
   font-family: var(--font); font-size: 12px; line-height: 20px;
 }
-body[data-style="modern"] .log-ts { color: var(--mo-muted-fg); }
-
-/* ═══ Stats ═══════════════════════════════════════════════════════════ */
-body[data-style="modern"] #view-stats .seg-tabs { margin-bottom: 16px; }
+body[data-style="modern"] .log-ts { color: var(--mo-muted-fg); }/* ═══ Stats ═══════════════════════════════════════════════════════════ */
 body[data-style="modern"] #view-stats .s-section,
 body[data-style="modern"] #view-stats .stat-card,
 body[data-style="modern"] #view-stats .stats-card {

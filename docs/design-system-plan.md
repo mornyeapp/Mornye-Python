@@ -195,12 +195,35 @@ parte dalla prima voce senza commit. D1–D3 decise come proposto in §2.
 | Piano | `d35811fa` | questo file e la nota in testa a `redesign-plan.md` |
 | 1 · baseline per stile | `2294343d` | `capture_gui.py --style music\|modern`, 120 PNG in `tests/visual/baseline/gui/{music,modern}/`; orologio fisso, saluto della Home e orari dei log bloccati: due giri danno gli stessi pixel |
 | 2 · scene | `e7ab8ddc` | `js/scenes.js`, caricato da `boot-tail.js` solo con `?scene=`: `library-long`, `scanning`, `queue-errors`, `empty`, `long-names`, `no-covers`; 48 PNG in più (desktop e 375) |
-| 4 · inventario | (sotto) | tabella in fondo al file |
 | 3 · parità della navigazione | `6cc7ebb4` | `tests/test_gui_nav_parity.py` (opt-in, `MORNYE_TEST_BROWSER=1`), `xfail` stretto finché la voce 13 non fa una sola lista. Oggi: solo in Music Search, Recently Added, Favorites, New Playlist, Edit Library, aggiornamento; solo in Modern Explore (e Logs e Report a Bug sul telefono) |
+| Fase 0 | `fb52bcd8` | suite intera verde (3885 passati, 383 saltati, 8:23); `ruff check .` pulito; `ruff format --check .` segnala 27 file già non formattati prima di questo lavoro (non toccati) |
+| 4 · inventario | `12894bf8` | tabella in fondo al file |
+| 5 · token di componente | `ddbb9be8` | `V2_COMPONENT` in `branding_tokens.py` → `tokens.css`; test in `test_brand_tokens_v2.py` |
+| 6 · preset | `2ea74105` | `css/presets/{music,modern}.css`, solo token; Modern sui token di Mornye, non più una copia di SpotiFLAC. Le rinomine e la baseline Modern rinnovata sono finite per sbaglio nel commit `8eb48335` dell'altra sessione (indice git condiviso): storia non riscritta |
+| font | `42ffc1e8` | `--font-ui` è Figtree (aggiunto in `2a9acb68` dall'altra sessione), poi lo stack di sistema; anche i titoli di Music. Baseline di tutti e due gli stili rinnovate |
+| 7 · controlli | voce 7 | `css/components/controls.css`: bottoni, campi, select, segmented, tab, switch, campi delle toolbar, tolti da `music.css` e da `modern.css`. Music identica (stile calcolato uguale in ogni vista e scena; pixel entro la tolleranza). Modern: bottoni, campi e tab ora quelli di Music con i token di Modern (altezza 36, angoli 8px via `--radius-pill`), icone delle tab nascoste come in Music |
+
+**Note di metodo**
+- I cascade layer previsti in §5 non servono, per ora: le regole condivise
+  stanno in fogli senza layer, caricati dopo i preset e prima di
+  `music.css`/`modern.css`, e aprono con `html:root`, che pesa quanto
+  `html[data-style="music"]`. Così battono le stesse regole di base che
+  battevano prima e Music non cambia di un pixel. Provato il contrario
+  (`@layer base` sui vecchi fogli): fa riaffiorare decine di
+  dichiarazioni di Music oggi sconfitte, cioè cambia Music. `html:root`
+  si toglie da una regola quando la regola di base sotto sparisce (voce 15).
+- Con Figtree due catture dello stesso albero differiscono di qualche
+  pixel di anti-aliasing: `--compare` già li ignora (soglia 16/255, 20
+  pixel).
+- Da sistemare nella voce 9: in Modern `.s-row` è in colonna, così i campi
+  con `flex: 1` (Fix Local Files, Following) si schiacciano in altezza;
+  era già così prima della voce 7.
 
 **Contatore** (regole con `[data-style=…]` fuori da `css/presets/`):
 partenza 1.303 (`music.css` 831, `modern.css` 416, `views/home.css` 50,
 `views/player.css` 6).
+Dopo la voce 7: 1.103 (`music.css` 740, `modern.css` 307, `views/home.css`
+50, `views/player.css` 6).
 
 ---
 

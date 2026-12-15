@@ -184,6 +184,28 @@ def test_the_console_look_is_no_longer_offered(api):
 PRESETS = sorted((FRONT / "css" / "presets").glob("*.css"))
 
 
+COMPONENTS = sorted((FRONT / "css" / "components").glob("*.css"))
+
+
+def test_components_load_after_the_presets_and_before_the_looks():
+    """The shared components read the preset's tokens and still give way
+    to what music.css and modern.css have not handed over yet."""
+    head = (FRONT / "boot-head.js").read_text(encoding="utf-8")
+    preset = head.index("css/presets/music.css")
+    looks = head.index("css/music.css")
+    assert COMPONENTS
+    for sheet in COMPONENTS:
+        at = head.index(f"css/components/{sheet.name}")
+        assert preset < at < looks, sheet.name
+
+
+@pytest.mark.parametrize("sheet", COMPONENTS, ids=lambda p: p.name)
+def test_components_are_the_same_in_both_styles(sheet):
+    """D3: a component has one set of rules; only token values differ."""
+    css = re.sub(r"/\*.*?\*/", "", sheet.read_text(encoding="utf-8"), flags=re.S)
+    assert "data-style" not in css
+
+
 @pytest.mark.parametrize("preset", PRESETS, ids=lambda p: p.name)
 def test_presets_only_assign_tokens(preset):
     """A preset changes values, never rules (design-system-plan D3): every
