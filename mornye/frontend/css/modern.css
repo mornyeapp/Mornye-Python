@@ -129,7 +129,6 @@ body[data-style="modern"] ::selection { background: var(--mo-primary); color: va
   body[data-style="modern"] #content::-webkit-scrollbar { display: block; width: 8px; height: 8px; }
   body[data-style="modern"] #content::-webkit-scrollbar-track { background: var(--mo-muted); border-radius: 4px; }
   body[data-style="modern"] #content::-webkit-scrollbar-thumb { background: var(--mo-primary); border-radius: 4px; }
-  body[data-style="modern"].has-dock #content { bottom: var(--dock-h); padding-bottom: 0; }
   body[data-style="modern"] #content > .view {
     padding: 32px;
     width: 100%; max-width: none;
@@ -264,36 +263,12 @@ body[data-style="modern"] #album-card {
 /* ═══ Shell, Mornye's own parts ═══════════════════════════════════════
    SpotiFLAC has no library and no player; here they take the same
    pieces: the library's pages are icons on the rail (Artists, Albums,
-   Songs, Playlists; #nav-player stays hidden, as in layout.css), and the
-   player bar is a bg-card strip with a border-t, right of the rail. */
+   Songs, Playlists; #nav-player stays hidden, as in layout.css). The
+   player and the download bar are the shared pills
+   (css/components/player.css), centred right of the rail. */
 @media (min-width: 701px) {
-  body[data-style="modern"].has-player #app-body { margin-bottom: 0; }
-  body[data-style="modern"].has-player #content { bottom: var(--player-h); }
-  body[data-style="modern"].has-player.has-dock #content { bottom: calc(var(--player-h) + var(--dock-h)); }
-  body[data-style="modern"] #player-bar { left: 56px; }
-  body[data-style="modern"] #queue-dock { left: 56px; }
+  body[data-style="modern"] { --rail-w: 56px; }
 }
-
-body[data-style="modern"] #player-bar {
-  background: var(--mo-card);
-  border-top: 1px solid var(--mo-border);
-  box-shadow: none;
-  -webkit-backdrop-filter: none; backdrop-filter: none;
-}
-body[data-style="modern"] #player-bar .pl-title { font-size: 14px; font-weight: 500; }
-body[data-style="modern"] #player-bar .pl-quality { font-size: 12px; color: var(--mo-muted-fg); }
-body[data-style="modern"] .pl-btn {
-  width: 32px; height: 32px; border-radius: var(--mo-radius-md);
-  background: transparent; color: var(--mo-fg); border: 0;
-}
-body[data-style="modern"] .pl-btn:hover { background: var(--mo-accent-half); }
-body[data-style="modern"] .pl-btn.pl-play,
-body[data-style="modern"] #pl-play {
-  width: 36px; height: 36px; border-radius: 999px;
-  background: var(--mo-primary); color: var(--mo-primary-fg);
-}
-body[data-style="modern"] .pl-btn.pl-play:hover,
-body[data-style="modern"] #pl-play:hover { background: var(--mo-primary-hover); }
 
 body[data-style="modern"] #recent-grid > .u-grid-column-1-n1 { width: 100%; }
 

@@ -135,51 +135,8 @@ html[data-style="music"] #album-card:not(.artist-mode) #album-tech { margin-top:
 html[data-style="music"] #album-card.artist-mode { padding: 0; border-radius: 0; background: none; }
 
 /* ── Player: a floating pill over the page ───────────────────────────── */
-html[data-style="music"] #player-bar {
-  left: calc(var(--rail-w) + (100% - var(--rail-w)) / 2); right: auto; bottom: 18px;
-  transform: translateX(-50%);
-  width: min(720px, calc(100% - var(--rail-w) - 48px)); height: 56px;
-  padding: 0 14px; gap: 12px;
-  border: 1px solid var(--m-pill-edge); border-radius: 1000px;
-  background: var(--m-pill);
-  -webkit-backdrop-filter: blur(60px) saturate(2); backdrop-filter: blur(60px) saturate(2);
-  box-shadow: var(--m-shadow);
-}
-html[data-style="music"] #player-bar .pl-info { width: 200px; }
-html[data-style="music"] #player-bar .pl-artwork { border-radius: 4px; overflow: hidden; }
-html[data-style="music"] .pl-btn:hover { background: var(--m-fill); }
-html[data-style="music"] #player-bar .pl-btn.pl-main { background: transparent; color: var(--text); }
-
-html[data-style="music"] .pl-vol { width: 70px; }
-html[data-style="music"] body.has-player #app-body { margin-bottom: 0; }
-html[data-style="music"] body.has-player #content { padding-bottom: 96px; }
-
-/* The download dock: the same pill, above the player when both show. */
-html[data-style="music"] #queue-dock {
-  left: calc(var(--rail-w) + (100% - var(--rail-w)) / 2); right: auto; bottom: 18px;
-  transform: translateX(-50%);
-  width: min(720px, calc(100% - var(--rail-w) - 48px));
-  border: 1px solid var(--m-pill-edge); border-radius: 16px;
-  background: var(--m-pill);
-  -webkit-backdrop-filter: blur(60px) saturate(2); backdrop-filter: blur(60px) saturate(2);
-  box-shadow: var(--m-shadow);
-}
-html[data-style="music"] #queue-dock:hover { background: var(--m-pill); filter: brightness(1.06); }
-html[data-style="music"] body.has-player #queue-dock { bottom: 84px; }
-html[data-style="music"] body.has-dock #content { padding-bottom: 90px; }
-html[data-style="music"] body.has-dock.has-player #content { padding-bottom: 156px; }
-html[data-style="music"] #queue-dock .qd-label { font-size: 12px; font-weight: 600; letter-spacing: normal; text-transform: none; color: var(--text); }
-html[data-style="music"] #queue-dock .qd-bar {
-  width: 200px; height: 4px; border-radius: 2px; background: var(--m-fill-2);
-}
-html[data-style="music"] #queue-dock .qd-bar > i { background: var(--signal); border-radius: 2px; transition: width var(--motion) var(--ease); }
-html[data-style="music"] #queue-dock.done .qd-bar > i { background: var(--ok); }
 
 /* ── Now playing ─────────────────────────────────────────────────────── */
-html[data-style="music"] .np-cover-wrap { border-radius: 12px; box-shadow: 0 30px 60px rgba(var(--shade-rgb), .45); }
-html[data-style="music"] #np-cover { border-radius: 12px; }
-html[data-style="music"] #np-bg { filter: saturate(1.4); }
-html[data-style="music"] .np-title { font-family: var(--font-display); }
 
 /* ── Settings: grouped rows on a rounded panel ───────────────────────── */
 
@@ -274,17 +231,6 @@ html[data-style="music"] #fetchBtn > svg { display: none; }
 
 html[data-style="music"] #fetchBtn { font: 600 var(--text-lg) var(--font); }
 
-/* The download dock on Home: the "Downloading …" line under the fetch
-   bar, instead of the floating pill it is on every other page. */
-html[data-style="music"] #view-home #queue-dock {
-  position: relative; left: auto; right: auto; bottom: auto; transform: none;
-  width: auto; margin: 4px var(--page-x) 0; height: 52px;
-  background: var(--m-fill); border: 1px solid var(--rule); border-radius: 12px;
-  -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none;
-}
-html[data-style="music"] #view-home #queue-dock:hover { background: var(--m-fill-2); filter: none; }
-html[data-style="music"] #view-home #queue-dock .qd-bar { width: 220px; }
-
 /* Shelf titles carry the music app's chevron. */
 html[data-style="music"] .explore-section-title::after,
 html[data-style="music"] .recent-label::after { content: " \203A"; color: var(--text-2); font-weight: 600; }
@@ -315,28 +261,6 @@ html[data-style="music"] .explore-card:hover .explore-cover-blank { outline: 0; 
 /* Recently Added: three columns of three songs. */
 html[data-style="music"] #m-recent-songs { display: block; }
 html[data-style="music"] #m-recent-songs.hidden { display: none; }
-
-/* Player: controls on the left, a display in the middle (artwork, title,
-   and the seek bar as a thin line along its foot), the rest on the right. */
-html[data-style="music"] #player-bar {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; align-items: center;
-}
-html[data-style="music"] #player-bar .pl-controls { grid-column: 1; grid-row: 1; gap: 2px; }
-html[data-style="music"] #player-bar .pl-info {
-  grid-column: 2; grid-row: 1; width: auto; min-width: 0; height: 42px;
-  display: flex; align-items: center; gap: 10px; padding: 0 12px 0 4px;
-  border-radius: 8px; background: var(--m-fill); overflow: hidden;
-}
-html[data-style="music"] #player-bar .pl-artwork { width: 34px; height: 34px; flex: none; }
-html[data-style="music"] #player-bar .pl-track-meta { flex: 1; text-align: center; }
-html[data-style="music"] #player-bar .pl-title { font-size: 12px; }
-html[data-style="music"] #player-bar .pl-seek {
-  grid-column: 2; grid-row: 1; align-self: end; z-index: 1;
-  margin: 0 8px 4px 46px; gap: 0;
-}
-html[data-style="music"] #player-bar .pl-seek .am-range { height: 8px; --am-h: 2px; }
-html[data-style="music"] #player-bar .pl-seek .am-range:hover { --am-h: 4px; }
-html[data-style="music"] #player-bar .pl-time { display: none; }
 
 /* Shelves are one row that scrolls sideways, six across (Top Picks five),
    as on a music app's Home. */
@@ -422,8 +346,6 @@ html[data-style="music"] body.sidebar-collapsed .nav-btn.m-search {
 /* ── Queue: the numbers as tiles, the missing tracks as a banner, then
    the queue and what is downloading now ─────────────────────────────── */
 
-
-
 /* ── Library (Songs, Albums, Artists, Playlists) ─────────────────────── */
 
 /* ── Fix Local Files ─────────────────────────────────────────────────── */
@@ -438,143 +360,10 @@ html[data-style="music"] body.sidebar-collapsed .nav-btn.m-search {
 /* ── Settings › Extensions, like the mockup ──────────────────────────── */
 
 /* ── Now Playing, like the mockup ────────────────────────────────────── */
-/* The cover itself, blurred and saturated, is the backdrop (the average
-   colour of a dark cover came out almost black), dimmed a little so white
-   text stays readable on a pale one. */
-html[data-style="music"] #np-view > #np-bg {
-  inset: -80px; transform: scale(1.2);
-  background: var(--np-art, none) center / cover no-repeat, var(--np-bg, linear-gradient(135deg, var(--media-tint-from), var(--media-tint-to)));
-  filter: blur(70px) saturate(1.6);
-}
-html[data-style="music"] #np-bg::after { content: ""; position: absolute; inset: 0; background: rgba(var(--shade-rgb), .28); }
-
-/* Close: a round translucent button with a chevron down. */
-html[data-style="music"] .np-close {
-  top: 22px; left: 24px; width: 34px; height: 34px; padding: 0; border-radius: 50%;
-  display: grid; place-items: center; font-size: 0;
-  background: rgba(var(--media-ink-rgb), .14);
-}
-/* Centred on its own: the button still holds the console look's "✕" (font
-   size 0), which as a grid item took a row of its own and pushed the
-   chevron 4px up. */
-html[data-style="music"] .np-close::before {
-  content: ""; position: absolute; inset: 0; margin: auto;
-  width: 18px; height: 18px; background: var(--media-ink);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
-          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
-}
-
-/* Volume, Lyrics sync and the Lyrics / Queue switch stay, without panels. */
-html[data-style="music"] .np-volume { top: 22px; right: 28px; padding: 6px 0; background: transparent; opacity: .7; }
-html[data-style="music"] .np-volume:hover { opacity: 1; }
-html[data-style="music"] .np-sync-controls > summary {
-  border: 0; border-radius: 14px; background: rgba(var(--media-ink-rgb), .12); opacity: .75;
-}
-html[data-style="music"] .np-sync-controls > summary:hover,
-html[data-style="music"] .np-sync-controls[open] > summary { opacity: 1; }
-html[data-style="music"] .np-sync-panel { border-radius: 12px; }
-html[data-style="music"] .np-tabs { gap: 2px; padding: 4px; border-radius: 22px; background: rgba(var(--media-ink-rgb), .1); }
-html[data-style="music"] .np-tab { width: 34px; height: 34px; border-radius: 50%; }
-
-/* The cover's halo, and the column under it as wide as the cover. */
-html[data-style="music"] .np-cover-wrap { box-shadow: 0 30px 60px rgba(var(--shade-rgb), .45); }
-html[data-style="music"] :is(.np-meta, .np-seek-wrap, .np-times, .np-controls) {
-  width: min(100%, max(160px, 100dvh - 340px)); align-self: center;
-}
-html[data-style="music"] .np-sep::before { content: " \2014  "; }
-
-/* Seek: a thin white line. */
-html[data-style="music"] .np-seek {
-  height: 5px;
-  background: linear-gradient(to right,
-    rgba(var(--media-ink-rgb), .85) 0 var(--p, 0%),
-    rgba(var(--media-ink-rgb), .25) var(--p, 0%) 100%);
-}
-html[data-style="music"] .np-seek-wrap:hover .np-seek,
-html[data-style="music"] .np-seek.dragging { height: 9px; }
-
-/* The format as a small outlined pill, in plain case. */
-html[data-style="music"] #np-tech {
-  padding: 1px 8px; border: 1px solid rgba(var(--media-ink-rgb), .3); border-radius: 6px;
-  font-family: inherit; font-size: 12px; font-weight: 500; letter-spacing: normal; text-transform: none;
-  color: rgba(var(--media-ink-rgb), .78);
-}
-html[data-style="music"] #np-tech:empty { display: none; }
-html[data-style="music"] #np-tech.is-lossless {
-  padding: 3px 10px; border-color: transparent; background: rgba(var(--media-ink-rgb), .14);
-}
-html[data-style="music"] #np-title { font-family: var(--font-display); }
-
-/* Transport: bare glyphs, Shuffle and Repeat on the cover's edges; a mode
-   that is on is full white with a dot under it. */
-html[data-style="music"] .np-controls { justify-content: space-between; gap: 0; margin-top: 10px; }
-html[data-style="music"] .np-btn,
-html[data-style="music"] .np-btn.np-play { padding: 6px; border-radius: 50%; background: transparent; color: var(--media-ink); }
-html[data-style="music"] .np-btn:hover { background: rgba(var(--media-ink-rgb), .1); }
-html[data-style="music"] .np-mode { opacity: .7; }
-html[data-style="music"] .np-mode.on { opacity: 1; background: transparent; }
-html[data-style="music"] .np-mode.on::after {
-  content: ""; position: absolute; left: 50%; bottom: -4px; width: 4px; height: 4px; margin-left: -2px;
-  border-radius: 50%; background: currentColor;
-}
-
-/* Lyrics, as the mobile app's Mornye look draws them (player_lyrics.dart):
-   every line still being sung (two overlap at a hand-over, as npUpdate marks
-   them) full size and fully lit; the rest at 48%, scaled to 96% from their
-   start edge and blurred by their distance (--b, from player.css). `scale`
-   rather than transform, which carries the rows' scroll motion. Unsynced
-   lyrics have no sung line, so they stay lit. The sung line is
-   scrolled to npInset() (34-56px) from the top, its glyphs 9px lower: the fade ends at 40px so it
-   stays whole, while the line above it is hidden instead of sliced. */
-html[data-style="music"] .np-line {
-  transform-origin: left center;
-  transition: filter .42s cubic-bezier(.65, 0, .35, 1), opacity .42s cubic-bezier(.65, 0, .35, 1), scale .42s cubic-bezier(.33, 1, .68, 1);
-}
-html[data-style="music"] .np-line.v2 { transform-origin: right center; }
-html[data-style="music"] .np-lyrics:not(.plain) .np-line:not(.active) { opacity: .48; scale: .96; }
-@media (prefers-contrast: more) {
-  html[data-style="music"] .np-lyrics:not(.plain) .np-line:not(.active) { opacity: 1; }
-}
-html[data-style="music"] :is(.np-lyrics, .np-queue) {
-  -webkit-mask-image: linear-gradient(180deg, transparent 0, transparent 26px, var(--ink) 40px, var(--ink) calc(100% - 90px), transparent 100%);
-          mask-image: linear-gradient(180deg, transparent 0, transparent 26px, var(--ink) 40px, var(--ink) calc(100% - 90px), transparent 100%);
-}
 
 /* ── Player pill, like the mockup ────────────────────────────────────── */
-/* Bare round controls: no square frames, no red borders (those are the
-   console look's, from layout.css); a mode that is on takes the signal
-   colour. On the right Lyrics, Up Next and the volume; the statistics and
-   the full-player button give way to them (I and the display still open
-   both). */
-html[data-style="music"] #player-bar { grid-template-columns: auto minmax(0, 1fr) repeat(6, auto); gap: 10px; }
-html[data-style="music"] #player-bar .pl-btn,
-html[data-style="music"] #player-bar .pl-btn:hover,
-html[data-style="music"] #player-bar .pl-btn.pl-mode.on,
-html[data-style="music"] #player-bar .pl-btn.pl-mode.on:hover,
-html[data-style="music"] #player-bar .pl-btn.pl-main {
-  width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; box-shadow: none;
-}
-html[data-style="music"] #player-bar .pl-btn { color: var(--text-2); }
-html[data-style="music"] #player-bar .pl-btn:hover { background: var(--m-fill); color: var(--text); }
-html[data-style="music"] #player-bar .pl-controls > .pl-btn:not(.pl-mode) { color: var(--text); }
-html[data-style="music"] #player-bar .pl-btn.pl-main { width: 34px; height: 34px; }
-
-html[data-style="music"] #player-bar .pl-btn.pl-mode.on { color: var(--signal); }
-html[data-style="music"] #player-bar .pl-btn:focus-visible { outline: 2px solid var(--signal); outline-offset: 1px; }
-html[data-style="music"] #player-bar .m-only { display: inline-flex; }
-html[data-style="music"] #player-bar .pl-vol-icon { color: var(--text-2); flex: none; margin-right: -4px; }
-html[data-style="music"] #player-bar :is(#pl-stats-btn, .pl-btn[aria-label="Open the full player"]) { display: none; }
-html[data-style="music"] #player-bar .pl-btn[aria-label="Close player"] { width: 24px; height: 24px; font-size: 12px; color: var(--text-muted); }
-html[data-style="music"] #player-bar .pl-quality {
-  display: inline-block; margin-top: 1px; padding: 0 5px; border: 1px solid var(--rule-strong); border-radius: 4px;
-  font-size: 10px; color: var(--text-2);
-}
-html[data-style="music"] #player-bar .pl-quality:empty { display: none; }
 
 /* ── Action menus, music look: a frosted rounded panel ───────────────── */
-
-/* Now Playing: the "…" sits at the title's right. */
-html[data-style="music"] .np-more { border-radius: 50%; }
 
 /* ── Artist page, as a music app shows one ───────────────────────────── */
 
@@ -622,32 +411,6 @@ html[data-style="music"][data-artist-tint]:has(#view-home.active #album-card.art
      version, Report a Bug and the queue's badge and ring have no room. */
   html[data-style="music"] body.web-mode :is(.nav-btn.m-search, #nav-logs, #nav-queue-ring, .nav-badge),
   html[data-style="music"] body.web-mode #sidebar > :is(.sb-version, .nav-btn[title="Report a Bug on GitHub"]) { display: none; }
-
-  /* The pill: the display takes the row, then previous / play / next and
-     close. Shuffle, repeat, lyrics, Up Next and volume are in the full
-     player, a tap on the display away. */
-  html[data-style="music"] body.web-mode #player-bar {
-    left: 50%; bottom: calc(var(--nav-total-h) + 8px);
-    width: calc(100% - 16px); height: 56px; padding: 0 8px 0 7px; gap: 4px;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-  }
-  html[data-style="music"] body.web-mode #player-bar .pl-info { grid-column: 1; padding-right: 8px; }
-  html[data-style="music"] body.web-mode #player-bar .pl-track-meta { text-align: left; }
-  html[data-style="music"] body.web-mode #player-bar .pl-seek { grid-column: 1; }
-  html[data-style="music"] body.web-mode #player-bar .pl-controls { grid-column: 2; }
-  html[data-style="music"] body.web-mode #player-bar :is(.pl-mode, #pl-lyrics-btn, #pl-queue-btn, .pl-vol-icon) { display: none; }
-  html[data-style="music"] body.web-mode #player-bar .pl-btn { width: 36px; height: 36px; }
-  html[data-style="music"] body.web-mode #player-bar .pl-btn[aria-label="Close player"] { width: 28px; height: 28px; }
-  html[data-style="music"] body.web-mode.has-player #content { padding-bottom: 76px; }
-
-  html[data-style="music"] body.web-mode #queue-dock {
-    left: 50%; right: auto; bottom: calc(var(--nav-total-h) + 8px);
-    width: calc(100% - 16px);
-  }
-  html[data-style="music"] body.web-mode.has-player #queue-dock { bottom: calc(var(--nav-total-h) + 72px); }
-  html[data-style="music"] body.web-mode #queue-dock .qd-bar { width: auto; flex: 1; min-width: 40px; }
-  html[data-style="music"] body.web-mode.has-dock #content { padding-bottom: 76px; }
-  html[data-style="music"] body.web-mode.has-dock.has-player #content { padding-bottom: 140px; }
   html[data-style="music"] .m-home-head { padding: 20px 16px 0; }
   html[data-style="music"] #search-bar { padding: 14px 16px 8px; }
   html[data-style="music"] #main-split { padding: 0 16px; }
@@ -660,7 +423,7 @@ html[data-style="music"][data-artist-tint]:has(#view-home.active #album-card.art
 /* ── Colour from the cover (js/art-tint.js, css/views/player.css) ────────
    The floating player keeps its frosted glass, with the cover's colour in
    it. */
-html[data-style="music"].art-tinted #player-bar { background: color-mix(in srgb, var(--art-tint) 28%, var(--m-pill)); }
+
 /* #content already eases its background here (the artist tint above); the
    page tint eases with it. */
 @media (prefers-reduced-motion: no-preference) {
@@ -703,11 +466,6 @@ html[data-style="music"] .sb-pl-item .sb-pl-art { width: 22px; height: 22px; bor
 /* Page titles: 30px bold, as FLACintosh's "Home" and "Albums". */
 html[data-style="music"] .s-header h1,
 html[data-style="music"] #explore-greeting { font-size: 30px; letter-spacing: -.01em; }
-
-/* Now Playing: FLACintosh's stage is dark whatever the cover, its colours
-   only a glow (Palette.stage); the blurred cover is dimmed to match, so a
-   bright red sleeve no longer floods the window. */
-html[data-style="music"] #np-bg::after { background: rgba(var(--shade-rgb), .58); }
 
 /* An update waiting (showUpdateBadge in js/settings.js): the version at the
    sidebar's foot gets an "Update" pill in the accent, and a click on either

@@ -39,6 +39,7 @@ document.write('<link rel="stylesheet" href="css/components/controls.css?_=' + D
 document.write('<link rel="stylesheet" href="css/components/tracklist.css?_=' + Date.now() + '">');
 document.write('<link rel="stylesheet" href="css/components/pages.css?_=' + Date.now() + '">');
 document.write('<link rel="stylesheet" href="css/components/feedback.css?_=' + Date.now() + '">');
+document.write('<link rel="stylesheet" href="css/components/player.css?_=' + Date.now() + '">');
 document.write('<link rel="stylesheet" href="css/music.css?_=' + Date.now() + '">');
 document.write('<link rel="stylesheet" href="css/presets/modern.css?_=' + Date.now() + '">');
 document.write('<link rel="stylesheet" href="css/modern.css?_=' + Date.now() + '">');

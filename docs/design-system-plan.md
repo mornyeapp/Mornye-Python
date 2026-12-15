@@ -207,7 +207,8 @@ parte dalla prima voce senza commit. D1–D3 decise come proposto in §2.
 | font, offline | `39af96cc` | `--font-figures` col monospace di sistema prima (come Flacora), JetBrains Mono dietro; `sw.js` elenca preset, componenti, `music.css`, `modern.css`, `js/modern.js` e i font, cache `v29`; test in `test_webapp_pwa.py` che tiene la lista allineata a `boot-head.js`/`boot-tail.js` |
 | 9 · pagine | `27fa27e2` | `css/components/pages.css`: intestazioni di pagina, sezioni, card, barra libreria e scansione, e le pagine fatte di questi (Impostazioni, Coda, History, Libreria, Fix Local Files, Stats, Following, artista, album). 323 regole fuori da `music.css`, 60 fuori da `modern.css`. Music identica salvo Fix Local Files, dove ora c'è la griglia Tools (scelta dell'utente: in tutti e due gli stili), su token di card condivisi e colori `--tile-*` in `accents.css`; i bottoni duplicati Find duplicates / Edit history lasciano il posto alle card. In Modern resta solo il titolo "Tools" (`.mo-alt`, da rivedere con la navigazione, voce 13). Risolto anche lo schiacciamento dei campi in Modern (Fix Local Files, Following): `.s-row` in colonna era una regola di Modern, ora tolta |
 | 10 · feedback | `17ac01e2` | `css/components/feedback.css`: stati vuoti (centrati e compatti in Coda), menu d'azione, e scheletri (`skeletonHTML` in `js/queue.js`) al posto di "Scanning…"/"Loading…" nella lista Libreria, nel profilo d'ascolto, in Following e in Stats; con movimento ridotto niente animazione. 15 regole fuori da `music.css`, 31 fuori da `modern.css` (dialoghi, toast, stati vuoti, chiusure): dialoghi e toast di Modern ora sono quelli di base condivisi, come in Music. Music identica |
-| Impostazioni | (questo) | Scelta dell'utente: la pagina Impostazioni di Modern in tutti e due gli stili. Due colonne divise da una riga sottile (solo dove ciascuna ha 340px: una sola accanto alla barra di Music o su telefono), niente pannelli, interruttore a sinistra dell'etichetta, menu e campi sotto. Le regole stanno in `pages.css` sotto `#view-settings`: quelle vecchie di Modern valevano per ogni `.s-row` e schiacciavano i campi altrove. Resta diverso il selettore d'accento (pallini in Music, menu in Modern), da riprendere con i comportamenti per stile |
+| Impostazioni | `bab50120` | Scelta dell'utente: la pagina Impostazioni di Modern in tutti e due gli stili. Due colonne divise da una riga sottile (solo dove ciascuna ha 340px: una sola accanto alla barra di Music o su telefono), niente pannelli, interruttore a sinistra dell'etichetta, menu e campi sotto. Le regole stanno in `pages.css` sotto `#view-settings`: quelle vecchie di Modern valevano per ogni `.s-row` e schiacciavano i campi altrove. Resta diverso il selettore d'accento (pallini in Music, menu in Modern), da riprendere con i comportamenti per stile |
+| 11 · player | voce 11 | `css/components/player.css`: barra del player, barra dei download e Now Playing. Scelta dell'utente: le pillole flottanti di Music in tutti e due gli stili (Modern perde la barra agganciata in fondo e il bottone play pieno). Le pillole si centrano a destra della navigazione con `--rail-w`, che in Modern vale 56px (una regola di shell). 96 regole fuori da `music.css`, 25 fuori da `modern.css`. Music identica |
 
 **Note di metodo**
 - I cascade layer previsti in §5 non servono, per ora: le regole condivise
@@ -235,6 +236,8 @@ Dopo la voce 7: 1.103 (`music.css` 740, `modern.css` 307, `views/home.css`
 Dopo la voce 8: 954 (`music.css` 633, `modern.css` 265, `views/home.css` 50,
 `views/player.css` 6).
 Dopo la voce 9: 515 (`music.css` 286, `modern.css` 173, `views/home.css` 50,
+`views/player.css` 6).
+Dopo la voce 11: 340 (`music.css` 165, `modern.css` 119, `views/home.css` 50,
 `views/player.css` 6).
 
 ---
