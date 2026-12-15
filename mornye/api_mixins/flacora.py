@@ -75,23 +75,79 @@ class FlacoraMixin:
         """Which installed extensions have a newer version in Flacora's
         public version feed (extensions/flacora_updates.py). Information
         only: nothing is downloaded or installed. Shape: {"ok", "updates":
-        {id: version}, "url": where the packages are, "error"}."""
+        {id: version}, "url": where the packages are (the Proton Drive
+        folder when the Rentry page could be read), "password": the
+        folder's password, or "", "error"}."""
         from ..extensions import flacora_updates
 
-        url = flacora_updates.EXTENSIONS_URL
         try:
             updates = flacora_updates.available_updates(force=bool(force))
         except flacora_updates.FeedError as e:
-            return {"ok": False, "updates": {}, "url": url, "error": str(e)}
+            result = {"ok": False, "updates": {}, "error": str(e)}
         except Exception as e:
             logger.warning("[flacora] extension update check failed: %s", e)
-            return {
-                "ok": False,
-                "updates": {},
-                "url": url,
-                "error": "Could not check updates.",
-            }
-        return {"ok": True, "updates": updates, "url": url}
+            result = {"ok": False, "updates": {}, "error": "Could not check updates."}
+        else:
+            result = {"ok": True, "updates": updates}
+        source = {"url": flacora_updates.EXTENSIONS_URL, "password": ""}
+        if result["updates"]:
+            try:
+                source = flacora_updates.package_source(force=bool(force))
+            except Exception as e:
+                logger.warning("[flacora] could not read the package page: %s", e)
+        return {**result, **source}
+
+    def find_downloaded_flacora_updates(self) -> dict:
+        """The packages for the pending updates already in the Downloads
+        folder (desktop only: in web mode that folder is the server's).
+        Shape: {"packages": [{"id", "name", "version", "file"}]}; never a
+        path, which stays here for install_downloaded_flacora_update()."""
+        from ..extensions import flacora_updates
+
+        try:
+            updates = flacora_updates.available_updates()
+            found = flacora_updates.downloaded_packages(updates)
+        except Exception as e:
+            logger.debug("[flacora] downloaded update scan failed: %s", e)
+            return {"packages": []}
+        return {
+            "packages": [
+                {"id": i, "name": p["name"], "version": p["version"], "file": p["file"]}
+                for i, p in sorted(found.items())
+            ]
+        }
+
+    def install_downloaded_flacora_update(self, ext_id: str) -> dict:
+        """Install the downloaded package find_downloaded_flacora_updates()
+        offered for ``ext_id``. The path is looked up again here, never
+        taken from the caller."""
+        from ..extensions import flacora, flacora_updates
+
+        ext_id = str(ext_id or "")
+        try:
+            updates = flacora_updates.available_updates()
+            package = flacora_updates.downloaded_packages(updates).get(ext_id)
+        except Exception:
+            package = None
+        if not package:
+            return {"ok": False, "error": "The downloaded package is no longer there."}
+        try:
+            installed = flacora.install_package(package["path"])
+        except (OSError, flacora.FlacoraError) as e:
+            return {"ok": False, "error": str(e)}
+        if installed.manifest.id != ext_id:
+            return {"ok": False, "error": "The package is a different extension."}
+        logger.info(
+            "[flacora] updated %s to %s from %s",
+            ext_id,
+            installed.manifest.version,
+            package["file"],
+        )
+        return {
+            "ok": True,
+            "extension": _row(installed),
+            **self.get_flacora_extensions(),
+        }
 
     def install_flacora_extension(self, data_b64: str, filename: str = "") -> dict:
         """Install a package the browser read, sent as base64 (never a path)."""

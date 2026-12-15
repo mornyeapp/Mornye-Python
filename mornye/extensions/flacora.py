@@ -519,6 +519,26 @@ def _unpack(archive: bytes, target: Path) -> None:
                 os.chmod(destination, (mode & 0o777) | 0o600)
 
 
+def read_package_manifest(package: str | os.PathLike[str]) -> Manifest:
+    """The manifest of a ``.fext``/``.zip`` package, read without
+    installing or unpacking anything."""
+    source = Path(package).expanduser()
+    if source.stat().st_size > _MAX_BYTES + 64:
+        raise FlacoraError("This package exceeds the maximum allowed size")
+    data = source.read_bytes()
+    if data[:4] == b"FEXT":
+        data = _decrypt(data)
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            info = zf.getinfo("extension.json")
+            if info.file_size > 1024 * 1024:
+                raise FlacoraError("This package's extension.json is too large")
+            text = zf.read(info).decode("utf-8")
+    except (zipfile.BadZipFile, KeyError, UnicodeDecodeError) as exc:
+        raise FlacoraError("This is not a Flacora extension package") from exc
+    return parse_manifest(text)
+
+
 def install_package(package: str | os.PathLike[str]) -> Installed:
     """Install (or replace) an extension from a ``.fext``/``.zip`` file."""
     source = Path(package).expanduser()
