@@ -76,7 +76,7 @@
   --nav-width: 260px;
   --nav-icon-size: 20px;
   --font-ui: 'Figtree', -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", system-ui, sans-serif;
-  --font-figures: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-figures: ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace;
   --page-title-size: 34px;
   --media-ink: #ffffff;
   --media-ink-inverse: #222222;

@@ -362,7 +362,9 @@ V2_COMPONENT: dict[str, str] = {
         '"Segoe UI", system-ui, sans-serif'
     ),
     "font-figures": (
-        "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace"
+        # The system's own monospace first, as Flacora; the bundled
+        # JetBrains Mono where there is none.
+        "ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace"
     ),
     "page-title-size": "34px",
 }
