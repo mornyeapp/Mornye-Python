@@ -571,3 +571,22 @@ def test_the_bridge_normalises_both_progress_scales() -> None:
     # very next value settles the scale at 2%, and a bar cannot run
     # 99% → 2% without looking broken.
     assert got["one-then-two"] == "skip,0.02"
+
+
+@pytest.mark.parametrize("to_percent", [round, int], ids=["rounded", "cut down"])
+def test_an_estimated_total_settles_instead_of_moving_every_event(to_percent) -> None:
+    """A chunked response (Zarz) gives no Content-Length and the extension
+    whole percents: dividing by each moved the total at every event (37.9,
+    35.7, 36.8 MB for one file). It now changes a few times early on and
+    then stays near the real size.
+    """
+    real = 36_300_000
+    transfer = _TransferProgress()
+    shown: list[int] = []
+    for received in range(100_000, real + 1, 100_000):
+        transfer.note(received, None, from_bridge=True)
+        total = transfer.estimate_total(to_percent(received * 100 / real) / 100)
+        if total and (not shown or shown[-1] != total):
+            shown.append(total)
+    assert len(shown) <= 8
+    assert abs(shown[-1] - real) / real < 0.01
