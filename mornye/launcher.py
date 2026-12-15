@@ -2856,6 +2856,73 @@ def _cli_ext_dry_run() -> None:
     return
 
 
+def _cli_flacora() -> None:
+    """--flacora-install/-list/-remove/-set: manage Flacora extensions."""
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument(
+        "--flacora-install", dest="install", action="append", default=[]
+    )
+    parser.add_argument("--flacora-list", dest="list", action="store_true")
+    parser.add_argument("--flacora-remove", dest="remove", default=None)
+    parser.add_argument(
+        "--flacora-set",
+        dest="assign",
+        nargs=2,
+        metavar=("ID", "KEY=VALUE"),
+        default=None,
+    )
+    args, _ = parser.parse_known_args(sys.argv[1:])
+
+    from .extensions import flacora
+
+    status = 0
+    try:
+        for package in args.install:
+            installed = flacora.install_package(package)
+            m = installed.manifest
+            problem = flacora.status_problem(installed)
+            print(f"Installed {m.name} {m.version} as {m.service_name}")
+            if problem:
+                print(f"  Not usable here: {problem}")
+        if args.remove:
+            if flacora.remove(args.remove):
+                print(f"Removed {args.remove}")
+            else:
+                print(
+                    f"Error: Flacora extension {args.remove!r} is not installed",
+                    file=sys.stderr,
+                )
+                status = 1
+        if args.assign:
+            ext_id, assignment = args.assign
+            key, sep, value = assignment.partition("=")
+            if not sep:
+                raise flacora.FlacoraError("use --flacora-set ID KEY=VALUE")
+            flacora.save_option_pick(ext_id, key.strip(), value.strip())
+            print(f"{ext_id}: {key.strip()} = {value.strip()}")
+    except (OSError, flacora.FlacoraError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    if args.list or not (args.install or args.remove or args.assign):
+        installed_all = flacora.load_installed()
+        if not installed_all:
+            print("No Flacora extensions installed (--flacora-install FILE.fext).")
+        for installed in installed_all:
+            m = installed.manifest
+            problem = flacora.status_problem(installed)
+            state = "ready" if problem is None else problem
+            print(f"{m.service_name:32} {m.name} {m.version} [{m.kind}] — {state}")
+            if m.services:
+                print(f"    services: {', '.join(m.services)}")
+            picks = flacora.load_option_picks(m.id)
+            for option in m.options:
+                current = picks.get(option.key) or option.default_value()
+                values = "/".join(c.value for c in option.choices)
+                print(f"    {option.key} = {current}  ({values})")
+    sys.exit(status)
+
+
 def _cli_trust_key_add() -> None:
     """The --trust-key-add command, as amain runs it (split out of amain, M2)."""
     trust_parser = argparse.ArgumentParser(add_help=False)
@@ -3256,6 +3323,18 @@ async def amain() -> None:
 
     if "--ext-dry-run" in sys.argv:
         _cli_ext_dry_run()
+        return
+
+    if any(
+        a in sys.argv
+        for a in (
+            "--flacora-install",
+            "--flacora-list",
+            "--flacora-remove",
+            "--flacora-set",
+        )
+    ):
+        _cli_flacora()
         return
 
     if "--trust-key-add" in sys.argv:

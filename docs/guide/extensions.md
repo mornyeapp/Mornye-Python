@@ -115,6 +115,34 @@ state is in memory, so a restart starts every provider afresh.
 
 The maintainer does not review, endorse, or take responsibility for the content or behavior of any third-party registry or extension. Choose your sources with the same care you would apply to installing any other third-party code.
 
+### Flacora extensions
+
+[Flacora](https://github.com/spotbye/Flacora) extensions run too. A Flacora
+extension is a command-line program, not a script: its package (`.fext`, or
+a plain `.zip`) holds an `extension.json` and one executable per platform.
+Mornye installs it under `~/.mornye/flacora/`, with the same manifest checks
+Flacora makes, and offers each **downloader** as the service
+`ext:flacora-<id>`:
+
+```bash
+mornye --flacora-install ~/Downloads/apollo.fext   # install or update
+mornye --flacora-list                              # what is installed, and whether it can run here
+mornye --flacora-set apollo quality=hires          # pick one of the extension's options
+mornye URL ./out --service ext:flacora-apollo ext:tidal-web
+mornye --flacora-remove apollo
+```
+
+For each track, Mornye finds the track's link on a service whose host the
+extension lists in `hosts`, using the same link resolver as everything else.
+It runs the program with `FLACORA_EVENTS=1`, reads its `@flacora` progress,
+`saved` and `error` lines, and moves the saved file to the usual filename
+before tagging it. A track with no such link fails over to the next service.
+Resolver, lyrics and metadata extensions install, but are not used yet.
+An extension that needs Flacora's CloakBrowser (`"browser": true`) runs only
+when `CLOAKBROWSER_EXECUTABLE` points to one. Like any
+other extension, these are third-party programs that run with your user's
+rights: install only packages you trust.
+
 ### Extension Discovery (Directories)
 
 Finding a registry in the first place is still on you — a **directory** is just a JSON file that lists *registries* (name, URL, description), for you to review and add yourself the normal way. Nothing is bundled here either: no default directory ships with mornye.

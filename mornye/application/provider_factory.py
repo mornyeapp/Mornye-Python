@@ -15,8 +15,23 @@ def build_providers_for_name(name: str, options: Any) -> list[BaseProvider]:
     the runtime implementations needed by the compatibility adapter.
     """
     from mornye.extensions.catalog import extension_id
+    from mornye.extensions.flacora import FlacoraExtensionProvider, service_ext_id
     from mornye.extensions.manager import ExtensionManager
     from mornye.extensions.provider import JSExtensionProvider
+
+    # ext:flacora-<id> is a Flacora extension (a command-line program), kept
+    # apart from Mornye's own JS/Python extensions.
+    flacora_id = service_ext_id(name)
+    if flacora_id is not None:
+        try:
+            return [
+                FlacoraExtensionProvider(
+                    flacora_id, timeout_s=max(options.timeout_s or 0, 600)
+                )
+            ]
+        except Exception as exc:
+            logger.warning("Flacora extension '%s' is not usable: %s", flacora_id, exc)
+            return []
 
     providers: list[BaseProvider] = []
     try:
