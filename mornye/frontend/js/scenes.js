@@ -1,7 +1,7 @@
 // js/scenes.js — development scenes: the GUI in a fixed, made-up state,
 // for looking at a component in the situations that break it (a long
 // library, a scan half way, a queue with errors, nothing at all, very long
-// names, no covers). Open `/?scene=<name>` in --web mode;
+// names, no covers, a History of the last weeks). Open `/?scene=<name>` in --web mode;
 // tests/visual/capture_gui.py photographs every scene next to the views.
 //
 // Loaded by boot-tail.js only when the address has ?scene=, after the app
@@ -103,6 +103,21 @@
     { id: 'sc6', kind: 'album', title: 'Velvet Static', subtitle: 'Low Tide Club', status: 'pending', track_count: 10 },
   ].map((item, i) => ({ ...item, added_at: 1768487400 - i * 900, preview: [] }));
 
+  // Downloads of the last weeks, newest first, one of them failed: History
+  // groups them by day (Today, Yesterday, This Week, the month). Made only
+  // when its scene runs, so the other scenes draw the same numbers as ever.
+  const HOUR = 3600;
+  const history = () => [0.5, 2, 5, 26, 30, 50, 75, 100, 170, 400, 700, 900].map((hours, i) => {
+    const q = FORMATS[i % FORMATS.length];
+    const failed = i === 4;
+    return {
+      id: i + 1, title: words(1 + (i % 3)), artist: ARTISTS[i % ARTISTS.length], album: words(2),
+      provider: ['tidal', 'qobuz', 'amazon'][i % 3], format: q.format.toLowerCase(),
+      bytes: failed ? 0 : 9000000 + i * 2345678, success: !failed,
+      file_path: failed ? '' : `${FOLDER}/history-${i}.${q.format.toLowerCase()}`,
+      downloaded_at: Math.floor(Date.now() / 1000 - hours * HOUR),
+    };
+  });
   const FAILED = [
     { key: 'f1', title: 'Glass River', artists: 'Nadia Velez', attempts: 3, error: 'No provider had this track in lossless quality' },
     { key: 'f2', title: 'Honey Moon', artists: 'June & The Lanterns', attempts: 1, error: 'Region locked' },
@@ -138,6 +153,10 @@
       },
       library: { items: () => library(60, { long: true }) },
       run: () => openLibrary('songs'),
+    },
+    history: {
+      api: { thumbs: cover, history: () => ({ items: history(), totals: { tracks: 11, bytes: 268000000 } }) },
+      run: () => switchView('history'),
     },
     'no-covers': {
       api: { thumbs: () => '' },
@@ -193,6 +212,10 @@
     for (const m of ['start_staged_items', 'remove_staged_items', 'retry_staged_items', 'clear_staged_queue']) {
       api[m] = async () => hooks.staged();
     }
+  }
+  if (hooks.history) {
+    api.get_download_history = async () => hooks.history();
+    api.remove_download_history = async () => ({ status: 'ok' });
   }
   if (hooks.failed) {
     api.get_failed_tracks = async () => hooks.failed();

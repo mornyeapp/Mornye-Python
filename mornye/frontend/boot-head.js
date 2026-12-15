@@ -36,6 +36,7 @@ document.write('<link rel="stylesheet" href="css/presets/music.css?_=' + Date.no
 // The shared components (docs/design-system-plan.md, Fase 2): one set of
 // rules for both styles, reading the preset's tokens.
 document.write('<link rel="stylesheet" href="css/components/controls.css?_=' + Date.now() + '">');
+document.write('<link rel="stylesheet" href="css/components/tracklist.css?_=' + Date.now() + '">');
 document.write('<link rel="stylesheet" href="css/music.css?_=' + Date.now() + '">');
 document.write('<link rel="stylesheet" href="css/presets/modern.css?_=' + Date.now() + '">');
 document.write('<link rel="stylesheet" href="css/modern.css?_=' + Date.now() + '">');

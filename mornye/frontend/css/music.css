@@ -209,6 +209,7 @@ html[data-style="music"] #player-bar .pl-info { width: 200px; }
 html[data-style="music"] #player-bar .pl-artwork { border-radius: 4px; overflow: hidden; }
 html[data-style="music"] .pl-btn:hover { background: var(--m-fill); }
 html[data-style="music"] #player-bar .pl-btn.pl-main { background: transparent; color: var(--text); }
+
 html[data-style="music"] .pl-vol { width: 70px; }
 html[data-style="music"] body.has-player #app-body { margin-bottom: 0; }
 html[data-style="music"] body.has-player #content { padding-bottom: 96px; }
@@ -238,7 +239,9 @@ html[data-style="music"] #queue-dock.done .qd-bar > i { background: var(--ok); }
 html[data-style="music"] .np-cover-wrap { border-radius: 12px; box-shadow: 0 30px 60px rgba(var(--shade-rgb), .45); }
 html[data-style="music"] #np-cover { border-radius: 12px; }
 html[data-style="music"] #np-bg { filter: saturate(1.4); }
-html[data-style="music"] .np-title { font-family: var(--font-display); }/* ── Settings: grouped rows on a rounded panel ───────────────────────── */
+html[data-style="music"] .np-title { font-family: var(--font-display); }
+
+/* ── Settings: grouped rows on a rounded panel ───────────────────────── */
 html[data-style="music"] #view-settings .s-body { padding-left: var(--page-x); padding-right: var(--page-x); }
 html[data-style="music"] #view-settings .s-section {
   padding: 4px 16px; margin-bottom: 22px;
@@ -256,7 +259,6 @@ html[data-style="music"] .s-label small { color: var(--text-2); }
 /* ── Lists in Queue, History and the Library ─────────────────────────── */
 html[data-style="music"] .queue-item { border-bottom: 1px solid var(--rule); }
 html[data-style="music"] .metric { border-radius: 12px; }
-html[data-style="music"] .status-pill { border-radius: 10px; }
 
 /* ══ Parity with the mockup (docs/mocks/music-style/) ══════════════════ */
 
@@ -478,15 +480,6 @@ html[data-style="music"] #view-settings.active {
 html[data-style="music"] #view-settings > .s-body { grid-row: 3; grid-column: 1; padding: 6px var(--page-x) var(--page-x); }
 html[data-style="music"] #view-settings > .s-body > .tc { max-width: none; }
 
-/* Lists (History, Queue, playlists): rows of a music app, a hairline
-   between them, the artwork rounded, a soft hover. */
-html[data-style="music"] .page-row { padding: 8px 12px; border-bottom: 1px solid var(--rule); border-radius: 8px; }
-html[data-style="music"] .page-row:hover { background: var(--m-fill); }
-html[data-style="music"] .pr-cover { width: 44px; height: 44px; border-radius: 6px; background: var(--m-fill-2); }
-html[data-style="music"] .pr-title { font-size: 13px; font-weight: 500; }
-html[data-style="music"] .pr-sub { font-size: 12px; color: var(--text-2); }
-html[data-style="music"] .pr-meta { font-size: 11px; color: var(--text-muted); }
-
 /* Fix Local Files: the drop zone is a dashed tile, as in the mockup. */
 html[data-style="music"] #local-drop-zone {
   border: 2px dashed var(--rule-strong); border-radius: 14px; background: transparent;
@@ -591,53 +584,8 @@ html[data-style="music"] :is(#view-local, #view-following, #view-stats) > .s-bod
 /* Logs has no head: its panel keeps the same page margins as every view. */
 html[data-style="music"] #view-logs { padding: var(--space-8) var(--page-x) var(--page-x); }
 
-/* Row lists (Queue, History): a hairline between rows, rounded artwork. */
-html[data-style="music"] .page-list { gap: 0; }
-html[data-style="music"] .page-row { border-bottom: 0; border-top: 1px solid var(--rule); border-radius: 0; padding: 10px 12px; }
-html[data-style="music"] .page-row:first-child,
-html[data-style="music"] .m-group-label + .page-row { border-top: 0; }
-html[data-style="music"] .page-row:hover { background: var(--m-fill); border-color: var(--rule); }
-html[data-style="music"] .pr-cover { width: 48px; height: 48px; border-radius: 6px; overflow: hidden; color: var(--text-muted); }
-html[data-style="music"] .pr-title { font-size: 13px; font-weight: 400; color: var(--text); }
-html[data-style="music"] .pr-sub { font-size: 13px; color: var(--text-2); }
-html[data-style="music"] .status-pill { text-transform: none; letter-spacing: normal; font-size: 13px; font-weight: 400; gap: 6px; }
-html[data-style="music"] .status-pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-html[data-style="music"] .status-pill .pill-spinner + * { display: none; }
-html[data-style="music"] .m-group-label {
-  display: block; margin: 24px 0 6px 12px;
-  font-size: 13px; font-weight: 600; color: var(--text-2);
-}
-html[data-style="music"] .m-group-label:first-child { margin-top: 4px; }
-
 /* ── History: title & artist, album, format, size, time, remove ─────── */
-html[data-style="music"] #hist-list .page-row {
-  grid-template-columns: 48px minmax(0, 1.4fr) minmax(0, 1fr) 70px 70px 80px auto;
-}
-html[data-style="music"] #hist-list .pr-sub,
-html[data-style="music"] #hist-list .pr-meta,
-html[data-style="music"] #hist-list .status-pill { display: none; }
-html[data-style="music"] #hist-list .m-h-artist {
-  display: block; font-size: 13px; color: var(--text-2);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-html[data-style="music"] #hist-list .m-h-album {
-  display: block; min-width: 0; font-size: 13px; color: var(--text-2);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-html[data-style="music"] #hist-list .m-h-q { display: block; }
-html[data-style="music"] #hist-list :is(.m-h-size, .m-h-when) {
-  display: block; text-align: right; font-size: 13px; color: var(--text-2);
-  white-space: nowrap; font-variant-numeric: tabular-nums;
-}
-html[data-style="music"] #hist-list .m-h-size.failed { color: var(--error); }
-html[data-style="music"] .page-row.status-failed { box-shadow: none; }
-html[data-style="music"] .m-q {
-  display: inline-block; padding: 1px 5px; border: 1px solid var(--rule); border-radius: 4px;
-  font-size: 11px; font-weight: 600; color: var(--text-muted); white-space: nowrap;
-}
-/* Fetches keep their two lines: what it was, and when. */
-html[data-style="music"] #hist-list .page-row.clickable { grid-template-columns: 48px minmax(0, 1fr) auto; }
-html[data-style="music"] #hist-list .page-row.clickable .pr-sub { display: block; }
+
 html[data-style="music"] #view-history .act-btn.danger svg { display: none; }
 html[data-style="music"] #view-history .page-body { display: flex; flex-direction: column; }
 
@@ -719,8 +667,6 @@ html[data-style="music"] #view-queue .qi-meter {
 html[data-style="music"] #view-queue .queue-empty .q-icon,
 html[data-style="music"] #view-queue #sq-list .es-icon { border-radius: 12px; background: var(--m-fill); }
 html[data-style="music"] #view-queue .page-toolbar .tb-spacer { flex: 1; }
-html[data-style="music"] #view-queue #sq-list .page-row { grid-template-columns: 48px minmax(0, 1fr) 130px auto; }
-html[data-style="music"] #view-queue #sq-list .pr-meta { font-size: 12px; color: var(--text-muted); }
 
 /* ── Library (Songs, Albums, Artists, Playlists) ─────────────────────── */
 html[data-style="music"] #view-player > .s-header { padding: var(--space-8) var(--page-x) 18px; }
@@ -735,24 +681,7 @@ html[data-style="music"] .player-libbar .plb-stats { font-size: 13px; color: var
 /* Play is the white pill, Shuffle a grey one, apart. */
 html[data-style="music"] .pt-group { gap: 8px; box-shadow: none; }
 html[data-style="music"] .player-count { font-size: 13px; color: var(--text-2); }
-/* Songs: zebra rows, no rules, the format as a small outlined tag. */
-html[data-style="music"] .pt-colhead {
-  font-size: 12px; font-weight: 600; letter-spacing: normal; text-transform: none; color: var(--text-muted);
-}
-html[data-style="music"] .pl-row {
-  min-height: 44px; padding: 4px 12px; border-bottom: 0; border-radius: 6px;
-}
-html[data-style="music"] .player-list > .pl-row:nth-child(even) { background: var(--m-zebra); }
-html[data-style="music"] .player-list > .pl-row:hover { background: var(--m-fill-2); }
-html[data-style="music"] .pl-row.playing { box-shadow: none; background: var(--selected); }
-html[data-style="music"] .pl-thumb { width: 36px; height: 36px; border-radius: 4px; }
-html[data-style="music"] .pl-t { font-size: 14px; }
-html[data-style="music"] .pl-a { font-size: 13px; color: var(--text-2); }
-html[data-style="music"] .pl-dur { font-size: 13px; color: var(--text-2); }
-html[data-style="music"] .pl-codec {
-  padding: 1px 5px; border: 1px solid var(--rule); border-radius: 4px;
-  font-size: 11px; font-weight: 600; letter-spacing: normal; color: var(--text-muted);
-}
+
 /* Albums & playlists: covers with rounded corners and nothing around. */
 html[data-style="music"] .player-grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 28px 22px; }
 html[data-style="music"] .pl-card { padding: 0; border: 0; background: transparent; }
@@ -922,8 +851,6 @@ html[data-style="music"] .sub-actions { display: flex; flex-wrap: wrap; justify-
 
 @media (max-width: 1100px) {
   html[data-style="music"] #stats-body { grid-template-columns: minmax(0, 1fr); }
-  html[data-style="music"] #hist-list .page-row { grid-template-columns: 48px minmax(0, 1fr) 70px 80px auto; }
-  html[data-style="music"] #hist-list :is(.m-h-album, .m-h-q) { display: none; }
 }
 @media (max-width: 700px) {
   html[data-style="music"] :is(#view-local, #view-following, #view-stats, #view-queue, #view-history) > .s-header { padding: 20px 16px 14px; grid-template-columns: minmax(0, 1fr); }
@@ -1159,6 +1086,7 @@ html[data-style="music"] #player-bar .pl-btn { color: var(--text-2); }
 html[data-style="music"] #player-bar .pl-btn:hover { background: var(--m-fill); color: var(--text); }
 html[data-style="music"] #player-bar .pl-controls > .pl-btn:not(.pl-mode) { color: var(--text); }
 html[data-style="music"] #player-bar .pl-btn.pl-main { width: 34px; height: 34px; }
+
 html[data-style="music"] #player-bar .pl-btn.pl-mode.on { color: var(--signal); }
 html[data-style="music"] #player-bar .pl-btn:focus-visible { outline: 2px solid var(--signal); outline-offset: 1px; }
 html[data-style="music"] #player-bar .m-only { display: inline-flex; }
@@ -1184,18 +1112,6 @@ html[data-style="music"] .am-item:hover:not(:disabled)::after,
 html[data-style="music"] .am-item:hover:not(:disabled)::before { color: inherit; }
 html[data-style="music"] .am-sep { margin: 5px 8px; }
 
-/* Rows: "+" and "…" as bare round glyphs that show on hover; moving and
-   removing a playlist's songs live in the "…" menu. */
-html[data-style="music"] .pl-row .pl-row-actions { display: none; }
-html[data-style="music"] .pl-row-action {
-  flex-basis: 28px; border: 0; border-radius: 50%; background: transparent; color: var(--text-2); opacity: 0;
-}
-html[data-style="music"] .pl-row:hover .pl-row-action,
-html[data-style="music"] .pl-row-action:focus-visible,
-html[data-style="music"] .pl-row-action[aria-expanded="true"] { opacity: 1; }
-html[data-style="music"] .pl-row-action:hover { background: var(--m-fill-2); color: var(--text); }
-html[data-style="music"] .pl-row-more { color: var(--signal); }
-html[data-style="music"] .pl-row-download { opacity: 1; color: var(--signal); }
 html[data-style="music"] .pl-detail-actions .pl-more-btn {
   width: 28px; padding: 0; justify-content: center; border-radius: 50%; color: var(--signal);
 }
@@ -1290,82 +1206,6 @@ html[data-style="music"][data-artist-tint]:has(#view-home.active #album-card.art
 }
 html[data-style="music"][data-artist-tint]:has(#view-home.active #album-card.artist-mode:not(.hidden)) body.light-theme #content {
   background: linear-gradient(180deg, color-mix(in srgb, var(--artist-tint) 14%, var(--ground)) 0, var(--ground) 720px);
-}
-
-/* ── Songs, as docs/mocks/music-style/ draws it ──────────────────────────
-   The title with the count and length under it and Play / Shuffle at its
-   right; one toolbar (search, Add to, the folder with Rescan, sort); then
-   a table: cover, Title, Artist, Album, Format, Time, "…". The page's
-   boxes step aside (display: contents) so these all line up in one
-   wrapping row of the view; everything else keeps a full line. */
-html[data-style="music"] #view-player.is-songs {
-  flex-flow: row wrap; align-content: flex-start; align-items: center; column-gap: 10px;
-  padding: var(--space-8) var(--page-x) var(--page-x);
-}
-html[data-style="music"] #view-player.is-songs :is(#player-body, #player-toolbar, #player-toolbar > .pt-row) { display: contents; }
-html[data-style="music"] #view-player.is-songs > *,
-html[data-style="music"] #view-player.is-songs :where(#player-body, #player-toolbar, #player-toolbar > .pt-row) > * { flex: 0 0 100%; min-width: 0; order: 2; }
-/* The line break between the title line and the toolbar. */
-html[data-style="music"] #view-player.is-songs::before { content: ""; flex: 0 0 100%; order: 2; height: 0; }
-html[data-style="music"] #view-player.is-songs > .s-header { flex: 1 1 0; order: 0; padding: 0; margin-bottom: 18px; }
-html[data-style="music"] #view-player.is-songs .player-heading p { display: none; }
-html[data-style="music"] #view-player.is-songs #player-msub { display: block; margin-top: 2px; font-size: 15px; color: var(--text-2); }
-html[data-style="music"] #view-player.is-songs #player-msub:empty { display: none; }
-html[data-style="music"] #view-player.is-songs #player-play-controls { flex: none; order: 1; align-self: center; margin-bottom: 18px; }
-html[data-style="music"] #view-player.is-songs #player-libbar { order: 4; margin-left: auto; }
-html[data-style="music"] #view-player.is-songs #player-sort-wrap { order: 5; }
-html[data-style="music"] #view-player.is-songs #player-count,
-html[data-style="music"] #view-player.is-songs #plb-stats { display: none; }
-/* A scan's progress needs the whole line. */
-html[data-style="music"] #view-player.is-songs #player-libbar:has(#plb-scan:not(.hidden)) { flex: 0 0 100%; margin-left: 0; }
-html[data-style="music"] #view-player.is-songs #player-colhead { order: 6; }
-/* The page scrolls, not a box inside it. */
-html[data-style="music"] #view-player.is-songs #player-scroll { order: 7; flex: 0 0 100%; min-height: 0; overflow: visible; margin: 0; padding: 0; }
-/* The table. */
-html[data-style="music"] #view-player.is-songs :is(.pl-row, .pt-colhead) {
-  grid-template-columns: var(--song-grid, 36px minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, 1.3fr) 118px 50px 28px 28px);
-  gap: 0 14px; padding: 4px 12px;
-}
-html[data-style="music"] #view-player.is-songs .pt-colhead {
-  min-height: 30px; align-items: center; margin-bottom: 4px; padding-block: 0;
-  border-bottom: 1px solid var(--rule); border-radius: 0;
-}
-html[data-style="music"] #view-player.is-songs :is(.pl-num, .pt-colhead .c-num, .pl-a) { display: none; }
-html[data-style="music"] #view-player.is-songs .pl-main { display: contents; }
-html[data-style="music"] #view-player.is-songs :is(.pl-c-artist, .pl-c-album, .pl-c-year, .pl-c-added, .c-artist, .c-album, .c-year, .c-added) {
-  display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-html[data-style="music"] #view-player.is-songs :is(.pl-c-artist, .pl-c-album, .pl-c-year, .pl-c-added) { font-size: 14px; color: var(--text-2); }
-html[data-style="music"] #view-player.is-songs :is(.pl-c-year, .pl-c-added) { font-variant-numeric: tabular-nums; }
-html[data-style="music"] #view-player.is-songs :is(.pl-thumb, .c-art) { order: 1; }
-html[data-style="music"] #view-player.is-songs :is(.pl-main-info, .c-title) { order: 2; min-width: 0; margin-right: 0; overflow: hidden; }
-html[data-style="music"] #view-player.is-songs :is(.pl-c-artist, .c-artist) { order: 3; }
-html[data-style="music"] #view-player.is-songs :is(.pl-c-album, .c-album) { order: 4; }
-html[data-style="music"] #view-player.is-songs :is(.pl-c-year, .c-year) { order: 5; }
-html[data-style="music"] #view-player.is-songs :is(.pl-c-added, .c-added) { order: 6; }
-html[data-style="music"] #view-player.is-songs :is(.pl-fmt, .c-fmt) { order: 7; justify-self: start; text-align: left; }
-html[data-style="music"] #view-player.is-songs :is(.pl-dur, .c-dur) { order: 8; text-align: right; }
-html[data-style="music"] #view-player.is-songs :is(.pl-row-action, .c-gap) { order: 9; justify-self: center; width: 28px; height: 28px; }
-html[data-style="music"] #view-player.is-songs :is(.pl-row-more, .c-cols) { order: 10; opacity: 1; color: var(--text-2); }
-html[data-style="music"] #view-player.is-songs .pt-colhead :is(.c-gap, .c-cols) { display: inline-flex; align-items: center; justify-content: center; }
-html[data-style="music"] #view-player.is-songs .c-cols { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; }
-html[data-style="music"] #view-player.is-songs .c-cols:hover { background: var(--m-fill-2); color: var(--text); }
-/* Columns left out of the table (js/library.js applySongColumns). */
-html[data-style="music"] #view-player.is-songs:not([data-song-cols~="artist"]) :is(.pl-c-artist, .c-artist),
-html[data-style="music"] #view-player.is-songs:not([data-song-cols~="album"]) :is(.pl-c-album, .c-album),
-html[data-style="music"] #view-player.is-songs:not([data-song-cols~="year"]) :is(.pl-c-year, .c-year),
-html[data-style="music"] #view-player.is-songs:not([data-song-cols~="added"]) :is(.pl-c-added, .c-added),
-html[data-style="music"] #view-player.is-songs:not([data-song-cols~="fmt"]) :is(.pl-fmt, .c-fmt),
-html[data-style="music"] #view-player.is-songs:not([data-song-cols~="dur"]) :is(.pl-dur, .c-dur) { display: none; }
-html[data-style="music"] #view-player.is-songs .pl-row-more:hover { color: var(--text); }
-@media (max-width: 900px) {
-  html[data-style="music"] #view-player.is-songs :is(.pl-row, .pt-colhead) { grid-template-columns: 36px minmax(0, 1fr) 50px 28px 28px; }
-  html[data-style="music"] #view-player.is-songs :is(.pl-c-artist, .pl-c-album, .pl-c-year, .pl-c-added, .c-artist, .c-album, .c-year, .c-added, .pl-fmt, .c-fmt) { display: none; }
-  html[data-style="music"] #view-player.is-songs .pl-a { display: block; }
-}
-@media (max-width: 700px) {
-  html[data-style="music"] #view-player.is-songs { padding: 20px 16px 32px; }
-  html[data-style="music"] #view-player.is-songs #player-libbar { order: 3; margin-left: 0; }
 }
 
 /* ══ Phone (--web, ≤700px) ═════════════════════════════════════════════ */
@@ -1528,12 +1368,6 @@ html[data-style="music"] #album-type-badge { font-weight: 700; letter-spacing: .
    It stays put (player.css: position static) and the rows scroll in their
    own box, so nothing shows through. */
 html[data-style="music"] #view-player .player-toolbar { background: transparent; border-bottom: 0; }
-
-/* Track rows: rounded 8, the playing one in the accent instead of a fill. */
-html[data-style="music"] :is(.pl-row, .track-row) { border-radius: 8px; }
-html[data-style="music"] .pl-row.playing { background: transparent; }
-html[data-style="music"] .player-list > .pl-row.playing:nth-child(even) { background: var(--m-zebra); }
-html[data-style="music"] .pl-row.playing :is(.pl-t, .pl-n) { color: var(--signal-text); }
 
 /* Now Playing: FLACintosh's stage is dark whatever the cover, its colours
    only a glow (Palette.stage); the blurred cover is dimmed to match, so a

@@ -990,8 +990,9 @@ function renderDownloadHistory(items, totals, q) {
       : emptyState('disc', 'No download history yet', 'Tracks you download show up here.');
     return;
   }
-  // The music look groups the rows by day (Today, Yesterday…) when they are
-  // in date order, and reads them as columns: the .m-only cells below.
+  // The rows group by day (Today, Yesterday…) when they are in date order,
+  // and read as columns: the .m-only cells below
+  // (css/components/tracklist.css shows them).
   const byDate = ['newest', 'oldest'].includes($('hist-sort')?.value || 'newest');
   let lastGroup = '';
   list.innerHTML = items.map(r => {
@@ -1038,12 +1039,12 @@ function historyDay(seconds) {
   };
 }
 
-// The music look's History shows each file's own cover, read from the file
-// (get_track_thumbs, as the Library does); the console look keeps its icon.
+// History shows each file's own cover, read from the file
+// (get_track_thumbs, as the Library does), in both styles.
 // Only the first rows ask, the ones that are on screen.
 async function fillHistoryCovers(list) {
   const api = window.pywebview?.api;
-  if (!isMusicStyle() || typeof api?.get_track_thumbs !== 'function') return;
+  if (typeof api?.get_track_thumbs !== 'function') return;
   const cells = [...list.querySelectorAll('.pr-cover[data-thumb]')].filter((c) => c.dataset.thumb).slice(0, 120);
   if (!cells.length) return;
   let thumbs = {};

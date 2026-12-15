@@ -56,28 +56,6 @@ function modernBuildBar() {
   return modernBar;
 }
 
-// The head row of SpotiFLAC's tables (# · Title · Details · Status ·
-// Actions), which Mornye's lists do not draw: one per list, before it,
-// built once. css/modern.css shows it only in this look and only while the
-// list has rows; renderStaged() and the History renderers replace the
-// list's own content and never touch it.
-const MODERN_TABLE_HEADS = {
-  'sq-list': ['#', 'Title', 'Details', 'Status', 'Actions'],
-  'hist-list': ['#', 'Title', 'Details', '', 'Actions'],
-};
-
-function modernTableHeads() {
-  for (const [id, cols] of Object.entries(MODERN_TABLE_HEADS)) {
-    const list = $(id);
-    if (!list || list.previousElementSibling?.classList.contains('mo-thead')) continue;
-    const head = document.createElement('div');
-    head.className = 'mo-thead';
-    head.setAttribute('aria-hidden', 'true');
-    head.innerHTML = cols.map((c, i) => `<span class="mo-th mo-th-${i}">${escHtml(c)}</span>`).join('');
-    list.before(head);
-  }
-}
-
 // ToolsPage.tsx: the title "Tools" and a grid of cards, each a coloured
 // icon tile, a name, a line under it and a chevron. Mornye's tools live on
 // the Fix Local Files page and in dialogs it opens; the cards call the
@@ -124,7 +102,7 @@ function modernToolsGrid() {
 }
 
 function applyModernLayout(on) {
-  if (on) { modernTableHeads(); modernToolsGrid(); }
+  if (on) modernToolsGrid();
   const titlebar = $('titlebar');
   const history = document.querySelector('.sb-history');
   if (!titlebar) return;

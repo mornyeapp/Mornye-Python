@@ -187,14 +187,6 @@ body[data-style="modern"] .seg-tab svg,
 body[data-style="modern"] .stab svg { width: 16px; height: 16px; flex-shrink: 0; stroke-width: 2; }
 body[data-style="modern"] .tb-spacer { flex: 1; }
 
-/* A list page as SpotiFLAC's tables: rounded-lg border, rows with a
-   hairline between them. */
-body[data-style="modern"] .page-list {
-  border: 1px solid var(--mo-border);
-  border-radius: var(--mo-radius);
-  background: transparent;
-  overflow: hidden;
-}
 body[data-style="modern"] .page-section-title {
   font-size: 18px; font-weight: 600; letter-spacing: 0; text-transform: none;
   color: var(--mo-fg); margin: 16px 0 0;
@@ -424,105 +416,10 @@ body[data-style="modern"] .empty-state .es-hint {
 }
 body[data-style="modern"] #recent-grid > .u-grid-column-1-n1 { width: 100%; }
 
-/* ═══ Queue and History: the tables ═══════════════════════════════════
-   QueuePage.tsx / HistoryPage.tsx: a rounded-lg bordered table; the head
-   row (js/modern.js adds it) in 12px uppercase muted text over bg-muted/50;
-   each row # · cover 40px + title and artist · details · status · actions,
-   with a hairline between rows. Mornye's .page-row becomes that grid: its
-   .pr-main is unwrapped (display: contents) so title, artist and meta are
-   cells of their own. */
-/* Outside this look the head row is not drawn at all. */
-.mo-thead { display: none; }
-body[data-style="modern"] .mo-thead {
-  display: grid;
-  grid-template-columns: 40px 40px minmax(0, 2fr) minmax(0, 1.3fr) 128px 96px;
-  align-items: center; gap: 0 12px;
-  height: 40px; padding: 0 12px;
-  border: 1px solid var(--mo-border); border-bottom: 0;
-  border-radius: var(--mo-radius) var(--mo-radius) 0 0;
-  background: var(--mo-accent-half);
-  font-size: 12px; font-weight: 500; text-transform: uppercase;
-  color: var(--mo-muted-fg);
-}
-body[data-style="modern"] .mo-th-0 { text-align: center; }
-body[data-style="modern"] .mo-th-4 { text-align: right; }
-body[data-style="modern"] .mo-thead:has(+ .page-list:empty),
-body[data-style="modern"] .mo-thead:has(+ .page-list > .empty-state) { display: none; }
-body[data-style="modern"] .mo-thead + .page-list:not(:empty):not(:has(> .empty-state)) {
-  border-radius: 0 0 var(--mo-radius) var(--mo-radius);
-}
-body[data-style="modern"] .page-list {
-  display: flex; flex-direction: column; gap: 0;
-  counter-reset: mo-row;
-}
-body[data-style="modern"] .page-list:has(> .empty-state) { border: 0; border-radius: 0; overflow: visible; }
+
 body[data-style="modern"] .page-list > .empty-state { padding: 48px 16px; border-radius: var(--mo-radius-xl); }
-body[data-style="modern"] .page-row {
-  counter-increment: mo-row;
-  display: grid;
-  grid-template-columns: 40px 40px minmax(0, 2fr) minmax(0, 1.3fr) 128px 96px;
-  grid-template-rows: auto auto;
-  align-items: center; gap: 0 12px;
-  min-height: 64px; padding: 8px 12px;
-  border: 0; border-bottom: 1px solid var(--mo-border);
-  border-radius: 0; background: transparent; box-shadow: none;
-  transition: background-color var(--motion);
-}
-body[data-style="modern"] .page-row:last-child { border-bottom: 0; }
-body[data-style="modern"] .page-row:hover { background: var(--mo-accent-half); }
-body[data-style="modern"] .page-row::before {
-  content: counter(mo-row);
-  grid-column: 1; grid-row: 1 / span 2;
-  text-align: center; font-size: 14px; color: var(--mo-muted-fg);
-}
-/* The head's Title spans the cover and the title. */
-body[data-style="modern"] .mo-th-1 { grid-column: 2 / span 2; }
-body[data-style="modern"] .page-row .pr-cover {
-  grid-column: 2; grid-row: 1 / span 2;
-  width: 40px; height: 40px; border-radius: var(--mo-radius-sm);
-  overflow: hidden; background: var(--mo-muted); color: var(--mo-muted-fg);
-  display: grid; place-items: center;
-}
-body[data-style="modern"] .page-row .pr-cover img { width: 100%; height: 100%; object-fit: cover; }
-body[data-style="modern"] .page-row .pr-cover svg { width: 18px; height: 18px; }
-body[data-style="modern"] .page-row .pr-main { display: contents; }
-body[data-style="modern"] .page-row .pr-title {
-  grid-column: 3; grid-row: 1; align-self: end;
-  font-size: 14px; font-weight: 600; color: var(--mo-fg);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-body[data-style="modern"] .page-row .pr-sub {
-  grid-column: 3; grid-row: 2; align-self: start;
-  font-size: 12px; color: var(--mo-muted-fg);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-body[data-style="modern"] .page-row .pr-meta {
-  grid-column: 4; grid-row: 1 / span 2;
-  font-size: 14px; color: var(--mo-muted-fg); text-transform: uppercase;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-body[data-style="modern"] .page-row .pr-error { color: var(--mo-destructive); text-transform: none; }
-body[data-style="modern"] .page-row .status-pill {
-  grid-column: 5; grid-row: 1 / span 2;
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 0; border: 0; background: transparent;
-  font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none;
-  color: var(--mo-muted-fg);
-}
-body[data-style="modern"] .page-row .status-pill::before {
-  content: ''; width: 8px; height: 8px; border-radius: 999px; background: currentColor;
-}
-body[data-style="modern"] .page-row .status-pill:has(.pill-spinner)::before { display: none; }
-body[data-style="modern"] .page-row .status-pill.active { color: var(--mo-primary-text); }
-body[data-style="modern"] .page-row .status-pill.done { color: var(--mo-ok); }
-body[data-style="modern"] .page-row .status-pill.failed { color: var(--mo-destructive); }
-body[data-style="modern"] .page-row .pr-actions {
-  grid-column: 6; grid-row: 1 / span 2;
-  display: flex; justify-content: flex-end; gap: 4px;
-  opacity: 1;
-}
+
 body[data-style="modern"] .row-btn svg { width: 16px; height: 16px; }
-body[data-style="modern"] .page-row .m-only { display: none !important; }
 
 /* Queue: the live downloads, a card under the table (SpotiFLAC shows
    progress in a floating toast; Mornye keeps its panel, drawn as one). */
@@ -558,7 +455,7 @@ body[data-style="modern"] #view-queue #sq-list.is-empty > .empty-state .es-icon 
   width: 64px; height: 64px; border-radius: 999px; margin: 0 0 12px;
 }
 body[data-style="modern"] #view-queue #sq-list.is-empty > .empty-state .es-icon svg { width: 32px; height: 32px; }
-body[data-style="modern"] .mo-thead + .page-list { margin-top: -16px; }
+
 body[data-style="modern"] .live-search { height: 36px; }
 body[data-style="modern"] .live-search #queue-search {
   height: 36px; padding: 0 12px 0 36px;
@@ -809,20 +706,6 @@ body[data-style="modern"] .s-section > .s-title + .s-sub { margin-top: -6px; }
   body[data-style="modern"] .view { padding-left: 16px; padding-right: 16px; }
   body[data-style="modern"] .search-container { flex-wrap: wrap; }
   body[data-style="modern"] .search-container .url-wrap { flex: 1 1 100%; }
-  body[data-style="modern"] .page-row {
-    grid-template-columns: 40px minmax(0, 1fr) auto;
-    grid-template-rows: auto auto auto;
-  }
-  body[data-style="modern"] .page-row::before,
-  body[data-style="modern"] .mo-thead { display: none !important; }
-  body[data-style="modern"] .page-row .pr-cover { grid-column: 1; grid-row: 1 / span 3; }
-  body[data-style="modern"] .page-row .pr-title,
-  body[data-style="modern"] .page-row .pr-sub,
-  body[data-style="modern"] .page-row .pr-meta { grid-column: 2; }
-  body[data-style="modern"] .page-row .pr-meta { grid-row: 3; font-size: 12px; }
-  body[data-style="modern"] .page-row .status-pill { grid-column: 3; grid-row: 1; }
-  body[data-style="modern"] .page-row .pr-actions { grid-column: 3; grid-row: 2 / span 2; }
   body[data-style="modern"] .mo-tools { grid-template-columns: 1fr; }
   body[data-style="modern"] #view-settings .tc.active { columns: 1; }
-  body[data-style="modern"] .mo-thead + .page-list { margin-top: 0; }
 }

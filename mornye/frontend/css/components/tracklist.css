@@ -1,0 +1,193 @@
+/* frontend/css/components/tracklist.css — the track lists of both
+   interface styles (docs/design-system-plan.md, voce 8): Songs as a table,
+   an album's or a playlist's songs, and the row lists of Queue and History.
+
+   Songs has one grid: its columns are declared once, in LIB_SONG_COLS
+   (js/library.js), which writes the grid (--song-grid), the columns shown
+   (data-song-cols on #view-player) and the header row (#player-colhead).
+   Figures (times, formats, years, dates) read in --font-figures (D2).
+
+   "html:root" opens every selector for the reason given at the top of
+   controls.css. */
+
+/* ── Songs ──────────────────────────────────────────────────────────────
+   The title with the count and length under it and Play / Shuffle at its
+   right; one toolbar (search, Add to, the folder with Rescan, sort); then
+   a table: cover, Title, Artist, Album, Format, Time, "…". The page's
+   boxes step aside (display: contents) so these all line up in one
+   wrapping row of the view; everything else keeps a full line. */
+html:root #view-player.is-songs {
+  flex-flow: row wrap; align-content: flex-start; align-items: center; column-gap: 10px;
+  padding: var(--space-8) var(--page-x) var(--page-x);
+}
+html:root #view-player.is-songs :is(#player-body, #player-toolbar, #player-toolbar > .pt-row) { display: contents; }
+html:root #view-player.is-songs > *,
+html:root #view-player.is-songs :where(#player-body, #player-toolbar, #player-toolbar > .pt-row) > * { flex: 0 0 100%; min-width: 0; order: 2; }
+/* The line break between the title line and the toolbar. */
+html:root #view-player.is-songs::before { content: ""; flex: 0 0 100%; order: 2; height: 0; }
+html:root #view-player.is-songs > .s-header { flex: 1 1 0; order: 0; padding: 0; margin-bottom: 18px; }
+html:root #view-player.is-songs .player-heading p { display: none; }
+html:root #view-player.is-songs #player-msub { display: block; margin-top: 2px; font-size: 15px; color: var(--text-2); }
+html:root #view-player.is-songs #player-msub:empty { display: none; }
+html:root #view-player.is-songs #player-play-controls { flex: none; order: 1; align-self: center; margin-bottom: 18px; }
+html:root #view-player.is-songs #player-libbar { order: 4; margin-left: auto; }
+html:root #view-player.is-songs #player-sort-wrap { order: 5; }
+html:root #view-player.is-songs #player-count,
+html:root #view-player.is-songs #plb-stats { display: none; }
+/* A scan's progress needs the whole line. */
+html:root #view-player.is-songs #player-libbar:has(#plb-scan:not(.hidden)) { flex: 0 0 100%; margin-left: 0; }
+html:root #view-player.is-songs #player-colhead { order: 6; }
+/* The page scrolls, not a box inside it. */
+html:root #view-player.is-songs #player-scroll { order: 7; flex: 0 0 100%; min-height: 0; overflow: visible; margin: 0; padding: 0; }
+/* The table. */
+html:root #view-player.is-songs :is(.pl-row, .pt-colhead) {
+  grid-template-columns: var(--song-grid, var(--cover-size-row) minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, 1.3fr) 118px 50px 28px 28px);
+  gap: 0 14px; padding: 4px 12px;
+}
+html:root #view-player.is-songs .pt-colhead {
+  min-height: 30px; align-items: center; margin-bottom: 4px; padding-block: 0;
+  border-bottom: 1px solid var(--rule); border-radius: 0;
+}
+html:root #view-player.is-songs :is(.pl-num, .pt-colhead .c-num, .pl-a) { display: none; }
+html:root #view-player.is-songs .pl-main { display: contents; }
+html:root #view-player.is-songs :is(.pl-c-artist, .pl-c-album, .pl-c-year, .pl-c-added, .c-artist, .c-album, .c-year, .c-added) {
+  display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+html:root #view-player.is-songs :is(.pl-c-artist, .pl-c-album, .pl-c-year, .pl-c-added) { font-size: 14px; color: var(--text-2); }
+html:root #view-player.is-songs :is(.pl-c-year, .pl-c-added) { font-variant-numeric: tabular-nums; }
+html:root #view-player.is-songs :is(.pl-thumb, .c-art) { order: 1; }
+html:root #view-player.is-songs :is(.pl-main-info, .c-title) { order: 2; min-width: 0; margin-right: 0; overflow: hidden; }
+html:root #view-player.is-songs :is(.pl-c-artist, .c-artist) { order: 3; }
+html:root #view-player.is-songs :is(.pl-c-album, .c-album) { order: 4; }
+html:root #view-player.is-songs :is(.pl-c-year, .c-year) { order: 5; }
+html:root #view-player.is-songs :is(.pl-c-added, .c-added) { order: 6; }
+html:root #view-player.is-songs :is(.pl-fmt, .c-fmt) { order: 7; justify-self: start; text-align: left; }
+html:root #view-player.is-songs :is(.pl-dur, .c-dur) { order: 8; text-align: right; }
+html:root #view-player.is-songs :is(.pl-row-action, .c-gap) { order: 9; justify-self: center; width: 28px; height: 28px; }
+html:root #view-player.is-songs :is(.pl-row-more, .c-cols) { order: 10; opacity: 1; color: var(--text-2); }
+html:root #view-player.is-songs .pt-colhead :is(.c-gap, .c-cols) { display: inline-flex; align-items: center; justify-content: center; }
+html:root #view-player.is-songs .c-cols { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; }
+html:root #view-player.is-songs .c-cols:hover { background: var(--m-fill-2); color: var(--text); }
+/* Columns left out of the table (js/library.js applySongColumns). */
+html:root #view-player.is-songs:not([data-song-cols~="artist"]) :is(.pl-c-artist, .c-artist),
+html:root #view-player.is-songs:not([data-song-cols~="album"]) :is(.pl-c-album, .c-album),
+html:root #view-player.is-songs:not([data-song-cols~="year"]) :is(.pl-c-year, .c-year),
+html:root #view-player.is-songs:not([data-song-cols~="added"]) :is(.pl-c-added, .c-added),
+html:root #view-player.is-songs:not([data-song-cols~="fmt"]) :is(.pl-fmt, .c-fmt),
+html:root #view-player.is-songs:not([data-song-cols~="dur"]) :is(.pl-dur, .c-dur) { display: none; }
+html:root #view-player.is-songs .pl-row-more:hover { color: var(--text); }
+@media (max-width: 900px) {
+  html:root #view-player.is-songs :is(.pl-row, .pt-colhead) { grid-template-columns: var(--cover-size-row) minmax(0, 1fr) 50px 28px 28px; }
+  html:root #view-player.is-songs :is(.pl-c-artist, .pl-c-album, .pl-c-year, .pl-c-added, .c-artist, .c-album, .c-year, .c-added, .pl-fmt, .c-fmt) { display: none; }
+  html:root #view-player.is-songs .pl-a { display: block; }
+}
+@media (max-width: 700px) {
+  html:root #view-player.is-songs { padding: 20px 16px 32px; }
+  html:root #view-player.is-songs #player-libbar { order: 3; margin-left: 0; }
+}
+
+html:root #player-bar .pl-btn.pl-main { background: transparent; color: var(--text); }
+html:root .status-pill { border-radius: 10px; }
+/* Lists (History, Queue, playlists): rows of a music app, a hairline
+   between them, the artwork rounded, a soft hover. */
+html:root .page-row { padding: 8px 12px; border-bottom: 1px solid var(--rule); border-radius: 8px; }
+html:root .page-row:hover { background: var(--m-fill); }
+html:root .pr-cover { width: 44px; height: 44px; border-radius: 6px; background: var(--m-fill-2); }
+html:root .pr-title { font-size: 13px; font-weight: 500; }
+html:root .pr-sub { font-size: 12px; color: var(--text-2); }
+html:root .pr-meta { font-size: 11px; color: var(--text-muted); }
+/* Row lists (Queue, History): a hairline between rows, rounded artwork. */
+html:root .page-list { gap: 0; }
+html:root .page-row { border-bottom: 0; border-top: 1px solid var(--rule); border-radius: 0; padding: 10px 12px; }
+html:root .page-row:first-child,
+html:root .m-group-label + .page-row { border-top: 0; }
+html:root .page-row:hover { background: var(--m-fill); border-color: var(--rule); }
+html:root .pr-cover { width: 48px; height: 48px; border-radius: 6px; overflow: hidden; color: var(--text-muted); }
+html:root .pr-title { font-size: 13px; font-weight: 400; color: var(--text); }
+html:root .pr-sub { font-size: 13px; color: var(--text-2); }
+html:root .status-pill { text-transform: none; letter-spacing: normal; font-size: 13px; font-weight: 400; gap: 6px; }
+html:root .status-pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+html:root .m-group-label {
+  display: block; margin: 24px 0 6px 12px;
+  font-size: 13px; font-weight: 600; color: var(--text-2);
+}
+html:root .m-group-label:first-child { margin-top: 4px; }
+html:root #hist-list .page-row {
+  grid-template-columns: 48px minmax(0, 1.4fr) minmax(0, 1fr) 70px 70px 80px auto;
+}
+html:root #hist-list .pr-sub,
+html:root #hist-list .pr-meta,
+html:root #hist-list .status-pill { display: none; }
+html:root #hist-list .m-h-artist {
+  display: block; font-size: 13px; color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+html:root #hist-list .m-h-album {
+  display: block; min-width: 0; font-size: 13px; color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+html:root #hist-list .m-h-q { display: block; }
+html:root #hist-list :is(.m-h-size, .m-h-when) {
+  display: block; text-align: right; font-size: 13px; color: var(--text-2);
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+html:root #hist-list .m-h-size.failed { color: var(--error); }
+html:root .page-row.status-failed { box-shadow: none; }
+/* Fetches keep their two lines: what it was, and when. */
+html:root #hist-list .page-row.clickable { grid-template-columns: 48px minmax(0, 1fr) auto; }
+html:root #hist-list .page-row.clickable .pr-sub { display: block; }
+html:root #view-queue #sq-list .page-row { grid-template-columns: 48px minmax(0, 1fr) 130px auto; }
+html:root #view-queue #sq-list .pr-meta { font-size: 12px; color: var(--text-muted); }
+/* Songs: zebra rows, no rules, the format as a small outlined tag. */
+html:root .pt-colhead {
+  font-size: 12px; font-weight: 600; letter-spacing: normal; text-transform: var(--list-header-case); color: var(--text-muted);
+}
+html:root .pl-row {
+  min-height: var(--row-height); padding: 4px 12px; border-bottom: 0; border-radius: 6px;
+}
+html:root .player-list > .pl-row:nth-child(even) { background: var(--m-zebra); }
+html:root .player-list > .pl-row:hover { background: var(--m-fill-2); }
+html:root .pl-row.playing { box-shadow: none; background: var(--selected); }
+html:root .pl-thumb { width: var(--cover-size-row); height: var(--cover-size-row); border-radius: 4px; }
+html:root .pl-t { font-size: 14px; }
+html:root .pl-a { font-size: 13px; color: var(--text-2); }
+html:root .pl-dur { font-size: 13px; color: var(--text-2); }
+html:root .pl-codec {
+  padding: 1px 5px; border: 1px solid var(--rule); border-radius: 4px;
+  font-size: 11px; font-weight: 600; letter-spacing: normal; color: var(--text-muted);
+}
+@media (max-width: 1100px) {
+  html:root #hist-list .page-row { grid-template-columns: 48px minmax(0, 1fr) 70px 80px auto; }
+  html:root #hist-list :is(.m-h-album, .m-h-q) { display: none; }
+}
+html:root #player-bar .pl-btn.pl-main { width: 34px; height: 34px; }
+/* Rows: "+" and "…" as bare round glyphs that show on hover; moving and
+   removing a playlist's songs live in the "…" menu. */
+html:root .pl-row .pl-row-actions { display: none; }
+html:root .pl-row-action {
+  flex-basis: 28px; border: 0; border-radius: 50%; background: transparent; color: var(--text-2); opacity: 0;
+}
+html:root .pl-row:hover .pl-row-action,
+html:root .pl-row-action:focus-visible,
+html:root .pl-row-action[aria-expanded="true"] { opacity: 1; }
+html:root .pl-row-action:hover { background: var(--m-fill-2); color: var(--text); }
+html:root .pl-row-more { color: var(--signal); }
+html:root .pl-row-download { opacity: 1; color: var(--signal); }
+/* Track rows: rounded 8, the playing one in the accent instead of a fill. */
+html:root :is(.pl-row, .track-row) { border-radius: 8px; }
+html:root .pl-row.playing { background: transparent; }
+html:root .player-list > .pl-row.playing:nth-child(even) { background: var(--m-zebra); }
+html:root .pl-row.playing :is(.pl-t, .pl-n) { color: var(--signal-text); }
+
+html:root .status-pill .pill-spinner + * { display: none; }
+html:root .m-q {
+  display: inline-block; padding: 1px 5px; border: 1px solid var(--rule); border-radius: 4px;
+  font-size: 11px; font-weight: 600; color: var(--text-muted); white-space: nowrap;
+}
+
+/* D2: times, formats, years and dates read in the figures face, in every
+   list, so their digits line up row under row. */
+html:root :is(.pl-dur, .pl-codec, .pl-q, .pl-c-year, .pl-c-added),
+html:root #hist-list :is(.m-q, .m-h-size, .m-h-when) {
+  font-family: var(--font-figures); font-variant-numeric: tabular-nums;
+}

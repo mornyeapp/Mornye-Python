@@ -201,7 +201,8 @@ parte dalla prima voce senza commit. D1–D3 decise come proposto in §2.
 | 5 · token di componente | `ddbb9be8` | `V2_COMPONENT` in `branding_tokens.py` → `tokens.css`; test in `test_brand_tokens_v2.py` |
 | 6 · preset | `2ea74105` | `css/presets/{music,modern}.css`, solo token; Modern sui token di Mornye, non più una copia di SpotiFLAC. Le rinomine e la baseline Modern rinnovata sono finite per sbaglio nel commit `8eb48335` dell'altra sessione (indice git condiviso): storia non riscritta |
 | font | `42ffc1e8` | `--font-ui` è Figtree (aggiunto in `2a9acb68` dall'altra sessione), poi lo stack di sistema; anche i titoli di Music. Baseline di tutti e due gli stili rinnovate |
-| 7 · controlli | voce 7 | `css/components/controls.css`: bottoni, campi, select, segmented, tab, switch, campi delle toolbar, tolti da `music.css` e da `modern.css`. Music identica (stile calcolato uguale in ogni vista e scena; pixel entro la tolleranza). Modern: bottoni, campi e tab ora quelli di Music con i token di Modern (altezza 36, angoli 8px via `--radius-pill`), icone delle tab nascoste come in Music |
+| 7 · controlli | `93babb4d` | `css/components/controls.css`: bottoni, campi, select, segmented, tab, switch, campi delle toolbar, tolti da `music.css` e da `modern.css`. Music identica (stile calcolato uguale in ogni vista e scena; pixel entro la tolleranza). Modern: bottoni, campi e tab ora quelli di Music con i token di Modern (altezza 36, angoli 8px via `--radius-pill`), icone delle tab nascoste come in Music |
+| 8 · lista tracce | voce 8 | `css/components/tracklist.css`: la tabella di Songs (con il suo flusso di pagina), le righe di album e playlist, le liste di Coda e History. Le colonne stanno solo in `LIB_SONG_COLS` (`js/library.js`), da cui escono la griglia, `data-song-cols` e ora anche l'intestazione (`libSongHeadHtml`, prima scritta a mano in `index.html`). Righe, copertine e maiuscole dell'intestazione dai token (`--row-height`, `--cover-size-row`, `--list-header-case`). D2: tempi, formati, anni, date, dimensioni in `--font-figures` in tutti e due gli stili (unico cambio di Music). Tolti `mo-thead` (`js/modern.js`) e le tabelle di Modern: Coda e History sono le liste di Music. Copertine di History in tutti e due gli stili (scelta dell'utente). Nuova scena `history` |
 
 **Note di metodo**
 - I cascade layer previsti in §5 non servono, per ora: le regole condivise
@@ -215,6 +216,9 @@ parte dalla prima voce senza commit. D1–D3 decise come proposto in §2.
 - Con Figtree due catture dello stesso albero differiscono di qualche
   pixel di anti-aliasing: `--compare` già li ignora (soglia 16/255, 20
   pixel).
+- Visto nella baseline di Music, già prima di questo lavoro: sul telefono
+  le schede della libreria (Songs 2000, Albums 197…) si accavallano con i
+  loro numeri. Da controllare nella voce 19.
 - Da sistemare nella voce 9: in Modern `.s-row` è in colonna, così i campi
   con `flex: 1` (Fix Local Files, Following) si schiacciano in altezza;
   era già così prima della voce 7.
@@ -224,6 +228,8 @@ partenza 1.303 (`music.css` 831, `modern.css` 416, `views/home.css` 50,
 `views/player.css` 6).
 Dopo la voce 7: 1.103 (`music.css` 740, `modern.css` 307, `views/home.css`
 50, `views/player.css` 6).
+Dopo la voce 8: 954 (`music.css` 633, `modern.css` 265, `views/home.css` 50,
+`views/player.css` 6).
 
 ---
 

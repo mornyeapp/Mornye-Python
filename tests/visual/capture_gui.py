@@ -55,6 +55,7 @@ SCENES: tuple[str, ...] = (
     "empty",
     "long-names",
     "no-covers",
+    "history",
 )
 #: name → (width, height). "desktop" is the default pywebview window.
 WIDTHS: dict[str, tuple[int, int]] = {
