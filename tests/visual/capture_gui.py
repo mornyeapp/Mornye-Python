@@ -1,9 +1,11 @@
-"""Screenshot every GUI view: the visual baseline for the redesign.
+"""Screenshot every GUI view in both interface styles: the visual baseline.
 
-Fase 0, voce 1 of ``docs/redesign-plan.md``. Starts ``mornye --web`` against
-an empty, throw-away data folder (nothing from this machine reaches a
-picture), opens it in Chrome through Playwright, and saves the ten views in
-the dark and the light theme at three widths: a desktop window, 768 and 375.
+Fase 0, voce 1 of ``docs/design-system-plan.md`` (first written for
+``docs/redesign-plan.md``). Starts ``mornye --web`` against an empty,
+throw-away data folder (nothing from this machine reaches a picture), opens
+it in Chrome through Playwright, and saves the ten views in the dark and the
+light theme at three widths (a desktop window, 768 and 375) for each
+interface style, Music and Modern: one folder per style.
 
 Needs ``pip install playwright`` and Google Chrome (``channel="chrome"``, so
 Playwright downloads no browser of its own). Not part of the test suite:
@@ -12,6 +14,8 @@ reports which files differ — pixels move with fonts and anti-aliasing.
 
     python tests/visual/capture_gui.py                 # → tests/visual/out/gui
     python tests/visual/capture_gui.py --views home settings --widths 375
+    python tests/visual/capture_gui.py --style modern \
+        --compare tests/visual/baseline/gui
 """
 
 from __future__ import annotations
@@ -49,6 +53,20 @@ WIDTHS: dict[str, tuple[int, int]] = {
     "375": (375, 812),
 }
 THEMES: tuple[str, ...] = ("dark", "light")
+#: The interface styles (Settings → General → Interface Style), stored as
+#: ``mornye-style`` the way boot-head.js reads it before the first paint.
+STYLES: tuple[str, ...] = ("music", "modern")
+
+
+#: What Date.now() says during a capture (local time).
+FIXED_TIME = "2026-01-15T15:00:00"
+#: Run before every picture: what the server picks by the hour or at
+#: random (Home's greeting) is pinned, so two runs give the same pixels.
+PIN_VOLATILE = """() => {
+  const title = document.getElementById('m-home-title');
+  if (title && title.textContent.trim()) title.textContent = 'Good afternoon';
+  document.querySelectorAll('.log-ts').forEach(el => { el.textContent = '15:00:00'; });
+}"""
 
 
 def _free_port() -> int:
@@ -99,43 +117,50 @@ def _server(home: Path):
             proc.wait(timeout=10)
 
 
-def _capture(url: str, out: Path, views, widths, themes) -> list[Path]:
+def _capture(url: str, out: Path, views, widths, themes, styles) -> list[Path]:
     from playwright.sync_api import sync_playwright
 
     written: list[Path] = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel="chrome", headless=True)
         try:
-            for width_name in widths:
+            for style, width_name, theme in (
+                (s, w, t) for s in styles for w in widths for t in themes
+            ):
                 width, height = WIDTHS[width_name]
-                for theme in themes:
-                    page = browser.new_page(
-                        viewport={"width": width, "height": height},
-                        color_scheme=theme,  # type: ignore[arg-type]
-                        reduced_motion="reduce",
-                    )
-                    page.add_init_script(
-                        f"try {{ localStorage.setItem('mornye-theme-mode', '{theme}'); }}"
-                        " catch (e) {}"
-                    )
-                    page.goto(url, wait_until="networkidle")
-                    page.wait_for_function("typeof switchView === 'function'")
-                    # The URL box types its example links out one character
-                    # at a time; freeze it, or every Home picture differs.
+                (out / style).mkdir(parents=True, exist_ok=True)
+                page = browser.new_page(
+                    viewport={"width": width, "height": height},
+                    color_scheme=theme,  # type: ignore[arg-type]
+                    reduced_motion="reduce",
+                )
+                # The same afternoon every run: Logs prints the time of
+                # each line (the greeting, from the server, is pinned below).
+                page.clock.set_fixed_time(FIXED_TIME)
+                page.add_init_script(
+                    f"try {{ localStorage.setItem('mornye-theme-mode', '{theme}');"
+                    f" localStorage.setItem('mornye-style', '{style}'); }}"
+                    " catch (e) {}"
+                )
+                page.goto(url, wait_until="networkidle")
+                page.wait_for_function("typeof switchView === 'function'")
+                # The URL box types its example links out one character
+                # at a time; freeze it, or every Home picture differs.
+                page.evaluate(
+                    "() => { clearTimeout(phTimeout); runTypewriter = () => {};"
+                    " $('urlInput').placeholder = 'open.spotify.com/track/…'; }"
+                )
+                for view in views:
                     page.evaluate(
-                        "() => { clearTimeout(phTimeout); runTypewriter = () => {};"
-                        " $('urlInput').placeholder = 'open.spotify.com/track/…'; }"
+                        "([v, t]) => { switchView(v); applyTheme(t); }",
+                        [view, theme],
                     )
-                    for view in views:
-                        page.evaluate(
-                            "([v, t]) => { switchView(v); applyTheme(t); }",
-                            [view, theme],
-                        )
-                        page.wait_for_timeout(600)
-                        path = out / f"{view}_{width_name}_{theme}.png"
-                        page.screenshot(path=str(path), full_page=False)
-                        written.append(path)
-                    page.close()
+                    page.wait_for_timeout(600)
+                    page.evaluate(PIN_VOLATILE)
+                    path = out / style / f"{view}_{width_name}_{theme}.png"
+                    page.screenshot(path=str(path), full_page=False)
+                    written.append(path)
+                page.close()
         finally:
             browser.close()
     return written
@@ -172,15 +197,19 @@ def _differs(a: Path, b: Path) -> bool:
 
 def _compare(out: Path, baseline: Path) -> int:
     changed = []
-    for path in sorted(out.glob("*.png")):
-        ref = baseline / path.name
+    for path in sorted(out.rglob("*.png")):
+        name = path.relative_to(out)
+        ref = baseline / name
         if not ref.exists():
-            changed.append(f"new      {path.name}")
+            changed.append(f"new      {name}")
         elif _differs(ref, path):
-            changed.append(f"changed  {path.name}")
-    for ref in sorted(baseline.glob("*.png")):
-        if not (out / ref.name).exists():
-            changed.append(f"missing  {ref.name}")
+            changed.append(f"changed  {name}")
+    # Only the styles this run took: a --style modern run is not missing
+    # the Music pictures.
+    for folder in sorted(p for p in out.iterdir() if p.is_dir()):
+        for ref in sorted((baseline / folder.name).glob("*.png")):
+            if not (folder / ref.name).exists():
+                changed.append(f"missing  {folder.name}/{ref.name}")
     print("\n".join(changed) or "identical to the baseline")
     return 1 if changed else 0
 
@@ -193,15 +222,26 @@ def main(argv: list[str] | None = None) -> int:
         "--widths", nargs="+", choices=list(WIDTHS), default=list(WIDTHS)
     )
     parser.add_argument("--themes", nargs="+", choices=THEMES, default=list(THEMES))
+    parser.add_argument(
+        "--style",
+        "--styles",
+        dest="styles",
+        nargs="+",
+        choices=STYLES,
+        default=list(STYLES),
+        help="interface style(s) to capture (default: both)",
+    )
     parser.add_argument("--compare", type=Path, help="baseline folder to diff against")
     args = parser.parse_args(argv)
 
     args.out.mkdir(parents=True, exist_ok=True)
-    for old in args.out.glob("*.png"):
+    for old in args.out.rglob("*.png"):
         old.unlink()
     with tempfile.TemporaryDirectory(prefix="mornye-visual-") as tmp:
         with _server(Path(tmp)) as url:
-            written = _capture(url, args.out, args.views, args.widths, args.themes)
+            written = _capture(
+                url, args.out, args.views, args.widths, args.themes, args.styles
+            )
     print(f"{len(written)} screenshots in {args.out}")
     return _compare(args.out, args.compare) if args.compare else 0
 
