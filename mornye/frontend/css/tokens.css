@@ -67,6 +67,17 @@
   --motion-fast: 80ms;
   --motion: 120ms;
   --ease: cubic-bezier(.2, 0, 0, 1);
+  --row-height: 44px;
+  --cover-size-row: 36px;
+  --list-header-case: none;
+  --card-radius: 10px;
+  --card-border: 1px solid var(--rule);
+  --control-height: var(--control-md);
+  --nav-width: 260px;
+  --nav-icon-size: 20px;
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-figures: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --page-title-size: 34px;
   --media-ink: #ffffff;
   --media-ink-inverse: #222222;
   --media-bg: #2a1a1a;

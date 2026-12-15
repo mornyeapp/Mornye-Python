@@ -333,6 +333,38 @@ V2_MOTION: dict[str, str] = {
     "ease": "cubic-bezier(.2, 0, 0, 1)",
 }
 
+#: Component tokens (docs/design-system-plan.md §3, voce 5): what a
+#: component reads for the choices that differ between the interface styles,
+#: so a style (css/presets/*.css) changes a value and never a rule. The
+#: defaults are Music's, the reference look; colours point at semantic
+#: tokens, so they follow the theme and keep its contrast.
+V2_COMPONENT: dict[str, str] = {
+    # A row of a track list (Songs, an album, a playlist, History) and the
+    # cover at its start.
+    "row-height": "44px",
+    "cover-size-row": "36px",
+    # The head row of a list: "none" or "uppercase".
+    "list-header-case": "none",
+    "card-radius": "10px",
+    "card-border": "1px solid var(--rule)",
+    # Fields, selects and buttons in a page or a toolbar.
+    "control-height": "var(--control-md)",
+    # The navigation: sidebar width (Music) or rail width (Modern), and its
+    # glyphs.
+    "nav-width": "260px",
+    "nav-icon-size": "20px",
+    # D2: one face for the interface; the monospace only for figures, times
+    # and formats ("24/48", "ALAC", "3:41").
+    "font-ui": (
+        '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", '
+        '"Inter", "Segoe UI", system-ui, sans-serif'
+    ),
+    "font-figures": (
+        "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace"
+    ),
+    "page-title-size": "34px",
+}
+
 #: (foreground, background, minimum ratio) that must hold in both themes:
 #: 4.5:1 for text, 3:1 for what identifies a control or carries a value.
 V2_CONTRAST: tuple[tuple[str, str, float], ...] = (
@@ -418,6 +450,7 @@ def v2_tokens_css() -> str:
                 **V2_TYPE,
                 **V2_ELEVATION,
                 **V2_MOTION,
+                **V2_COMPONENT,
                 # Theme-independent (Now Playing's ink, a barcode's paper):
                 # the same in both themes, so declared once here.
                 **FIXED,

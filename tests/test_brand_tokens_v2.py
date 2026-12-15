@@ -20,9 +20,9 @@ HEX = re.compile(r"^#[0-9a-f]{6}$")
 
 
 def test_tokens_css_is_the_generated_copy() -> None:
-    assert (
-        TOKENS_CSS.read_text(encoding="utf-8") == bt.v2_tokens_css()
-    ), "frontend/css/tokens.css is out of date: run `python -m mornye.branding_tokens`"
+    assert TOKENS_CSS.read_text(encoding="utf-8") == bt.v2_tokens_css(), (
+        "frontend/css/tokens.css is out of date: run `python -m mornye.branding_tokens`"
+    )
 
 
 def test_primitives_are_plain_lowercase_hex() -> None:
@@ -81,9 +81,9 @@ def test_motion_never_exceeds_120ms() -> None:
 def test_flat_elevation() -> None:
     """Separation is a rule, never a shadow with blur."""
     for name, value in bt.V2_ELEVATION.items():
-        assert value == "none" or re.fullmatch(
-            r"0 0 0 1px var\(--[\w-]+\)", value
-        ), name
+        assert value == "none" or re.fullmatch(r"0 0 0 1px var\(--[\w-]+\)", value), (
+            name
+        )
 
 
 def test_one_font_family() -> None:
@@ -166,3 +166,63 @@ def test_every_token_a_stylesheet_names_exists(sheet: str) -> None:
     defined |= set(re.findall(r"--([\w-]+):\$\{", script))
     used = set(re.findall(r"var\(--([\w-]+)", css))
     assert used <= defined, sorted(used - defined)
+
+
+# ── Component tokens (design-system-plan voce 5) ─────────────────────────
+
+#: The names §3 of docs/design-system-plan.md asks for.
+COMPONENT_NAMES = {
+    "row-height",
+    "cover-size-row",
+    "list-header-case",
+    "card-radius",
+    "card-border",
+    "control-height",
+    "nav-width",
+    "nav-icon-size",
+    "font-ui",
+    "font-figures",
+    "page-title-size",
+}
+
+
+def test_component_tokens_are_the_planned_ones() -> None:
+    assert set(bt.V2_COMPONENT) == COMPONENT_NAMES
+
+
+def test_component_tokens_reach_tokens_css() -> None:
+    css = TOKENS_CSS.read_text(encoding="utf-8")
+    for name, value in bt.V2_COMPONENT.items():
+        assert f"  --{name}: {value};" in css, name
+
+
+def test_component_tokens_take_colour_from_semantic_tokens_only() -> None:
+    """A component token never names a colour of its own: it points at a
+    semantic token, so the contrast pairs above cover it in both themes."""
+    semantic = set(bt.V2_SEMANTIC["dark"])
+    for name, value in bt.V2_COMPONENT.items():
+        assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", value), name
+        for ref in re.findall(r"var\(--([\w-]+)\)", value):
+            assert ref in semantic or ref in bt.V2_SIZE, f"{name} -> {ref}"
+
+
+def test_component_tokens_sizes_are_whole_pixels() -> None:
+    for name in (
+        "row-height",
+        "cover-size-row",
+        "card-radius",
+        "nav-width",
+        "nav-icon-size",
+        "page-title-size",
+    ):
+        assert re.fullmatch(r"\d+px", bt.V2_COMPONENT[name]), name
+    assert bt.V2_COMPONENT["list-header-case"] in ("none", "uppercase")
+
+
+def test_one_face_for_text_and_monospace_for_figures() -> None:
+    """D2: the interface reads in one face; figures, times and formats in
+    the monospace."""
+    ui, figures = bt.V2_COMPONENT["font-ui"], bt.V2_COMPONENT["font-figures"]
+    assert ui != figures
+    assert "monospace" not in ui and ui.rstrip().endswith("sans-serif")
+    assert figures.rstrip().endswith("monospace")
