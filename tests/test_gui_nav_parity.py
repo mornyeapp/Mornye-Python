@@ -64,7 +64,7 @@ def _entries(url: str, browser, style: str, size: tuple[int, int]) -> set[str]:
 )
 def test_every_page_is_reachable_in_both_styles():
     sys.path.insert(0, str(Path(__file__).with_name("visual")))
-    from capture_gui import _server  # type: ignore[import-not-found]
+    from capture_gui import _server, launch_browser  # type: ignore[import-not-found]
     from playwright.sync_api import sync_playwright
 
     gaps: list[str] = []
@@ -73,7 +73,7 @@ def test_every_page_is_reachable_in_both_styles():
         _server(Path(tmp)) as url,
         sync_playwright() as pw,
     ):
-        browser = pw.chromium.launch(channel="chrome", headless=True)
+        browser = launch_browser(pw)
         try:
             for size_name, size in SIZES.items():
                 seen = {style: _entries(url, browser, style, size) for style in STYLES}

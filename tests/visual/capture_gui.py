@@ -155,6 +155,16 @@ def _freeze_typewriter(page) -> None:
     )
 
 
+def launch_browser(pw):
+    """The installed Google Chrome, or the Chromium at the path in
+    MORNYE_CAPTURE_BROWSER. Baselines are only comparable when taken with
+    the same browser: text renders a little differently in each."""
+    path = os.environ.get("MORNYE_CAPTURE_BROWSER")
+    if path:
+        return pw.chromium.launch(executable_path=path, headless=True)
+    return pw.chromium.launch(channel="chrome", headless=True)
+
+
 def _capture(
     url: str, out: Path, views, widths, themes, styles, scenes=()
 ) -> list[Path]:
@@ -162,7 +172,7 @@ def _capture(
 
     written: list[Path] = []
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel="chrome", headless=True)
+        browser = launch_browser(pw)
         try:
             for style, width_name, theme in (
                 (s, w, t) for s in styles for w in widths for t in themes
