@@ -79,15 +79,18 @@ document.write('<link rel="stylesheet" href="css/modern.css?_=' + Date.now() + '
     if ((accent === 'teal' || accent === 'green') && localStorage.getItem('mornye-brand') !== '3') accent = 'amber';
     if (accent && accent !== 'amber') document.documentElement.setAttribute('data-accent', accent);
   } catch (e) {}
-  // Density (N4), for the same reason: the rows would jump once
-  // applyDensity() runs. boot-body.js copies it onto <body>.
   try {
     var _st = localStorage.getItem('mornye-style');
     if (_st !== 'console') document.documentElement.setAttribute('data-style', _st === 'modern' ? 'modern' : 'music');
   } catch (e) {}
+  // The zoom (DENSITY_ZOOM in app.js — keep the two in step) as CSS zoom,
+  // so the first paint is already the right size; applyDensity() hands it
+  // to the window's native zoom once pywebview is ready.
   try {
-    var _d = localStorage.getItem('mornye-density');
-    if (_d === 'compact' || _d === 'extra-compact') document.documentElement.setAttribute('data-density', 'compact');
-    else if (_d === 'large' || _d === 'extra-large') document.documentElement.setAttribute('data-density', 'large');
+    var _z = { 'extra-compact': 0.8, compact: 0.9, comfortable: 1, large: 1.1, 'extra-large': 1.2 }[localStorage.getItem('mornye-density')];
+    if (_z && _z !== 1) {
+      document.documentElement.style.setProperty('--page-zoom', String(_z));
+      document.documentElement.setAttribute('data-zoom', 'css');
+    }
   } catch (e) {}
 })();

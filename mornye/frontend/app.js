@@ -452,38 +452,41 @@ function changeAccent() {
   } catch (e) {}
 }
 
-// ── Density (N4) ───────────────────────────────────────────────────────────
-// Each density is a zoom of the whole interface, far enough apart to tell
-// at a glance; the compact ones also put data-density="compact" on <html>
-// and <body>, where css/layout.css takes a step off the row height and the
-// spacing tokens, so more rows fit. Stored like the accent: localStorage for
-// the next first paint (boot-head.js), the settings blob, and
-// gui-settings.json (save_density), the copy that survives.
+// ── Zoom (N4, the "Density" setting) ───────────────────────────────────────
+// Each density is one plain zoom of the whole interface, 10% apart, and
+// nothing else: the same factor in Settings, on Cmd/Ctrl +/−/0 and after a
+// restart. Stored like the accent: localStorage for the next first paint
+// (boot-head.js, which keeps its own copy of DENSITY_ZOOM — keep the two in
+// step), the settings blob, and gui-settings.json (save_density), the copy
+// that survives.
 const DENSITIES = ['extra-compact', 'compact', 'comfortable', 'large', 'extra-large'];
 // The desktop window zooms natively (set_page_zoom, WKWebView pageZoom —
-// like Cmd-+); where that isn't available (browser tab, other platforms)
-// css/layout.css applies CSS zoom under data-zoom="css", by --page-zoom.
-const DENSITY_ZOOM = { 'extra-compact': 0.8, compact: 0.9, comfortable: 1, large: 1.15, 'extra-large': 1.3 };
+// like Cmd-+ in Safari); where that isn't available (browser tab, other
+// platforms) css/layout.css applies CSS zoom under data-zoom="css", by
+// --page-zoom. Only ever one of the two, never both.
+const DENSITY_ZOOM = { 'extra-compact': 0.8, compact: 0.9, comfortable: 1, large: 1.1, 'extra-large': 1.2 };
 
 function applyDensity(density) {
   const val = DENSITIES.includes(density) ? density : 'comfortable';
-  const tokens = val.endsWith('compact') ? 'compact' : val.endsWith('large') ? 'large' : '';
-  for (const el of [document.documentElement, document.body]) {
-    if (!el) continue;
-    if (tokens) el.setAttribute('data-density', tokens);
-    else el.removeAttribute('data-density');
-  }
   applyPageZoom(DENSITY_ZOOM[val]);
 }
 
+// Every call is absolute (a factor, never "one step more"), and only the
+// latest call decides between native and CSS zoom: an older native answer
+// arriving late must not switch CSS zoom back on under a native one.
+let pageZoomCall = 0;
 function applyPageZoom(factor) {
+  const call = ++pageZoomCall;
   document.documentElement.style.setProperty('--page-zoom', String(factor));
   const setCss = (on) => {
+    if (call !== pageZoomCall) return;
     if (on) document.documentElement.setAttribute('data-zoom', 'css');
     else document.documentElement.removeAttribute('data-zoom');
   };
   const native = window.pywebview?.api?.set_page_zoom;
   if (typeof native !== 'function') { setCss(factor !== 1); return; }
+  // Until the window answers, CSS zoom holds the size (boot-head.js already
+  // put it there), so nothing jumps; the native zoom then replaces it.
   Promise.resolve(native(factor))
     .then(res => setCss(!(res && res.ok) && factor !== 1))
     .catch(() => setCss(factor !== 1));
@@ -498,8 +501,10 @@ function cssPageZoom() {
   return parseFloat(getComputedStyle(document.body).zoom) || 1;
 }
 
-function changeDensity() {
-  const val = $('config-density')?.value || 'comfortable';
+function setDensity(val) {
+  if (!DENSITIES.includes(val)) val = 'comfortable';
+  const select = $('config-density');
+  if (select) select.value = val;
   applyDensity(val);
   try {
     localStorage.setItem('mornye-density', val);
@@ -511,6 +516,32 @@ function changeDensity() {
     window.pywebview?.api?.save_density?.(val);
   } catch (e) {}
 }
+
+function changeDensity() {
+  setDensity($('config-density')?.value || 'comfortable');
+}
+
+// Cmd/Ctrl + and − step through the same levels as the setting, Cmd/Ctrl 0
+// goes back to 100%; each step is saved exactly like a pick in Settings.
+function currentDensity() {
+  let val = $('config-density')?.value;
+  if (!DENSITIES.includes(val)) {
+    try { val = localStorage.getItem('mornye-density'); } catch (e) {}
+  }
+  return DENSITIES.includes(val) ? val : 'comfortable';
+}
+document.addEventListener('keydown', (e) => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+  let next;
+  if (e.key === '=' || e.key === '+') next = DENSITIES.indexOf(currentDensity()) + 1;
+  else if (e.key === '-' || e.key === '_') next = DENSITIES.indexOf(currentDensity()) - 1;
+  else if (e.key === '0') next = DENSITIES.indexOf('comfortable');
+  else return;
+  e.preventDefault();
+  if (e.repeat && (next < 0 || next >= DENSITIES.length)) return;
+  next = Math.min(Math.max(next, 0), DENSITIES.length - 1);
+  if (DENSITIES[next] !== currentDensity()) setDensity(DENSITIES[next]);
+});
 
 // ── Interface style ────────────────────────────────────────────────────────
 // 'console' is the monospace console look; 'modern' the SpotiFLAC-style

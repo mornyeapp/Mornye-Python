@@ -1082,15 +1082,15 @@
                 <option value="modern">Modern</option>
               </select>
             </div>
-            <!-- N4: rows and gaps; compact shrinks the spacing tokens a step. -->
+            <!-- N4: one zoom of the whole interface, 10% apart; Cmd/Ctrl +, − and 0 step through the same levels. -->
             <div class="s-row">
-              <span class="s-label">Density<small>Compact fits more rows on screen; Large makes everything bigger</small></span>
+              <span class="s-label">Zoom<small>Makes the whole interface smaller or bigger · ⌘/Ctrl + and − to step, ⌘/Ctrl 0 for 100%</small></span>
               <select id="config-density" data-onchange="changeDensity()">
                 <option value="extra-compact">Extra Compact (80%)</option>
                 <option value="compact">Compact (90%)</option>
                 <option value="comfortable" selected>Comfortable (100%)</option>
-                <option value="large">Large (115%)</option>
-                <option value="extra-large">Extra Large (130%)</option>
+                <option value="large">Large (110%)</option>
+                <option value="extra-large">Extra Large (120%)</option>
               </select>
             </div>
             <!-- One typeface now (redesign §2); kept hidden so app.js's reads of
