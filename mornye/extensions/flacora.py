@@ -31,6 +31,7 @@ The other kinds:
 from __future__ import annotations
 
 import asyncio
+import atexit
 import contextlib
 import io
 import json
@@ -43,6 +44,7 @@ import signal
 import stat
 import sys
 import tempfile
+import threading
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -809,11 +811,292 @@ def _kill(proc: asyncio.subprocess.Process) -> None:
     """Stop the program and everything it started."""
     if proc.returncode is not None:
         return
+    _kill_tree(proc.pid)
+
+
+def _kill_tree(pid: int) -> None:
+    """Kill a program and what it started: its process group (it runs in a
+    session of its own), or on Windows its process tree, browser included."""
     with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
         if os.name == "nt":
-            proc.kill()
+            import subprocess
+
+            subprocess.run(
+                ["taskkill", "/PID", str(pid), "/T", "/F"],
+                capture_output=True,
+                timeout=10,
+                creationflags=0x08000000,  # no window
+            )
         else:
-            os.killpg(proc.pid, signal.SIGKILL)
+            # The browser an extension opens may be in a group of its own
+            # (CloakBrowser is): every group in the tree goes.
+            groups = _tree_groups(pid, _process_table()) | {pid}
+            for group in groups:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.killpg(group, signal.SIGKILL)
+
+
+def _process_table() -> list[tuple[int, int, int, str]]:
+    """(pid, ppid, pgid, command) of every process (POSIX)."""
+    import subprocess
+
+    try:
+        out = subprocess.run(
+            ["ps", "-axo", "pid=,ppid=,pgid=,command="],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    table = []
+    for line in out.splitlines():
+        parts = line.split(None, 3)
+        if len(parts) < 3:
+            continue
+        try:
+            pid, ppid, pgid = int(parts[0]), int(parts[1]), int(parts[2])
+        except ValueError:
+            continue
+        table.append((pid, ppid, pgid, parts[3] if len(parts) > 3 else ""))
+    return table
+
+
+def _tree_groups(root: int, table: list[tuple[int, int, int, str]]) -> set[int]:
+    """The process groups of ``root``'s descendants."""
+    children: dict[int, list[tuple[int, int]]] = {}
+    for pid, ppid, pgid, _command in table:
+        children.setdefault(ppid, []).append((pid, pgid))
+    groups: set[int] = set()
+    todo, seen = [root], {root}
+    while todo:
+        for pid, pgid in children.get(todo.pop(), []):
+            if pid not in seen:
+                seen.add(pid)
+                groups.add(pgid)
+                todo.append(pid)
+    groups.discard(os.getpgrp())
+    return groups
+
+
+def kill_orphaned_browsers() -> list[int]:
+    """Kill browsers an extension left behind: no longer anyone's child
+    (parent 1) and with their profile in Mornye's Flacora folder, so no
+    running extension owns them and the Flacora app's own are not among
+    them. Returns the process groups killed (POSIX; none on Windows)."""
+    if os.name == "nt":
+        return []
+    ours = str(data_path("flacora", "data")) + os.sep
+    groups = sorted(
+        {
+            pgid
+            for pid, ppid, pgid, command in _process_table()
+            if ppid == 1 and ours in command and pgid not in (0, 1, os.getpgrp())
+        }
+    )
+    for group in groups:
+        with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+            os.killpg(group, signal.SIGKILL)
+    if groups:
+        logger.info("[flacora] closed %d browser(s) left open", len(groups))
+    return groups
+
+
+# ---------------------------------------------------------------------------
+# Nothing outlives Mornye
+# ---------------------------------------------------------------------------
+# An extension runs in a process group of its own, so a Ctrl+C in the
+# terminal does not reach it or the browser it opened. What is running is
+# killed when Mornye exits (atexit, SIGTERM, SIGHUP) and is written down, so
+# what survived a Mornye that could not clean up (killed, crashed) is killed
+# when Mornye starts again.
+
+_running: dict[int, str] = {}
+_running_lock = threading.Lock()
+
+
+def _running_dir() -> Path:
+    return data_path("flacora", "running")
+
+
+def _running_path() -> Path:
+    """This Mornye's record: one per process, so a second Mornye (the GUI
+    and a command in a terminal) leaves the first one's extensions alone."""
+    return _running_dir() / f"{os.getpid()}.json"
+
+
+def _save_running() -> None:
+    with contextlib.suppress(OSError):
+        path = _running_path()
+        if _running:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            entries = [{"pid": pid, "exe": exe} for pid, exe in _running.items()]
+            path.write_text(json.dumps(entries), encoding="utf-8")
+        else:
+            path.unlink(missing_ok=True)
+
+
+def _track(pid: int, exe: str) -> None:
+    with _running_lock:
+        _running[pid] = exe
+        _save_running()
+
+
+def _untrack(pid: int) -> None:
+    with _running_lock:
+        if _running.pop(pid, None) is not None:
+            _save_running()
+
+
+def kill_running() -> None:
+    """Kill every extension still running, with whatever it started."""
+    with _running_lock:
+        pids = list(_running)
+        _running.clear()
+        _save_running()
+    for pid in pids:
+        _kill_tree(pid)
+    with contextlib.suppress(Exception):
+        kill_orphaned_browsers()
+
+
+def _command_of(pid: int) -> str:
+    """The command line of a live process, "" when there is none."""
+    import subprocess
+
+    try:
+        if os.name == "nt":
+            out = subprocess.run(
+                ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                creationflags=0x08000000,
+            ).stdout
+            return out.split('","')[0].strip('"') if f'"{pid}"' in out else ""
+        return subprocess.run(
+            ["ps", "-o", "command=", "-p", str(pid)],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _alive(pid: int) -> bool:
+    if os.name == "nt":
+        return bool(_command_of(pid))
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def kill_leftovers() -> list[int]:
+    """Kill the extensions left running by a Mornye that is no longer
+    running. Only a process still running the recorded extension program
+    is touched: its pid may have been reused since. Returns the pids
+    killed."""
+    killed: list[int] = []
+    try:
+        records = list(_running_dir().glob("*.json"))
+    except OSError:
+        return killed
+    for record in records:
+        try:
+            owner = int(record.stem)
+        except ValueError:
+            continue
+        if owner == os.getpid() or _alive(owner):
+            continue
+        try:
+            entries = json.loads(record.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            entries = []
+        killed += _kill_recorded(entries)
+        with contextlib.suppress(OSError):
+            record.unlink()
+    with contextlib.suppress(Exception):
+        kill_orphaned_browsers()
+    if killed:
+        logger.info("[flacora] stopped %d extension(s) left running", len(killed))
+    return killed
+
+
+def _group_commands(pgid: int) -> list[str]:
+    """The command lines of the processes in a process group (POSIX)."""
+    import subprocess
+
+    try:
+        out = subprocess.run(
+            ["ps", "-axo", "pgid=,command="],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    commands = []
+    for line in out.splitlines():
+        group, _, command = line.strip().partition(" ")
+        if group == str(pgid):
+            commands.append(command.strip())
+    return commands
+
+
+def _kill_recorded(entries: Any) -> list[int]:
+    """Kill the recorded extensions that are still there, with what they
+    started. An extension that died first can leave its browser behind in
+    its group, so the group's members are what is checked: one running the
+    extension program or with a path under Mornye's Flacora folder (the
+    browser's profile) is ours; a pid reused by something else is not."""
+    ours = str(data_path("flacora"))
+    killed = []
+    for entry in entries if isinstance(entries, list) else []:
+        try:
+            pid, exe = int(entry["pid"]), str(entry["exe"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if os.name == "nt":
+            if _command_of(pid) == Path(exe).name:
+                _kill_tree(pid)
+                killed.append(pid)
+            continue
+        commands = _group_commands(pid)
+        if any(c.startswith(exe) or ours in c for c in commands):
+            _kill_tree(pid)
+            killed.append(pid)
+    return killed
+
+
+def _on_exit_signal(signum: int, frame: Any) -> None:
+    kill_running()
+    # Then exit as the signal would have.
+    signal.signal(signum, signal.SIG_DFL)
+    os.kill(os.getpid(), signum)
+
+
+def install_exit_handlers() -> None:
+    """At start-up, from the main thread: kill what a previous run left,
+    and have this one kill what it started when it exits. A signal that
+    already has a handler (a web server's) keeps it: that one exits
+    cleanly, and atexit covers it."""
+    with contextlib.suppress(Exception):
+        kill_leftovers()
+    atexit.register(kill_running)
+    if os.name == "nt" or threading.current_thread() is not threading.main_thread():
+        return
+    for name in ("SIGTERM", "SIGHUP"):
+        signum = getattr(signal, name, None)
+        if signum is None:
+            continue
+        with contextlib.suppress(ValueError, OSError):
+            if signal.getsignal(signum) in (signal.SIG_DFL, None):
+                signal.signal(signum, _on_exit_signal)
 
 
 @dataclass
@@ -905,6 +1188,31 @@ async def run_extension(
     except OSError as exc:
         result.error = f"could not start {executable.name}: {exc}"
         return result
+    _track(proc.pid, str(executable))
+    try:
+        return await _follow(
+            proc, manifest, result, timeout_s, stop_requested, on_event
+        )
+    finally:
+        if proc.returncode is None:
+            _kill(proc)
+        _untrack(proc.pid)
+        if manifest.browser:
+            # One that crashed (or was killed) leaves its browser running.
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(kill_orphaned_browsers)
+
+
+async def _follow(
+    proc: asyncio.subprocess.Process,
+    manifest: Manifest,
+    result: RunResult,
+    timeout_s: float,
+    stop_requested: Any,
+    on_event: Any,
+) -> RunResult:
+    """Read a running extension's output until it exits, is stopped or
+    runs out of time."""
 
     def handle(event: dict[str, Any]) -> None:
         kind = event.get("event")

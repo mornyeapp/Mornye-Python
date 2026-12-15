@@ -782,3 +782,119 @@ def test_a_rate_limited_list_check_is_busy_not_down(monkeypatch):
     assert len(calls) == 2  # one retry
     assert not calls[0].startswith("python-httpx")
     assert flacora._retry_after_s("30") is None
+
+
+SLOW = """#!/bin/sh
+# Starts a "browser" of its own, then works for a long time.
+sleep 300 &
+echo $! > "$3/child.pid"
+sleep 300
+"""
+
+
+def _gone(pid: int) -> bool:
+    import os
+    import time
+
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
+def test_exiting_mornye_kills_running_extensions_and_their_children(tmp_path):
+    install(tmp_path, manifest(id="slow", options=[], env={}), SLOW)
+    installed = flacora.load_installed()[0]
+    out = tmp_path / "out"
+    out.mkdir()
+
+    async def run_and_exit():
+        task = asyncio.create_task(
+            flacora.run_extension(installed, url="https://tidal.com/x", output=str(out))
+        )
+        for _ in range(100):
+            if (out / "child.pid").exists() and flacora._running:
+                break
+            await asyncio.sleep(0.05)
+        (pid,) = flacora._running
+        assert flacora._running_path().exists()
+        flacora.kill_running()  # what atexit / SIGTERM call
+        await task
+        return pid
+
+    pid = asyncio.run(run_and_exit())
+    child = int((out / "child.pid").read_text())
+    assert _gone(pid) and _gone(child)
+    assert not flacora._running and not flacora._running_path().exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
+def test_a_new_mornye_kills_what_a_dead_one_left_running(tmp_path):
+    import os
+    import subprocess
+
+    install(tmp_path, manifest(id="slow", options=[], env={}), SLOW)
+    exe = str(flacora.load_installed()[0].executable())
+    out = tmp_path / "left"
+    out.mkdir()
+    left = subprocess.Popen(
+        [exe, "https://tidal.com/x", "--output", str(out)], start_new_session=True
+    )
+    stranger = subprocess.Popen(["sleep", "300"], start_new_session=True)
+    dead_owner = subprocess.Popen(["true"])
+    dead_owner.wait()
+    try:
+        for _ in range(100):
+            if (out / "child.pid").exists():
+                break
+            import time
+
+            time.sleep(0.05)
+        records = flacora._running_dir()
+        records.mkdir(parents=True, exist_ok=True)
+        entries = [{"pid": left.pid, "exe": exe}, {"pid": stranger.pid, "exe": exe}]
+        (records / f"{dead_owner.pid}.json").write_text(json.dumps(entries))
+        # A Mornye that is still running keeps its extensions.
+        (records / f"{os.getppid()}.json").write_text(json.dumps(entries))
+
+        assert flacora.kill_leftovers() == [left.pid]
+        left.wait(5)
+        assert _gone(int((out / "child.pid").read_text()))
+        assert stranger.poll() is None  # a pid that is not ours is left alone
+        assert not (records / f"{dead_owner.pid}.json").exists()
+        assert (records / f"{os.getppid()}.json").exists()
+    finally:
+        stranger.kill()
+        left.kill()
+
+
+def test_the_browser_in_a_group_of_its_own_is_part_of_the_tree():
+    table = [
+        (100, 1, 100, "extension"),
+        (101, 100, 101, "Chromium --user-data-dir=x"),  # its own group
+        (102, 101, 101, "Chromium Helper"),
+        (200, 1, 200, "something else"),
+    ]
+    assert flacora._tree_groups(100, table) == {101}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
+def test_only_orphaned_browsers_with_our_profile_are_closed(monkeypatch):
+    ours = str(flacora.data_path("flacora", "data"))
+    table = [
+        (300, 1, 300, f"Chromium --user-data-dir={ours}/squigly/cloakbrowser/p"),
+        (301, 300, 300, "Chromium Helper"),
+        # Still its extension's child: running, not left behind.
+        (400, 77, 400, f"Chromium --user-data-dir={ours}/athena/cloakbrowser/p"),
+        # The Flacora app's own browser.
+        (500, 1, 500, "Chromium --user-data-dir=/Library/Flacora/data/x"),
+    ]
+    killed = []
+    monkeypatch.setattr(flacora, "_process_table", lambda: table)
+    monkeypatch.setattr(flacora.os, "killpg", lambda g, s: killed.append(g))
+    assert flacora.kill_orphaned_browsers() == [300]
+    assert killed == [300]

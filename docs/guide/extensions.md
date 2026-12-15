@@ -193,6 +193,13 @@ sets `CHROME_PATH` to CloakBrowser unless you set `CHROME_PATH` yourself, so
 Google Chrome is not needed alongside it. The CLI waits for the download
 after `--flacora-install`; the GUI shows its progress.
 
+An extension closes its browser when it is done. One still running when
+Mornye exits (quit, Ctrl+C, SIGTERM) is stopped with the browser it opened;
+after a Mornye that could not clean up (killed, crashed), the next start
+does it. Each extension keeps its browser profile (cookies, cache) in
+`<data>/flacora/data/<id>/cloakbrowser`, as in the Flacora app; deleting
+that folder is safe.
+
 Like any other extension, these are third-party programs that run with your
 user's rights: install only packages you trust.
 

@@ -3806,6 +3806,13 @@ def main() -> None:
 
         sys.exit(link_cli(sys.argv[2:]))
 
+    # Flacora extensions (and the browsers they open) run in process groups
+    # of their own: stop the ones a previous run left, and this run's on exit.
+    with contextlib.suppress(Exception):
+        from .extensions import flacora
+
+        flacora.install_exit_handlers()
+
     with contextlib.suppress(KeyboardInterrupt):
         asyncio.run(amain())
 
