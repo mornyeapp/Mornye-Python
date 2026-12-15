@@ -283,3 +283,21 @@ def test_reduced_motion_stops_everything() -> None:
     assert "animation-duration: 0ms !important" in block[:300]
     assert "behavior: 'smooth'" not in APP_JS
     assert "function scrollBehavior()" in APP_JS
+
+
+def test_fields_show_focus_in_the_signal_colour() -> None:
+    """Voce 17: a field, or the box that frames one, turns the signal colour
+    when focused; the shared field rules outweigh the views' own."""
+    controls = (FRONT / "css" / "components" / "controls.css").read_text(encoding="utf-8")
+    assert "):focus-visible {\n  border-color: var(--signal-strong);" in controls
+    assert "html:root :is(.tb-field, .pt-search, .pt-sort):focus-within," in controls
+    assert ".s-search:focus-within { box-shadow: inset 0 0 0 1px var(--signal-strong); }" in controls
+
+
+def test_dialogs_share_one_keyboard_layer() -> None:
+    """Voce 17: every .api-modal takes the focus, keeps Tab inside, closes on
+    Escape through its backdrop and hands the focus back."""
+    keynav = (FRONT / "keynav.js").read_text(encoding="utf-8")
+    layer = keynav[keynav.index("// ── Dialogs (design-system plan, voce 17)"):]
+    for needed in ("new MutationObserver(", "e.key === 'Escape'", "backdrop.click()", "e.key === 'Tab'", "back.focus("):
+        assert needed in layer, needed

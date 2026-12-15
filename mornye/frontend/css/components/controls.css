@@ -48,8 +48,9 @@ html:root :where(select, input[type="text"], input[type="search"], input[type="u
   background-color: var(--m-fill); color: var(--text);
   font-size: var(--text-md);
 }
-html:root :where(select, input[type="text"], input[type="search"], input[type="url"], input[type="password"], input[type="number"]):focus {
-  border-color: var(--rule-strong); box-shadow: none;
+/* Focus (voce 17) in the one colour every control shows it in. */
+html:root :where(select, input[type="text"], input[type="search"], input[type="url"], input[type="password"], input[type="number"]):focus-visible {
+  border-color: var(--signal-strong); box-shadow: none; outline: none;
 }
 /* sm: a select in a page head or on a card, beside sm buttons. */
 html:root :where(.s-header, .m-feed-pick, .sub-actions) :where(select) { height: var(--control-sm); }
@@ -214,3 +215,8 @@ html:root .pt-sort,
 html:root .player-add-select select {
   height: var(--control-md); border: 1px solid var(--rule); border-radius: var(--radius-2); background: var(--m-fill);
 }
+/* A field framed by its own box shows focus on the box (voce 17): the
+   rule above outweighs the views' own :focus-within. */
+html:root :is(.tb-field, .pt-search, .pt-sort):focus-within,
+html:root .player-add-select select:focus-visible { border-color: var(--signal-strong); }
+html:root #view-settings > .tab-bar .s-search:focus-within { box-shadow: inset 0 0 0 1px var(--signal-strong); }
