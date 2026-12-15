@@ -239,25 +239,6 @@ async function loadNetworkShares() {
   } catch (e) { /* the field still accepts a typed path */ }
 }
 
-// ── Sidebar ──────────────────────────────────────────────────────────────────
-// Labelled by default; collapsed it folds back to the icon rail. The choice is
-// a per-browser convenience, so localStorage is enough — the <body> script in
-// index.html applies it before the first paint.
-function toggleSidebar(force) {
-  const collapsed = typeof force === 'boolean'
-    ? force
-    : !document.body.classList.contains('sidebar-collapsed');
-  document.body.classList.toggle('sidebar-collapsed', collapsed);
-  const btn = document.querySelector('.sb-collapse');
-  if (btn) {
-    btn.setAttribute('aria-pressed', String(collapsed));
-    btn.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
-    const label = btn.querySelector('.nav-label');
-    if (label) label.textContent = collapsed ? 'Expand' : 'Collapse';
-  }
-  try { localStorage.setItem('mornye-sidebar', collapsed ? 'collapsed' : 'expanded'); } catch (e) {}
-}
-
 // ── Settings search ──────────────────────────────────────────────────────────
 // Typing searches every page at once: all pages are shown, rows whose label
 // does not match are hidden, and a section with nothing left goes too. An
@@ -389,7 +370,7 @@ function syncSystemTheme(e) {
 }
 
 //: Must match MornyeAPI.ACCENTS in app.py and the blocks in css/accents.css.
-//: 'amber' (the console look's signal) is the default and has no block of
+//: 'amber' (the first swatch) is the default and has no block of
 //: its own: it is what tokens.css already says, so it is applied by removing
 //: the attribute. An accent changes the signal tokens and nothing else.
 const ACCENTS = ['amber', 'teal', 'green', 'blue', 'purple', 'pink', 'orange', 'red', 'cyan'];
@@ -566,10 +547,9 @@ function applyStyle(style) {
     el.setAttribute('data-style', val);
     el.setAttribute('data-shell', val === 'modern' ? 'rail' : 'sidebar');
   }
-  // Neither look has a collapse control: a collapsed sidebar left from the
-  // console look is undone.
-  document.body.classList.remove('sidebar-collapsed');
-  try { localStorage.setItem('mornye-sidebar', 'expanded'); } catch (e) {}
+  // The sidebar no longer folds: the key the old collapse control kept
+  // is dropped.
+  try { localStorage.removeItem('mornye-sidebar'); } catch (e) {}
   mountHomeFeed(val === 'music');
   // History's rows carry the covers only in the music look: redrawn on a
   // switch either way.
@@ -605,8 +585,8 @@ function mountHomeFeed(music) {
   if (onHome) { ensureHomeFeed(); renderMusicRecentSongs(); renderPersonalHome(); }
 }
 
-// The version sits under Settings, at the foot of the sidebar, in the music
-// look; beside the brand in the console look.
+// The version sits under Settings, at the foot of the sidebar, in the
+// sidebar shell; beside the brand otherwise (the rail hides it).
 let versionHome = null;
 
 function placeVersion(music) {
@@ -625,8 +605,8 @@ function musicSearch() {
   $('urlInput')?.focus();
 }
 
-// The Link / Search / CSV control drives the same mode the console look's
-// toggle does; this only says which one to be in.
+// The Link / Search / CSV control drives the same mode the older toggle
+// does; this only says which one to be in.
 function setSearchModeTo(mode) {
   if ($('searchMode') && $('searchMode').value !== mode) toggleSearchMode();
   syncModeSeg();

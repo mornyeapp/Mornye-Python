@@ -1,8 +1,8 @@
-/* frontend/css/legacy.css — the old shared control classes in the console
-   look (redesign Fase 3). app.js and index.html use .act-btn, .page-btn and
+/* frontend/css/legacy.css — the old shared control classes, the base both
+   interface styles build on (redesign Fase 3). app.js and index.html use .act-btn, .page-btn and
    .explicit-badge in every view; until each view is rebuilt on the new
    components (components.css: .btn, .qd…) their structure comes first
-   (moved out of styles.css in voce 22) and the console look restates each
+   (moved out of styles.css in voce 22) and the base styling restates each
    property it changes. Semantic tokens only. */
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }

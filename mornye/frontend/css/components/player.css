@@ -61,7 +61,7 @@ html:root .np-close {
   display: grid; place-items: center; font-size: 0;
   background: rgba(var(--media-ink-rgb), .14);
 }
-/* Centred on its own: the button still holds the console look's "✕" (font
+/* Centred on its own: the button still holds the base markup's "✕" (font
    size 0), which as a grid item took a row of its own and pushed the
    chevron 4px up. */
 html:root .np-close::before {
@@ -141,7 +141,7 @@ html:root :is(.np-lyrics, .np-queue) {
           mask-image: linear-gradient(180deg, transparent 0, transparent 26px, var(--ink) 40px, var(--ink) calc(100% - 90px), transparent 100%);
 }
 /* Bare round controls: no square frames, no red borders (those are the
-   console look's, from layout.css); a mode that is on takes the signal
+   base rules', from layout.css); a mode that is on takes the signal
    colour. On the right Lyrics, Up Next and the volume; the statistics and
    the full-player button give way to them (I and the display still open
    both). */

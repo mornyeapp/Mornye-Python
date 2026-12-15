@@ -1,9 +1,9 @@
-/* frontend/css/views/stats.css — Stats in the console look (redesign voce 18):
+/* frontend/css/views/stats.css — Stats, the base both interface styles build on (redesign voce 18):
    the totals as readouts and every ranking as a segmented meter, the second
    signature element doing what it is for.
 
    The view's structure (grids, positions, the phone layout) comes first,
-   moved out of styles.css in voce 22; the console look follows it.
+   moved out of styles.css in voce 22; the base styling follows it.
    Semantic tokens only; ids and handlers untouched. */
 
 /* ── Your library, in numbers (view-stats) ─────────────────────────────

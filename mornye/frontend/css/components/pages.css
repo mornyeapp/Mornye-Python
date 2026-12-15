@@ -8,20 +8,6 @@
    "html:root" opens every selector for the reason given at the top of
    controls.css. */
 
-/* frontend/css/music.css — the music-app look (Settings → General →
-   Interface Style → Music).
-
-   Every rule is scoped to html:root, so the console look is
-   untouched. The values come from css/presets/music.css (the --m-* names and
-   the music values of the shared semantic tokens); this sheet names no
-   colour of its own, like every sheet built on tokens.css.
-
-   Most of the look arrives through the tokens alone — the system font,
-   rounder corners, the page and text colours — so the rules here are for
-   what changes shape: the sidebar, Home (a page title, the fetch field, the
-   recommendations moved in from Explore by mountHomeFeed() in app.js), the
-   album page tinted by its cover, zebra track rows, the player and the
-   download dock as floating pills, grouped Settings rows. */
 /* The accent swatches of Settings → General: each paints its accent
    (css/accents.css). */
 html:root body { letter-spacing: normal; -webkit-font-smoothing: antialiased; }
@@ -123,8 +109,8 @@ html:root #local-drop-zone {
   border: 2px dashed var(--rule-strong); border-radius: 14px; background: transparent;
 }
 /* The fetch row stays one line, as in the mockup: Link/Search/CSV, the
-   field (taking the room), paste, Fetch. The console look's narrow-window
-   rule wraps it into three rows; this look only does so on a phone. */
+   field (taking the room), paste, Fetch. The base narrow-window rule
+   wraps it into three rows; here that happens only on a phone. */
 html:root .search-container { flex-wrap: nowrap; }
 html:root .search-container > .url-wrap { order: 0; flex: 1 1 auto; width: auto; min-width: 0; }
 @media (max-width: 700px) {

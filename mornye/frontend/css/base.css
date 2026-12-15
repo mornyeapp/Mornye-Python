@@ -53,7 +53,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .muted { color: var(--text-muted); }
 .signal { color: var(--signal-text); }
 .num { font-variant-numeric: tabular-nums; }
-.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
 * { scrollbar-width: thin; scrollbar-color: var(--rule-strong) transparent; }
 ::-webkit-scrollbar { width: 8px; height: 8px; }

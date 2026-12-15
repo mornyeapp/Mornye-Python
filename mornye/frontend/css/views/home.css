@@ -1,8 +1,8 @@
-/* frontend/css/views/home.css — Home in the console look (redesign voce 11):
+/* frontend/css/views/home.css — Home, the base both interface styles build on (redesign voce 11):
    hero, link/search bar, album card, track table, recent fetches.
 
    The structure comes first (moved out of styles.css in voce 22); the
-   console look after it restates each property it changes (radii,
+   base styling after it restates each property it changes (radii,
    shadows, transforms included). Semantic tokens only; ids and
    handlers untouched. Reference: docs/mocks/home.html. */
 

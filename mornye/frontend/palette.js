@@ -75,7 +75,6 @@
     ['Theme: dark', 'Appearance', setTheme('dark')],
     ['Theme: light', 'Appearance', setTheme('light')],
     ['Theme: follow the system', 'Appearance', setTheme('auto')],
-    ['Collapse or expand the sidebar', 'Appearance', () => window.toggleSidebar()],
     ['Command palette', 'Help', () => {}, `${MOD}K`],
   ].map(([label, group, run, key, available]) => ({ label, group, run, key, available }));
 

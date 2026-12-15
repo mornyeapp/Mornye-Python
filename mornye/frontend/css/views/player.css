@@ -1,5 +1,5 @@
-/* frontend/css/views/player.css — the folder Player and Now Playing in the
-   console look (redesign voce 19).
+/* frontend/css/views/player.css — the folder Player and Now Playing, the
+   base both interface styles build on (redesign voce 19).
 
    The Player page: 32px controls, Play all / Shuffle as one square
    segmented control, tracks on rules with a signal bar on the one playing.
@@ -8,7 +8,7 @@
    pills or circles, a square cover, small-caps readouts.
 
    The view's structure (grids, positions, the phone layout) comes first,
-   moved out of styles.css in voce 22; the console look follows it.
+   moved out of styles.css in voce 22; the base styling follows it.
    Semantic and fixed tokens only; ids and handlers untouched. */
 
 .pl-title { font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -937,7 +937,6 @@
 }
 .pl-artist-sec { display: grid; gap: var(--space-3); align-content: start; min-width: 0; }
 .pl-sec-title { margin: 0; color: var(--text); font-size: var(--text-lg); font-weight: 700; }
-.pl-grid-sec { grid-column: 1 / -1; margin-top: var(--space-2); }
 
 .pl-latest {
   display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: var(--space-4); align-items: center;

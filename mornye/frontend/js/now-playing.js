@@ -2296,7 +2296,7 @@ function npFillCredits(item, res) {
   const artists = npArtistLinks(names, item.artist);
   if (artists) parts.push(artists);
   if (album) parts.push(`<span class="np-link" role="button" tabindex="0" data-activate data-onclick="npGoAlbum()">${escHtml(album)}</span>`);
-  // The separator is drawn by CSS: " · " in the console look, " — " in music.
+  // The separator is drawn by CSS (css/components/player.css).
   $('np-artist').innerHTML = parts.join('<span class="np-sep" aria-hidden="true"></span>');
   marqueeFit($('np-artist'));
 }

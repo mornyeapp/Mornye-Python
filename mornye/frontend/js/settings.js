@@ -234,8 +234,6 @@ async function fetchVersionWithRetry(retries = 10, delayMs = 200) {
 }
 
 document.addEventListener('DOMContentLoaded', () => fetchVersionWithRetry(20, 200));
-// Sync the collapse button's label/aria with the state the <body> script restored.
-document.addEventListener('DOMContentLoaded', () => toggleSidebar(document.body.classList.contains('sidebar-collapsed')));
 
 const UPDATE_RELEASE_URL = 'https://github.com/mornyeapp/Mornye-Python/releases';
 
@@ -280,8 +278,8 @@ function showUpdateBadge(latestVersion, publishedAt) {
     heroBadge.title = publishedAt ? `${title}\nReleased: ${publishedAt}` : title;
     heroBadge.classList.remove('hidden');
   }
-  // The music look shows neither badge above (the title bar is hidden in a
-  // browser, the hero is the console Home's): the sidebar's version label
+  // Neither badge above shows (the title bar is hidden in a browser, the
+  // hero is hidden on Home): the sidebar's version label
   // carries an "Update" pill instead (css/shell.css), and Settings → System
   // says which version is waiting.
   const sbVersion = document.getElementById('sb-version');

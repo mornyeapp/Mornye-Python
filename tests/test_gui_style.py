@@ -60,8 +60,8 @@ def test_applied_before_the_first_paint_and_on_change():
     body = (FRONT / "boot-body.js").read_text(encoding="utf-8")
     assert "data-style" in body
     assert "sidebar-collapsed" not in body, "neither look has a collapse control"
-    assert "document.body.classList.remove('sidebar-collapsed')" in APP_JS
-    assert "mornye-sidebar', 'expanded'" in APP_JS
+    assert "sidebar-collapsed" not in APP_JS, "the sidebar no longer folds"
+    assert "localStorage.removeItem('mornye-sidebar')" in APP_JS
     html = (FRONT / "index.html").read_text(encoding="utf-8")
     assert 'id="config-style" data-onchange="changeStyle()"' in html
     assert '<option value="music" selected>Music</option>' in html

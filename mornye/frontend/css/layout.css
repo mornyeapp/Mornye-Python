@@ -1,10 +1,10 @@
-/* frontend/css/layout.css — the page and the shell in the console look:
+/* frontend/css/layout.css — the page and the shell, the base both styles build on:
    reset, font, the shell's sizes and stacking order, titlebar, navigation
    rail (a bottom bar on the phone in --web mode), download dock, player
    bar, and the one focus ring.
 
    The structure (moved out of styles.css in redesign voce 22) comes first;
-   the console look (voce 10) follows and restates each property it changes.
+   the base styling (voce 10) follows and restates each property it changes.
    Colours and type come from tokens.css; the variables declared here are
    the shell's own, changed by its state rules (rail collapsed, phone bar),
    and the other sheets may use them. The ids and onclick handlers app.js
@@ -139,9 +139,9 @@ body.windows-style .dot.x { background: var(--dot-max-win); }
 /* ── Sidebar ── */
 /* ── Sidebar ──
    A labelled sidebar in the music-app mould: brand on top, grouped
-   destinations with icon + name, collapse control at the foot. Folded
-   (body.sidebar-collapsed, or a narrow desktop window) it is the old icon
-   rail again and the data-label tooltips come back. */
+   destinations with icon + name. At a narrow desktop window it folds to
+   icons and the data-label tooltips come back; css/shell.css draws it as
+   Modern's rail. */
 #sidebar {
   width: var(--rail-w);
   -webkit-backdrop-filter: none; backdrop-filter: none;
@@ -175,7 +175,6 @@ body.windows-style .dot.x { background: var(--dot-max-win); }
   padding: 2px 7px; border-radius: var(--radius-2);
   white-space: nowrap; cursor: pointer;
 }
-body.sidebar-collapsed .sb-version { display: none; }
 /* Back and Forward (js/nav-history.js): after the version, at the row's
    end. The folded rail has no room for them; the shortcuts still work. */
 .sb-history { display: inline-flex; gap: 2px; flex-shrink: 0; }
@@ -190,7 +189,6 @@ body.sidebar-collapsed .sb-version { display: none; }
 .sb-hist-btn:hover:not(:disabled) { color: var(--text); background: var(--selected); }
 .sb-hist-btn:disabled { color: var(--text-muted); opacity: .45; cursor: default; }
 .sb-hist-btn:focus-visible { outline: 2px solid var(--signal-strong); outline-offset: 1px; }
-body.sidebar-collapsed .sb-history { display: none; }
 @media (max-width: 900px) { body:not(.web-mode) .sb-history { display: none; } }
 .sb-group {
   padding: 14px 12px 6px;
@@ -228,18 +226,9 @@ body.sidebar-collapsed .sb-history { display: none; }
   background: var(--signal);
 }
 .nav-spacer { flex: 1; min-height: var(--space-3); }
-.sb-collapse { color: var(--text-muted); }
 
 /* Folded: icons only, centred; brand keeps just the logo. */
-body.sidebar-collapsed { --rail-w: var(--rail-collapsed-w); }
-body.sidebar-collapsed #sidebar { padding: 14px 12px 12px; }
-body.sidebar-collapsed .nav-label,
-body.sidebar-collapsed .sb-name,
-body.sidebar-collapsed .sb-group { display: none; }
-body.sidebar-collapsed .sb-brand { justify-content: center; padding: 4px 0 14px; }
-body.sidebar-collapsed .nav-btn { justify-content: center; padding: 0; height: 42px; }
-body.sidebar-collapsed .sb-group + .nav-btn,
-body.sidebar-collapsed .nav-btn + .sb-group { margin-top: 0; }
+
 
 /* A narrow desktop window folds the sidebar on its own (the phone layout
    in --web mode has its own bottom bar further down). */
@@ -247,8 +236,7 @@ body.sidebar-collapsed .nav-btn + .sb-group { margin-top: 0; }
   body:not(.web-mode) { --rail-w: var(--rail-collapsed-w); }
   body:not(.web-mode) .nav-label,
   body:not(.web-mode) .sb-name,
-  body:not(.web-mode) .sb-group,
-  body:not(.web-mode) .sb-collapse { display: none; }
+  body:not(.web-mode) .sb-group { display: none; }
   body:not(.web-mode) .sb-brand { justify-content: center; padding: 4px 0 14px; }
   body:not(.web-mode) .nav-btn { justify-content: center; padding: 0; height: 42px; }
 }
@@ -330,14 +318,12 @@ body.has-dock #content { padding-bottom: var(--dock-h); }
   border-radius: var(--radius-2); background: var(--signal); color: var(--signal-ink);
   font-size: 11px; font-weight: var(--weight-bold); text-align: center; font-variant-numeric: tabular-nums;
 }
-body.sidebar-collapsed .nav-badge { position: absolute; top: 4px; right: 4px; margin: 0; min-width: 16px; padding: 0 4px; font-size: 10px; }
 /* The queue's progress ring, beside its badge while a batch downloads
    (updateQueueRing in js/queue.js). */
 .nav-btn .nav-ring { width: 14px; height: 14px; margin-left: auto; transform: rotate(-90deg); }
 .nav-ring circle { fill: none; stroke: var(--rule); stroke-width: 2.5; }
 .nav-ring .nav-ring-fill { stroke: var(--signal); stroke-linecap: round; transition: stroke-dasharray var(--motion) var(--ease); }
 .nav-ring:not(.hidden) + .nav-badge { margin-left: 6px; }
-body.sidebar-collapsed .nav-ring { display: none; }
 
 /* A playlist row's cover tile is the music look's (css/music.css): here
    the row keeps its plain glyph. */
@@ -408,7 +394,7 @@ body.sidebar-collapsed .nav-ring { display: none; }
 
 /* With the labels on screen a tooltip would only repeat them. */
 @media (min-width: 901px) {
-  body:not(.sidebar-collapsed) .nav-btn[data-label]::after { display: none; }
+  :root body .nav-btn[data-label]::after { display: none; }
 }
 
 /* =========================================
@@ -559,8 +545,7 @@ body.sidebar-collapsed .nav-ring { display: none; }
   body.web-mode .nav-spacer { display: none; }
   body.web-mode .nav-label,
   body.web-mode .sb-brand,
-  body.web-mode .sb-group,
-  body.web-mode .sb-collapse { display: none; }
+  body.web-mode .sb-group { display: none; }
   body.web-mode .nav-btn { justify-content: center; padding: 0; }
   body.web-mode .nav-btn.active svg { color: var(--signal-text); }
   /* A rail hover lifts the button by scaling it; in a row of touching
@@ -860,9 +845,7 @@ body.web-mode #np-view > .np-drag { display: none; }
   }
 
   /* Folded to icons: the signal bar stays on the left edge. */
-  body.sidebar-collapsed .nav-btn { height: var(--row); padding: 0; justify-content: center; }
-  body.sidebar-collapsed .sb-brand { padding: 0 0 var(--space-3); }
-  body.sidebar-collapsed .nav-badge { top: 2px; right: 6px; }
+
 
   /* ── Polish ────────────────────────────────────────────────────────────
      Rows are inset, rounded pills rather than edge-to-edge strips; the
@@ -886,12 +869,6 @@ body.web-mode #np-view > .np-drag { display: none; }
   .nav-btn.active { background: var(--selected); color: var(--text); font-weight: var(--weight-bold); }
   .nav-btn.active svg { color: var(--signal-text); }
   .nav-spacer { border-bottom: 1px solid var(--rule); margin: 0 var(--space-2) var(--space-2); }
-  .sb-collapse, .sb-collapse ~ .nav-btn { color: var(--text-muted); font-size: var(--text-sm); }
-
-  body.sidebar-collapsed #sidebar { padding: var(--space-3) 0; align-items: center; }
-  body.sidebar-collapsed .sb-brand { padding: var(--space-1) 0 var(--space-4); }
-  body.sidebar-collapsed .nav-btn { width: 40px; height: 40px; margin: 2px auto; }
-  body.sidebar-collapsed .nav-spacer { width: 24px; margin: 0 auto var(--space-2); }
 }
 
 /* ── Folding the sidebar: a slide, not a cut ──────────────────────────
@@ -917,17 +894,9 @@ body.web-mode #np-view > .np-drag { display: none; }
     transition: background var(--motion-fast) var(--ease), left 240ms var(--ease);
   }
 
-  body.sidebar-collapsed #sidebar { padding: var(--space-3) var(--space-2); align-items: stretch; }
-  body.sidebar-collapsed .nav-btn {
-    width: 100%; height: 40px; margin: 1px 0;
-    padding: 0 var(--space-2); justify-content: flex-start;
-  }
-  body.sidebar-collapsed .nav-spacer { width: auto; margin: 0 var(--space-2) var(--space-2); }
-
   /* Labels: kept in the row, squeezed to nothing by the narrowing rail
      (min-width 0) and faded; clipped rather than ellipsised on the way. */
   .nav-label { min-width: 0; text-overflow: clip; transition: opacity var(--fold) var(--ease); }
-  body.sidebar-collapsed .nav-label { display: block; opacity: 0; }
 
   /* Brand: the logo slides from 16px to the rail's centre (12px); the name
      and the version fold away beside it. */
@@ -936,21 +905,12 @@ body.web-mode #np-view > .np-drag { display: none; }
     min-width: 0; overflow: hidden;
     transition: opacity var(--fold) var(--ease);
   }
-  body.sidebar-collapsed .sb-brand {
-    justify-content: flex-start;
-    padding: var(--space-1) var(--space-2) var(--space-4) var(--space-1);
-  }
-  body.sidebar-collapsed .sb-name,
-  body.sidebar-collapsed .sb-version { display: block; opacity: 0; }
 
   /* Group headings fold to zero height instead of vanishing, so the rows
      under them glide up rather than jump. */
   .sb-group {
     overflow: hidden; max-height: 48px;
     transition: max-height var(--fold) var(--ease), padding var(--fold) var(--ease), opacity var(--fold) var(--ease);
-  }
-  body.sidebar-collapsed .sb-group {
-    display: block; max-height: 0; padding-top: 0; padding-bottom: 0; opacity: 0;
   }
 }
 /* Folding the sidebar is the one transition kept under Reduce Motion
@@ -1192,14 +1152,12 @@ body.has-player #queue-dock { bottom: var(--player-h); }
   transition: grid-template-rows var(--fold, 240ms) var(--ease), opacity var(--fold, 240ms) var(--ease);
 }
 .sb-playlists-inner { min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
-body.sidebar-collapsed .sb-playlists { grid-template-rows: 0fr; opacity: 0; }
-body.sidebar-collapsed .sb-playlists-inner { visibility: hidden; }
 
 /* Open, the sidebar now holds more rows than a short window shows: it
    scrolls. Folded it keeps overflow:visible for its tooltips (which the
    open sidebar does not show). */
 @media (min-width: 901px) {
-  body:not(.sidebar-collapsed) #sidebar { overflow-y: auto; overflow-x: hidden; }
+  :root body #sidebar { overflow-y: auto; overflow-x: hidden; }
   /* In a column that scrolls, the headings would otherwise be squeezed
      before anything scrolls. */
   #sidebar > .sb-brand, #sidebar > .sb-group, #sidebar > .sb-playlists { flex-shrink: 0; }

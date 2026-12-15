@@ -1,11 +1,11 @@
-/* frontend/css/views/settings.css — Settings in the console look (redesign
+/* frontend/css/views/settings.css — Settings, the base both interface styles build on (redesign
    voce 14): the category column, sections as flat panels with a small-caps
    heading, label/control rows on rules, square switches, 32px fields, the
    provider lists and the status cards. The font picker is gone (one
    typeface); app.js keeps its hidden element.
 
    The view's structure (grids, positions, the phone layout) comes first,
-   moved out of styles.css in voce 22; the console look follows it.
+   moved out of styles.css in voce 22; the base styling follows it.
    Semantic tokens only; ids and handlers untouched. */
 
 .api-config-pill {

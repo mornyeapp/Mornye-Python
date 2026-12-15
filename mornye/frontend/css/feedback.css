@@ -1,11 +1,11 @@
 /* frontend/css/feedback.css — toasts, modals, empty and error states,
-   skeletons and reduced motion in the console look (redesign voce 21).
+   skeletons and reduced motion, the base both interface styles build on (redesign voce 21).
    Shared by every view; mirrors the notice, fault, blank, dialog and skel
    components of components.css (see docs/styleguide.html) on the class
    names app.js and toast-system.js already write.
 
    The structure of toasts, dialogs and banners comes first (moved out of
-   styles.css in voce 22), the console look after it. Semantic tokens only. */
+   styles.css in voce 22), the base styling after it. Semantic tokens only. */
 
 /* Folder browser modal — was a hardcoded rgba(0,0,0,.5) scrim plus a
    card of inline style="" in index.html, so it never picked up --scrim
@@ -184,9 +184,6 @@
     background: Highlight; color: HighlightText; border-color: HighlightText;
   }
 }
-
-.skeleton-text { height: 16px; margin: 4px 0; width: 80%; }
-.skeleton-text.short { width: 40%; }
 
 /* ── ffmpeg warning banner ── */
 .ffmpeg-banner {
@@ -586,15 +583,6 @@
 .error-state .es-body { color: var(--text-2); font-size: var(--text-sm); }
 .error-state .es-detail { color: var(--text-muted); font-size: var(--text-xs); }
 .error-state .es-detail code { border-radius: var(--radius-1); background: var(--raised); }
-
-/* ── Skeletons stand still: motion is for state changes only ────────── */
-.skeleton,
-.skeleton-text {
-  border-radius: var(--radius-1);
-  background: var(--raised);
-  animation: none;
-}
-.skeleton::after, .skeleton-text::after { display: none; }
 
 /* ── Reduced motion: no transitions or animations at all ────────────── */
 @media (prefers-reduced-motion: reduce) {
