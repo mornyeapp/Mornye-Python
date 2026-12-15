@@ -544,13 +544,14 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ── Interface style ────────────────────────────────────────────────────────
-// 'console' is the monospace console look; 'modern' the SpotiFLAC-style
-// look (css/modern.css, js/modern.js); 'music' the music-app look
+// 'modern' is the SpotiFLAC-style look (css/modern.css, js/modern.js); 'music' the music-app look
 // (css/music-tokens.css + css/music.css, keyed off data-style="music" on
 // <html> and <body>). Stored like the density: localStorage for the next
 // first paint (boot-head.js), the settings blob, and gui-settings.json
 // (save_style). Must match MornyeAPI.STYLES in app.py.
-const STYLES = ['music', 'console', 'modern'];
+// The console look is no longer offered: its stylesheet is still the base
+// both looks build on, and a stored 'console' falls back to 'music'.
+const STYLES = ['music', 'modern'];
 
 function isMusicStyle() {
   return document.documentElement.getAttribute('data-style') === 'music';
@@ -560,16 +561,12 @@ function applyStyle(style) {
   const val = STYLES.includes(style) ? style : STYLES[0];
   for (const el of [document.documentElement, document.body]) {
     if (!el) continue;
-    if (val === 'console') el.removeAttribute('data-style');
-    else el.setAttribute('data-style', val);
+    el.setAttribute('data-style', val);
   }
-  // Music has a labelled sidebar and deliberately hides the collapse
-  // control. Remove a stale Console preference at runtime too, so a style
-  // switch cannot leave it compressed for the rest of the session.
-  if (val !== 'console') {
-    document.body.classList.remove('sidebar-collapsed');
-    try { localStorage.setItem('mornye-sidebar', 'expanded'); } catch (e) {}
-  }
+  // Neither look has a collapse control: a collapsed sidebar left from the
+  // console look is undone.
+  document.body.classList.remove('sidebar-collapsed');
+  try { localStorage.setItem('mornye-sidebar', 'expanded'); } catch (e) {}
   mountHomeFeed(val === 'music');
   if (typeof applyModernLayout === 'function') applyModernLayout(val === 'modern');
   // History's rows carry the covers only in the music look: redrawn on a
@@ -578,7 +575,7 @@ function applyStyle(style) {
 }
 
 function changeStyle() {
-  const val = $('config-style')?.value || 'console';
+  const val = $('config-style')?.value || STYLES[0];
   applyStyle(val);
   try {
     localStorage.setItem('mornye-style', val);

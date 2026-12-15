@@ -81,7 +81,7 @@ document.write('<link rel="stylesheet" href="css/modern.css?_=' + Date.now() + '
   } catch (e) {}
   try {
     var _st = localStorage.getItem('mornye-style');
-    if (_st !== 'console') document.documentElement.setAttribute('data-style', _st === 'modern' ? 'modern' : 'music');
+    document.documentElement.setAttribute('data-style', _st === 'modern' ? 'modern' : 'music');
   } catch (e) {}
   // The zoom (DENSITY_ZOOM in app.js — keep the two in step) as CSS zoom,
   // so the first paint is already the right size; applyDensity() hands it

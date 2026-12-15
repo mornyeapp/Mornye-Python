@@ -1093,12 +1093,13 @@ class MornyeAPI(
             self.log(f"Failed to save density: {e}", "error")
             return {"ok": False, "error": str(e)}
 
-    #: The look of the GUI: "console" is the monospace console look,
-    #: "music" the music-app look (frontend/css/music-tokens.css and
+    #: The look of the GUI: "music" is the music-app look (frontend/css/music-tokens.css and
     #: music.css, keyed off data-style="music" on <html> and <body>),
     #: "modern" the SpotiFLAC-style look (css/modern.css and js/modern.js,
     #: keyed off data-style="modern").
-    STYLES = ("music", "console", "modern")
+    #: The console look is no longer offered; a stored "console" falls
+    #: back to the first style when the GUI loads.
+    STYLES = ("music", "modern")
 
     def save_style(self, style: str) -> dict:
         """Persists the interface style, same reasoning as save_theme()."""

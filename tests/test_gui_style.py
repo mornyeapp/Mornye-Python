@@ -1,4 +1,4 @@
-"""Interface style: the console look or the music-app look."""
+"""Interface style: the music-app look or the modern one."""
 
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ def test_applied_before_the_first_paint_and_on_change():
     assert "css/music-tokens.css" in head and "css/music.css" in head
     body = (FRONT / "boot-body.js").read_text(encoding="utf-8")
     assert "data-style" in body
-    assert "data-style') !== 'music'" in body
+    assert "sidebar-collapsed" not in body, "neither look has a collapse control"
     assert "document.body.classList.remove('sidebar-collapsed')" in APP_JS
     assert "mornye-sidebar', 'expanded'" in APP_JS
     html = (FRONT / "index.html").read_text(encoding="utf-8")
@@ -170,3 +170,12 @@ def test_music_only_parts_are_hidden_in_the_console_look():
 
 def test_the_feed_defaults_to_apple_music():
     assert "const DEFAULT_EXPLORE_SOURCE = 'ext:apple-music';" in APP_JS
+
+
+def test_the_console_look_is_no_longer_offered(api):
+    assert "console" not in MornyeAPI.STYLES
+    assert not api.save_style("console")["ok"]
+    html = (FRONT / "index.html").read_text(encoding="utf-8")
+    assert '<option value="console">' not in html
+    head = (FRONT / "boot-head.js").read_text(encoding="utf-8")
+    assert "_st !== 'console'" not in head, "a stored console look paints as music"
