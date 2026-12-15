@@ -120,6 +120,9 @@ html:root .m-swatches button {
   background: var(--sw); box-shadow: inset 0 0 0 1px rgba(var(--shade-rgb), .2); cursor: pointer;
 }
 html:root .m-swatches button.on { outline: 2px solid var(--text-2); outline-offset: 2px; }
+html:root .m-swatches [data-a="red"]:not(.on) { display: var(--swatch-red-display); }
+/* The hint under Accent Color names the default (css/accents.css). */
+html:root .accent-default-name::after { content: var(--default-swatch-name); }
 html:root .tb-field.tb-search { width: 260px; flex: none; }
 html:root .seg-tabs {
   display: inline-flex; width: auto; gap: 0; padding: 2px; margin-bottom: 14px;

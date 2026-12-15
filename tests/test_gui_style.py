@@ -371,3 +371,18 @@ def test_music_preset_meets_aa() -> None:
     }
     low = {k: round(contrast_ratio(a, b), 2) for k, (a, b, need) in checks.items() if contrast_ratio(a, b) < need}
     assert not low, low
+
+
+def test_accent_picker_has_one_red_and_names_the_default() -> None:
+    """Music's default swatch is its own red: the Red swatch would repeat it,
+    so the preset hides it (unless picked), and the hint names the default."""
+    index = (FRONT / "index.html").read_text(encoding="utf-8")
+    accents = (FRONT / "css" / "accents.css").read_text(encoding="utf-8")
+    music = (FRONT / "css" / "presets" / "music.css").read_text(encoding="utf-8")
+    controls = (FRONT / "css" / "components" / "controls.css").read_text(encoding="utf-8")
+    assert 'Default: <span class="accent-default-name"></span>' in index
+    assert "the first swatch" not in index
+    assert '--default-swatch-name: "amber";' in accents
+    assert '--default-swatch-name: "red";' in music
+    assert "--swatch-red-display: none;" in music
+    assert '.m-swatches [data-a="red"]:not(.on) { display: var(--swatch-red-display); }' in controls

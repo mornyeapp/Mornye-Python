@@ -85,8 +85,11 @@ body[data-style="music"] {
   --m-btn: rgba(255, 255, 255, .16);
   --m-btn-hover: rgba(255, 255, 255, .22);
 
-  /* The "default" swatch of Settings → General: this look's red. */
+  /* The "default" swatch of Settings → General: this look's red, named
+     in the hint; the Red swatch would repeat it (css/accents.css). */
   --swatch-amber: #fa2d48;
+  --default-swatch-name: "red";
+  --swatch-red-display: none;
 }
 
 html.light-theme[data-style="music"],

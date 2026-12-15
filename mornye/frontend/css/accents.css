@@ -89,8 +89,13 @@ html.light-theme[data-accent="cyan"], body.light-theme[data-accent="cyan"] {
 
 /* The swatches of the accent picker (Settings → General, .m-swatches):
    each accent's colour as it paints in dark. "amber" is the default, the
-   colour of no accent: a preset sets it to its own signal. */
+   colour of no accent: a preset sets it to its own signal, and names it
+   for the hint under Accent Color. A preset whose default already is red
+   hides the Red swatch (unless it is the one picked): two reds side by
+   side would be one choice twice. */
 :root {
+  --default-swatch-name: "amber";
+  --swatch-red-display: inline-block;
   --swatch-orange: #ff9f45;
   --swatch-green: #30d158;
   --swatch-teal: #5cd3c3;
