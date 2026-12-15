@@ -355,9 +355,11 @@ V2_COMPONENT: dict[str, str] = {
     "nav-icon-size": "20px",
     # D2: one face for the interface; the monospace only for figures, times
     # and formats ("24/48", "ALAC", "3:41").
+    # Figtree ships in assets/fonts (as Flacora's interface face); the
+    # system stack covers what it lacks.
     "font-ui": (
-        '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", '
-        '"Inter", "Segoe UI", system-ui, sans-serif'
+        "'Figtree', -apple-system, BlinkMacSystemFont, \"Helvetica Neue\", "
+        '"Segoe UI", system-ui, sans-serif'
     ),
     "font-figures": (
         "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace"

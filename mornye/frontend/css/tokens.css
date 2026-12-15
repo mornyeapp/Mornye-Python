@@ -75,7 +75,7 @@
   --control-height: var(--control-md);
   --nav-width: 260px;
   --nav-icon-size: 20px;
-  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-ui: 'Figtree', -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", system-ui, sans-serif;
   --font-figures: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   --page-title-size: 34px;
   --media-ink: #ffffff;

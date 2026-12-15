@@ -23,7 +23,7 @@
 :root[data-style="music"],
 body[data-style="music"] {
   --font: var(--font-ui);
-  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font-ui);
   --text-xs: 11px;
   --text-sm: 12px;
   --text-md: 13px;
