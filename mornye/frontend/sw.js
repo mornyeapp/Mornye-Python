@@ -44,6 +44,7 @@ const SHELL_FILES = [
   "css/components/pages.css",
   "css/components/feedback.css",
   "css/components/player.css",
+  "css/components/home.css",
   "css/music.css",
   "css/presets/modern.css",
   "css/modern.css",

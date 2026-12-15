@@ -204,9 +204,8 @@
         </div>
       </div>
       
-      <!-- The music look's page title, with the feed's source picker beside
-           it (mountHomeFeed moves #explore-source into #m-feed-slot). -->
-      <div class="m-only m-home-head">
+      <!-- Home's title, with the feed's source picker beside it. -->
+      <div class="m-home-head">
         <!-- The personal Home's greeting (renderPersonalHome) and, under it,
              what arrived since the last visit and what is downloading. -->
         <div class="m-home-greet">
@@ -216,7 +215,9 @@
         <!-- On the right, beside the feed's source: Edit Home is a page
              action, not part of the title. -->
         <div class="m-home-actions">
-          <label class="m-feed-pick"><span>Recommendations from</span><span id="m-feed-slot"></span></label>
+          <label class="m-feed-pick"><span>Recommendations from</span><span id="m-feed-slot"><select id="explore-source" data-onchange="setExploreSource(this.value)" title="Where the feed comes from">
+                <option value="spotify">Spotify</option>
+              </select></span></label>
           <button type="button" id="m-home-edit" class="m-home-link" data-onclick="openEditHome()" title="Reorder or hide Home's sections">Edit Home</button>
         </div>
       </div>
@@ -225,7 +226,7 @@
           <div class="mode-wrap">
             <!-- The music look's Link / Search / CSV segmented control; the
                  console look keeps the toggle and the CSV button below. -->
-            <div class="m-only m-seg" role="group" aria-label="What to fetch">
+            <div class="m-seg" role="group" aria-label="What to fetch">
               <button type="button" data-mode="link" data-onclick="setSearchModeTo('link')">Link</button>
               <button type="button" data-mode="search" data-onclick="setSearchModeTo('search')">Search</button>
               <button type="button" data-onclick="openCsvPicker()">CSV</button>
@@ -286,7 +287,7 @@
             </span>
           </button>
           <button id="fetchBtn" data-onclick="onFetch()" title="Fetch" aria-label="Fetch">
-            <span class="m-only m-fetch-label">Fetch</span>
+            <span class="m-fetch-label">Fetch</span>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           </button>
         </div>
@@ -419,10 +420,17 @@
 
           </div> 
           <div id="recent-wrap">
+            <!-- Explore's feed (loadExploreData in js/boot.js); its source
+                 picker sits beside Home's title, in #m-feed-slot. -->
+            <div id="explore-feed">
+              <!-- The feed's greeting (loadExploreData), hidden on Home. -->
+              <div class="explore-head"><h2 id="explore-greeting">Explore</h2></div>
+              <div id="explore-sections"></div>
+            </div>
             <!-- The music look's "Recently Added": the latest downloaded
                  songs (renderMusicRecentSongs), placed after the feed's
                  first shelf once the feed is drawn. -->
-            <section id="m-recent-songs" class="m-only m-shelf hidden" aria-label="Recently added songs">
+            <section id="m-recent-songs" class="m-shelf hidden" aria-label="Recently added songs">
               <h3 class="explore-section-title m-shelf-link" role="link" tabindex="0" data-activate data-onclick="switchView('history')">Recently Added</h3>
               <div id="m-recent-songs-grid" class="m-songs"></div>
             </section>
@@ -435,19 +443,9 @@
     </div>
     <div class="view" id="view-explore">
       <div class="explore-container u-p-20 u-oy-auto u-h-100pct">
-        <!-- #explore-feed moves into Home's #recent-wrap in the music look
-             (mountHomeFeed in app.js) and back here in the console look. -->
-        <div id="explore-feed">
-          <div class="explore-head u-items-center u-justify-space-between u-gap-12 u-mb-24 u-wrap-wrap" style="display:flex;">
-            <h2 class="u-m-0 u-fs-28" id="explore-greeting">Explore</h2>
-            <label class="s-label u-items-center u-gap-8" style="display:flex;"><span class="explore-feed-label">Feed</span>
-              <select id="explore-source" data-onchange="setExploreSource(this.value)" title="Where the feed comes from">
-                <option value="spotify">Spotify</option>
-              </select>
-            </label>
-          </div>
-          <div id="explore-sections"></div>
-        </div>
+        <!-- Explore lives in Home in both styles: its feed has its own
+             place there (#explore-feed in #recent-wrap). This page stays
+             only so an old link to it lands on Home (switchView). -->
       </div>
     </div>
     <div class="view" id="view-logs">

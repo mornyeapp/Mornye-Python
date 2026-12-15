@@ -56,7 +56,6 @@ function playHomeSongs(songs, index = 0, shuffle, from = '') {
 }
 
 async function renderPersonalHome({ force = false } = {}) {
-  if (!isMusicStyle()) return;
   const api = window.pywebview?.api;
   if (typeof api?.get_personal_home !== 'function') return;
   if (personalHomeLoading && !force) return personalHomeLoading;

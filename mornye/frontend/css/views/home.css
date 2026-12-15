@@ -2175,23 +2175,23 @@ body:has(#text-search-container:not(.hidden)) #home-hero { display: none; }
    #recent-wrap lays its sections out in the order Edit Home saved: each
    section's `order` is set from the layout, a hidden one carries
    .m-home-off. "Recent fetches" stays last. */
-html[data-style="music"] #recent-wrap.m-personal { display: flex; flex-direction: column; }
-html[data-style="music"] #recent-wrap.m-personal > .recent-container { order: 1000; }
-html[data-style="music"] #recent-wrap.m-personal > .m-home-off { display: none !important; }
+html:root #recent-wrap.m-personal { display: flex; flex-direction: column; }
+html:root #recent-wrap.m-personal > .recent-container { order: 1000; }
+html:root #recent-wrap.m-personal > .m-home-off { display: none !important; }
 /* Recent searches come first, above the feed and every shelf: they are what
    search mode is for, and at the bottom they sat under a screen of
    recommendations. Recent fetches keep their place at the end. */
-html[data-style="music"] #recent-wrap:has(> .recent-container #recent-grid.searches) {
+html:root #recent-wrap:has(> .recent-container #recent-grid.searches) {
   display: flex; flex-direction: column;
 }
-html[data-style="music"] #recent-wrap > .recent-container:has(#recent-grid.searches) { order: -1; }
-html[data-style="music"] .m-home-sec { display: block; margin-top: var(--space-5, 24px); }
-html[data-style="music"] .m-home-sec.hidden { display: none; }
-html[data-style="music"] .m-home-sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-html[data-style="music"] .m-home-greet { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-html[data-style="music"] .m-home-status { margin: 0; font-size: 13px; color: var(--text-2); }
-html[data-style="music"] .m-home-head { flex-wrap: wrap; }
-html[data-style="music"] .m-home-actions {
+html:root #recent-wrap > .recent-container:has(#recent-grid.searches) { order: -1; }
+html:root .m-home-sec { display: block; margin-top: var(--space-5, 24px); }
+html:root .m-home-sec.hidden { display: none; }
+html:root .m-home-sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+html:root .m-home-greet { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+html:root .m-home-status { margin: 0; font-size: 13px; color: var(--text-2); }
+html:root .m-home-head { flex-wrap: wrap; }
+html:root .m-home-actions {
   display: flex; align-items: center; gap: 10px; margin-left: auto;
 }
 /* A pill the height of the source picker beside it, so the two read as one
@@ -2208,32 +2208,32 @@ html[data-style="music"] .m-home-actions {
    a play button that shows on hover, as Spotifast's Home lays them out. */
 /* Counted from the page's own width, not the window's: the side column
    takes its share. */
-html[data-style="music"] #m-home-shortcuts { container-type: inline-size; }
-html[data-style="music"] .m-shortcuts {
+html:root #m-home-shortcuts { container-type: inline-size; }
+html:root .m-shortcuts {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
 }
 @container (min-width: 960px) {
-  html[data-style="music"] .m-shortcuts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  html:root .m-shortcuts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
-html[data-style="music"] .m-shortcut {
+html:root .m-shortcut {
   position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; height: 56px;
   padding-right: 10px; border-radius: 6px; overflow: hidden; cursor: pointer;
   background: var(--m-fill, var(--raised));
   transition: background var(--motion-fast, .12s) ease;
 }
-html[data-style="music"] .m-shortcut:hover { background: var(--m-fill-2, var(--raised)); }
-html[data-style="music"] .m-shortcut:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
-html[data-style="music"] .m-shortcut > img,
-html[data-style="music"] .m-shortcut > .explore-cover-blank {
+html:root .m-shortcut:hover { background: var(--m-fill-2, var(--raised)); }
+html:root .m-shortcut:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+html:root .m-shortcut > img,
+html:root .m-shortcut > .explore-cover-blank {
   flex: none; width: 56px; height: 56px; object-fit: cover; border-radius: 0;
   display: flex; align-items: center; justify-content: center;
   box-shadow: 2px 0 8px rgba(var(--shade-rgb), .18);
 }
-html[data-style="music"] .m-shortcut-title {
+html:root .m-shortcut-title {
   flex: 1; min-width: 0; font-size: 14px; font-weight: 700; color: var(--text);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-html[data-style="music"] .m-shortcut-play {
+html:root .m-shortcut-play {
   flex: none; display: inline-flex; align-items: center; justify-content: center;
   width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%;
   background: var(--signal); color: var(--player-main-ink); cursor: pointer;
@@ -2241,62 +2241,62 @@ html[data-style="music"] .m-shortcut-play {
   opacity: 0; transform: translateY(2px);
   transition: opacity var(--motion-fast, .12s) ease, transform var(--motion-fast, .12s) ease;
 }
-html[data-style="music"] .m-shortcut-play svg { width: 15px; height: 15px; margin-left: 2px; }
-html[data-style="music"] .m-shortcut:hover .m-shortcut-play,
-html[data-style="music"] .m-shortcut:focus-within .m-shortcut-play,
-html[data-style="music"] .m-shortcut-play:focus-visible { opacity: 1; transform: none; }
+html:root .m-shortcut-play svg { width: 15px; height: 15px; margin-left: 2px; }
+html:root .m-shortcut:hover .m-shortcut-play,
+html:root .m-shortcut:focus-within .m-shortcut-play,
+html:root .m-shortcut-play:focus-visible { opacity: 1; transform: none; }
 @media (hover: none) {
-  html[data-style="music"] .m-shortcut-play { opacity: 1; transform: none; }
+  html:root .m-shortcut-play { opacity: 1; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  html[data-style="music"] .m-shortcut,
-  html[data-style="music"] .m-shortcut-play { transition: none; }
+  html:root .m-shortcut,
+  html:root .m-shortcut-play { transition: none; }
 }
 
 /* Quick play: nine covers, three by three, the title over each. */
-html[data-style="music"] .m-quick {
+html:root .m-quick {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-width: 480px;
 }
-html[data-style="music"] .m-quick-tile {
+html:root .m-quick-tile {
   position: relative; aspect-ratio: 1; padding: 0; border: 0; border-radius: 10px; overflow: hidden;
   background: var(--m-fill-2, var(--raised)); cursor: pointer; text-align: left;
 }
-html[data-style="music"] .m-quick-tile img,
-html[data-style="music"] .m-quick-tile .explore-cover-blank {
+html:root .m-quick-tile img,
+html:root .m-quick-tile .explore-cover-blank {
   position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 0;
 }
-html[data-style="music"] .m-quick-text {
+html:root .m-quick-text {
   position: absolute; left: 0; right: 0; bottom: 0; padding: 22px 10px 8px;
   background: linear-gradient(transparent, rgba(var(--shade-rgb), .65)); color: var(--m-glass-ink);
   display: flex; flex-direction: column; min-width: 0;
 }
-html[data-style="music"] .m-quick-title,
-html[data-style="music"] .m-quick-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-html[data-style="music"] .m-quick-title { font-size: 13px; font-weight: 600; }
-html[data-style="music"] .m-quick-artist { font-size: 11px; opacity: .85; }
-html[data-style="music"] .m-quick-tile:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+html:root .m-quick-title,
+html:root .m-quick-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html:root .m-quick-title { font-size: 13px; font-weight: 600; }
+html:root .m-quick-artist { font-size: 11px; opacity: .85; }
+html:root .m-quick-tile:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
 
 /* Cards of pins and mixes: a "…" over the corner, a song count on mixes. */
-html[data-style="music"] .m-home-card { position: relative; }
-html[data-style="music"] .m-home-more {
+html:root .m-home-card { position: relative; }
+html:root .m-home-more {
   position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border: 0; border-radius: 50%;
   background: rgba(var(--shade-rgb), .45); color: var(--m-glass-ink); font-weight: 700; cursor: pointer; opacity: 0;
 }
-html[data-style="music"] .m-home-card:hover .m-home-more,
-html[data-style="music"] .m-home-more:focus-visible { opacity: 1; }
-html[data-style="music"] .m-mix-badge {
+html:root .m-home-card:hover .m-home-more,
+html:root .m-home-more:focus-visible { opacity: 1; }
+html:root .m-mix-badge {
   position: absolute; left: 8px; top: 8px; padding: 2px 6px; border-radius: 6px;
   background: rgba(var(--shade-rgb), .5); color: var(--m-glass-ink); font-size: 11px; font-weight: 600;
 }
 
 /* Finish your collection: one row per loose end. */
-html[data-style="music"] .m-unfinished { list-style: none; margin: 0 0 12px; padding: 0; max-width: 560px; }
-html[data-style="music"] .m-unfinished-row {
+html:root .m-unfinished { list-style: none; margin: 0 0 12px; padding: 0; max-width: 560px; }
+html:root .m-unfinished-row {
   display: flex; justify-content: space-between; width: 100%; padding: 10px 2px;
   border: 0; border-top: 1px solid var(--rule); background: transparent;
   color: var(--text); font: 14px var(--font); cursor: pointer; text-align: left;
 }
-html[data-style="music"] .m-unfinished-row:hover { color: var(--signal); }
+html:root .m-unfinished-row:hover { color: var(--signal); }
 
 /* Edit Home: the playback statistics' frame (views/settings.css). */
 #home-edit-modal {
@@ -2339,6 +2339,6 @@ html[data-style="music"] .m-unfinished-row:hover { color: var(--signal); }
 .home-edit-moves { display: flex; gap: 4px; flex: none; }
 
 @media (max-width: 640px) {
-  html[data-style="music"] .m-quick { gap: 4px; }
-  html[data-style="music"] .m-home-head { padding-left: 16px; padding-right: 16px; }
+  html:root .m-quick { gap: 4px; }
+  html:root .m-home-head { padding-left: 16px; padding-right: 16px; }
 }

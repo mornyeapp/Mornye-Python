@@ -149,105 +149,7 @@ body[data-style="modern"] .view-head h1 {
   color: var(--mo-fg); margin: 0;
 }
 
-/* ═══ Home ════════════════════════════════════════════════════════════
-   Header.tsx: centred, the 48px icon and the name at text-4xl bold, the
-   version as a filled badge beside it, the description under it in the
-   muted colour. Then SearchBar.tsx: the input, an outline icon button to
-   paste, the primary Fetch button; then the recent fetches. */
-body[data-style="modern"] #home-hero {
-  display: flex; justify-content: center;
-  padding: 0; margin: 0 0 24px;
-  background: transparent; border: 0;
-}
-body[data-style="modern"] .hero-text {
-  display: flex; flex-direction: column; align-items: center; gap: 8px;
-  max-width: none; padding: 0; text-align: center;
-  background: transparent; border: 0;
-}
-body[data-style="modern"] .hero-headline { display: flex; align-items: center; justify-content: center; gap: 12px; }
-body[data-style="modern"] .hero-logo { display: flex; width: 48px; height: 48px; padding: 0; background: transparent; border: 0; }
-body[data-style="modern"] .hero-icon { width: 48px; height: 48px; padding: 0; border-radius: 0; background: transparent; box-shadow: none; }
-body[data-style="modern"] .hero-main { display: flex; align-items: center; gap: 12px; }
-body[data-style="modern"] .hero-title {
-  font-family: var(--font);
-  font-size: 36px; line-height: 40px; font-weight: 700;
-  letter-spacing: 0; text-transform: none;
-  color: var(--mo-fg);
-}
-body[data-style="modern"] .hero-version {
-  display: inline-flex; align-items: center;
-  padding: 2px 8px; border-radius: var(--mo-radius-sm);
-  border: 1px solid transparent;
-  background: var(--mo-primary); color: var(--mo-primary-fg);
-  font-family: var(--font); font-size: 12px; font-weight: 600;
-  cursor: pointer;
-}
-body[data-style="modern"] .hero-update-badge {
-  border-radius: var(--mo-radius-sm);
-  background: var(--mo-ok); color: var(--mo-bg);
-  font-size: 12px; font-weight: 600; padding: 2px 8px;
-}
-body[data-style="modern"] .hero-subtitle {
-  max-width: 640px; margin: 0;
-  font-size: 14px; line-height: 20px;
-  color: var(--mo-muted-fg);
-}
-body[data-style="modern"] #view-home .m-home-head { display: none; }
-
-body[data-style="modern"] #search-bar { padding: 0; margin: 0 0 24px; background: transparent; border: 0; }
-body[data-style="modern"] .search-container {
-  display: flex; align-items: center; gap: 8px;
-  padding: 0; background: transparent; border: 0; box-shadow: none;
-}
-body[data-style="modern"] .search-container::before,
-body[data-style="modern"] .search-container::after { display: none; }
-body[data-style="modern"] .mode-wrap { display: flex; gap: 8px; order: 2; }
-body[data-style="modern"] .url-wrap { order: 1; flex: 1; position: relative; min-width: 0; }
-body[data-style="modern"] #pasteBtn { order: 3; }
-body[data-style="modern"] #fetchBtn { order: 4; }
-body[data-style="modern"] .url-icon { display: none; }
-body[data-style="modern"] #pasteBtn,
-body[data-style="modern"] #csvBtn { width: 36px; padding: 0; }
-body[data-style="modern"] .mode-btn-icon svg { width: 16px; height: 16px; }
-body[data-style="modern"] .search-source { width: auto; }
-body[data-style="modern"] #fetchBtn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  width: auto; height: 36px; padding: 0 12px;
-  border: 0; border-radius: var(--mo-radius-md);
-  background: var(--mo-primary); color: var(--mo-primary-fg);
-  font-family: var(--font); font-size: 14px; font-weight: 500;
-  box-shadow: none;
-}
-body[data-style="modern"] #fetchBtn:hover:not(:disabled) { background: var(--mo-primary-hover); }
-body[data-style="modern"] #fetchBtn svg { width: 16px; height: 16px; }
-body[data-style="modern"] #fetchBtn .m-fetch-label { display: inline; order: 2; }
-body[data-style="modern"] #fetchBtn:disabled { opacity: .5; }
-body[data-style="modern"] .status-bar {
-  margin-top: 12px; padding: 10px 12px;
-  border: 1px solid var(--mo-border); border-radius: var(--mo-radius-md);
-  background: var(--mo-card); color: var(--mo-muted-fg);
-  font-size: 13px;
-}
 body[data-style="modern"] .status-bar.hidden { display: none; }
-
-/* "Recent fetches" (FetchHistory.tsx): the label as text-sm muted, the
-   covers as rounded cards in a row. */
-body[data-style="modern"] #recent-wrap { padding: 0; margin: 0; }
-body[data-style="modern"] .recent-container { padding: 0; background: transparent; border: 0; }
-body[data-style="modern"] .recent-label {
-  margin: 0 0 8px;
-  font-size: 14px; font-weight: 400; letter-spacing: 0; text-transform: none;
-  color: var(--mo-muted-fg);
-}
-body[data-style="modern"] #recent-grid { gap: 12px; }
-body[data-style="modern"] .recent-card {
-  border: 1px solid var(--mo-border);
-  border-radius: var(--mo-radius);
-  background: var(--mo-card);
-  box-shadow: none;
-  transition: border-color var(--motion), background-color var(--motion);
-}
-body[data-style="modern"] .recent-card:hover { border-color: var(--mo-primary); }
 
 /* A fetched album or playlist: AlbumInfo.tsx is a Card with the cover
    at 192px, the type as a small label, the title in bold, the meta line
@@ -269,8 +171,6 @@ body[data-style="modern"] #album-card {
 @media (min-width: 701px) {
   body[data-style="modern"] { --rail-w: 56px; }
 }
-
-body[data-style="modern"] #recent-grid > .u-grid-column-1-n1 { width: 100%; }
 
 /* ═══ Settings ════════════════════════════════════════════════════════
    SettingsPage.tsx: the title with Reset and Save on the right, the tabs
@@ -329,13 +229,6 @@ body[data-style="modern"] #logArea {
 body[data-style="modern"] .log-ts { color: var(--mo-muted-fg); }/* ═══ Stats ═══════════════════════════════════════════════════════════ */
 
 /* ═══ Remaining pages: cards and lists as shadcn Cards ═════════════════ */
-body[data-style="modern"] #view-following .s-section,
-body[data-style="modern"] #view-explore .s-section,
-body[data-style="modern"] #view-radio .s-section {
-  border: 1px solid var(--mo-border); border-radius: var(--mo-radius-xl);
-  background: var(--mo-card); box-shadow: var(--mo-shadow-sm);
-  padding: 24px;
-}
 
 /* ═══ Phone (web mode, ≤700px) ════════════════════════════════════════
    The shell is the phone's own (bottom tab bar); only the page content
@@ -343,6 +236,4 @@ body[data-style="modern"] #view-radio .s-section {
    of its own above its buttons. */
 @media (max-width: 700px) {
   body[data-style="modern"] .view { padding-left: 16px; padding-right: 16px; }
-  body[data-style="modern"] .search-container { flex-wrap: wrap; }
-  body[data-style="modern"] .search-container .url-wrap { flex: 1 1 100%; }
 }

@@ -67,16 +67,13 @@ def test_applied_before_the_first_paint_and_on_change():
 
 
 def test_edit_home_compacts_the_recommendation_picker_without_reflow():
-    css = (FRONT / "css" / "music.css").read_text(encoding="utf-8")
-    assert (
-        'html[data-style="music"]:has(#home-edit-modal:not(.hidden)) '
-        ".m-feed-pick select" in css
-    )
+    css = (FRONT / "css" / "components" / "home.css").read_text(encoding="utf-8")
+    assert "html:root:has(#home-edit-modal:not(.hidden)) .m-feed-pick select" in css
     assert "transform: scale(.92); transform-origin: right center;" in css
 
 
-def test_music_covers_use_consistent_square_centered_frames():
-    css = (FRONT / "css" / "music.css").read_text(encoding="utf-8")
+def test_home_covers_use_consistent_square_centered_frames():
+    css = (FRONT / "css" / "components" / "home.css").read_text(encoding="utf-8")
     assert "aspect-ratio: 1 / 1;" in css
     assert "object-fit: contain;" in css
     assert "object-position: center;" in css

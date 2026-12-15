@@ -207,12 +207,12 @@ function switchView(name) {
   // palette, the mobile nav) left these pages on "Loading…".
   if (name === 'following') { loadWeeklyReleases(false); loadSubscriptions(); }
   if (name === 'stats') loadStats();
-  if (name === 'explore') loadExploreData();
+  if (name === 'explore') { switchView('home'); return; }
   if (name === 'player') initPlayerView();
   if (name === 'radio' && typeof initRadioView === 'function') initRadioView();
   if (name === 'home') { ensureHomeFeed(); renderMusicRecentSongs(); }
   if (name === 'home') renderPersonalHome();
-  placeQueueDock(name === 'home' && isMusicStyle());
+  placeQueueDock(name === 'home');
   syncLibraryNav();
 }
 
@@ -588,41 +588,19 @@ function changeStyle() {
   } catch (e) {}
 }
 
-// In the music look Home is also where the recommendations are, the way a
-// music app's Home is: Explore's feed (picker and sections, #explore-feed)
-// moves into #recent-wrap, which Home already hides while an album is open
-// and shows again when it closes, and the Explore entry leaves the sidebar.
-// Back in the console look the feed returns to its own page. Moving the
-// nodes keeps their ids and handlers, so loadExploreData() works in both.
-let exploreFeedHome = null;
-let exploreSourceHome = null;
+// Home is also where the recommendations are, the way a music app's Home
+// is, in both styles: Explore's feed has its place in #recent-wrap
+// (index.html) and the Explore entry stays out of the navigation. What
+// still depends on the style is the shell: where the version sits.
 let homeFeedLoaded = false;
 
 function mountHomeFeed(music) {
-  const feed = $('explore-feed');
-  const slot = $('recent-wrap');
-  if (!feed || !slot) return;
-  if (!exploreFeedHome) exploreFeedHome = feed.parentElement;
-  if (music) {
-    if (feed.parentElement !== slot) slot.prepend(feed);
-  } else if (exploreFeedHome && feed.parentElement !== exploreFeedHome) {
-    exploreFeedHome.appendChild(feed);
-  }
-  // The source picker sits beside Home's title in the music look
-  // ("Recommendations from …"), in the feed's own header otherwise.
-  const picker = $('explore-source');
-  const pickSlot = $('m-feed-slot');
-  if (picker && pickSlot) {
-    if (!exploreSourceHome) exploreSourceHome = picker.parentElement;
-    if (music) pickSlot.appendChild(picker);
-    else if (exploreSourceHome && picker.parentElement !== exploreSourceHome) exploreSourceHome.appendChild(picker);
-  }
-  $('nav-explore')?.classList.toggle('hidden', music);
+  $('nav-explore')?.classList.add('hidden');
   placeVersion(music);
-  if (music && $('view-explore')?.classList.contains('active')) switchView('home');
+  if ($('view-explore')?.classList.contains('active')) switchView('home');
   const onHome = $('view-home')?.classList.contains('active');
-  placeQueueDock(music && onHome);
-  if (music && onHome) { ensureHomeFeed(); renderMusicRecentSongs(); renderPersonalHome(); }
+  placeQueueDock(onHome);
+  if (onHome) { ensureHomeFeed(); renderMusicRecentSongs(); renderPersonalHome(); }
 }
 
 // The version sits under Settings, at the foot of the sidebar, in the music
@@ -741,7 +719,7 @@ async function renderMusicRecentSongs() {
   const shelf = $('m-recent-songs');
   const grid = $('m-recent-songs-grid');
   const api = window.pywebview?.api;
-  if (!shelf || !grid || !isMusicStyle() || typeof api?.get_download_history !== 'function') return;
+  if (!shelf || !grid || typeof api?.get_download_history !== 'function') return;
   let items = [];
   try {
     const res = await api.get_download_history('', 'newest', 30);
@@ -787,7 +765,7 @@ function placeRecentSongs() {
   if (personalHome) return;
   const shelf = $('m-recent-songs');
   const first = $('explore-sections')?.firstElementChild;
-  if (shelf && first && isMusicStyle() && first.nextElementSibling !== shelf) first.after(shelf);
+  if (shelf && first && first.nextElementSibling !== shelf) first.after(shelf);
 }
 
 // Top Picks: the panel under each card takes the colour of its artwork, the
@@ -841,7 +819,7 @@ function updateMusicQueueSub() {
 // The feed is fetched once per launch when Home first shows it; the picker
 // and the error state's retry reload it on demand, as on Explore.
 function ensureHomeFeed() {
-  if (homeFeedLoaded || !isMusicStyle()) return;
+  if (homeFeedLoaded) return;
   if (!window.pywebview?.api) return; // the boot handler asks again once the backend is up
   homeFeedLoaded = true;
   loadExploreData({ quiet: true });
