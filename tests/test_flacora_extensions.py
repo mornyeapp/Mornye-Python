@@ -1011,3 +1011,95 @@ def test_every_lyrics_source_has_an_endpoint_to_show():
     endpoints = lyrics_endpoints()
     assert set(endpoints) == set(_SERVERS)
     assert endpoints["lrclib"] == {"label": "lrclib.net", "url": _SERVERS["lrclib"]}
+
+
+def _tagged_flac(path, **tags):
+    """A FLAC with a STREAMINFO block and no audio: enough to tag."""
+    import struct
+
+    from mutagen.flac import FLAC
+
+    info = struct.pack(">HH", 4096, 4096) + b"\x00" * 6
+    info += ((44100 << 44) | (1 << 41) | (15 << 36)).to_bytes(8, "big") + b"\x00" * 16
+    path.write_bytes(b"fLaC" + bytes([0x80]) + len(info).to_bytes(3, "big") + info)
+    audio = FLAC(path)
+    for name, value in tags.items():
+        audio[name] = value
+    audio.save()
+    return path
+
+
+_MB_ANSWER = {
+    "source": "https://musicbrainz.org/recording/rec-1",
+    "recording": {
+        "id": "rec-1",
+        "artist-credit": [{"name": "Don Toliver", "artist": {"id": "art-1"}}],
+        "first-release-date": "2026-12-04",
+        "isrcs": ["USAT22608976"],
+        "releases": [
+            {
+                "id": "deluxe",
+                "title": "NITROUS",
+                "track-count": 18,
+                "status": "Official",
+                "release-group": {"id": "rg-1", "primary-type": "Album"},
+                "media": [{"track": [{"id": "deluxe-track"}]}],
+            },
+            {
+                "id": "standard",
+                "title": "NITROUS",
+                "track-count": 16,
+                "status": "Official",
+                "country": "XW",
+                "artist-credit": [{"artist": {"id": "art-1"}}],
+                "release-group": {"id": "rg-1", "primary-type": "Album"},
+                "media": [{"track": [{"id": "standard-track"}]}],
+            },
+        ],
+    },
+}
+
+
+def test_the_musicbrainz_sidecar_becomes_tags_and_is_deleted(tmp_path) -> None:
+    """Flacora's MusicBrainz extension does not tag: it saves the answer as
+    "<track>.musicbrainz.json" beside the track. Mornye writes the tags the
+    file lacks, keeps those it has, and deletes the JSON."""
+    from mutagen.flac import FLAC
+
+    flac = _tagged_flac(
+        tmp_path / "DONCHELLA.flac",
+        album="NITROUS",
+        tracktotal="16",
+        isrc="KEEP-ME",
+    )
+    sidecar = tmp_path / "DONCHELLA.musicbrainz.json"
+    sidecar.write_text(json.dumps(_MB_ANSWER), encoding="utf-8")
+
+    left = flacora._absorb_sidecars(flac, [sidecar])
+
+    assert not sidecar.exists()
+    assert left and "tag(s) from MusicBrainz" in left[0]
+    audio = FLAC(flac)
+    assert audio["musicbrainz_trackid"] == ["rec-1"]
+    assert audio["musicbrainz_artistid"] == ["art-1"]
+    # The standard edition: same title and track count, unlike the Deluxe.
+    assert audio["musicbrainz_albumid"] == ["standard"]
+    assert audio["musicbrainz_releasetrackid"] == ["standard-track"]
+    assert audio["musicbrainz_releasegroupid"] == ["rg-1"]
+    assert audio["originaldate"] == ["2026-12-04"]
+    assert audio["isrc"] == ["KEEP-ME"]  # already there: not overwritten
+
+
+def test_an_unreadable_sidecar_is_left_and_reported(tmp_path) -> None:
+    flac = _tagged_flac(tmp_path / "t.flac")
+    sidecar = tmp_path / "t.musicbrainz.json"
+    sidecar.write_text("{not json", encoding="utf-8")
+
+    assert flacora._absorb_sidecars(flac, [sidecar]) == ["t.musicbrainz.json"]
+    assert sidecar.exists()
+
+
+def test_other_saved_files_are_reported_as_before(tmp_path) -> None:
+    flac = _tagged_flac(tmp_path / "t.flac")
+    cover = tmp_path / "cover.jpg"
+    assert flacora._absorb_sidecars(flac, [cover]) == ["cover.jpg"]

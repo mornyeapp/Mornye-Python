@@ -1485,11 +1485,130 @@ async def run_metadata(
                 "[flacora:%s] %s on %s", manifest.id, result.error, path.name
             )
         else:
-            names = ", ".join(Path(s).name for s in result.saved) or "done"
+            saved = _absorb_sidecars(path, [Path(s) for s in result.saved])
+            names = ", ".join(saved) or "done"
             line = f"{manifest.name}: {names}"
             logger.info("[flacora:%s] %s", manifest.id, names)
         report.append(line)
     return report
+
+
+#: What a metadata extension leaves beside the track that Mornye turns into
+#: tags and then deletes: the suffix after the track's name, and the reader.
+_SIDECAR = ".musicbrainz.json"
+
+
+def _absorb_sidecars(flac: Path, saved: list[Path]) -> list[str]:
+    """Fold the sidecar files a metadata extension wrote into the FLAC.
+
+    Flacora's MusicBrainz extension does not tag the file: it saves
+    musicbrainz.org's answer as "<track>.musicbrainz.json" beside it. Mornye
+    reads it, writes the tags the file does not have yet, and deletes it, so
+    the library holds only the music. Returns what is left to report: the
+    other files, and the tags written.
+    """
+    sidecar = flac.with_name(flac.stem + _SIDECAR)
+    left = [s.name for s in saved if s != sidecar and s.name != sidecar.name]
+    if not sidecar.is_file():
+        return left
+    try:
+        data = json.loads(sidecar.read_text(encoding="utf-8"))
+        added = _tag_missing(flac, musicbrainz_tags(data, flac))
+        left.append(
+            f"{len(added)} tag(s) from MusicBrainz" if added else "tags already there"
+        )
+    except (OSError, ValueError) as exc:
+        logger.warning("[flacora] could not read %s: %s", sidecar.name, exc)
+        left.append(sidecar.name)
+        return left
+    with contextlib.suppress(OSError):
+        sidecar.unlink()
+    return left
+
+
+def musicbrainz_tags(data: Any, flac: Path | None = None) -> dict[str, list[str]]:
+    """The Vorbis tags in a MusicBrainz recording answer (the sidecar's
+    ``recording``), named as Picard names them. The release is the one whose
+    title and track count match the FLAC's, else the first."""
+    recording = (data or {}).get("recording") if isinstance(data, dict) else None
+    if not isinstance(recording, dict) or not recording.get("id"):
+        return {}
+
+    def ids(credit: Any) -> list[str]:
+        return [
+            str(c["artist"]["id"])
+            for c in credit or []
+            if isinstance(c, dict)
+            and isinstance(c.get("artist"), dict)
+            and c["artist"].get("id")
+        ]
+
+    tags: dict[str, list[str]] = {"musicbrainz_trackid": [str(recording["id"])]}
+    if artists := ids(recording.get("artist-credit")):
+        tags["musicbrainz_artistid"] = artists
+    if isrcs := [str(i) for i in recording.get("isrcs") or [] if i]:
+        tags["isrc"] = isrcs
+    if first := recording.get("first-release-date"):
+        tags["originaldate"] = [str(first)]
+        tags["originalyear"] = [str(first)[:4]]
+
+    releases = [r for r in recording.get("releases") or [] if isinstance(r, dict)]
+    album, total = "", ""
+    if flac is not None:
+        with contextlib.suppress(Exception):
+            from mutagen.flac import FLAC
+
+            audio = FLAC(flac)
+            album = (audio.get("album") or [""])[0].casefold()
+            total = (audio.get("tracktotal") or audio.get("totaltracks") or [""])[0]
+
+    def fit(release: dict) -> tuple[bool, bool]:
+        # Same album title first, then the same number of tracks: a standard
+        # edition and its Deluxe share the title, not the count.
+        return (
+            bool(album) and str(release.get("title", "")).casefold() == album,
+            bool(total) and str(release.get("track-count", "")) == str(total),
+        )
+
+    release = max(releases, key=fit, default=None)
+    if release is None:
+        return tags
+    if release.get("id"):
+        tags["musicbrainz_albumid"] = [str(release["id"])]
+    if artists := ids(release.get("artist-credit")):
+        tags["musicbrainz_albumartistid"] = artists
+    group = release.get("release-group")
+    if isinstance(group, dict):
+        if group.get("id"):
+            tags["musicbrainz_releasegroupid"] = [str(group["id"])]
+        if group.get("primary-type"):
+            tags["releasetype"] = [str(group["primary-type"])]
+    if release.get("status"):
+        tags["releasestatus"] = [str(release["status"])]
+    if release.get("country"):
+        tags["releasecountry"] = [str(release["country"])]
+    for medium in release.get("media") or []:
+        for track in (medium or {}).get("track") or []:
+            if isinstance(track, dict) and track.get("id"):
+                tags["musicbrainz_releasetrackid"] = [str(track["id"])]
+                break
+    return tags
+
+
+def _tag_missing(flac: Path, tags: dict[str, list[str]]) -> list[str]:
+    """Write the tags the FLAC does not have; the ones it has stay as they
+    are (Mornye's own tagging came first). Returns the names written."""
+    if not tags:
+        return []
+    from mutagen.flac import FLAC
+
+    audio = FLAC(flac)
+    added = [name for name, values in tags.items() if values and not audio.get(name)]
+    for name in added:
+        audio[name] = tags[name]
+    if added:
+        audio.save()
+    return added
 
 
 # ---------------------------------------------------------------------------
@@ -1655,9 +1774,9 @@ async def _status_command_checks(installed: Installed) -> list[dict[str, Any]]:
             "ok": service.strip().lower() in working,
             "required": False,
             "latency": latency,
-            "detail": "working"
-            if service.strip().lower() in working
-            else "not working",
+            "detail": (
+                "working" if service.strip().lower() in working else "not working"
+            ),
         }
         for service in declared
     ]
