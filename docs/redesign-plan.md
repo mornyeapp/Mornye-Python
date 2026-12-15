@@ -1,5 +1,9 @@
 # Piano: nuovo look per GUI e TUI, da zero
 
+> **2026-12-15:** il look Console è stato tolto (`a9510715`). Per la GUI le
+> §2–§4 sono superate da `design-system-plan.md`; le Fasi 0–1 fatte qui
+> restano la base.
+
 Documento di lavoro. Numeri verificati sul branch `2.0.6` (commit `8c6b323`).
 
 **Obiettivo:** sostituire per intero il linguaggio visivo di Mornye — GUI
