@@ -46,6 +46,16 @@ VIEWS: tuple[str, ...] = (
     "logs",
     "settings",
 )
+#: js/scenes.js: the page in a fixed, made-up state (``/?scene=<name>``),
+#: photographed as ``scene-<name>_<width>_<theme>.png``.
+SCENES: tuple[str, ...] = (
+    "library-long",
+    "scanning",
+    "queue-errors",
+    "empty",
+    "long-names",
+    "no-covers",
+)
 #: name → (width, height). "desktop" is the default pywebview window.
 WIDTHS: dict[str, tuple[int, int]] = {
     "desktop": (1280, 800),
@@ -117,7 +127,36 @@ def _server(home: Path):
             proc.wait(timeout=10)
 
 
-def _capture(url: str, out: Path, views, widths, themes, styles) -> list[Path]:
+def _page(browser, width_name: str, theme: str, style: str):
+    width, height = WIDTHS[width_name]
+    page = browser.new_page(
+        viewport={"width": width, "height": height},
+        color_scheme=theme,  # type: ignore[arg-type]
+        reduced_motion="reduce",
+    )
+    # The same afternoon every run: Logs prints the time of each line (the
+    # greeting, from the server, is pinned by PIN_VOLATILE).
+    page.clock.set_fixed_time(FIXED_TIME)
+    page.add_init_script(
+        f"try {{ localStorage.setItem('mornye-theme-mode', '{theme}');"
+        f" localStorage.setItem('mornye-style', '{style}'); }}"
+        " catch (e) {}"
+    )
+    return page
+
+
+def _freeze_typewriter(page) -> None:
+    # The URL box types its example links out one character at a time;
+    # freeze it, or every Home picture differs.
+    page.evaluate(
+        "() => { clearTimeout(phTimeout); runTypewriter = () => {};"
+        " $('urlInput').placeholder = 'open.spotify.com/track/…'; }"
+    )
+
+
+def _capture(
+    url: str, out: Path, views, widths, themes, styles, scenes=()
+) -> list[Path]:
     from playwright.sync_api import sync_playwright
 
     written: list[Path] = []
@@ -127,29 +166,11 @@ def _capture(url: str, out: Path, views, widths, themes, styles) -> list[Path]:
             for style, width_name, theme in (
                 (s, w, t) for s in styles for w in widths for t in themes
             ):
-                width, height = WIDTHS[width_name]
                 (out / style).mkdir(parents=True, exist_ok=True)
-                page = browser.new_page(
-                    viewport={"width": width, "height": height},
-                    color_scheme=theme,  # type: ignore[arg-type]
-                    reduced_motion="reduce",
-                )
-                # The same afternoon every run: Logs prints the time of
-                # each line (the greeting, from the server, is pinned below).
-                page.clock.set_fixed_time(FIXED_TIME)
-                page.add_init_script(
-                    f"try {{ localStorage.setItem('mornye-theme-mode', '{theme}');"
-                    f" localStorage.setItem('mornye-style', '{style}'); }}"
-                    " catch (e) {}"
-                )
+                page = _page(browser, width_name, theme, style)
                 page.goto(url, wait_until="networkidle")
                 page.wait_for_function("typeof switchView === 'function'")
-                # The URL box types its example links out one character
-                # at a time; freeze it, or every Home picture differs.
-                page.evaluate(
-                    "() => { clearTimeout(phTimeout); runTypewriter = () => {};"
-                    " $('urlInput').placeholder = 'open.spotify.com/track/…'; }"
-                )
+                _freeze_typewriter(page)
                 for view in views:
                     page.evaluate(
                         "([v, t]) => { switchView(v); applyTheme(t); }",
@@ -160,6 +181,26 @@ def _capture(url: str, out: Path, views, widths, themes, styles) -> list[Path]:
                     path = out / style / f"{view}_{width_name}_{theme}.png"
                     page.screenshot(path=str(path), full_page=False)
                     written.append(path)
+                page.close()
+            # The scenes at the desktop size and the phone's.
+            for style, width_name, theme, scene in (
+                (s, w, t, sc)
+                for s in styles
+                for w in widths
+                if w in ("desktop", "375")
+                for t in themes
+                for sc in scenes
+            ):
+                page = _page(browser, width_name, theme, style)
+                page.goto(f"{url}?scene={scene}", wait_until="networkidle")
+                page.wait_for_selector("html[data-scene-ready]", state="attached")
+                _freeze_typewriter(page)
+                page.evaluate("t => applyTheme(t)", theme)
+                page.wait_for_timeout(600)
+                page.evaluate(PIN_VOLATILE)
+                path = out / style / f"scene-{scene}_{width_name}_{theme}.png"
+                page.screenshot(path=str(path), full_page=False)
+                written.append(path)
                 page.close()
         finally:
             browser.close()
@@ -195,7 +236,10 @@ def _differs(a: Path, b: Path) -> bool:
         return sum(worst.histogram()[_NOISE + 1 :]) > _NOISY_PIXELS
 
 
-def _compare(out: Path, baseline: Path) -> int:
+def _compare(out: Path, baseline: Path, wanted: set[str]) -> int:
+    """Lists the pictures that differ from `baseline`. `wanted` is every
+    picture this run was asked for ("music/home_375_dark.png"): a baseline
+    picture outside it was not taken, not missing."""
     changed = []
     for path in sorted(out.rglob("*.png")):
         name = path.relative_to(out)
@@ -204,12 +248,9 @@ def _compare(out: Path, baseline: Path) -> int:
             changed.append(f"new      {name}")
         elif _differs(ref, path):
             changed.append(f"changed  {name}")
-    # Only the styles this run took: a --style modern run is not missing
-    # the Music pictures.
-    for folder in sorted(p for p in out.iterdir() if p.is_dir()):
-        for ref in sorted((baseline / folder.name).glob("*.png")):
-            if not (folder / ref.name).exists():
-                changed.append(f"missing  {folder.name}/{ref.name}")
+    for name in sorted(wanted):
+        if (baseline / name).exists() and not (out / name).exists():
+            changed.append(f"missing  {name}")
     print("\n".join(changed) or "identical to the baseline")
     return 1 if changed else 0
 
@@ -231,6 +272,13 @@ def main(argv: list[str] | None = None) -> int:
         default=list(STYLES),
         help="interface style(s) to capture (default: both)",
     )
+    parser.add_argument(
+        "--scenes",
+        nargs="*",
+        choices=SCENES,
+        default=list(SCENES),
+        help="scenes to capture (default: all; none with a bare --scenes)",
+    )
     parser.add_argument("--compare", type=Path, help="baseline folder to diff against")
     args = parser.parse_args(argv)
 
@@ -240,10 +288,32 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory(prefix="mornye-visual-") as tmp:
         with _server(Path(tmp)) as url:
             written = _capture(
-                url, args.out, args.views, args.widths, args.themes, args.styles
+                url,
+                args.out,
+                args.views,
+                args.widths,
+                args.themes,
+                args.styles,
+                args.scenes,
             )
     print(f"{len(written)} screenshots in {args.out}")
-    return _compare(args.out, args.compare) if args.compare else 0
+    if not args.compare:
+        return 0
+    wanted = {
+        f"{style}/{view}_{width}_{theme}.png"
+        for style in args.styles
+        for view in args.views
+        for width in args.widths
+        for theme in args.themes
+    } | {
+        f"{style}/scene-{scene}_{width}_{theme}.png"
+        for style in args.styles
+        for scene in args.scenes
+        for width in args.widths
+        if width in ("desktop", "375")
+        for theme in args.themes
+    }
+    return _compare(args.out, args.compare, wanted)
 
 
 if __name__ == "__main__":
