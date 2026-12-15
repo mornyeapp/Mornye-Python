@@ -178,6 +178,17 @@ def collapse_line_only_word_tags(lrc_text: str) -> str:
     """
     if not lrc_text or "<" not in lrc_text or has_word_timing(lrc_text):
         return lrc_text
+    return strip_word_timing(lrc_text)
+
+
+def strip_word_timing(lrc_text: str) -> str:
+    """Plain line-synced LRC: every inline ``<mm:ss.xx>`` word or syllable
+    tag goes, each line keeps its ``[mm:ss.xx]`` stamp and its words. What
+    word-by-word off means for every provider: Apple, BiniLyrics and Unison
+    render line-synced lyrics themselves; the others (LyricsPlus, lrc.red,
+    Flacora's lyrics extensions) answer word-by-word whatever is asked."""
+    if not lrc_text or "<" not in lrc_text:
+        return lrc_text
     lines = lrc_text.split("\n")
     out = []
     for line in lines:
@@ -1451,6 +1462,8 @@ async def fetch_lyrics_async(
     # does — among everything, so a line-synced answer from the first
     # choice no longer beats word-by-word lyrics further down the list.
     def _finish(lyrics_text: str, provider: str) -> tuple[str, str]:
+        if not apple_word_by_word:
+            lyrics_text = strip_word_timing(lyrics_text)
         if _env_flag("MORNYE_LYRICS_JELLYFIN_COMPAT"):
             lyrics_text = apply_jellyfin_word_gap(lyrics_text)
         logger.debug(

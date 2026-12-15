@@ -898,3 +898,39 @@ def test_only_orphaned_browsers_with_our_profile_are_closed(monkeypatch):
     monkeypatch.setattr(flacora.os, "killpg", lambda g, s: killed.append(g))
     assert flacora.kill_orphaned_browsers() == [300]
     assert killed == [300]
+
+
+WORD_LYRICS = """#!/bin/sh
+file="$1"
+printf '[00:01.00]<00:01.00>Hello <00:01.50>there<00:02.00>\\n[00:03.00]<00:03.00>Again<00:04.00>' > "${file%.flac}.lrc"
+"""
+
+
+@pytest.mark.parametrize("word_by_word", [True, False])
+def test_word_by_word_off_makes_a_flacora_answer_line_synced(tmp_path, word_by_word):
+    from mornye.core import lyrics
+
+    install(tmp_path, lyrics_manifest(), WORD_LYRICS)
+    song = empty_flac(tmp_path / "Song.flac")
+
+    async def fetch():
+        # A title of its own: answers are cached per track and provider.
+        return await lyrics.fetch_lyrics_async(
+            f"Word by word {word_by_word}",
+            "Artist",
+            "Album",
+            0,
+            "",
+            "",
+            providers=["flacora:fake-lyrics"],
+            apple_word_by_word=word_by_word,
+            file_path=str(song),
+        )
+
+    text, provider = asyncio.run(fetch())
+    assert provider == "flacora:fake-lyrics"
+    if word_by_word:
+        assert "[00:01.00]<00:01.00>Hello <00:01.50>there<00:02.00>" in text
+    else:
+        assert "[00:01.00]Hello there" in text and "[00:03.00]Again" in text
+        assert not lyrics.has_word_timing(text) and "<00:" not in text
