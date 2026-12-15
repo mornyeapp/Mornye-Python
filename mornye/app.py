@@ -3517,10 +3517,12 @@ class MornyeAPI(
                 }
                 for r in results
             ]
-            ok_providers = [r.provider for r in results if r.ok]
+            # Only the lyrics servers' share of the check: as a toast it gave
+            # a count ("6/8") that the System tab's total, which also waits
+            # for the extensions, then contradicted. The Logs keep it.
             self.log(
-                f"Health check — {len([r for r in results if r.ok])}/{len(results)} endpoints OK.",
-                "ok" if ok_providers else "error",
+                f"Health check — {len([r for r in results if r.ok])}/{len(results)} lyrics endpoints OK.",
+                "debug",
             )
             self._push("updateHealthResults", data)
         except ImportError:

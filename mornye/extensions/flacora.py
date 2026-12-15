@@ -1166,7 +1166,11 @@ async def run_extension(
         if status_check
         else command_args(manifest, values, picks)
     )
-    logger.info("[flacora:%s] %s %s", manifest.id, executable.name, url or file)
+    # A status check (Settings -> System -> Check) runs one per extension:
+    # not news for the terminal, only for the logs.
+    (logger.debug if status_check else logger.info)(
+        "[flacora:%s] %s %s", manifest.id, executable.name, url or file
+    )
 
     spawn: dict[str, Any] = {}
     if os.name == "nt":
