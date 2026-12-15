@@ -54,12 +54,6 @@ def _manager_with_utilities() -> ExtensionManager:
     return manager
 
 
-#: The modules that drive a Chromium browser (``solver._find_chrome``).
-_BROWSER_MODULES = frozenset(
-    {"solver", "signed_session_desktop", "signed_session_mono"}
-)
-
-
 def prefer_cloakbrowser() -> str | None:
     """Point ``CHROME_PATH`` at CloakBrowser when it is installed and no
     browser was chosen: the utilities' solver takes ``CHROME_PATH`` before
@@ -94,7 +88,9 @@ def load_module(name: str) -> ModuleType:
         # not preload every Python provider just to inspect session files.
         # Some providers initialise signed-session/browser machinery during
         # import, which used to leave the TUI on a blank screen at startup.
-        if name in _BROWSER_MODULES:
-            prefer_cloakbrowser()
+        # Whichever module comes first: signed_session_mobile (Zarz) loads
+        # the solver itself, so naming only the browser modules here left it
+        # on Google Chrome. The solver reads CHROME_PATH when it launches.
+        prefer_cloakbrowser()
         manager.preload_python_modules(only={EXTENSION_ID})
         return importlib.import_module(f"mornye.extensions_plugins.{name}")
