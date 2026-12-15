@@ -56,6 +56,7 @@ def test_applied_before_the_first_paint_and_on_change():
     head = (FRONT / "boot-head.js").read_text(encoding="utf-8")
     assert "mornye-style" in head
     assert "css/presets/music.css" in head and "css/presets/modern.css" in head
+    assert "setAttribute('data-shell'" in head and "'data-shell'" in APP_JS
     body = (FRONT / "boot-body.js").read_text(encoding="utf-8")
     assert "data-style" in body
     assert "sidebar-collapsed" not in body, "neither look has a collapse control"
@@ -105,24 +106,49 @@ def test_console_queue_promotes_downloads_and_compacts_empty_states():
     assert "#view-queue .queue-content:has(#queue-empty" in css
 
 
-def test_music_rules_are_scoped_to_the_music_style():
-    """The console look must not change: every rule of music.css sits under
-    html[data-style="music"], every block of music-tokens.css under a
-    data-style="music" selector (the presets are checked below)."""
-    css = re.sub(
-        r"/\*.*?\*/", "", (FRONT / "css" / "music.css").read_text("utf-8"), flags=re.S
-    )
-    css = re.sub(r"@media[^{]+\{", "", css)  # the rules inside still count
+def _selectors(css):
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    css = re.sub(r"@(media|supports)[^{]+\{", "", css)  # the rules inside still count
+    css = re.sub(r"@keyframes[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", css)
     # Commas inside :is(…) / :has(…) are not selector separators.
     top_level = r",(?![^()]*\))"
-    selectors = [
+    return [
         s.strip()
         for m in re.finditer(r"([^{}]+)\{", css)
         for s in re.split(top_level, m.group(1))
     ]
-    assert selectors and all(
-        s.startswith('html[data-style="music"]') for s in selectors
-    )
+
+
+def test_shell_rules_are_scoped_to_a_shell():
+    """D3: the styles differ only in token values and in the shell. Every
+    rule of shell.css sits under html[data-shell] or body[data-shell] (a
+    shell's own, or the phone bar both share), but the one that hides the
+    rail's bar everywhere else."""
+    selectors = _selectors((FRONT / "css" / "shell.css").read_text("utf-8"))
+    rest = [
+        s
+        for s in selectors
+        if not re.match(r'(html|body)\[data-shell(="(sidebar|rail)")?\]', s)
+    ]
+    assert selectors and rest == [".mo-bar-nav", ".mo-bar-win"], rest
+
+
+def test_no_style_rules_outside_the_presets():
+    """The design system's measure (docs/design-system-plan.md, §3): no rule
+    outside css/presets/ is written for one interface style."""
+    css_dir = FRONT / "css"
+    offenders = {
+        str(sheet.relative_to(css_dir)): n
+        for sheet in css_dir.rglob("*.css")
+        if sheet.parent.name != "presets"
+        and (
+            n := sum("[data-style=" in s for s in _selectors(sheet.read_text("utf-8")))
+        )
+    }
+    assert not offenders, offenders
+
+
+def test_music_preset_is_scoped_to_the_music_style():
     tokens = re.sub(
         r"/\*.*?\*/",
         "",
@@ -184,15 +210,15 @@ PRESETS = sorted((FRONT / "css" / "presets").glob("*.css"))
 COMPONENTS = sorted((FRONT / "css" / "components").glob("*.css"))
 
 
-def test_components_load_after_the_presets_and_before_the_looks():
-    """The shared components read the preset's tokens and still give way
-    to what music.css and modern.css have not handed over yet."""
+def test_components_load_after_the_presets_and_before_the_shell():
+    """The shared components read the preset's tokens; the shell, last,
+    wins its ties with them."""
     head = (FRONT / "boot-head.js").read_text(encoding="utf-8")
-    preset = head.index("css/presets/music.css")
-    looks = head.index("css/music.css")
+    preset = head.index('href="css/presets/music.css')
+    looks = head.index('href="css/shell.css')
     assert COMPONENTS
     for sheet in COMPONENTS:
-        at = head.index(f"css/components/{sheet.name}")
+        at = head.index(f'href="css/components/{sheet.name}')
         assert preset < at < looks, sheet.name
 
 

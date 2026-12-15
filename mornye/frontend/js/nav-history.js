@@ -108,10 +108,12 @@ function navGo(step) {
 function navBack() { return navGo(-1); }
 function navForward() { return navGo(1); }
 
+// The sidebar's pair (#nav-back, #nav-forward) and the rail bar's
+// (.mo-bar-back, .mo-bar-forward in #titlebar) show the same state.
 function navMarkButtons() {
-  const back = $('nav-back'), fwd = $('nav-forward');
-  if (back) back.disabled = nav.at <= 0;
-  if (fwd) fwd.disabled = nav.at >= nav.stack.length - 1;
+  const atStart = nav.at <= 0, atEnd = nav.at >= nav.stack.length - 1;
+  document.querySelectorAll('#nav-back, .mo-bar-back').forEach((b) => { b.disabled = atStart; });
+  document.querySelectorAll('#nav-forward, .mo-bar-forward').forEach((b) => { b.disabled = atEnd; });
 }
 
 (function initNavHistory() {

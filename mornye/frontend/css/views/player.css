@@ -1066,8 +1066,8 @@
    the signal colour while the music plays somewhere else, as Spotify's does.
    The music look's player bar greys its buttons; this one stays lit. */
 #pl-cast-btn.on, .np-cast.on,
-html[data-style="music"] #player-bar #pl-cast-btn.on { color: var(--signal); }
-html[data-style="music"] #player-bar #pl-cast-btn.on:hover { color: var(--signal); }
+html:root #player-bar #pl-cast-btn.on { color: var(--signal); }
+html:root #player-bar #pl-cast-btn.on:hover { color: var(--signal); }
 
 /* The Connect panel, on the right above the player, as Spotify's. */
 .connect-panel {
@@ -1323,14 +1323,14 @@ body.has-player .side-panel { padding-bottom: 92px; }
 .sp-row:hover .sp-row-more, .sp-row-more:focus-visible, .sp-row-more[aria-expanded="true"] { opacity: 1; }
 .sp-row-more:hover { color: var(--text); background: var(--m-fill, var(--raised)); }
 /* The bar's Lyrics and Up Next light while their column is open. */
-html[data-style="music"] #player-bar .pl-btn.on { color: var(--signal); }
+html:root #player-bar .pl-btn.on { color: var(--signal); }
 /* The floating player and the download bar centre on the page beside it. */
-html[data-style="music"] body.side-open :is(#player-bar, #queue-dock) {
+html:root body.side-open :is(#player-bar, #queue-dock) {
   left: calc(var(--rail-w) + (100% - var(--rail-w) - var(--side-w)) / 2);
   width: min(720px, calc(100% - var(--rail-w) - var(--side-w) - 48px));
 }
 @media (max-width: 1099px) { .side-panel { display: none; } }
-.pl-disco-head .pl-round, html[data-style="music"] .pl-disco-head .pl-round { width: 32px; height: 32px; }
+.pl-disco-head .pl-round, html:root .pl-disco-head .pl-round { width: 32px; height: 32px; }
 .pl-disco-head .pl-round svg { width: 15px; height: 15px; }
 
 /* Now Playing on a computer slides up from the bottom and back down when it
@@ -1345,7 +1345,7 @@ html[data-style="music"] body.side-open :is(#player-bar, #queue-dock) {
 @starting-style { #np-view { transform: translateY(100%); } }
 .np-cover-wrap { transition: transform .5s cubic-bezier(.2, .8, .2, 1), box-shadow .5s ease; }
 #np-view.is-paused .np-cover-wrap { transform: scale(.84); }
-html[data-style="music"] #np-view.is-paused .np-cover-wrap { box-shadow: 0 14px 30px rgba(var(--shade-rgb), .3); }
+html:root #np-view.is-paused .np-cover-wrap { box-shadow: 0 14px 30px rgba(var(--shade-rgb), .3); }
 @media (prefers-reduced-motion: reduce) {
   #np-view, #np-view.hidden { transform: none; transition: none; }
   .np-cover-wrap { transition: none; }

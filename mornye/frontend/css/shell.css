@@ -1,0 +1,381 @@
+/* frontend/css/shell.css — the two shells (docs/design-system-plan.md,
+   voce 14). Everything else is shared (css/components/); the interface
+   styles differ only here and in their token presets (css/presets/).
+
+   [data-shell] is set beside data-style (boot-head.js before the first
+   paint, applyStyle in app.js): "sidebar" for Music, a column of labelled
+   pages with the brand, search and playlists; "rail" for Modern, a 56px
+   column of icons under a 40px bar with Back, Forward and Reload and the
+   window's own buttons. On a phone (web mode, ≤700px) both are the same
+   bottom tab bar. The rules keep the weight they had as style rules
+   (html[data-shell] or body[data-shell], 0-1-1). */
+
+/* The rail's bar is markup in #titlebar (index.html), shown only there. */
+.mo-bar-nav, .mo-bar-win { display: none; }
+
+/* ═══ Sidebar (Music) ═════════════════════════════════════════════════ */
+/* ── Page & sidebar ──────────────────────────────────────────────────── */
+
+html[data-shell="sidebar"] #sidebar {
+  width: var(--rail-w);
+  padding: 22px 13px 14px 20px;
+  gap: 0;
+  background: var(--m-sidebar);
+  -webkit-backdrop-filter: saturate(2.2) blur(16px);
+  backdrop-filter: saturate(2.2) blur(16px);
+  border-right: 1px solid var(--rule);
+}
+html[data-shell="sidebar"] .sb-brand { padding: 0 6px 16px; min-height: 0; gap: 8px; }
+html[data-shell="sidebar"] .sb-logo { width: 28px; height: 28px; border-radius: 7px; padding: 2px; }
+html[data-shell="sidebar"] .sb-name { font-family: var(--font-display); font-size: 23px; font-weight: 700; letter-spacing: -.03em; text-transform: none; }
+html[data-shell="sidebar"] .sb-version { background: var(--m-fill); color: var(--text-2); border-radius: 10px; font-size: 11px; }
+html[data-shell="sidebar"] .sb-group { padding: 14px 6px 4px; font-size: 11px; font-weight: 600; color: var(--text-muted); }
+html[data-shell="sidebar"] .nav-btn {
+  height: 36px; padding: 0 6px; gap: 8px;
+  border: 0; border-radius: 8px;
+  font-size: 14px; font-weight: 400; color: var(--text);
+  background: transparent;
+}
+/* Grey glyphs; the accent marks only the page you are on. */
+html[data-shell="sidebar"] .nav-btn svg { width: 20px; height: 20px; color: var(--text-2); }
+html[data-shell="sidebar"] .nav-btn:hover { background: var(--m-sel); color: var(--text); }
+html[data-shell="sidebar"] .nav-btn:hover svg { color: var(--text); }
+html[data-shell="sidebar"] .nav-btn.active { background: var(--m-fill); font-weight: 600; }
+html[data-shell="sidebar"] .nav-btn.active svg { color: var(--m-nav-icon); }
+html[data-shell="sidebar"] .nav-btn .nav-ring { width: 14px; height: 14px; color: inherit; }
+html[data-shell="sidebar"] .nav-btn.active::before { display: none; }
+
+html[data-shell="sidebar"] body.sidebar-collapsed #sidebar { padding: 22px 8px 14px; }
+html[data-shell="sidebar"] body.sidebar-collapsed .nav-btn { justify-content: center; padding: 0; height: 40px; }
+
+/* ── Home: title, fetch field, recommendations ──────────────────────── */
+
+/* ── Album page (a fetch result) ─────────────────────────────────────── */
+
+/* ── Player: a floating pill over the page ───────────────────────────── */
+
+/* ── Now playing ─────────────────────────────────────────────────────── */
+
+/* ── Settings: grouped rows on a rounded panel ───────────────────────── */
+
+/* ── Lists in Queue, History and the Library ─────────────────────────── */
+
+/* ══ Parity with the mockup (docs/mocks/music-style/) ══════════════════ */
+
+/* Sidebar: a search field on top, no Discover heading, the System heading
+   turned into a rule over Logs, Settings and Report a Bug (quieter rows at
+   the foot, the version under them); the Playlists heading opens All
+   Playlists and carries the + for a new one, so neither row shows; the
+   Player entry and the collapse button are left to the console look. */
+html[data-shell="sidebar"] .nav-btn.m-search {
+  display: flex; height: 32px; margin: 0 0 10px; padding: 0 8px; gap: 8px;
+  border: 1px solid var(--rule); border-radius: 8px;
+  background: var(--m-fill); color: var(--text-muted); font-size: 13px;
+}
+html[data-shell="sidebar"] .nav-btn.m-search svg { width: 15px; height: 15px; color: var(--text-muted); }
+html[data-shell="sidebar"] .nav-btn.m-search:hover { background: var(--m-fill-2); }
+html[data-shell="sidebar"] #sidebar > .sb-group:has(+ #nav-home),
+html[data-shell="sidebar"] #nav-player,
+html[data-shell="sidebar"] #nav-lib-new,
+html[data-shell="sidebar"] #nav-lib-playlists,
+html[data-shell="sidebar"] #sidebar .sb-collapse,
+html[data-shell="sidebar"] #sidebar > .nav-spacer { display: none; }
+html[data-shell="sidebar"] #sidebar > .sb-group:has(+ #nav-logs) {
+  flex-shrink: 0; height: 0; margin: auto 6px 6px; padding: 0; overflow: hidden;
+  border-top: 1px solid var(--rule);
+}
+html[data-shell="sidebar"] body.sidebar-collapsed #sidebar > .sb-group:has(+ #nav-logs) { display: block; }
+/* Folded, the headings go: All Playlists comes back as the way in. */
+html[data-shell="sidebar"] body.sidebar-collapsed #nav-lib-playlists { display: flex; }
+@media (max-width: 900px) {
+  html[data-shell="sidebar"] body:not(.web-mode) #nav-lib-playlists { display: flex; }
+}
+html[data-shell="sidebar"] #nav-logs,
+html[data-shell="sidebar"] #nav-settings,
+html[data-shell="sidebar"] #sidebar > .nav-btn[title="Report a Bug on GitHub"] {
+  height: 30px; font-size: 13px; color: var(--text-2);
+}
+html[data-shell="sidebar"] #nav-logs svg,
+html[data-shell="sidebar"] #nav-settings svg,
+html[data-shell="sidebar"] #sidebar > .nav-btn[title="Report a Bug on GitHub"] svg { width: 16px; height: 16px; }
+html[data-shell="sidebar"] #nav-settings.active,
+html[data-shell="sidebar"] #nav-logs.active { color: var(--text); }
+html[data-shell="sidebar"] .sb-lib-group { padding-right: 0; }
+html[data-shell="sidebar"] .sb-group-add.m-only {
+  display: flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; margin: -6px 0 -4px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text-2); cursor: pointer;
+}
+html[data-shell="sidebar"] .sb-group-add svg { width: 15px; height: 15px; }
+html[data-shell="sidebar"] .sb-group-add:hover { background: var(--m-sel); color: var(--text); }
+/* Each playlist row shows its cover, or a tile with the playlist glyph. */
+html[data-shell="sidebar"] .sb-pl-item { height: 40px; }
+html[data-shell="sidebar"] .sb-pl-item .sb-pl-art {
+  width: 28px; height: 28px; flex-shrink: 0; border-radius: 5px; overflow: hidden;
+  display: flex; align-items: center; justify-content: center; background: var(--m-fill-2);
+}
+html[data-shell="sidebar"] .sb-pl-item .sb-pl-art svg { width: 15px; height: 15px; }
+html[data-shell="sidebar"] .sb-pl-item .sb-pl-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+html[data-shell="sidebar"] .sb-pl-item .sb-pl-art img + svg { display: none; }
+/* The version, moved under Settings by placeVersion() in app.js; order puts
+   it after Report a Bug, which sits later in the markup. */
+html[data-shell="sidebar"] #sidebar > .sb-version {
+  order: 1;
+  display: block; align-self: flex-start; margin: 4px 0 0; padding: 6px 6px 0;
+  background: transparent; color: var(--text-muted); font-size: 12px; font-weight: 400; letter-spacing: normal;
+}
+html[data-shell="sidebar"] body.sidebar-collapsed #sidebar > .sb-version { display: none; }
+
+/* The brand mark: the music look's red tile. */
+html[data-shell="sidebar"] .sb-logo { background: var(--signal); }
+
+/* Narrow windows. Recently Added in two columns; and the sidebar folded to
+   icons (collapsed, or a narrow desktop window): the search is an icon like
+   the rest, the version goes. */
+
+html[data-shell="sidebar"] body.sidebar-collapsed .nav-btn.m-search {
+  width: 40px; height: 40px; margin: 0 auto 10px; padding: 0; justify-content: center;
+}
+@media (min-width: 701px) and (max-width: 900px) {
+  html[data-shell="sidebar"] body:not(.web-mode) .nav-btn.m-search {
+    width: 40px; height: 40px; margin: 0 auto 10px; padding: 0; justify-content: center;
+  }
+  html[data-shell="sidebar"] body:not(.web-mode) #sidebar > .sb-version { display: none; }
+}
+
+/* ══ The other pages (docs/mocks/music-style/) ═════════════════════════ */
+
+/* ── History: title & artist, album, format, size, time, remove ─────── */
+
+/* ── Queue: the numbers as tiles, the missing tracks as a banner, then
+   the queue and what is downloading now ─────────────────────────────── */
+
+/* ── Library (Songs, Albums, Artists, Playlists) ─────────────────────── */
+
+/* ── Fix Local Files ─────────────────────────────────────────────────── */
+
+/* ── Stats: tiles with the label on top, the rankings as cards two by two
+   with smooth bars ──────────────────────────────────────────────────── */
+
+/* ── Following ───────────────────────────────────────────────────────── */
+
+/* ── Settings › Status, like the mockup ──────────────────────────────── */
+
+/* ── Settings › Extensions, like the mockup ──────────────────────────── */
+
+/* ── Now Playing, like the mockup ────────────────────────────────────── */
+
+/* ── Player pill, like the mockup ────────────────────────────────────── */
+
+/* ── Action menus, music look: a frosted rounded panel ───────────────── */
+
+/* ── Artist page, as a music app shows one ───────────────────────────── */
+
+/* ── Artist tint ──────────────────────────────────────────────────────
+   As music.apple.com does with --artist-joe-color: while an Apple Music
+   artist is open on Home, the sidebar and the top of the page take the
+   colour its header video was graded in (--artist-tint, set from the
+   preview frame's bgColor by setArtistExpression in js/albums.js). Light theme
+   keeps a faint wash so dark text still reads. */
+
+/* ══ Phone (--web, ≤700px) ═════════════════════════════════════════════ */
+/* On a phone both shells are the same bottom bar (layout.css). The
+   sidebar's rules above for #sidebar and .nav-btn carry the same weight and
+   come later, so here they are put back for the bar: a full-width row of
+   icons, the pill and the dock riding above it. Written for any shell, so
+   the rail's phone bar has the same entries. */
+@media (max-width: 700px) {
+  html[data-shell] body.web-mode #sidebar {
+    width: 100%;
+    padding: 0 var(--space-2) env(safe-area-inset-bottom);
+    gap: var(--space-1);
+    border-right: 0;
+    border-top: 1px solid var(--rule);
+  }
+  html[data-shell] body.web-mode .nav-btn {
+    height: 44px; padding: 0; justify-content: center;
+  }
+  html[data-shell] body.web-mode .nav-btn svg { width: 22px; height: 22px; }
+  html[data-shell] body.web-mode .nav-btn.active { background: transparent; }
+  html[data-shell] body.web-mode .nav-btn.active svg { color: var(--signal); }
+  /* Search lives in Home's fetch field, Logs in Settings → General; the
+     version, Report a Bug and the queue's badge and ring have no room. */
+  html[data-shell] body.web-mode :is(.nav-btn.m-search, #nav-logs, #nav-queue-ring, .nav-badge),
+  html[data-shell] body.web-mode #sidebar > :is(.sb-version, .nav-btn[title="Report a Bug on GitHub"]) { display: none; }
+
+  /* The look leaves the Player entry to the Library links, which a phone
+     bar has no room for: it is the way into the library here. */
+  html[data-shell] body.web-mode #nav-player { display: flex; }
+}
+
+/* ── Colour from the cover (js/art-tint.js, css/views/player.css) ────────
+   The floating player keeps its frosted glass, with the cover's colour in
+   it. */
+
+/* #content already eases its background here (the artist tint above); the
+   page tint eases with it. */
+
+/* ══ FLACintosh: the same window as the macOS player ═══════════════════
+   FLACintosh (the family's native player for macOS and Windows) looks
+   like the system's own music app; this block brings the web window to
+   the same shapes, measured from FLACintosh at 1440×840. The colours are
+   its --m-* names in css/presets/music.css.
+
+   Sidebar: the window's grey with a black hairline, headings in sentence
+   case, 30px rows, the page you are on as a solid accent row with white
+   glyph and text. */
+html[data-shell="sidebar"] #sidebar {
+  padding: 22px 12px 14px 14px;
+  background: var(--m-sidebar);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  border-right: 1px solid var(--m-divider);
+}
+html[data-shell="sidebar"] .sb-group {
+  padding: 14px 8px 3px; font-size: 11px; font-weight: 600;
+  letter-spacing: normal; text-transform: none; color: var(--text-muted);
+}
+html[data-shell="sidebar"] .nav-btn { height: 30px; padding: 0 8px; gap: 8px; border-radius: 6px; font-size: 13px; }
+html[data-shell="sidebar"] .nav-btn svg { width: 17px; height: 17px; color: var(--text-2); }
+html[data-shell="sidebar"] .nav-btn.active,
+html[data-shell="sidebar"] .nav-btn.active:hover {
+  background: var(--m-nav-active, var(--signal)); color: var(--m-nav-active-ink, var(--signal-ink)); font-weight: 400;
+}
+html[data-shell="sidebar"] .nav-btn.active svg,
+html[data-shell="sidebar"] .nav-btn.active:hover svg { color: var(--m-nav-active-ink, var(--signal-ink)); }
+html[data-shell="sidebar"] .nav-btn.active .nav-badge { background: var(--m-nav-active-ink, var(--signal-ink)); color: var(--m-nav-active, var(--signal)); }
+html[data-shell="sidebar"] :is(#nav-logs, #nav-settings).active { color: var(--m-nav-active-ink, var(--signal-ink)); }
+html[data-shell="sidebar"] .nav-btn.m-search { height: 28px; border-radius: 6px; }
+html[data-shell="sidebar"] .sb-pl-item { height: 32px; }
+html[data-shell="sidebar"] .sb-pl-item .sb-pl-art { width: 22px; height: 22px; border-radius: 4px; }
+
+/* An update waiting (showUpdateBadge in js/settings.js): the version at the
+   sidebar's foot gets an "Update" pill in the accent, and a click on either
+   opens the update dialog as before. Settings → System has the same
+   dialog for a window too narrow for the sidebar's labels. */
+html[data-shell="sidebar"] #sidebar > .sb-version.has-update {
+  display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+}
+html[data-shell="sidebar"] #sidebar > .sb-version.has-update::after {
+  content: "Update"; padding: 2px 8px; border-radius: 999px;
+  background: var(--signal); color: var(--signal-ink);
+  font-size: 11px; font-weight: 600;
+}
+html[data-shell="sidebar"] #sidebar > .sb-version.has-update:hover::after { filter: brightness(1.1); }
+
+
+/* ═══ Rail (Modern) ═══════════════════════════════════════════════════ */
+@media (min-width: 701px) {
+  /* The bar: fixed over the page, right of the rail, 40px, the page
+     showing through it blurred (bg-background/80 backdrop-blur-sm). */
+  body[data-shell="rail"] #titlebar {
+    display: flex;
+    position: fixed; top: 0; left: 56px; right: 0;
+    height: 40px; padding: 0 8px;
+    gap: 2px; align-items: center;
+    background: var(--mo-bar);
+    -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+    border: 0; box-shadow: none;
+    z-index: var(--z-titlebar);
+  }
+  body[data-shell="rail"] #titlebar .dots,
+  body[data-shell="rail"] #tb-logo { display: none; }
+  body[data-shell="rail"].web-mode .mo-bar-win { display: none; }
+  body[data-shell="rail"] .mo-bar-nav,
+  body[data-shell="rail"] .mo-bar-win {
+    display: flex; align-items: center; gap: 2px; height: 28px;
+    -webkit-app-region: no-drag;
+  }
+  body[data-shell="rail"] .mo-bar-btn {
+    width: 28px; height: 28px; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 0; border-radius: 4px; background: transparent;
+    color: var(--mo-fg); cursor: pointer;
+    transition: background-color var(--motion);
+  }
+  body[data-shell="rail"] .mo-bar-btn svg { width: 14px; height: 14px; }
+  body[data-shell="rail"] .mo-bar-btn:hover:not(:disabled) { background: var(--mo-muted); color: var(--mo-fg); }
+  body[data-shell="rail"] .mo-bar-btn:disabled { opacity: .35; background: transparent; cursor: default; }
+
+  /* The rail: w-14, full height, bg-card, border-r, items centred,
+     py-14 (it starts under the bar), 40px square buttons 8px apart. */
+  body[data-shell="rail"] #sidebar {
+    position: fixed; left: 0; top: 0; bottom: 0;
+    width: 56px; padding: 56px 0 12px;
+    /* With the library's six rows the rail holds up to 17 icons: on a
+       short window the icons and their spacing shrink (to 28px and 2px)
+       so the last ones stay on screen; from about 900px tall they are
+       40px, 8px apart. */
+    gap: clamp(2px, calc((100vh - 760px) / 18), 8px);
+    align-items: center;
+    background: var(--mo-card);
+    border-right: 1px solid var(--mo-border);
+    overflow: visible;
+    z-index: var(--z-sidebar);
+  }
+  body[data-shell="rail"] .sb-brand,
+  body[data-shell="rail"] .sb-group,
+  body[data-shell="rail"] .sb-playlists,
+  body[data-shell="rail"] .sb-collapse,
+  body[data-shell="rail"] #nav-lib-new,
+  body[data-shell="rail"] .m-search { display: none !important; }
+  body[data-shell="rail"] .nav-btn {
+    width: 40px; height: clamp(28px, calc((100vh - 96px) / 17 - 2px), 40px); padding: 0; margin: 0;
+    justify-content: center; gap: 0;
+    border: 0; border-radius: var(--mo-radius-md);
+    background: transparent; color: var(--mo-fg);
+    transition: background-color var(--motion), color var(--motion);
+  }
+  body[data-shell="rail"] .nav-btn svg { width: 20px; height: 20px; color: currentColor; }
+  body[data-shell="rail"] .nav-btn .nav-label { display: none; }
+  body[data-shell="rail"] .nav-btn::before { display: none !important; }
+  body[data-shell="rail"] .nav-btn:hover { background: var(--mo-primary-soft); color: var(--mo-primary-text); }
+  body[data-shell="rail"] .nav-btn:hover svg { color: var(--mo-primary-text); }
+  body[data-shell="rail"] .nav-btn.active { background: var(--mo-primary-soft); color: var(--mo-primary-text); font-weight: 500; }
+  body[data-shell="rail"] .nav-btn.active svg { color: var(--mo-primary-text); }
+  body[data-shell="rail"] .nav-btn.active:hover { background: var(--mo-primary-soft-2); }
+  body[data-shell="rail"] .nav-btn:active { transform: none; }
+  body[data-shell="rail"] .nav-spacer { flex: 1; min-height: 8px; }
+  body[data-shell="rail"] .nav-btn .nav-ring { position: absolute; top: 3px; right: 3px; width: 12px; height: 12px; margin: 0; }
+  body[data-shell="rail"] .nav-btn .nav-badge {
+    position: absolute; top: -2px; right: -2px; margin: 0;
+    min-width: 16px; height: 16px; padding: 0 4px;
+    border-radius: 999px; font-size: 10px; line-height: 16px;
+    background: var(--mo-primary); color: var(--mo-primary-fg);
+  }
+
+  /* The rail shows the sidebar's own list, in its order (index.html):
+     one list of pages for both shells (voce 13). */
+
+  /* Tooltips on the right (TooltipContent side="right"): the inverted
+     chip shadcn draws, foreground on background. */
+  body[data-shell="rail"] .nav-btn[data-label]::after {
+    display: block;
+    left: calc(100% + 8px);
+    background: var(--mo-fg); color: var(--mo-bg);
+    border: 0; border-radius: var(--mo-radius-sm);
+    font-family: var(--font); font-size: 12px; font-weight: 500;
+    padding: 6px 12px; box-shadow: none;
+  }
+
+  /* The page: fixed right of the rail, under the bar, p-8. */
+  body[data-shell="rail"] #content {
+    position: fixed; top: 0; left: 56px; right: 0; bottom: 0;
+    padding: 40px 0 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--mo-primary) var(--mo-muted);
+  }
+  body[data-shell="rail"] #content::-webkit-scrollbar { display: block; width: 8px; height: 8px; }
+  body[data-shell="rail"] #content::-webkit-scrollbar-track { background: var(--mo-muted); border-radius: 4px; }
+  body[data-shell="rail"] #content::-webkit-scrollbar-thumb { background: var(--mo-primary); border-radius: 4px; }
+}
+
+/* ═══ Shell, Mornye's own parts ═══════════════════════════════════════
+   SpotiFLAC has no library and no player; here they take the same
+   pieces: the library's pages are icons on the rail (Artists, Albums,
+   Songs, Playlists; #nav-player stays hidden, as in layout.css). The
+   player and the download bar are the shared pills
+   (css/components/player.css), centred right of the rail. */
+@media (min-width: 701px) {
+  body[data-shell="rail"] { --rail-w: 56px; }
+}

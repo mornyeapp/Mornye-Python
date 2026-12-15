@@ -282,7 +282,7 @@ function showUpdateBadge(latestVersion, publishedAt) {
   }
   // The music look shows neither badge above (the title bar is hidden in a
   // browser, the hero is the console Home's): the sidebar's version label
-  // carries an "Update" pill instead (css/music.css), and Settings → System
+  // carries an "Update" pill instead (css/shell.css), and Settings → System
   // says which version is waiting.
   const sbVersion = document.getElementById('sb-version');
   if (sbVersion) {

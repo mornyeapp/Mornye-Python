@@ -710,3 +710,31 @@ html:root #view-settings .s-row:has(> .toggle) > .s-label { flex: 1; }
 html:root #view-settings .s-row:has(> select, > input[type="text"], > input[type="number"], > .accent-picker, > .volume-control) {
   display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
 }
+
+html:root #main-split { padding: 0 var(--page-x); }
+/* The page takes the cover's colour (--album-glow, sampled in app.js) and
+   lets it fade into the page, instead of a bordered card. */
+html:root #album-card {
+  margin: 18px 0 0; padding: 26px 26px 22px; gap: 34px;
+  border: 0; border-radius: 14px;
+  background: linear-gradient(180deg, var(--album-glow, var(--m-fill)) 0%, transparent 100%);
+}
+html:root #album-card::before { display: none; }
+/* The playlist header is a grid of seven rows (home.css): the 34px gap above
+   is meant for the flex card's columns, and as a row gap it opened every
+   empty row too, pushing the text apart and the cover to the bottom. */
+html:root #album-card.playlist-mode { row-gap: 0; column-gap: var(--space-5); }
+html:root #album-card:not(.artist-mode) #album-tech { margin-top: 18px; }
+/* An artist's page is its photo banner: no tinted card behind it. */
+html:root #album-card.artist-mode { padding: 0; border-radius: 0; background: none; }
+html:root .m-swatches { display: flex; align-items: center; gap: 8px; }
+html:root .m-swatches ~ .accent-dot,
+html:root .m-swatches ~ #config-accent { display: none; }
+html:root #sidebar,
+html:root #content { transition: background-color var(--motion) ease, background var(--motion) ease; }
+@media (max-width: 700px) {
+  html:root #main-split { padding: 0 16px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:root #content { transition: background-color var(--motion) ease, background var(--motion) ease, --page-tint .45s ease; }
+}

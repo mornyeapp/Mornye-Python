@@ -559,16 +559,18 @@ function isMusicStyle() {
 
 function applyStyle(style) {
   const val = STYLES.includes(style) ? style : STYLES[0];
+  // The shell (css/shell.css) goes with the style: a labelled sidebar in
+  // Music, an icon rail in Modern.
   for (const el of [document.documentElement, document.body]) {
     if (!el) continue;
     el.setAttribute('data-style', val);
+    el.setAttribute('data-shell', val === 'modern' ? 'rail' : 'sidebar');
   }
   // Neither look has a collapse control: a collapsed sidebar left from the
   // console look is undone.
   document.body.classList.remove('sidebar-collapsed');
   try { localStorage.setItem('mornye-sidebar', 'expanded'); } catch (e) {}
   mountHomeFeed(val === 'music');
-  if (typeof applyModernLayout === 'function') applyModernLayout(val === 'modern');
   // History's rows carry the covers only in the music look: redrawn on a
   // switch either way.
   if ($('view-history')?.classList.contains('active')) loadHistory();

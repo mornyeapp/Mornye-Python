@@ -1666,7 +1666,7 @@ body:has(#album-card:not(.hidden)) #fetchBtn {
     flex-basis: 100%;
     grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   }
-  html[data-style="music"] #album-card:not(.artist-mode) #album-tech { margin-top: 0; }
+  html:root #album-card:not(.artist-mode) #album-tech { margin-top: 0; }
 }
 
 /* A download per row would be a column of signal: neutral until pointed at. */

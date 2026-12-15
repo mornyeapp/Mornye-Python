@@ -53,12 +53,25 @@
     <div class="dot x" role="button" tabindex="0" data-activate aria-label="Maximize" data-onclick="pyWin('WindowToggleMaximise')" title="Maximize"></div>
   </div>
   
+  <!-- The rail shell's bar (css/shell.css shows it only there): Back,
+       Forward and Reload, and on the right the window's own buttons. -->
+  <div class="mo-bar-nav">
+    <button type="button" class="mo-bar-btn mo-bar-back" data-onclick="navBack()" title="Back (⌘[)" aria-label="Back" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+    <button type="button" class="mo-bar-btn mo-bar-forward" data-onclick="navForward()" title="Forward (⌘])" aria-label="Forward" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+    <button type="button" class="mo-bar-btn" data-onclick="location.reload()" title="Reload" aria-label="Reload"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg></button>
+  </div>
+
   <div class="pywebview-drag-region u-flex-1 u-h-100pct u-app-region-drag"></div>
 
   <div id="tb-logo">
     <span>Mornye</span>
     <span id="tb-version" class="clickable-version" role="link" tabindex="0" data-activate data-onclick="openUpdateDialog()">v...</span>
     <span id="tb-update-badge" class="update-badge hidden" title="Update available" role="link" tabindex="0" data-activate aria-label="Update available" data-onclick="openUpdateDialog()">⬆️</span>
+  </div>
+  <div class="mo-bar-win">
+    <button type="button" class="mo-bar-btn mo-win-minimize" data-onclick="pyWin('WindowMinimise')" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+    <button type="button" class="mo-bar-btn mo-win-maximize" data-onclick="pyWin('WindowToggleMaximise')" title="Maximize" aria-label="Maximize"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
+    <button type="button" class="mo-bar-btn mo-win-close" data-onclick="pyWin('Quit')" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
   </div>
 </div>
 
@@ -1069,8 +1082,9 @@
                 </select>
               </div>
             </div>
-            <!-- The music-app look (css/presets/music.css, css/music.css) or the
-                 modern one (css/modern.css). See applyStyle() in app.js. -->
+            <!-- The music-app look or the modern one: a token preset
+                 (css/presets/) and a shell (css/shell.css). See applyStyle()
+                 in app.js. -->
             <div class="s-row">
               <span class="s-label">Interface Style<small>Music is a music-app look with the recommendations on Home</small></span>
               <select id="config-style" data-onchange="changeStyle()">

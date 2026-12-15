@@ -19,7 +19,7 @@
 // WebSocket upgrade, which fetch/caches can't represent anyway) would be
 // actively wrong, not just unhelpful.
 
-const CACHE_NAME = "mornye-shell-v29";
+const CACHE_NAME = "mornye-shell-v30";
 const SHELL_FILES = [
   "./",
   "index.html",
@@ -45,9 +45,8 @@ const SHELL_FILES = [
   "css/components/feedback.css",
   "css/components/player.css",
   "css/components/home.css",
-  "css/music.css",
   "css/presets/modern.css",
-  "css/modern.css",
+  "css/shell.css",
   "assets/fonts/Figtree-Variable.ttf",
   "assets/fonts/JetBrainsMono-Variable.woff2",
   "boot-head.js",
@@ -76,7 +75,7 @@ const SHELL_FILES = [
   "js/following.js",
   "js/services.js",
   "js/radio.js",
-  "js/modern.js",
+  "js/tools-grid.js",
   "palette.js",
   "keynav.js",
   "toast-system.js",
