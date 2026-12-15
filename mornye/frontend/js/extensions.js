@@ -2,6 +2,212 @@
 // duplicate detection.
 // Part of the app script: see the note at the top of app.js.
 
+// ── Flacora extensions ─────────────────────────────────────────────────────
+// Packages made for Flacora (extensions/flacora.py, api_mixins/flacora.py).
+// The package is read here and sent as base64, never as a path, so the same
+// code works in the desktop window and over --web.
+const FLACORA_KIND_LABELS = {
+  downloader: 'Downloader',
+  resolver: 'Link resolver',
+  lyrics: 'Lyrics',
+  metadata: 'Metadata',
+};
+
+async function loadFlacoraExtensions() {
+  const list = $('flacora-list');
+  if (!list) return;
+  if (!window.pywebview?.api?.get_flacora_extensions) {
+    list.innerHTML = '<div class="s-label u-fs-11_5">Flacora extensions are unavailable in this build.</div>';
+    return;
+  }
+  try {
+    renderFlacoraExtensions(await window.pywebview.api.get_flacora_extensions());
+  } catch (e) {
+    list.innerHTML = '<div class="s-label u-fs-11_5 u-c-red">Unable to load Flacora extensions.</div>';
+  }
+}
+
+function renderFlacoraExtensions(data) {
+  const list = $('flacora-list');
+  if (!list) return;
+  if (data?.error) {
+    list.innerHTML = '<div class="s-label u-fs-11_5 u-c-red">Failed to load Flacora extensions: ' + regEscapeHtml(data.error) + '</div>';
+    return;
+  }
+  const rows = data?.extensions || [];
+  if (!rows.length) {
+    list.innerHTML = '<div class="s-label u-fs-11_5">No Flacora extensions installed.</div>';
+    return;
+  }
+  list.innerHTML = renderCloakBrowserStatus(data.cloakbrowser) + rows.map((x) => {
+    const id = encodeURIComponent(x.id);
+    const state = x.problem
+      ? `<span class="reg-badge reg-badge-off" title="${regEscapeHtml(x.problem)}">${regEscapeHtml(x.problem)}</span>`
+      : `<span class="reg-badge">${regEscapeHtml(x.usage)}</span>`;
+    const services = (x.services || []).length
+      ? `<span class="reg-badge">${regEscapeHtml(x.services.join(', '))}</span>` : '';
+    const quality = x.follows_quality
+      ? '<span class="reg-badge" title="Set under Settings → Downloads → Quality">Quality: from Download settings</span>' : '';
+    const options = (x.options || []).map((o) => `
+        <label class="s-row u-gap-8 u-fs-12">
+          <span class="s-label">${regEscapeHtml(o.label)}</span>
+          <select data-onchange="setFlacoraOption('${id}', '${encodeURIComponent(o.key)}', this.value)">
+            ${(o.choices || []).map((c) =>
+              `<option value="${regEscapeHtml(c.value)}" ${c.value === o.value ? 'selected' : ''}>${regEscapeHtml(c.label)}</option>`
+            ).join('')}
+          </select>
+        </label>`).join('');
+    return `
+      <div class="sort-item reg-item">
+        <div class="reg-item-main">
+          <span class="reg-url">${regEscapeHtml(x.name)} <small class="u-c-muted">${regEscapeHtml(x.version)} · ${regEscapeHtml(FLACORA_KIND_LABELS[x.kind] || x.kind)}</small></span>
+          <div class="reg-badges">${state}${services}${quality}</div>
+          ${options ? `<div class="s-row u-gap-8 u-mt-8" style="flex-wrap:wrap;">${options}</div>` : ''}
+        </div>
+        <button class="act-btn secondary reg-remove-btn" type="button" data-onclick="removeFlacoraExtension('${id}')" title="Uninstall this extension">
+          Remove
+        </button>
+      </div>`;
+  }).join('');
+}
+
+// Installing or removing one changes the download services and the
+// lyrics and metadata provider lists.
+function refreshFlacoraDependents() {
+  if (typeof refreshInstalledServices === 'function') refreshInstalledServices();
+  if (typeof refreshLyricsExtensions === 'function') refreshLyricsExtensions();
+  if (typeof refreshEnrichExtensions === 'function') refreshEnrichExtensions();
+}
+
+let _cloakBrowserPoll = null;
+
+// CloakBrowser downloads in the background once a Flacora extension is
+// installed: say where it stands, and look again while it is under way.
+function renderCloakBrowserStatus(cb) {
+  clearTimeout(_cloakBrowserPoll);
+  if (!cb) return '';
+  if (cb.state === 'installing') {
+    _cloakBrowserPoll = setTimeout(() => {
+      if ($('flacora-list')?.offsetParent) loadFlacoraExtensions();
+    }, 5000);
+  }
+  let text;
+  if (cb.state === 'installed') {
+    text = `<span class="reg-badge" title="${regEscapeHtml(cb.path)}">CloakBrowser installed</span>`;
+  } else if (cb.state === 'installing') {
+    text = `<span class="reg-badge">CloakBrowser: downloading… ${Number(cb.progress) || 0}%</span>`;
+  } else if (cb.state === 'failed' || cb.state === 'unsupported') {
+    text = `<span class="reg-badge reg-badge-off" title="${regEscapeHtml(cb.error)}">CloakBrowser could not be installed</span>`;
+  } else {
+    return '';
+  }
+  return `<div class="s-label u-fs-11_5 u-mb-8">${text}</div>`;
+}
+
+function pickFlacoraFile() {
+  const input = $('flacora-file-input');
+  if (!input) return;
+  input.value = '';
+  input.click();
+}
+
+function readFileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || '');
+      resolve(text.slice(text.indexOf(',') + 1));
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+// Installs every package picked at once, one after another (each is a
+// separate upload), then says in one toast how it went.
+async function installFlacoraFile(input) {
+  const files = Array.from(input?.files || []);
+  if (!files.length) return;
+  if (!window.pywebview?.api?.install_flacora_extension) {
+    showToast('Flacora extensions are unavailable in this build.', 'error');
+    return;
+  }
+  const button = $('btn-flacora-install');
+  if (button) button.disabled = true;
+  const installed = [];
+  const cannotRun = [];
+  const failed = [];
+  try {
+    for (const [i, file] of files.entries()) {
+      if (button) {
+        button.textContent = files.length > 1
+          ? `Installing ${i + 1} of ${files.length}…` : 'Installing…';
+      }
+      try {
+        const data = await readFileAsBase64(file);
+        const result = await window.pywebview.api.install_flacora_extension(data, file.name);
+        if (result?.ok) {
+          renderFlacoraExtensions(result);
+          const name = result.extension?.name || file.name;
+          installed.push(name);
+          logMessage(`Flacora extension installed: ${name}`, 'ok');
+          if (result.extension?.problem) cannotRun.push(`${name} (${result.extension.problem})`);
+        } else {
+          failed.push(`${file.name}: ${result?.error || 'unable to install'}`);
+        }
+      } catch (e) {
+        failed.push(`${file.name}: unable to install`);
+      }
+    }
+  } finally {
+    if (button) { button.disabled = false; button.textContent = 'Install packages…'; }
+    input.value = '';
+  }
+  if (installed.length) refreshFlacoraDependents();
+  failed.forEach((line) => logMessage(`Flacora extension not installed: ${line}`, 'error'));
+  const parts = [];
+  if (installed.length) {
+    parts.push(installed.length === 1 ? `${installed[0]} installed.` : `${installed.length} extensions installed.`);
+  }
+  if (cannotRun.length) parts.push(`Cannot run here: ${cannotRun.join(', ')}.`);
+  if (failed.length) {
+    parts.push(failed.length === 1 && files.length === 1 ? failed[0].split(': ').slice(1).join(': ') : `${failed.length} not installed: ${failed.join('; ')}.`);
+  }
+  showToast(parts.join(' '), failed.length || cannotRun.length ? 'error' : undefined);
+}
+
+async function removeFlacoraExtension(encodedId) {
+  const id = decodeURIComponent(encodedId);
+  if (!window.pywebview?.api?.remove_flacora_extension) return;
+  if (!(await askConfirm(`${id} — its program and files are deleted.`, { title: 'Remove this Flacora extension?', ok: 'Remove', danger: true }))) return;
+  try {
+    const result = await window.pywebview.api.remove_flacora_extension(id);
+    if (result?.ok) {
+      renderFlacoraExtensions(result);
+      logMessage(`Flacora extension removed: ${id}`, 'ok');
+      showToast('Flacora extension removed.');
+      refreshFlacoraDependents();
+    } else {
+      showToast(result?.error || 'Unable to remove this extension.', 'error');
+    }
+  } catch (e) {
+    showToast('Unable to remove this extension.', 'error');
+  }
+}
+
+async function setFlacoraOption(encodedId, encodedKey, value) {
+  if (!window.pywebview?.api?.set_flacora_option) return;
+  try {
+    const result = await window.pywebview.api.set_flacora_option(
+      decodeURIComponent(encodedId), decodeURIComponent(encodedKey), value);
+    if (result?.ok) renderFlacoraExtensions(result);
+    else showToast(result?.error || 'Unable to save this option.', 'error');
+  } catch (e) {
+    showToast('Unable to save this option.', 'error');
+  }
+}
+
+
 // ── Extension Registries ───────────────────────────────────────────────────
 const REGISTRY_SOURCE_LABELS = {
   environment: 'Terminal export',

@@ -114,6 +114,22 @@ def _spotify_url_parser_without_extension(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_installed_flacora_extensions(monkeypatch):
+    """The Flacora extensions installed on this machine (~/.mornye/flacora)
+    join the download services and the provider lists; a test sees none of
+    them unless it points MORNYE_DATA_DIR at a folder of its own, as
+    tests/test_flacora_extensions.py does."""
+    from mornye.extensions import flacora
+
+    real = flacora.load_installed
+
+    def isolated() -> list:
+        return real() if os.environ.get("MORNYE_DATA_DIR") else []
+
+    monkeypatch.setattr(flacora, "load_installed", isolated)
+
+
+@pytest.fixture(autouse=True)
 def _no_registry_bootstrap(request, monkeypatch):
     """Neutralises the automatic registry fetch for every test.
 

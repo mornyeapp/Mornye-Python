@@ -315,6 +315,7 @@ function switchTab(name, btn) {
   if (name === 'connections') { loadLinkSettings(); loadConnectSettings(); loadIntegrationSettings(); }
   else stopLinkPolling();
   if (name === 'extensions') {
+    loadFlacoraExtensions();
     loadRegistries();
     loadDirectories();
     loadTrustedKeys();

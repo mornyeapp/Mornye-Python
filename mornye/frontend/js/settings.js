@@ -561,6 +561,7 @@ populateList('enrich-list',   ALL_ENRICH.map(x => ({ ...x, badge: null })));
 window.app_extensions_changed = function () {
   refreshInstalledServices();
   refreshLyricsExtensions();
+  refreshEnrichExtensions();
   if ($('tc-extensions')?.classList.contains('active')) {
     loadExtensionSettings?.();
     loadExtensionHealth?.();
@@ -571,6 +572,8 @@ window.app_extensions_changed = function () {
 // keeps its place and tick even though the list is drawn before the backend
 // has said which extensions are installed.
 let lastAppliedLyrics = null;
+//: The same for the metadata providers ("flacora:musicbrainz").
+let lastAppliedEnrich = null;
 
 // Extensions of type lyrics_provider (core/extension_lyrics.py) join the
 // built-in lyrics providers, off by default, ranked like any other.
@@ -598,6 +601,35 @@ async function refreshLyricsExtensions() {
   }));
   populateList('lyrics-list', [...builtIn, ...fromExtensions]);
   applyListState('lyrics-list', wanted);
+}
+
+// Flacora metadata extensions (api get_metadata_extensions) join the
+// built-in metadata providers, off by default: picked, they run on each
+// FLAC after Mornye has tagged it, in this list's order.
+async function refreshEnrichExtensions() {
+  const api = window.pywebview?.api;
+  if (typeof api?.get_metadata_extensions !== 'function' || !$('enrich-list')) return;
+  let rows;
+  try {
+    rows = (await api.get_metadata_extensions())?.extensions || [];
+  } catch (e) {
+    return;
+  }
+  const el = $('enrich-list');
+  const shown = [...el.querySelectorAll('.sort-item')].map((x) => x.dataset.value);
+  const wanted = getChecked('enrich-list');
+  (lastAppliedEnrich || []).forEach((id, i) => {
+    if (!shown.includes(id) && rows.some((r) => r.id === id)) {
+      wanted.splice(Math.min(i, wanted.length), 0, id);
+    }
+  });
+  const builtIn = ALL_ENRICH.map((x) => ({ ...x, badge: null }));
+  const fromExtensions = rows.map((r) => ({
+    id: r.id, label: escHtml(r.label), on: false, icon: 'FL', iconClass: 'ext',
+    title: `the ${r.label} extension, run on the FLAC after tagging`,
+  }));
+  populateList('enrich-list', [...builtIn, ...fromExtensions]);
+  applyListState('enrich-list', wanted);
 }
 
 async function refreshInstalledServices() {

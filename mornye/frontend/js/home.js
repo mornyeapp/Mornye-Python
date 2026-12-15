@@ -749,6 +749,7 @@ function applySettings(settings = {}) {
   applyListState('services-list', cfg.services);
   if (Array.isArray(cfg.lyrics_providers)) lastAppliedLyrics = cfg.lyrics_providers;
   applyListState('lyrics-list', cfg.lyrics_providers);
+  if (Array.isArray(cfg.enrich_providers)) lastAppliedEnrich = cfg.enrich_providers;
   applyListState('enrich-list', cfg.enrich_providers);
   updateAllApiConfigDisplays();
 }

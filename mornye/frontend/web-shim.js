@@ -184,6 +184,9 @@
     'reset_subscription', 'refresh_subscription_details', 'check_subscriptions',
     'redownload_subscriptions', 'get_local_autofix', 'set_local_autofix',
     'get_extension_health', 'reset_extension_health', 'check_extension_health',
+    // Flacora extensions (api_mixins/flacora.py); changes are admin-only.
+    'get_flacora_extensions', 'install_flacora_extension', 'remove_flacora_extension',
+    'set_flacora_option',
     'get_signed_sessions', 'clear_signed_session', 'prune_signed_sessions',
     'get_stats',
     // Listening record, personal Home and profile (api_mixins/personal.py).
@@ -206,7 +209,7 @@
     'connect_register', 'connect_heartbeat', 'connect_unregister', 'connect_rename',
     'connect_devices', 'connect_report_state', 'connect_command', 'connect_transfer',
     'connect_resolve', 'connect_speaker_status', 'connect_speaker_set', 'connect_web_players_set',
-    'list_extension_settings', 'get_extension_settings', 'get_lyrics_extensions',
+    'list_extension_settings', 'get_extension_settings', 'get_lyrics_extensions', 'get_metadata_extensions',
     'save_extension_settings', 'reset_extension_settings',
     'run_extension_setting_action', 'set_extension_local_network',
     // The Test buttons next to the self-hosted endpoints (admin-only).

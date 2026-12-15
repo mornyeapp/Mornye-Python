@@ -1095,6 +1095,7 @@ async def _inject_provider_metadata_async(
                 enrich_providers=opts.enrich_providers,
                 enrich_qobuz_token=opts.qobuz_token or "",
                 is_album=is_album,
+                source_url=str(getattr(result, "source", "") or ""),
             ),
         )
     except Exception as exc:

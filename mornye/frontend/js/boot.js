@@ -261,6 +261,7 @@ window.addEventListener('pywebviewready', async () => {
   // the fresh install that most needs to be told what it can download from.
   await refreshInstalledServices();
   await refreshLyricsExtensions();
+  await refreshEnrichExtensions();
   initSettingsTracking();
   updateSearchMode();
   initPasteButton();

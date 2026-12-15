@@ -307,6 +307,12 @@ ALLOWED_METHODS: set[str] = {
     # extension's own manifest `serviceHealth` checks (read-only GETs to the
     # URLs the installed manifests declare).
     "get_extension_health",
+    # Flacora extensions (api_mixins/flacora.py); every change is
+    # admin-only in multi-user mode (FLACORA_ADMIN_METHODS).
+    "get_flacora_extensions",
+    "install_flacora_extension",
+    "remove_flacora_extension",
+    "set_flacora_option",
     "check_extension_health",
     "reset_extension_health",
     # Signed sessions (core/signed_session_status.py). The listing never
@@ -415,6 +421,7 @@ ALLOWED_METHODS: set[str] = {
     "get_extension_settings",
     # Extensions that supply lyrics (core/extension_lyrics.py): read-only.
     "get_lyrics_extensions",
+    "get_metadata_extensions",
     "save_extension_settings",
     "reset_extension_settings",
     "run_extension_setting_action",
@@ -477,6 +484,14 @@ BACKUP_ADMIN_METHODS = {
 STORAGE_ADMIN_METHODS = {
     "storage_clear",
     "storage_compact",
+}
+
+#: Installing a Flacora extension puts a program on the server that Mornye
+#: then runs: only an admin may add, remove or configure one.
+FLACORA_ADMIN_METHODS = {
+    "install_flacora_extension",
+    "remove_flacora_extension",
+    "set_flacora_option",
 }
 
 EXTENSION_SETTINGS_ADMIN_METHODS = {
@@ -1157,6 +1172,7 @@ def _register_method_dispatch(
         if multiuser and method_name in (
             NETWORK_DESTINATION_ADMIN_METHODS
             | EXTENSION_SETTINGS_ADMIN_METHODS
+            | FLACORA_ADMIN_METHODS
             | LINK_ADMIN_METHODS
             | STORAGE_ADMIN_METHODS
             | CONNECT_ADMIN_METHODS

@@ -2178,6 +2178,24 @@
           </div>
 
           <div class="s-section">
+            <div class="s-title">Flacora extensions</div>
+            <p class="u-fs-12 u-c-muted u-m-n4-0-12 u-lh-1_6">
+              Packages made for <a href="#" data-onclick="openExternalUrl('https://github.com/spotbye/Flacora'); return false;">Flacora</a>
+              (<code>.fext</code> or <code>.zip</code>). A downloader joins the services it downloads
+              from (Tidal, Qobuz…), tried after Mornye's own extensions; a resolver finds links for them; lyrics and metadata extensions run on each FLAC
+              after it downloads, once switched on. They are programs that run on this computer:
+              install only packages you trust.
+            </p>
+            <div class="s-row u-items-stretch u-gap-8">
+              <input type="file" id="flacora-file-input" accept=".fext,.flacora,.zip" multiple style="display:none" data-onchange="installFlacoraFile(this)">
+              <button class="act-btn primary u-p-8-16 u-fs-12 u-ws-nowrap" type="button" id="btn-flacora-install" data-onclick="pickFlacoraFile()">Install packages…</button>
+            </div>
+            <div id="flacora-list" class="sort-list u-mt-12">
+              <div class="s-label u-fs-11_5">Loading Flacora extensions…</div>
+            </div>
+          </div>
+
+          <div class="s-section">
             <div class="s-title">Registries</div>
             <p class="u-fs-12 u-c-muted u-m-n4-0-12 u-lh-1_6">
               Registry URLs tell Mornye where to look for installable extensions. Sources

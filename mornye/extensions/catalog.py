@@ -150,7 +150,48 @@ def installed_download_services(
                 ),
             }
         )
-    return rows
+    return _fold_in_flacora_downloaders(rows)
+
+
+def _fold_in_flacora_downloaders(
+    rows: list[dict[str, object]],
+) -> list[dict[str, object]]:
+    """Add the installed Flacora downloaders to the services they serve.
+
+    A Flacora downloader is one more way to download Tidal, Qobuz, … (its
+    manifest's ``services``), so it joins that service's row, after Mornye's
+    own extensions, and is tried after them (``build_providers_for_name``).
+    A service no Mornye extension offers gets a row of its own.
+    """
+    try:
+        from . import flacora
+
+        by_service = flacora.downloaders_by_service()
+    except Exception:
+        return rows
+    known = {str(row["id"]): row for row in rows}
+    for service, downloaders in sorted(by_service.items()):
+        names = [d.manifest.service_name for d in downloaders]
+        row = known.get(service)
+        if row is not None:
+            existing = row["extensions"]
+            row["extensions"] = [
+                *(existing if isinstance(existing, list) else []),
+                *names,
+            ]
+            continue
+        rows.append(
+            {
+                "id": service,
+                "label": service_label(service),
+                "extensions": names,
+                "primary": names[0],
+                "quality_options": [],
+                "atmos": False,
+                "icon": "",
+            }
+        )
+    return sorted(rows, key=lambda row: str(row["id"]))
 
 
 #: Logo formats an extension may ship, and the largest file read.

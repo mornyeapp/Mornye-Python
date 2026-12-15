@@ -86,11 +86,25 @@ def _lyrics_provider_arg(value: str) -> str:
     value = str(value).strip()
     if value in _BUILTIN_LYRICS_PROVIDERS:
         return value
-    if value.startswith("ext:") and len(value) > len("ext:"):
-        return value
+    for prefix in ("ext:", "flacora:"):
+        if value.startswith(prefix) and len(value) > len(prefix):
+            return value
     raise argparse.ArgumentTypeError(
         f"invalid choice: {value!r} (choose from "
-        f"{', '.join(_BUILTIN_LYRICS_PROVIDERS)}, or ext:<extension name>)"
+        f"{', '.join(_BUILTIN_LYRICS_PROVIDERS)}, ext:<extension name> "
+        "or flacora:<Flacora extension id>)"
+    )
+
+
+def _enrich_provider_arg(value: str) -> str:
+    value = str(value).strip()
+    if value in ("deezer", "apple"):
+        return value
+    if value.startswith("flacora:") and len(value) > len("flacora:"):
+        return value
+    raise argparse.ArgumentTypeError(
+        f"invalid choice: {value!r} (choose from deezer, apple, "
+        "or flacora:<Flacora metadata extension id>)"
     )
 
 
@@ -910,7 +924,8 @@ def parse_args(profile_defaults: dict | None = None) -> argparse.Namespace:
         metavar="PROVIDER",
         help=(
             f"in order of preference: {', '.join(_BUILTIN_LYRICS_PROVIDERS)}, "
-            "or ext:<name> for an installed extension that supplies lyrics"
+            "ext:<name> for an installed extension that supplies lyrics, or "
+            "flacora:<id> for a Flacora lyrics extension"
         ),
     )
     lyrics_grp.add_argument(
@@ -991,7 +1006,12 @@ def parse_args(profile_defaults: dict | None = None) -> argparse.Namespace:
         nargs="+",
         default=pd.get("enrich_providers", ["deezer", "apple"]),
         dest="enrich_providers",
-        choices=["deezer", "apple"],
+        type=_enrich_provider_arg,
+        metavar="PROVIDER",
+        help=(
+            "deezer, apple, and flacora:<id> for a Flacora metadata extension "
+            "(run on the FLAC after tagging, in this order)"
+        ),
     )
     enrich_grp.add_argument(
         "--animated-artwork",
@@ -2856,11 +2876,39 @@ def _cli_ext_dry_run() -> None:
     return
 
 
+def _cli_wait_for_cloakbrowser() -> None:
+    """Installing a Flacora extension starts CloakBrowser's download in the
+    background; a command that exits right after would cut it off, so the
+    CLI waits for it here (Ctrl+C skips: the next install or run resumes)."""
+    from .extensions import cloakbrowser
+
+    current = cloakbrowser.status()
+    if current["state"] == "installing":
+        print("Downloading CloakBrowser for Flacora extensions (Ctrl+C to skip)...")
+        shown = -1
+        try:
+            while cloakbrowser.wait(5.0):
+                percent = cloakbrowser.status()["progress"]
+                if percent // 10 != shown // 10:
+                    print(f"  {percent}%", flush=True)
+                    shown = percent
+        except KeyboardInterrupt:
+            print(
+                "\nSkipped: CloakBrowser installs with the next Flacora install or run."
+            )
+            return
+        current = cloakbrowser.status()
+    if current["state"] == "installed":
+        print(f"CloakBrowser: {current['path']}")
+    elif current["state"] in ("failed", "unsupported"):
+        print(f"CloakBrowser could not be installed: {current['error']}")
+
+
 def _cli_flacora() -> None:
-    """--flacora-install/-list/-remove/-set: manage Flacora extensions."""
+    """--flacora-install/-list/-remove/-set/-enable/-disable: manage Flacora extensions."""
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument(
-        "--flacora-install", dest="install", action="append", default=[]
+        "--flacora-install", dest="install", action="extend", nargs="+", default=[]
     )
     parser.add_argument("--flacora-list", dest="list", action="store_true")
     parser.add_argument("--flacora-remove", dest="remove", default=None)
@@ -2878,12 +2926,25 @@ def _cli_flacora() -> None:
     status = 0
     try:
         for package in args.install:
-            installed = flacora.install_package(package)
+            # One bad package does not stop the others.
+            try:
+                installed = flacora.install_package(package)
+            except (flacora.FlacoraError, OSError) as e:
+                print(f"Not installed: {package}: {e}", file=sys.stderr)
+                status = 1
+                continue
             m = installed.manifest
             problem = flacora.status_problem(installed)
-            print(f"Installed {m.name} {m.version} as {m.service_name}")
+            print(f"Installed {m.name} {m.version}: {flacora.usage(installed)}")
+            if m.is_lookup:
+                flag = (
+                    "--lyrics-providers" if m.kind == "lyrics" else "--enrich-providers"
+                )
+                print(f"  Use it with {flag} ... {flacora.LOOKUP_PREFIX}{m.id}")
             if problem:
                 print(f"  Not usable here: {problem}")
+        if args.install:
+            _cli_wait_for_cloakbrowser()
         if args.remove:
             if flacora.remove(args.remove):
                 print(f"Removed {args.remove}")
@@ -2904,19 +2965,23 @@ def _cli_flacora() -> None:
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)
 
-    if args.list or not (args.install or args.remove or args.assign):
+    acted = args.install or args.remove or args.assign
+    if args.list or not acted:
         installed_all = flacora.load_installed()
         if not installed_all:
             print("No Flacora extensions installed (--flacora-install FILE.fext).")
         for installed in installed_all:
             m = installed.manifest
             problem = flacora.status_problem(installed)
-            state = "ready" if problem is None else problem
-            print(f"{m.service_name:32} {m.name} {m.version} [{m.kind}] — {state}")
+            state = flacora.usage(installed) if problem is None else problem
+            print(f"{m.id:24} {m.name} {m.version} [{m.kind}] — {state}")
             if m.services:
                 print(f"    services: {', '.join(m.services)}")
             picks = flacora.load_option_picks(m.id)
             for option in m.options:
+                if option.is_quality:
+                    print(f"    {option.key}: follows the download quality setting")
+                    continue
                 current = picks.get(option.key) or option.default_value()
                 values = "/".join(c.value for c in option.choices)
                 print(f"    {option.key} = {current}  ({values})")

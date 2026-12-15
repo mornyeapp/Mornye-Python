@@ -34,6 +34,9 @@ class LyricsContext:
     #: Apple times every syllable; when True its lyrics are emitted as
     #: word-by-word enhanced LRC, when False as plain line-synced LRC.
     apple_word_by_word: bool = True
+    #: The downloaded file, for providers that read it (Flacora lyrics
+    #: extensions, ``flacora:<id>``); "" when there is none yet.
+    file_path: str = ""
 
     @property
     def clean_track(self) -> str:
@@ -1297,6 +1300,7 @@ async def fetch_lyrics_async(
     isrc: str = "",
     providers: list[str] | None = None,
     apple_word_by_word: bool = True,
+    file_path: str = "",
 ) -> tuple[str, str]:
 
     if providers is None:
@@ -1348,6 +1352,7 @@ async def fetch_lyrics_async(
         ),
         isrc=isrc,
         apple_word_by_word=apple_word_by_word,
+        file_path=file_path,
     )
 
     async def run_provider(
@@ -1371,6 +1376,30 @@ async def fetch_lyrics_async(
                     ctx.duration_s,
                 )
 
+        timeout = 10
+        if fetcher is None and provider_name.startswith("flacora:"):
+            # A Flacora lyrics extension: it reads the downloaded FLAC, so
+            # it has nothing to say before there is one, and a program
+            # started per track needs longer than a web request.
+            if not ctx.file_path:
+                return "", ""
+            from ..extensions import flacora
+
+            timeout = 90
+
+            def fetcher(ctx: LyricsContext) -> Any:
+                return flacora.fetch_lyrics(
+                    provider_name.removeprefix(flacora.LOOKUP_PREFIX),
+                    ctx.file_path,
+                    {
+                        "TITLE": ctx.track_name,
+                        "ARTIST": ctx.artist_name,
+                        "ALBUM": ctx.album_name,
+                        "ISRC": ctx.isrc,
+                    },
+                    timeout_s=timeout - 5,
+                )
+
         if not fetcher:
             return "", ""
 
@@ -1381,7 +1410,7 @@ async def fetch_lyrics_async(
         try:
             result = await asyncio.wait_for(
                 fetcher(ctx),
-                timeout=10,
+                timeout=timeout,
             )
             text = result.strip() if result else ""
             put_cached_response(
