@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import os
+import re
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
@@ -17,6 +21,10 @@ ARTWORK_API_URL_ENV = "MORNYE_ANIMATED_ARTWORKS_API_URL"
 ARTWORK_ENABLED_ENV = "MORNYE_ANIMATED_ARTWORKS_ENABLED"
 MAX_ARTWORK_BYTES = 32 * 1024 * 1024
 _MAX_ARTWORK_SECONDS = 20
+_ARTWORK_FPS = 15
+_ARTWORK_FILTER = (
+    f"fps={_ARTWORK_FPS},scale=1000:-2:force_original_aspect_ratio=decrease"
+)
 
 
 def _read_head(path: Path, size: int) -> bytes:
@@ -137,70 +145,45 @@ async def convert_stream_to_webp_async(
         temporary_path = Path(temporary.name)
 
     try:
-        try:
-            process = await asyncio.create_subprocess_exec(
+        source = [
+            "-protocol_whitelist",
+            "http,https,tcp,tls,crypto",
+            "-rw_timeout",
+            "15000000",
+            "-i",
+            stream_url,
+            "-t",
+            str(_MAX_ARTWORK_SECONDS),
+            "-an",
+            "-vf",
+            _ARTWORK_FILTER,
+        ]
+        if _has_encoder(ffmpeg, "libwebp_anim"):
+            await _run_ffmpeg(
                 ffmpeg,
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-nostdin",
-                "-y",
-                "-protocol_whitelist",
-                "http,https,tcp,tls,crypto",
-                "-rw_timeout",
-                "15000000",
-                "-i",
-                stream_url,
-                "-t",
-                str(_MAX_ARTWORK_SECONDS),
-                "-an",
-                "-vf",
-                "fps=15,scale=1000:-2:force_original_aspect_ratio=decrease",
-                "-c:v",
-                "libwebp_anim",
-                "-loop",
-                "0",
-                "-quality",
-                "50",
-                "-compression_level",
-                "4",
-                "-fs",
-                str(MAX_ARTWORK_BYTES),
-                "-f",
-                "webp",
-                str(temporary_path),
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.PIPE,
+                [
+                    "-loglevel",
+                    "error",
+                    *source,
+                    "-c:v",
+                    "libwebp_anim",
+                    "-loop",
+                    "0",
+                    "-quality",
+                    "50",
+                    "-compression_level",
+                    "4",
+                    "-fs",
+                    str(MAX_ARTWORK_BYTES),
+                    "-f",
+                    "webp",
+                    str(temporary_path),
+                ],
             )
-        except OSError as exc:
-            raise AnimatedArtworkError(f"could not start ffmpeg: {exc}") from exc
-
-        try:
-            _, stderr = await asyncio.wait_for(
-                process.communicate(),
-                timeout=60,
-            )
-        except asyncio.CancelledError:
-            process.kill()
-            await process.communicate()
-            raise
-        except TimeoutError as exc:
-            process.kill()
-            await process.communicate()
-            raise AnimatedArtworkError("ffmpeg timed out converting artwork") from exc
-
-        if process.returncode != 0:
-            detail = (stderr or b"").decode("utf-8", errors="replace").strip()
-            if "Unknown encoder" in detail and "libwebp_anim" in detail:
-                raise AnimatedArtworkError(
-                    "ffmpeg does not include the libwebp_anim encoder; install "
-                    "an FFmpeg build with animated WebP support (typically "
-                    "enabled with --enable-libwebp)"
-                )
-            raise AnimatedArtworkError(
-                "ffmpeg could not convert artwork"
-                + (f": {detail[:500]}" if detail else "")
-            )
+        else:
+            # Homebrew's ffmpeg (and others) is built without libwebp: ffmpeg
+            # decodes, Pillow (a dependency already) writes the WebP.
+            await _convert_with_pillow(ffmpeg, source, temporary_path)
         if (
             not temporary_path.is_file()
             or temporary_path.stat().st_size == 0
@@ -218,6 +201,159 @@ async def convert_stream_to_webp_async(
     finally:
         with contextlib.suppress(OSError):
             temporary_path.unlink()
+
+
+@functools.lru_cache(maxsize=8)
+def _has_encoder(ffmpeg: str, name: str) -> bool:
+    """Whether this ffmpeg build has the encoder `name`."""
+    try:
+        listed = subprocess.run(
+            [ffmpeg, "-hide_banner", "-encoders"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return any(line.split()[1:2] == [name] for line in listed.splitlines())
+
+
+async def _run_ffmpeg(ffmpeg: str, args: list[str], *, timeout: float = 60) -> str:
+    """Run ffmpeg; its stderr on success, AnimatedArtworkError otherwise."""
+    try:
+        process = await asyncio.create_subprocess_exec(
+            ffmpeg,
+            "-hide_banner",
+            "-nostdin",
+            "-y",
+            *args,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    except OSError as exc:
+        raise AnimatedArtworkError(f"could not start ffmpeg: {exc}") from exc
+    try:
+        _, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
+    except asyncio.CancelledError:
+        process.kill()
+        await process.communicate()
+        raise
+    except TimeoutError as exc:
+        process.kill()
+        await process.communicate()
+        raise AnimatedArtworkError("ffmpeg timed out converting artwork") from exc
+    detail = (stderr or b"").decode("utf-8", errors="replace").strip()
+    if process.returncode != 0:
+        errors = [line for line in detail.splitlines() if "rror" in line]
+        detail = "\n".join(errors) or detail
+        raise AnimatedArtworkError(
+            "ffmpeg could not convert artwork"
+            + (f": {detail[-500:]}" if detail else "")
+        )
+    return detail
+
+
+#: "Stream #0:0: Video: rawvideo (RGB[24] / 0x18424752), rgb24, 1000x1000"
+_RAW_SIZE = re.compile(r"Video: rawvideo\b.*?\b(\d{1,5})x(\d{1,5})\b")
+
+
+async def _convert_with_pillow(ffmpeg: str, source: list[str], webp: Path) -> None:
+    """ffmpeg decodes the stream to raw RGB frames, Pillow encodes the WebP.
+
+    The frames go through a temporary file rather than memory: 300 frames of
+    1000x1000 are 900 MB, and Pillow reads them back one at a time
+    (_RawFrames). An APNG in between was tried: ffmpeg took minutes to
+    compress the 1.3 GB it made.
+    """
+    with tempfile.TemporaryDirectory(prefix="mornye-artwork-") as folder:
+        raw = Path(folder) / "frames.rgb"
+        stderr = await _run_ffmpeg(
+            ffmpeg,
+            [
+                "-loglevel",
+                "info",
+                *source,
+                "-pix_fmt",
+                "rgb24",
+                "-f",
+                "rawvideo",
+                str(raw),
+            ],
+        )
+        output = stderr[stderr.find("Output #0") :]
+        found = _RAW_SIZE.search(output)
+        if not found:
+            raise AnimatedArtworkError("ffmpeg did not say the artwork's frame size")
+        size = (int(found.group(1)), int(found.group(2)))
+        await asyncio.to_thread(_write_webp, raw, size, webp)
+
+
+def _write_webp(raw: Path, size: tuple[int, int], webp: Path) -> None:
+    from PIL import features
+
+    if not features.check("webp"):
+        raise AnimatedArtworkError(
+            "neither ffmpeg nor Pillow can write WebP here; install an FFmpeg "
+            "build with animated WebP support (--enable-libwebp)"
+        )
+    frames = _RawFrames(raw, size)
+    try:
+        if not frames.n_frames:
+            raise AnimatedArtworkError("ffmpeg produced no artwork frames")
+        frames.save(
+            webp,
+            format="WEBP",
+            save_all=True,
+            loop=0,
+            duration=round(1000 / _ARTWORK_FPS),
+            quality=50,
+            method=4,
+        )
+    finally:
+        frames.close_frames()
+
+
+def _RawFrames(path: Path, size: tuple[int, int]) -> Any:  # noqa: N802
+    """A RawFrames image (built on first use, so Pillow loads lazily)."""
+    return _raw_frames_class()(path, size)
+
+
+@functools.lru_cache(maxsize=1)
+def _raw_frames_class() -> type:
+    from PIL import Image
+
+    class RawFrames(Image.Image):
+        """The frames of a raw RGB file as one multi-frame image that reads
+        a frame only when Pillow seeks to it."""
+
+        def __init__(self, path: Path, size: tuple[int, int]) -> None:
+            super().__init__()
+            self._mode = "RGB"
+            self._size = size
+            self._frame_bytes = size[0] * size[1] * 3
+            self._file = path.open("rb")
+            self.n_frames = path.stat().st_size // self._frame_bytes
+            self.is_animated = self.n_frames > 1
+            self._index = -1
+            if self.n_frames:
+                self.seek(0)
+
+        def seek(self, frame: int) -> None:
+            if frame == self._index:
+                return
+            self._file.seek(frame * self._frame_bytes)
+            data = self._file.read(self._frame_bytes)
+            self.im = Image.frombytes("RGB", self._size, data).im
+            self._index = frame
+
+        def tell(self) -> int:
+            return self._index
+
+        def close_frames(self) -> None:
+            self._file.close()
+
+    return RawFrames
 
 
 async def download_animated_artwork_async(
