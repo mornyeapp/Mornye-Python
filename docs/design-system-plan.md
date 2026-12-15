@@ -169,3 +169,28 @@ spariscono da `music.css` e `modern.css`.
 Fase 0 completa, poi la voce 8 (lista tracce, dove sono nati gli ultimi
 bug), poi il resto della Fase 2, poi Fasi 3, 4 e 5. D1–D3 vanno decise prima
 della voce 6.
+
+---
+
+## Stato (aggiornato a ogni voce)
+
+Lavoro sul branch `2.3.7`, un commit per voce, non pushato. Chi riprende
+parte dalla prima voce senza commit. D1–D3 decise come proposto in §2.
+
+**Decisioni prese strada facendo**
+- **Explore dentro la Home in tutti e due gli stili** (scelta dell'utente,
+  2026-12-15): come in Music, il feed sta nella Home e la voce Explore
+  esce dalla navigazione anche in Modern. Si fa nelle voci 12 e 13.
+- Le scene girano solo in `--web` (rispondono al posto del bridge HTTP);
+  nella finestra pywebview `?scene=` non fa nulla.
+
+| Voce | Commit | Note |
+| --- | --- | --- |
+| Piano | `d35811fa` | questo file e la nota in testa a `redesign-plan.md` |
+| 1 · baseline per stile | `2294343d` | `capture_gui.py --style music\|modern`, 120 PNG in `tests/visual/baseline/gui/{music,modern}/`; orologio fisso, saluto della Home e orari dei log bloccati: due giri danno gli stessi pixel |
+| 2 · scene | `e7ab8ddc` | `js/scenes.js`, caricato da `boot-tail.js` solo con `?scene=`: `library-long`, `scanning`, `queue-errors`, `empty`, `long-names`, `no-covers`; 48 PNG in più (desktop e 375) |
+| 3 · parità della navigazione | `6cc7ebb4` | `tests/test_gui_nav_parity.py` (opt-in, `MORNYE_TEST_BROWSER=1`), `xfail` stretto finché la voce 13 non fa una sola lista. Oggi: solo in Music Search, Recently Added, Favorites, New Playlist, Edit Library, aggiornamento; solo in Modern Explore (e Logs e Report a Bug sul telefono) |
+
+**Contatore** (regole con `[data-style=…]` fuori da `css/presets/`):
+partenza 1.303 (`music.css` 831, `modern.css` 416, `views/home.css` 50,
+`views/player.css` 6).
