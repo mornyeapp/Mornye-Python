@@ -422,17 +422,7 @@ html[data-style="music"] body.sidebar-collapsed .nav-btn.m-search {
 /* ── Queue: the numbers as tiles, the missing tracks as a banner, then
    the queue and what is downloading now ─────────────────────────────── */
 
-html[data-style="music"] #view-queue #sq-list.is-empty > .empty-state {
-  flex-direction: row; justify-content: flex-start; gap: 12px; padding: 10px 12px; text-align: left;
-}
-html[data-style="music"] #view-queue #sq-list.is-empty > .empty-state .es-icon {
-  width: 28px; height: 28px; margin: 0; flex: none;
-}
-html[data-style="music"] #view-queue #sq-list.is-empty > .empty-state .es-icon svg { width: 15px; height: 15px; }
-html[data-style="music"] #view-queue #sq-list.is-empty > .empty-state .es-hint { max-width: none; }
 
-html[data-style="music"] #view-queue .queue-empty .q-icon,
-html[data-style="music"] #view-queue #sq-list .es-icon { border-radius: 12px; background: var(--m-fill); }
 
 /* ── Library (Songs, Albums, Artists, Playlists) ─────────────────────── */
 
@@ -442,16 +432,6 @@ html[data-style="music"] #view-queue #sq-list .es-icon { border-radius: 12px; ba
    with smooth bars ──────────────────────────────────────────────────── */
 
 /* ── Following ───────────────────────────────────────────────────────── */
-
-/* Empty states: centred, a sentence-case title, a rounded tile. */
-html[data-style="music"] .empty-state { align-items: center; text-align: center; padding: 44px 24px; }
-html[data-style="music"] .empty-state .es-icon { border: 0; border-radius: 12px; background: var(--m-fill); color: var(--text-2); }
-html[data-style="music"] .empty-state .es-title {
-  font-family: var(--font); font-size: 15px; font-weight: 600; color: var(--text);
-  letter-spacing: normal; text-transform: none;
-}
-html[data-style="music"] .empty-state .es-hint { font-size: 13px; color: var(--text-2); }
-html[data-style="music"] #subscription-list > :is(.empty-state, .s-label) { grid-column: 1 / -1; }
 
 /* ── Settings › Status, like the mockup ──────────────────────────────── */
 
@@ -592,17 +572,6 @@ html[data-style="music"] #player-bar .pl-quality {
 html[data-style="music"] #player-bar .pl-quality:empty { display: none; }
 
 /* ── Action menus, music look: a frosted rounded panel ───────────────── */
-html[data-style="music"] .action-menu {
-  padding: 6px; border: 1px solid var(--m-pill-edge); border-radius: 12px;
-  background: var(--m-pill); box-shadow: var(--m-shadow);
-  -webkit-backdrop-filter: blur(40px) saturate(1.8); backdrop-filter: blur(40px) saturate(1.8);
-}
-html[data-style="music"] .am-item { min-height: 28px; border-radius: 7px; font-size: 13px; }
-html[data-style="music"] .am-item:hover:not(:disabled),
-html[data-style="music"] .am-item:focus-visible { background: var(--signal); color: var(--signal-ink); }
-html[data-style="music"] .am-item:hover:not(:disabled)::after,
-html[data-style="music"] .am-item:hover:not(:disabled)::before { color: inherit; }
-html[data-style="music"] .am-sep { margin: 5px 8px; }
 
 /* Now Playing: the "…" sits at the title's right. */
 html[data-style="music"] .np-more { border-radius: 50%; }

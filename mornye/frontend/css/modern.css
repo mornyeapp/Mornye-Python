@@ -150,18 +150,6 @@ body[data-style="modern"] .view-head h1 {
   color: var(--mo-fg); margin: 0;
 }
 
-/* Close buttons in cards and dialogs: an icon button, ghost. */
-body[data-style="modern"] .close-btn,
-body[data-style="modern"] .modal-close {
-  width: 32px; height: 32px; padding: 0;
-  display: inline-flex; align-items: center; justify-content: center;
-  border: 0; border-radius: var(--mo-radius-md);
-  background: transparent; color: var(--mo-muted-fg);
-  opacity: .7; cursor: pointer;
-}
-body[data-style="modern"] .close-btn:hover,
-body[data-style="modern"] .modal-close:hover { opacity: 1; background: var(--mo-accent-half); color: var(--mo-fg); }
-
 /* ═══ Home ════════════════════════════════════════════════════════════
    Header.tsx: centred, the 48px icon and the name at text-4xl bold, the
    version as a filled badge beside it, the description under it in the
@@ -307,41 +295,7 @@ body[data-style="modern"] #pl-play {
 body[data-style="modern"] .pl-btn.pl-play:hover,
 body[data-style="modern"] #pl-play:hover { background: var(--mo-primary-hover); }
 
-/* Empty state, HistoryPage.tsx's: a rounded-xl bordered block, py-16,
-   the icon in a 64px muted circle, a semibold line and a muted one. */
-body[data-style="modern"] .empty-state {
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 4px; padding: 48px 16px; margin: 0;
-  width: 100%; box-sizing: border-box;
-  border: 1px solid var(--mo-border); border-radius: var(--mo-radius-xl);
-  background: transparent; text-align: center;
-}
-body[data-style="modern"] .empty-state .es-icon {
-  width: 64px; height: 64px; margin: 0 0 12px;
-  display: grid; place-items: center;
-  border-radius: 999px; border: 0;
-  background: var(--mo-muted); color: var(--mo-muted-fg);
-}
-body[data-style="modern"] .empty-state .es-icon svg { width: 32px; height: 32px; }
-body[data-style="modern"] .empty-state .es-title {
-  font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none;
-  color: var(--mo-fg);
-}
-body[data-style="modern"] .empty-state .es-hint {
-  max-width: 420px; margin: 0 auto;
-  font-size: 13px; color: var(--mo-muted-fg);
-}
 body[data-style="modern"] #recent-grid > .u-grid-column-1-n1 { width: 100%; }
-
-body[data-style="modern"] .page-list > .empty-state { padding: 48px 16px; border-radius: var(--mo-radius-xl); }
-
-body[data-style="modern"] #view-queue #sq-list.is-empty > .empty-state {
-  flex-direction: column; text-align: center; gap: 4px; padding: 48px 16px;
-}
-body[data-style="modern"] #view-queue #sq-list.is-empty > .empty-state .es-icon {
-  width: 64px; height: 64px; border-radius: 999px; margin: 0 0 12px;
-}
-body[data-style="modern"] #view-queue #sq-list.is-empty > .empty-state .es-icon svg { width: 32px; height: 32px; }
 
 /* ═══ Settings ════════════════════════════════════════════════════════
    SettingsPage.tsx: the title with Reset and Save on the right, the tabs
@@ -398,61 +352,6 @@ body[data-style="modern"] #logArea {
   font-family: var(--font); font-size: 12px; line-height: 20px;
 }
 body[data-style="modern"] .log-ts { color: var(--mo-muted-fg); }/* ═══ Stats ═══════════════════════════════════════════════════════════ */
-
-/* ═══ Dialogs ═════════════════════════════════════════════════════════
-   shadcn Dialog: an overlay of black at 50%, the box rounded-lg with a
-   border, bg-background, p-6, gap-4, shadow-lg; the title 18px semibold,
-   the description muted 14px; the footer's buttons on the right. */
-body[data-style="modern"] .api-modal-backdrop { background: var(--mo-overlay); opacity: 1; backdrop-filter: none; }
-body[data-style="modern"] .api-modal-card,
-body[data-style="modern"] .fb-card,
-body[data-style="modern"] .confirm-card,
-body[data-style="modern"] .dialog {
-  padding: 24px;
-  border: 1px solid var(--mo-border); border-radius: var(--mo-radius);
-  background: var(--mo-bg); color: var(--mo-fg);
-  box-shadow: var(--mo-shadow-lg);
-}
-body[data-style="modern"] .dialog::backdrop { background: var(--mo-overlay); opacity: 1; }
-body[data-style="modern"] .api-modal-header { margin-bottom: 16px; }
-body[data-style="modern"] .api-modal-header h2,
-body[data-style="modern"] .api-modal-header h3,
-body[data-style="modern"] .api-modal-header .s-title {
-  margin: 0; font-family: var(--font);
-  font-size: 18px; line-height: 1; font-weight: 600;
-  letter-spacing: 0; text-transform: none; color: var(--mo-fg);
-}
-body[data-style="modern"] .api-modal-body,
-body[data-style="modern"] .confirm-message { font-size: 14px; line-height: 20px; color: var(--mo-muted-fg); }
-body[data-style="modern"] .api-modal-actions { margin-top: 24px; justify-content: flex-end; gap: 8px; }
-body[data-style="modern"] .api-modal-header .close-btn {
-  width: 24px; height: 24px; border-radius: var(--mo-radius-sm);
-  background: transparent; color: var(--mo-muted-fg); opacity: .7;
-}
-body[data-style="modern"] .api-modal-header .close-btn:hover { opacity: 1; background: transparent; }
-
-/* ═══ Toasts (Sonner, as SpotiFLAC uses) ══════════════════════════════
-   bg-popover, a border, rounded-lg, 14px text, the icon in the status
-   colour; no coloured stripe or progress bar. */
-body[data-style="modern"] .toast-container.bottom-right { bottom: calc(var(--player-h, 0px) + 16px); right: 16px; }
-body[data-style="modern"] .toast {
-  min-width: 356px; max-width: 356px;
-  padding: 16px; gap: 6px;
-  border: 1px solid var(--mo-border); border-radius: var(--mo-radius);
-  background: var(--mo-card); color: var(--mo-fg);
-  box-shadow: var(--mo-shadow-lg);
-  font-family: var(--font); font-size: 13px;
-}
-body[data-style="modern"] .toast::before,
-body[data-style="modern"] .toast::after { display: none; }
-body[data-style="modern"] .toast-progress { display: none; }
-body[data-style="modern"] .toast-title { font-size: 13px; font-weight: 600; color: var(--mo-fg); }
-body[data-style="modern"] .toast-message { font-size: 13px; color: var(--mo-muted-fg); }
-body[data-style="modern"] .toast-icon { background: transparent; }
-body[data-style="modern"] .toast.success .toast-icon { color: var(--mo-ok); }
-body[data-style="modern"] .toast.error .toast-icon { color: var(--mo-destructive); }
-body[data-style="modern"] .toast.warning .toast-icon { color: var(--mo-warn); }
-body[data-style="modern"] .toast.info .toast-icon { color: var(--mo-primary-text); }
 
 /* ═══ Remaining pages: cards and lists as shadcn Cards ═════════════════ */
 body[data-style="modern"] #view-following .s-section,

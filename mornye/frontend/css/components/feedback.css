@@ -1,0 +1,60 @@
+/* frontend/css/components/feedback.css — empty states and action menus,
+   the same in both interface styles (docs/design-system-plan.md, voce 10).
+   Dialogs and toasts keep the base rules (css/feedback.css, legacy.css),
+   which both styles now share.
+
+   "html:root" opens every selector for the reason given at the top of
+   controls.css. */
+
+html:root #view-queue #sq-list.is-empty > .empty-state {
+  flex-direction: row; justify-content: flex-start; gap: 12px; padding: 10px 12px; text-align: left;
+}
+html:root #view-queue #sq-list.is-empty > .empty-state .es-icon {
+  width: 28px; height: 28px; margin: 0; flex: none;
+}
+html:root #view-queue #sq-list.is-empty > .empty-state .es-icon svg { width: 15px; height: 15px; }
+html:root #view-queue #sq-list.is-empty > .empty-state .es-hint { max-width: none; }
+html:root #view-queue .queue-empty .q-icon,
+html:root #view-queue #sq-list .es-icon { border-radius: 12px; background: var(--m-fill); }
+/* Empty states: centred, a sentence-case title, a rounded tile. */
+html:root .empty-state { align-items: center; text-align: center; padding: 44px 24px; }
+html:root .empty-state .es-icon { border: 0; border-radius: 12px; background: var(--m-fill); color: var(--text-2); }
+html:root .empty-state .es-title {
+  font-family: var(--font); font-size: 15px; font-weight: 600; color: var(--text);
+  letter-spacing: normal; text-transform: none;
+}
+html:root .empty-state .es-hint { font-size: 13px; color: var(--text-2); }
+html:root #subscription-list > :is(.empty-state, .s-label) { grid-column: 1 / -1; }
+html:root .action-menu {
+  padding: 6px; border: 1px solid var(--m-pill-edge); border-radius: 12px;
+  background: var(--m-pill); box-shadow: var(--m-shadow);
+  -webkit-backdrop-filter: blur(40px) saturate(1.8); backdrop-filter: blur(40px) saturate(1.8);
+}
+html:root .am-item { min-height: 28px; border-radius: 7px; font-size: 13px; }
+html:root .am-item:hover:not(:disabled),
+html:root .am-item:focus-visible { background: var(--signal); color: var(--signal-ink); }
+html:root .am-item:hover:not(:disabled)::after,
+html:root .am-item:hover:not(:disabled)::before { color: inherit; }
+html:root .am-sep { margin: 5px 8px; }
+
+/* Skeletons: grey rows where content is still loading (skeletonHTML in
+   js/queue.js), in place of a "Loading…" or "Scanning…" line. A slow
+   sweep of light passes over them, never with reduced motion. */
+html:root .skel-rows { display: flex; flex-direction: column; gap: 4px; padding: 4px 0; }
+html:root .skel-row {
+  display: flex; align-items: center; gap: 12px;
+  min-height: var(--row-height); padding: 4px 12px;
+}
+html:root .skel-lines { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+html:root .skel {
+  display: block; border-radius: 4px;
+  background: linear-gradient(90deg, var(--m-fill) 0%, var(--m-fill-2) 50%, var(--m-fill) 100%) 0 0 / 300% 100%;
+  animation: skel-sweep 1.6s ease-in-out infinite;
+}
+html:root .skel-cover { width: var(--cover-size-row); height: var(--cover-size-row); flex: none; }
+html:root .skel-line { height: 10px; width: 46%; }
+html:root .skel-line.short { width: 28%; }
+@keyframes skel-sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) {
+  html:root .skel { animation: none; }
+}

@@ -776,7 +776,7 @@ async function loadListenerProfile() {
     body.innerHTML = '<div class="s-label u-fs-11_5">The listener profile is unavailable in this build.</div>';
     return;
   }
-  body.innerHTML = '<div class="s-label u-fs-11_5">Loading…</div>';
+  body.innerHTML = skeletonHTML(3, false);
   let doc = null;
   try { doc = await window.pywebview.api.get_listener_profile(); } catch (e) { doc = null; }
   renderListenerProfile(doc);
@@ -909,7 +909,7 @@ async function loadStats() {
     body.innerHTML = '<div class="s-label u-fs-11_5">Statistics are unavailable in this build.</div>';
     return;
   }
-  body.innerHTML = '<div class="s-label u-fs-11_5">Loading…</div>';
+  body.innerHTML = skeletonHTML(3, false);
   try {
     const [year, days] = statsPeriodArgs();
     renderStats(await window.pywebview.api.get_stats(year, days, 10, true));

@@ -56,6 +56,14 @@ function emptyState(icon, title, hint) {
   </div>`;
 }
 
+// What is still loading, drawn as grey rows in the place of the real ones
+// (css/components/feedback.css): `rows` rows, with a cover at the start
+// unless `cover` is false. Screen readers hear "Loading".
+function skeletonHTML(rows = 6, cover = true) {
+  const row = `<div class="skel-row">${cover ? '<span class="skel skel-cover"></span>' : ''}<span class="skel-lines"><span class="skel skel-line"></span><span class="skel skel-line short"></span></span></div>`;
+  return `<div class="skel-rows" role="status" aria-label="Loading">${row.repeat(rows)}</div>`;
+}
+
 function renderRecent(hist) {
   const grid = $('recent-grid'); grid.innerHTML = '';
   // Artwork tiles, not the one-line rows renderRecentSearches() builds.

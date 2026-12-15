@@ -87,15 +87,15 @@ def test_music_covers_use_consistent_square_centered_frames():
 
 
 def test_queue_promotes_downloads_and_compacts_empty_states():
-    """Both styles (css/components/pages.css): what is downloading comes
+    """Both styles (css/components/): what is downloading comes
     first, and an empty queue takes no more room than it needs."""
     pages = (FRONT / "css" / "components" / "pages.css").read_text(encoding="utf-8")
-    music = (FRONT / "css" / "music.css").read_text(encoding="utf-8")
+    feedback = (FRONT / "css" / "components" / "feedback.css").read_text(
+        encoding="utf-8"
+    )
     assert "html:root #view-queue #queue-counter { order: -1; }" in pages
     assert "html:root #view-queue .queue-content:has(#queue-empty" in pages
-    assert (
-        'html[data-style="music"] #view-queue #sq-list.is-empty > .empty-state' in music
-    )
+    assert "html:root #view-queue #sq-list.is-empty > .empty-state" in feedback
 
 
 def test_console_queue_promotes_downloads_and_compacts_empty_states():

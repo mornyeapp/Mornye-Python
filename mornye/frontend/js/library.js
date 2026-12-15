@@ -208,7 +208,8 @@ async function scanPlayerLibrary() {
   if (!folders.length) { toastMgr.error('Add a music folder first.'); openMusicFolderSettings(); return; }
   lib.items = []; lib.view = []; lib.shown = 0; lib.scan = null; lib.loading = true;
   lib.album = null; lib.artist = null;
-  $('player-list').innerHTML = '';
+  // Grey rows until the first ones arrive; the status line still says so.
+  $('player-list').innerHTML = skeletonHTML(8);
   $('player-grid').innerHTML = '';
   $('player-toolbar').classList.add('hidden');
   setPlayerStatus('Scanning…');
@@ -2225,6 +2226,8 @@ function renderPlayerEmptyState() {
   const show = !lib.loading && lib.view.length === 0 && !lib.cards && !lib.album && !lib.artist;
   empty.classList.toggle('hidden', !show);
   if (!show) return;
+  // A scan that ended with nothing (or never started) leaves no grey rows.
+  $('player-list').querySelector('.skel-rows')?.remove();
 
   const title = empty.querySelector('.player-empty-title');
   const copy = empty.querySelector('.player-empty-copy');
@@ -2284,6 +2287,7 @@ function libAppendRows() {
   const from = list.querySelectorAll('.pl-row').length;
   const to = Math.min(lib.view.length, from + LIB_PAGE);
   list.querySelector('#player-sentinel')?.remove();
+  list.querySelector('.skel-rows')?.remove();
   list.insertAdjacentHTML('beforeend', lib.view.slice(from, to).map((t, k) => libRowHtml(t, from + k)).join('')
     + (to < lib.view.length ? '<div id="player-sentinel" class="pl-more">Loading more…</div>' : ''));
   lib.shown = to;
