@@ -2016,6 +2016,10 @@ class FlacoraExtensionProvider(BaseProvider):
         self.service = service
         super().__init__(timeout_s=30, **kwargs)
         self._stop_event: Any = None
+        #: The running download's staging folder and what is known of its
+        #: size (see _on_event).
+        self._staging: Path | None = None
+        self._transfer: Any = None
 
     def set_stop_event(self, ev) -> None:
         self._stop_event = ev
@@ -2100,6 +2104,9 @@ class FlacoraExtensionProvider(BaseProvider):
             return DownloadResult.fail(self.name, f"Track not available on {where}")
 
         staging = Path(tempfile.mkdtemp(prefix=".flacora-", dir=final_path.parent))
+        from .provider import _TransferProgress
+
+        self._staging, self._transfer = staging, _TransferProgress()
         try:
             result = await run_extension(
                 self.installed,
@@ -2127,6 +2134,7 @@ class FlacoraExtensionProvider(BaseProvider):
             fmt = suffix.lstrip(".")
             return DownloadResult.ok(self.name, str(final_path), fmt, source=url)  # type: ignore[arg-type]
         finally:
+            self._staging = self._transfer = None
             shutil.rmtree(staging, ignore_errors=True)
 
     @staticmethod
@@ -2155,10 +2163,38 @@ class FlacoraExtensionProvider(BaseProvider):
         if self._progress_cb is None:
             return
         kind = event.get("event")
+        transfer = self._transfer
         if kind == "transfer":
-            self._progress_cb(
-                int(event.get("bytes") or 0), int(event.get("total") or 0)
-            )
+            received = int(event.get("bytes") or 0)
+            total = int(event.get("total") or 0)
+            if transfer is not None:
+                transfer.note(received, total, from_bridge=True)
+            self._progress_cb(received, total)
         elif kind == "progress":
+            # Real byte counts, when the extension sends them, win.
+            if transfer is None or transfer.bridge_reporting:
+                return
+            # A bare fraction. It used to go to the bar as "bytes of 1000",
+            # which drew "180/0.98k" at 18% and a speed in B/s. The bytes
+            # are the file growing in the staging folder; the total is
+            # estimated from them as for Mornye's own extensions.
             value = max(0.0, min(1.0, float(event.get("value") or 0)))
-            self._progress_cb(int(value * 1000), 1000)
+            received = self._staged_bytes()
+            if not received:
+                return
+            transfer.note(received, None)
+            self._progress_cb(received, transfer.estimate_total(value))
+
+    def _staged_bytes(self) -> int:
+        """The size of the largest file in the staging folder: the audio
+        the extension is writing."""
+        staging = self._staging
+        if staging is None:
+            return 0
+        sizes = [0]
+        with contextlib.suppress(OSError):
+            for entry in staging.rglob("*"):
+                with contextlib.suppress(OSError):
+                    if entry.is_file():
+                        sizes.append(entry.stat().st_size)
+        return max(sizes)

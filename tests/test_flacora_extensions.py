@@ -23,6 +23,7 @@ SCRIPT = """#!/bin/sh
 # args: <url> --output <dir> --quality <value> --cover-size <value>
 url="$1"; out="$3"; quality="$5"; cover="$7"
 echo '@flacora {"event":"stage","text":"Downloading"}'
+printf '0123456789' > "$out/Song.flac"
 echo '@flacora {"event":"progress","value":0.5}'
 if [ "$url" = "https://tidal.com/browse/track/404" ]; then
   echo "Error: Track not found"
@@ -197,7 +198,9 @@ def test_provider_runs_the_extension(tmp_path):
     assert result.file_path == str(final.resolve())
     # No quality asked: the manifest's default quality, the saved cover size.
     assert final.read_bytes() == b"fLaCcd-500"
-    assert (500, 1000) in seen
+    # A bare fraction reaches the bar as the bytes in the staging folder
+    # and the size they imply, not as "500 of 1000 bytes".
+    assert (10, 20) in seen
     # The staging folder is gone.
     assert [p.name for p in out.iterdir()] == ["Song - Artist.flac"]
 
