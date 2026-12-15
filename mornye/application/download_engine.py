@@ -1671,6 +1671,74 @@ def _definitive_failure(error: str | None) -> bool:
     return bool(_DEFINITIVE_FAILURE.search(text))
 
 
+# ── "Not there", remembered from one quality tier to the next ──────────────
+# Quality fallback asks every service for Hi-Res, then every service again
+# for Lossless. A service that answered "the track is not there" in the
+# Hi-Res pass was asked again in the Lossless one, with its whole chain of
+# extensions: the log of a song only Apple Music carries showed Qobuz
+# repeating 18 s of searches for the same "Track not available". The
+# answer is kept per track and skipped by a later pass at a *lower* tier
+# only, so a fresh attempt (which starts at the top tier again) still asks
+# everyone, and "Quality below requested" is never kept: that one is the
+# reason the next tier is tried at all.
+
+#: How long an answer is trusted: well past one tier walk.
+_NOT_THERE_TTL_S = 15 * 60
+#: key -> provider name -> (tier rank it was asked at, monotonic time, error)
+_NOT_THERE: dict[str, dict[str, tuple[int, float, str]]] = {}
+_NOT_THERE_LOCK = threading.Lock()
+
+
+def _pass_rank(opts: DownloadOptions) -> int | None:
+    tier = _required_tier(opts.quality)
+    return _TIER_RANK.get(tier) if tier else None
+
+
+def _carried_not_there(key: str, opts: DownloadOptions) -> dict[str, str]:
+    """{provider name: its answer} for the providers this pass can skip."""
+    rank = _pass_rank(opts)
+    if rank is None:
+        return {}
+    now = time.monotonic()
+    with _NOT_THERE_LOCK:
+        known = _NOT_THERE.get(key) or {}
+        return {
+            name: error
+            for name, (asked_rank, at, error) in known.items()
+            if asked_rank > rank and now - at < _NOT_THERE_TTL_S
+        }
+
+
+def _remember_answers(key: str, opts: DownloadOptions, errors: dict[str, str]) -> None:
+    """Keeps the "not there" answers of a pass, and forgets an older one
+    for a provider that answered anything else this time."""
+    rank = _pass_rank(opts)
+    if rank is None:
+        return
+    now = time.monotonic()
+    with _NOT_THERE_LOCK:
+        known = _NOT_THERE.setdefault(key, {})
+        for name, error in errors.items():
+            if _definitive_failure(error) and not str(error).startswith(
+                "Quality below requested"
+            ):
+                known[name] = (rank, now, error)
+            else:
+                known.pop(name, None)
+        stale = [
+            k
+            for k, v in _NOT_THERE.items()
+            if all(now - at >= _NOT_THERE_TTL_S for _, at, _ in v.values())
+        ]
+        for k in stale:
+            _NOT_THERE.pop(k, None)
+
+
+def _forget_answers(key: str) -> None:
+    with _NOT_THERE_LOCK:
+        _NOT_THERE.pop(key, None)
+
+
 async def _download_one_pass_async(
     metadata: TrackMetadata,
     output_dir: str,
@@ -1687,8 +1755,28 @@ async def _download_one_pass_async(
     downloaded leaves nothing held behind.
     """
     key = _hold_key(metadata, output_dir)
+    carried = _carried_not_there(key, opts)
+    if carried:
+        asked = [p for p in providers if getattr(p, "name", "") not in carried]
+        skipped = len(providers) - len(asked)
+        if skipped:
+            logger.info(
+                "[quality] %s — %s: not asking %d service(s) that already said "
+                "the track is not there",
+                metadata.artists,
+                metadata.title,
+                skipped,
+            )
+        providers = asked
     held = _take_held(key, opts)
+    if not providers and held is None:
+        return DownloadResult.fail(
+            "none",
+            "; ".join(f"{name}: {error}" for name, error in carried.items())
+            or "No provider left to ask",
+        )
     result: DownloadResult | None = None
+    answers: dict[str, str] = {}
     try:
         result = await _download_one_pass_inner_async(
             metadata,
@@ -1699,7 +1787,12 @@ async def _download_one_pass_async(
             is_album,
             hold_key=key,
             held=held,
+            answers=answers,
         )
+        if result.success:
+            _forget_answers(key)
+        else:
+            _remember_answers(key, opts, answers)
         return result
     finally:
         if held is not None and Path(held.held_path).is_file():
@@ -1789,8 +1882,12 @@ async def _download_one_pass_inner_async(
     *,
     hold_key: str | None = None,
     held: _HeldFile | None = None,
+    answers: dict[str, str] | None = None,
 ) -> DownloadResult:
     """One full pass over the providers for a single track.
+
+    ``answers`` (when given) is filled with each provider's last error, for
+    the "not there" memory between tier passes (_remember_answers).
 
     Attempts the download across all providers in order, with per-track
     retry if track_max_retries > 0. Called twice for the same track only by
@@ -2274,6 +2371,8 @@ async def _download_one_pass_inner_async(
             _restore_identity(metadata, requested)
 
             errors[provider.name] = result.error or "unknown error"
+            if answers is not None:
+                answers[provider.name] = errors[provider.name]
             if _definitive_failure(result.error):
                 settled.add(provider.name)
                 # "Not there" is an answer: the provider itself works.
@@ -3102,7 +3201,9 @@ class MornyeDownloader:
         playlist_file = (
             "rewrite"
             if current_playlist is not None
-            else "append" if self._opts.library_dir else None
+            else "append"
+            if self._opts.library_dir
+            else None
         )
 
         # Large selections go in chunks (issue #302). Every link used to be
@@ -3713,9 +3814,7 @@ class MornyeDownloader:
                     collection_name,
                     tracks,
                     *own_rest,
-                ) = await ExtensionUrlClient(
-                    own_source, own_source
-                ).get_url_async(url)
+                ) = await ExtensionUrlClient(own_source, own_source).get_url_async(url)
                 if len(own_rest) > 1 and isinstance(own_rest[1], dict):
                     own_meta = own_rest[1]
                 collection_cover = list(own_rest)
