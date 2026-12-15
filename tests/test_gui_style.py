@@ -353,14 +353,20 @@ def test_music_preset_meets_aa() -> None:
         body = body[body.index("{") + 1 : body.index("}")]
         return dict(re.findall(r"--([\w-]+):\s*(#[0-9a-fA-F]{6})\s*;", body))
 
-    dark, light = block('body[data-style="music"] {'), block('body.light-theme[data-style="music"] {')
+    dark, light = block('body[data-style="music"] {'), block(
+        'body.light-theme[data-style="music"] {'
+    )
     red_dark = block(':root[data-style="music"]:not([data-accent])')
     red_light = block('html.light-theme[data-style="music"]:not([data-accent])')
     checks = {
         "dark signal-text/surface": (red_dark["signal-text"], dark["surface"], 4.5),
         "dark signal-text/raised": (red_dark["signal-text"], dark["raised"], 4.5),
         "dark ink/signal": (red_dark["signal-ink"], red_dark["signal"], 4.5),
-        "dark ink/sidebar row": (red_dark["m-nav-active-ink"], red_dark["m-nav-active"], 4.5),
+        "dark ink/sidebar row": (
+            red_dark["m-nav-active-ink"],
+            red_dark["m-nav-active"],
+            4.5,
+        ),
         "dark error/surface": (dark["error"], dark["surface"], 4.5),
         "dark error/raised": (dark["error"], dark["raised"], 4.5),
         "dark strong/surface": (red_dark["signal-strong"], dark["surface"], 3.0),
@@ -369,7 +375,11 @@ def test_music_preset_meets_aa() -> None:
         "light error/surface": (light["error"], light["surface"], 4.5),
         "light strong/surface": (red_light["signal-strong"], light["surface"], 3.0),
     }
-    low = {k: round(contrast_ratio(a, b), 2) for k, (a, b, need) in checks.items() if contrast_ratio(a, b) < need}
+    low = {
+        k: round(contrast_ratio(a, b), 2)
+        for k, (a, b, need) in checks.items()
+        if contrast_ratio(a, b) < need
+    }
     assert not low, low
 
 
@@ -379,13 +389,18 @@ def test_accent_picker_has_one_red_and_names_the_default() -> None:
     index = (FRONT / "index.html").read_text(encoding="utf-8")
     accents = (FRONT / "css" / "accents.css").read_text(encoding="utf-8")
     music = (FRONT / "css" / "presets" / "music.css").read_text(encoding="utf-8")
-    controls = (FRONT / "css" / "components" / "controls.css").read_text(encoding="utf-8")
+    controls = (FRONT / "css" / "components" / "controls.css").read_text(
+        encoding="utf-8"
+    )
     assert 'Default: <span class="accent-default-name"></span>' in index
     assert "the first swatch" not in index
     assert '--default-swatch-name: "amber";' in accents
     assert '--default-swatch-name: "red";' in music
     assert "--swatch-red-display: none;" in music
-    assert '.m-swatches [data-a="red"]:not(.on) { display: var(--swatch-red-display); }' in controls
+    assert (
+        '.m-swatches [data-a="red"]:not(.on) { display: var(--swatch-red-display); }'
+        in controls
+    )
 
 
 def test_settings_sections_do_not_clip_rings() -> None:
