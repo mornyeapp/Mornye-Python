@@ -673,6 +673,10 @@ html:root #view-settings .s-section {
   break-inside: avoid; -webkit-column-break-inside: avoid;
   margin: 0 0 24px; padding: 0;
   border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  /* No panel to trim (legacy.css's overflow:hidden was for its corners):
+     a ring drawn outside a control at the edge, the picked accent swatch
+     or a focus ring, stays whole instead of losing its left side. */
+  overflow: visible;
 }
 html:root #view-settings .s-section:is(.s-wide, .source-priority-section) { column-span: all; display: block; }
 html:root #view-settings .s-title {

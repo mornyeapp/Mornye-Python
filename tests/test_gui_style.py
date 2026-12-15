@@ -386,3 +386,11 @@ def test_accent_picker_has_one_red_and_names_the_default() -> None:
     assert '--default-swatch-name: "red";' in music
     assert "--swatch-red-display: none;" in music
     assert '.m-swatches [data-a="red"]:not(.on) { display: var(--swatch-red-display); }' in controls
+
+
+def test_settings_sections_do_not_clip_rings() -> None:
+    """Settings has no panels to trim: the ring of the picked accent swatch,
+    at the section's left edge, was cut by legacy.css's overflow:hidden."""
+    pages = (FRONT / "css" / "components" / "pages.css").read_text(encoding="utf-8")
+    rule = pages[pages.index("html:root #view-settings .s-section {") :]
+    assert "overflow: visible;" in rule[: rule.index("}")]
