@@ -2,7 +2,7 @@
    Interface Style → Music).
 
    Every rule is scoped to html[data-style="music"], so the console look is
-   untouched. The values come from css/music-tokens.css (the --m-* names and
+   untouched. The values come from css/presets/music.css (the --m-* names and
    the music values of the shared semantic tokens); this sheet names no
    colour of its own, like every sheet built on tokens.css.
 
@@ -12,6 +12,18 @@
    recommendations moved in from Explore by mountHomeFeed() in app.js), the
    album page tinted by its cover, zebra track rows, the player and the
    download dock as floating pills, grouped Settings rows. */
+
+/* The accent swatches of Settings → General: each paints its accent
+   (css/accents.css). */
+html[data-style="music"] .m-swatches [data-a="amber"] { --sw: var(--swatch-amber); }
+html[data-style="music"] .m-swatches [data-a="orange"] { --sw: var(--swatch-orange); }
+html[data-style="music"] .m-swatches [data-a="green"] { --sw: var(--swatch-green); }
+html[data-style="music"] .m-swatches [data-a="teal"] { --sw: var(--swatch-teal); }
+html[data-style="music"] .m-swatches [data-a="cyan"] { --sw: var(--swatch-cyan); }
+html[data-style="music"] .m-swatches [data-a="blue"] { --sw: var(--swatch-blue); }
+html[data-style="music"] .m-swatches [data-a="purple"] { --sw: var(--swatch-purple); }
+html[data-style="music"] .m-swatches [data-a="pink"] { --sw: var(--swatch-pink); }
+html[data-style="music"] .m-swatches [data-a="red"] { --sw: var(--swatch-red); }
 
 /* ── Page & sidebar ──────────────────────────────────────────────────── */
 html[data-style="music"] body { letter-spacing: normal; -webkit-font-smoothing: antialiased; }
@@ -1639,7 +1651,7 @@ html[data-style="music"].art-tinted #player-bar { background: color-mix(in srgb,
    FLACintosh (the family's native player for macOS and Windows) looks
    like the system's own music app; this block brings the web window to
    the same shapes, measured from FLACintosh at 1440×840. The colours are
-   its --m-* names in css/music-tokens.css.
+   its --m-* names in css/presets/music.css.
 
    Sidebar: the window's grey with a black hairline, headings in sentence
    case, 30px rows, the page you are on as a solid accent row with white

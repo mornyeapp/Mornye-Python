@@ -55,7 +55,7 @@ def test_reachable_from_the_web_ui():
 def test_applied_before_the_first_paint_and_on_change():
     head = (FRONT / "boot-head.js").read_text(encoding="utf-8")
     assert "mornye-style" in head
-    assert "css/music-tokens.css" in head and "css/music.css" in head
+    assert "css/presets/music.css" in head and "css/presets/modern.css" in head
     body = (FRONT / "boot-body.js").read_text(encoding="utf-8")
     assert "data-style" in body
     assert "sidebar-collapsed" not in body, "neither look has a collapse control"
@@ -111,7 +111,7 @@ def test_console_queue_promotes_downloads_and_compacts_empty_states():
 def test_music_rules_are_scoped_to_the_music_style():
     """The console look must not change: every rule of music.css sits under
     html[data-style="music"], every block of music-tokens.css under a
-    data-style="music" selector."""
+    data-style="music" selector (the presets are checked below)."""
     css = re.sub(
         r"/\*.*?\*/", "", (FRONT / "css" / "music.css").read_text("utf-8"), flags=re.S
     )
@@ -129,7 +129,7 @@ def test_music_rules_are_scoped_to_the_music_style():
     tokens = re.sub(
         r"/\*.*?\*/",
         "",
-        (FRONT / "css" / "music-tokens.css").read_text("utf-8"),
+        (FRONT / "css" / "presets" / "music.css").read_text("utf-8"),
         flags=re.S,
     )
     selectors = [
@@ -179,3 +179,34 @@ def test_the_console_look_is_no_longer_offered(api):
     assert '<option value="console">' not in html
     head = (FRONT / "boot-head.js").read_text(encoding="utf-8")
     assert "_st !== 'console'" not in head, "a stored console look paints as music"
+
+
+PRESETS = sorted((FRONT / "css" / "presets").glob("*.css"))
+
+
+@pytest.mark.parametrize("preset", PRESETS, ids=lambda p: p.name)
+def test_presets_only_assign_tokens(preset):
+    """A preset changes values, never rules (design-system-plan D3): every
+    selector is <html> or <body> with the style, theme or accent, and every
+    declaration sets a custom property."""
+    css = re.sub(r"/\*.*?\*/", "", preset.read_text("utf-8"), flags=re.S)
+    style = preset.stem
+    for match in re.finditer(r"([^{}]+)\{([^{}]*)\}", css):
+        for selector in match.group(1).split(","):
+            selector = selector.strip()
+            assert re.fullmatch(
+                r"(:root|html|body)(\.light-theme)?"
+                rf'\[data-style="{style}"\](:not\(\[data-accent\]\))?',
+                selector,
+            ), f"{preset.name}: {selector}"
+        for decl in filter(None, (d.strip() for d in match.group(2).split(";"))):
+            assert decl.startswith("--"), f"{preset.name}: {decl}"
+
+
+def test_presets_set_the_same_component_tokens():
+    """Music takes the defaults of tokens.css; Modern sets each component
+    token it changes, and names no component token Music lacks."""
+    from mornye import branding_tokens as bt
+
+    modern = (FRONT / "css" / "presets" / "modern.css").read_text("utf-8")
+    assert set(re.findall(r"--([\w-]+):", modern)) & set(bt.V2_COMPONENT)

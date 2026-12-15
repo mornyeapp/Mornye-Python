@@ -544,9 +544,9 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ── Interface style ────────────────────────────────────────────────────────
-// 'modern' is the SpotiFLAC-style look (css/modern.css, js/modern.js); 'music' the music-app look
-// (css/music-tokens.css + css/music.css, keyed off data-style="music" on
-// <html> and <body>). Stored like the density: localStorage for the next
+// Two presets of the same components (css/presets/, docs/design-system-plan.md):
+// 'music', the sidebar look, and 'modern', the compact variant with the icon
+// rail (js/modern.js), keyed off data-style on <html> and <body>. Stored like the density: localStorage for the next
 // first paint (boot-head.js), the settings blob, and gui-settings.json
 // (save_style). Must match MornyeAPI.STYLES in app.py.
 // The console look is no longer offered: its stylesheet is still the base

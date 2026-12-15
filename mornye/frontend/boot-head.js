@@ -28,13 +28,13 @@ document.write('<link rel="stylesheet" href="css/views/player.css?_=' + Date.now
 document.write('<link rel="stylesheet" href="css/views/logs.css?_=' + Date.now() + '">');
 // css/utilities.css: the u-* classes and the status tones, last so they win.
 document.write('<link rel="stylesheet" href="css/utilities.css?_=' + Date.now() + '">');
-// The music-app look (Settings → General → Interface Style): its token
-// values and its rules, both scoped to data-style="music", so they change
-// nothing in the console look. Last, so they win the ties.
-document.write('<link rel="stylesheet" href="css/music-tokens.css?_=' + Date.now() + '">');
+// The interface styles (Settings → General → Interface Style): each a
+// preset of token values (css/presets/, docs/design-system-plan.md) and,
+// until their rules have moved into the shared components, a sheet of
+// rules scoped to its data-style. Last, so they win the ties.
+document.write('<link rel="stylesheet" href="css/presets/music.css?_=' + Date.now() + '">');
 document.write('<link rel="stylesheet" href="css/music.css?_=' + Date.now() + '">');
-// The SpotiFLAC-style look, scoped to data-style="modern" the same way.
-document.write('<link rel="stylesheet" href="css/modern-tokens.css?_=' + Date.now() + '">');
+document.write('<link rel="stylesheet" href="css/presets/modern.css?_=' + Date.now() + '">');
 document.write('<link rel="stylesheet" href="css/modern.css?_=' + Date.now() + '">');
 // Theme, applied before the first paint. app.js used to do this only from
 // its 'pywebviewready' handler, which meant the window painted light and

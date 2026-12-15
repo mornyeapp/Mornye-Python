@@ -6,7 +6,7 @@
 
    Everything is keyed off data-style="modern" on <body> (applyStyle() in
    app.js, boot-head.js / boot-body.js before the first paint), so Console
-   and Music are untouched. Colours come from css/modern-tokens.css only.
+   and Music are untouched. Colours come from css/presets/modern.css only.
    js/modern.js moves Back and Forward into the bar and adds Reload and the
    window buttons.
 

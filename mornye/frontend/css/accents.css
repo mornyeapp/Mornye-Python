@@ -86,3 +86,18 @@ html.light-theme[data-accent="cyan"], body.light-theme[data-accent="cyan"] {
   --signal: #0d9a9a;  --signal-strong: #096b6b;
   --signal-text: #0a7474;  --signal-ink: #0b0b0d;
 }
+
+/* The swatches of the accent picker (Settings → General, .m-swatches):
+   each accent's colour as it paints in dark. "amber" is the default, the
+   colour of no accent: a preset sets it to its own signal. */
+:root {
+  --swatch-orange: #ff9f45;
+  --swatch-green: #30d158;
+  --swatch-teal: #5cd3c3;
+  --swatch-cyan: #3fd6d6;
+  --swatch-blue: #4d9dff;
+  --swatch-purple: #a97bff;
+  --swatch-pink: #ff6fae;
+  --swatch-red: #ff6b6b;
+  --swatch-amber: var(--amber-400);
+}

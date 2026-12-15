@@ -105,14 +105,12 @@ def test_textual_theme_builds(mode: str) -> None:
 #: Fase 3 files that restyle the app (layout, legacy controls, views).
 #: accents.css is left out with tokens.css: like it, it defines token values
 #: (the --signal of each accent choice, voce 28) rather than using them.
-#: music-tokens.css likewise: the token values of the music look (Settings →
-#: Interface Style), which css/music.css builds on; modern-tokens.css the
-#: same for the Modern look and css/modern.css.
+#: The style presets (css/presets/) likewise: the token values of Music and
+#: Modern (Settings → Interface Style).
 SHEETS = sorted(
     str(p.relative_to(TOKENS_CSS.parent))
     for p in TOKENS_CSS.parent.rglob("*.css")
-    if p.name
-    not in ("tokens.css", "accents.css", "music-tokens.css", "modern-tokens.css")
+    if p.name not in ("tokens.css", "accents.css") and p.parent.name != "presets"
 )
 
 
@@ -154,7 +152,7 @@ def test_every_token_a_stylesheet_names_exists(sheet: str) -> None:
     )
     # The music and Modern looks' own names (--m-*, --mo-*), defined with
     # their token values.
-    for look in ("music-tokens.css", "modern-tokens.css"):
+    for look in ("accents.css", "presets/music.css", "presets/modern.css"):
         defined |= set(
             re.findall(
                 r"--([\w-]+):",
