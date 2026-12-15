@@ -337,3 +337,37 @@ def test_styleguide_is_current_and_loads_the_apps_sheets() -> None:
     assert guide_sheets == app_sheets
     for gone in ("base.css", "components.css"):
         assert not (FRONT / "css" / gone).exists()
+
+
+def test_music_preset_meets_aa() -> None:
+    """Voce 19: the music look's own values keep WCAG AA; the generated
+    tokens are held to it by test_brand_tokens*.py, the preset is not."""
+    import re
+
+    from mornye.branding_tokens import contrast_ratio
+
+    css = (FRONT / "css" / "presets" / "music.css").read_text(encoding="utf-8")
+
+    def block(selector_start: str) -> dict[str, str]:
+        body = css[css.index(selector_start) :]
+        body = body[body.index("{") + 1 : body.index("}")]
+        return dict(re.findall(r"--([\w-]+):\s*(#[0-9a-fA-F]{6})\s*;", body))
+
+    dark, light = block('body[data-style="music"] {'), block('body.light-theme[data-style="music"] {')
+    red_dark = block(':root[data-style="music"]:not([data-accent])')
+    red_light = block('html.light-theme[data-style="music"]:not([data-accent])')
+    checks = {
+        "dark signal-text/surface": (red_dark["signal-text"], dark["surface"], 4.5),
+        "dark signal-text/raised": (red_dark["signal-text"], dark["raised"], 4.5),
+        "dark ink/signal": (red_dark["signal-ink"], red_dark["signal"], 4.5),
+        "dark ink/sidebar row": (red_dark["m-nav-active-ink"], red_dark["m-nav-active"], 4.5),
+        "dark error/surface": (dark["error"], dark["surface"], 4.5),
+        "dark error/raised": (dark["error"], dark["raised"], 4.5),
+        "dark strong/surface": (red_dark["signal-strong"], dark["surface"], 3.0),
+        "light signal-text/surface": (red_light["signal-text"], light["surface"], 4.5),
+        "light ink/signal": (red_light["signal-ink"], red_light["signal"], 4.5),
+        "light error/surface": (light["error"], light["surface"], 4.5),
+        "light strong/surface": (red_light["signal-strong"], light["surface"], 3.0),
+    }
+    low = {k: round(contrast_ratio(a, b), 2) for k, (a, b, need) in checks.items() if contrast_ratio(a, b) < need}
+    assert not low, low

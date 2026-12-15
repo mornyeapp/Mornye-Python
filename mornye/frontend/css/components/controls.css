@@ -175,6 +175,12 @@ html:root #view-player.is-songs #player-search-wrap { flex: 0 1 220px; }
   html:root #view-following .m-follow-card > .s-row > select { flex: 1 1 0; max-width: none; }
   html:root #view-following .m-follow-card > .s-row > .act-btn { flex: 1 1 100%; }
   html:root .tb-field.tb-search { width: auto; flex: 1 1 140px; min-width: 0; }
+  /* A row of tabs wider than a phone scrolls sideways, each tab at its own
+     width: squeezed to fifths, the library's tabs ran into their counts
+     (voce 19). */
+  html:root .seg-tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  html:root .seg-tabs::-webkit-scrollbar { display: none; }
+  html:root .seg-tabs .seg-tab { flex: none; padding: 0 12px; white-space: nowrap; }
 }
 /* Buttons: grey rounded rectangles (radius 6) instead of pills; the
    primary action of a dialog is the accent, as a macOS default button. */

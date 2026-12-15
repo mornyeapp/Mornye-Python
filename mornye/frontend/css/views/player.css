@@ -848,7 +848,7 @@
   .player-libbar { flex-wrap: wrap; }
   .plb-actions { width: 100%; }
   .plb-actions .act-btn { flex: 1 1 0; }
-  .player-tabs .seg-tab { flex: 1 1 0; justify-content: center; gap: 6px; padding: 0 8px; min-width: 0; }
+  .player-tabs .seg-tab { justify-content: center; gap: 6px; }
   .player-tabs .seg-tab svg { display: none; }
   .pl-detail-head { grid-template-columns: 1fr; justify-items: start; }
   .pl-detail-cover { width: min(240px, 70vw); }

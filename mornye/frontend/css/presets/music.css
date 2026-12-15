@@ -52,7 +52,7 @@ body[data-style="music"] {
   --text-2: rgba(255, 255, 255, .64);
   --text-muted: rgba(255, 255, 255, .5);
   --ok: #30d158;
-  --error: #ff453a;
+  --error: #ff635a;
   --scrim: rgba(0, 0, 0, .5);
   --overlay: rgba(0, 0, 0, .6);
   --elevation-overlay: 0 12px 40px rgba(0, 0, 0, .45), 0 0 0 1px rgba(255, 255, 255, .08);
@@ -131,22 +131,26 @@ body.light-theme[data-style="music"] {
 
 /* The default signal of the music look: its red, when no accent was
    picked. signal-text is the lighter pink in dark and the deeper one in
-   light, so text in the signal colour stays readable on the page. */
+   light, so text in the signal colour stays readable on the page. Every
+   pair meets WCAG AA (voce 19, test_music_preset_meets_aa): white on the
+   signal and on the sidebar's red at 4.5:1, which takes a red a shade
+   deeper than Apple Music's #fa2d48; that red stays for the edges and
+   rings (signal-strong), where 3:1 is enough. */
 :root[data-style="music"]:not([data-accent]),
 body[data-style="music"]:not([data-accent]) {
-  --signal: #fa2d48;
+  --signal: #ed0624;
   --signal-strong: #fa2d48;
-  --signal-text: #ff4e6b;
+  --signal-text: #ff5f79;
   --signal-ink: #ffffff;
   /* The page you are on in the sidebar: FLACintosh's red, a shade under
      the signal the way macOS draws a selected sidebar row. With an accent
      picked, music.css falls back to that accent's signal. */
-  --m-nav-active: #ea3440;
+  --m-nav-active: #e81f2c;
   --m-nav-active-ink: #ffffff;
 }
 html.light-theme[data-style="music"]:not([data-accent]),
 body.light-theme[data-style="music"]:not([data-accent]) {
-  --signal: #fa2d48;
+  --signal: #ed0624;
   --signal-strong: #d70015;
   --signal-text: #d30f45;
   --signal-ink: #ffffff;
