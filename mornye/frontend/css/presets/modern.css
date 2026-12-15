@@ -70,13 +70,6 @@ body[data-style="modern"] {
   --mo-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, .25), 0 4px 6px -4px rgba(0, 0, 0, .2);
   --mo-overlay: rgba(0, 0, 0, .5);
   --mo-bar: rgba(10, 10, 10, .8);
-  --mo-tile-green: #008236;
-  --mo-tile-violet: #7008e7;
-  --mo-tile-rose: #c70036;
-  --mo-tile-blue: #155dfc;
-  --mo-tile-amber: #bb4d00;
-  --mo-tile-teal: #00786f;
-  --mo-tile-ink: #ffffff;
 
   /* Mornye's signal and states (D1), not a palette of its own. */
   --mo-primary: var(--signal);

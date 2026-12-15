@@ -203,7 +203,9 @@ parte dalla prima voce senza commit. D1–D3 decise come proposto in §2.
 | font | `42ffc1e8` | `--font-ui` è Figtree (aggiunto in `2a9acb68` dall'altra sessione), poi lo stack di sistema; anche i titoli di Music. Baseline di tutti e due gli stili rinnovate |
 | 7 · controlli | `93babb4d` | `css/components/controls.css`: bottoni, campi, select, segmented, tab, switch, campi delle toolbar, tolti da `music.css` e da `modern.css`. Music identica (stile calcolato uguale in ogni vista e scena; pixel entro la tolleranza). Modern: bottoni, campi e tab ora quelli di Music con i token di Modern (altezza 36, angoli 8px via `--radius-pill`), icone delle tab nascoste come in Music |
 | 8 · lista tracce | `15fb465a` | `css/components/tracklist.css`: la tabella di Songs (con il suo flusso di pagina), le righe di album e playlist, le liste di Coda e History. Le colonne stanno solo in `LIB_SONG_COLS` (`js/library.js`), da cui escono la griglia, `data-song-cols` e ora anche l'intestazione (`libSongHeadHtml`, prima scritta a mano in `index.html`). Righe, copertine e maiuscole dell'intestazione dai token (`--row-height`, `--cover-size-row`, `--list-header-case`). D2: tempi, formati, anni, date, dimensioni in `--font-figures` in tutti e due gli stili (unico cambio di Music). Tolti `mo-thead` (`js/modern.js`) e le tabelle di Modern: Coda e History sono le liste di Music. Copertine di History in tutti e due gli stili (scelta dell'utente). Nuova scena `history` |
-| browser | (questo) | Chrome è sparito da `/Applications`: `capture_gui.py` e il test di parità accettano `MORNYE_CAPTURE_BROWSER` (percorso di un Chromium). Baseline rifatte da `39af96cc` con Chrome for Testing di Playwright (`chromium-1255`), due giri identici; da qui le baseline valgono solo con quel browser. Il Chromium scaricato va tolto a fine lavoro (richiesta dell'utente): chi riprende con Chrome rifà le baseline dall'ultimo commit |
+| browser | `05323f2f` | Chrome è sparito da `/Applications`: `capture_gui.py` e il test di parità accettano `MORNYE_CAPTURE_BROWSER` (percorso di un Chromium). Baseline rifatte da `39af96cc` con Chrome for Testing di Playwright (`chromium-1255`), due giri identici; da qui le baseline valgono solo con quel browser. Il Chromium scaricato va tolto a fine lavoro (richiesta dell'utente): chi riprende con Chrome rifà le baseline dall'ultimo commit |
+| font, offline | `39af96cc` | `--font-figures` col monospace di sistema prima (come Flacora), JetBrains Mono dietro; `sw.js` elenca preset, componenti, `music.css`, `modern.css`, `js/modern.js` e i font, cache `v29`; test in `test_webapp_pwa.py` che tiene la lista allineata a `boot-head.js`/`boot-tail.js` |
+| 9 · pagine | voce 9 | `css/components/pages.css`: intestazioni di pagina, sezioni, card, barra libreria e scansione, e le pagine fatte di questi (Impostazioni, Coda, History, Libreria, Fix Local Files, Stats, Following, artista, album). 323 regole fuori da `music.css`, 60 fuori da `modern.css`. Music identica salvo Fix Local Files, dove ora c'è la griglia Tools (scelta dell'utente: in tutti e due gli stili), su token di card condivisi e colori `--tile-*` in `accents.css`; i bottoni duplicati Find duplicates / Edit history lasciano il posto alle card. In Modern resta solo il titolo "Tools" (`.mo-alt`, da rivedere con la navigazione, voce 13). Risolto anche lo schiacciamento dei campi in Modern (Fix Local Files, Following): `.s-row` in colonna era una regola di Modern, ora tolta |
 
 **Note di metodo**
 - I cascade layer previsti in §5 non servono, per ora: le regole condivise
@@ -220,9 +222,8 @@ parte dalla prima voce senza commit. D1–D3 decise come proposto in §2.
 - Visto nella baseline di Music, già prima di questo lavoro: sul telefono
   le schede della libreria (Songs 2000, Albums 197…) si accavallano con i
   loro numeri. Da controllare nella voce 19.
-- Da sistemare nella voce 9: in Modern `.s-row` è in colonna, così i campi
-  con `flex: 1` (Fix Local Files, Following) si schiacciano in altezza;
-  era già così prima della voce 7.
+- (Risolto nella voce 9) in Modern `.s-row` in colonna schiacciava i campi
+  con `flex: 1` (Fix Local Files, Following).
 
 **Contatore** (regole con `[data-style=…]` fuori da `css/presets/`):
 partenza 1.303 (`music.css` 831, `modern.css` 416, `views/home.css` 50,
@@ -230,6 +231,8 @@ partenza 1.303 (`music.css` 831, `modern.css` 416, `views/home.css` 50,
 Dopo la voce 7: 1.103 (`music.css` 740, `modern.css` 307, `views/home.css`
 50, `views/player.css` 6).
 Dopo la voce 8: 954 (`music.css` 633, `modern.css` 265, `views/home.css` 50,
+`views/player.css` 6).
+Dopo la voce 9: 515 (`music.css` 286, `modern.css` 173, `views/home.css` 50,
 `views/player.css` 6).
 
 ---

@@ -1,30 +1,7 @@
-/* frontend/css/modern.css — the Modern look (Settings → General →
-   Interface Style → Modern): SpotiFLAC 7.2.2's interface, section by
-   section, on Mornye's own markup. Upstream it is React with shadcn/ui on
-   Tailwind v4 (MIT); the sizes below are its utility classes written out
-   (h-9 = 36px, rounded-md = 8px, text-sm = 14px, p-8 = 32px…).
 
-   Everything is keyed off data-style="modern" on <body> (applyStyle() in
-   app.js, boot-head.js / boot-body.js before the first paint), so Console
-   and Music are untouched. Colours come from css/presets/modern.css only.
-   js/modern.js moves Back and Forward into the bar and adds Reload and the
-   window buttons.
-
-   Sections: shell (rail, bar, page) · primitives (buttons, fields,
-   switches, tabs, tables, empty states) · Home · Queue · History ·
-   Settings · Tools · the other pages · dialogs and toasts. */
 
 /* ═══ Shell ═══════════════════════════════════════════════════════════ */
 
-body[data-style="modern"] {
-  font-family: var(--font);
-  font-size: 14px;
-  background: var(--mo-bg);
-  color: var(--mo-fg);
-  --rail-w: 56px;
-  --rail-collapsed-w: 56px;
-  --sidebar-w: 56px;
-}
 body[data-style="modern"] ::selection { background: var(--mo-primary); color: var(--mo-primary-fg); }
 
 @media (min-width: 701px) {
@@ -164,14 +141,6 @@ body[data-style="modern"] ::selection { background: var(--mo-primary); color: va
 
 /* ═══ Primitives ══════════════════════════════════════════════════════ */
 
-/* Page header: the h1 is text-2xl font-bold; the actions sit right. */
-body[data-style="modern"] .s-header {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 16px; flex-wrap: wrap;
-  padding: 0; margin: 0 0 24px;
-  border: 0; background: transparent;
-  position: static;
-}
 body[data-style="modern"] .s-header h1,
 body[data-style="modern"] #content > .view > h1,
 body[data-style="modern"] .view-head h1 {
@@ -179,17 +148,6 @@ body[data-style="modern"] .view-head h1 {
   font-size: 24px; line-height: 32px; font-weight: 700;
   letter-spacing: -0.01em; text-transform: none;
   color: var(--mo-fg); margin: 0;
-}
-body[data-style="modern"] .s-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-body[data-style="modern"] .page-body { display: flex; flex-direction: column; gap: 16px; padding: 0; }
-body[data-style="modern"] .page-totals { font-size: 14px; color: var(--mo-muted-fg); }
-body[data-style="modern"] .seg-tab svg,
-body[data-style="modern"] .stab svg { width: 16px; height: 16px; flex-shrink: 0; stroke-width: 2; }
-body[data-style="modern"] .tb-spacer { flex: 1; }
-
-body[data-style="modern"] .page-section-title {
-  font-size: 18px; font-weight: 600; letter-spacing: 0; text-transform: none;
-  color: var(--mo-fg); margin: 16px 0 0;
 }
 
 /* Close buttons in cards and dialogs: an icon button, ghost. */
@@ -314,47 +272,6 @@ body[data-style="modern"] #album-card {
   background: var(--mo-card); box-shadow: var(--mo-shadow-sm);
   margin-bottom: 24px;
 }
-body[data-style="modern"] #album-cover {
-  width: 192px; height: 192px; flex-shrink: 0;
-  border-radius: var(--mo-radius-md); overflow: hidden;
-  box-shadow: var(--mo-shadow-lg);
-}
-body[data-style="modern"] #album-type-badge {
-  display: inline-block;
-  font-size: 14px; font-weight: 400; letter-spacing: 0; text-transform: none;
-  color: var(--mo-muted-fg);
-  background: transparent; border: 0; padding: 0;
-}
-body[data-style="modern"] #album-title {
-  font-family: var(--font); font-size: 30px; line-height: 36px; font-weight: 700;
-  text-transform: none; letter-spacing: 0; color: var(--mo-fg);
-}
-body[data-style="modern"] #album-meta,
-body[data-style="modern"] .album-meta-details,
-body[data-style="modern"] .album-subtitle { font-size: 14px; color: var(--mo-muted-fg); }
-body[data-style="modern"] #album-artist { color: var(--mo-fg); font-weight: 500; }
-body[data-style="modern"] #album-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
-
-/* The track list (TrackList.tsx): a bordered table, the head row muted. */
-body[data-style="modern"] #track-controls:not(.hidden) { display: flex; gap: 8px; margin-bottom: 16px; }
-body[data-style="modern"] #track-search-wrap { position: relative; flex: 1; display: flex; align-items: center; }
-body[data-style="modern"] #track-search-wrap .ts-icon { position: absolute; left: 12px; color: var(--mo-muted-fg); display: inline-flex; z-index: 1; }
-body[data-style="modern"] #trackSearch { width: 100%; padding-left: 36px; }
-body[data-style="modern"] #track-table-wrap {
-  border: 1px solid var(--mo-border); border-radius: var(--mo-radius);
-  overflow: hidden; background: transparent;
-}
-body[data-style="modern"] .track-table-header {
-  min-height: 40px; align-items: center;
-  background: var(--mo-accent-half);
-  border-bottom: 1px solid var(--mo-border);
-  font-size: 12px; font-weight: 500; text-transform: uppercase; letter-spacing: 0;
-  color: var(--mo-muted-fg);
-}
-body[data-style="modern"] #track-rows > * { border-bottom: 1px solid var(--mo-border); }
-body[data-style="modern"] #track-rows > *:last-child { border-bottom: 0; }
-body[data-style="modern"] #track-rows > *:hover { background: var(--mo-accent-half); }
-body[data-style="modern"] #pagetion-controls { padding: 12px; border-top: 1px solid var(--mo-border); }
 
 /* ═══ Shell, Mornye's own parts ═══════════════════════════════════════
    SpotiFLAC has no library and no player; here they take the same
@@ -368,7 +285,7 @@ body[data-style="modern"] #pagetion-controls { padding: 12px; border-top: 1px so
   body[data-style="modern"] #player-bar { left: 56px; }
   body[data-style="modern"] #queue-dock { left: 56px; }
 }
-body[data-style="modern"] { --player-h: 56px; }
+
 body[data-style="modern"] #player-bar {
   background: var(--mo-card);
   border-top: 1px solid var(--mo-border);
@@ -416,38 +333,8 @@ body[data-style="modern"] .empty-state .es-hint {
 }
 body[data-style="modern"] #recent-grid > .u-grid-column-1-n1 { width: 100%; }
 
-
 body[data-style="modern"] .page-list > .empty-state { padding: 48px 16px; border-radius: var(--mo-radius-xl); }
 
-body[data-style="modern"] .row-btn svg { width: 16px; height: 16px; }
-
-/* Queue: the live downloads, a card under the table (SpotiFLAC shows
-   progress in a floating toast; Mornye keeps its panel, drawn as one). */
-body[data-style="modern"] #view-queue .page-section-title,
-body[data-style="modern"] #view-queue #queue-drawer { order: 10; }
-body[data-style="modern"] #view-queue .queue-panel {
-  border: 1px solid var(--mo-border); border-radius: var(--mo-radius-xl);
-  background: var(--mo-card); box-shadow: var(--mo-shadow-sm);
-  padding: 16px; gap: 16px;
-}
-body[data-style="modern"] .live-metrics .metric-label {
-  font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none;
-  color: var(--mo-muted-fg);
-}
-body[data-style="modern"] .live-metrics .metric strong { font-size: 18px; font-weight: 600; color: var(--mo-fg); }
-body[data-style="modern"] .qs-item {
-  height: 28px; padding: 0 10px; gap: 6px;
-  border: 1px solid var(--mo-border); border-radius: 999px;
-  background: transparent; color: var(--mo-fg);
-  font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none;
-}
-body[data-style="modern"] .qs-item:hover { background: var(--mo-accent-half); }
-body[data-style="modern"] .qs-item[aria-pressed="true"] { border-color: var(--mo-primary); background: var(--mo-primary-soft); }
-body[data-style="modern"] .queue-empty {
-  border: 0; padding: 8px 0; background: transparent;
-  color: var(--mo-muted-fg); font-size: 13px;
-}
-body[data-style="modern"] .queue-empty .q-title { font-size: 14px; font-weight: 600; color: var(--mo-fg); }
 body[data-style="modern"] #view-queue #sq-list.is-empty > .empty-state {
   flex-direction: column; text-align: center; gap: 4px; padding: 48px 16px;
 }
@@ -456,137 +343,23 @@ body[data-style="modern"] #view-queue #sq-list.is-empty > .empty-state .es-icon 
 }
 body[data-style="modern"] #view-queue #sq-list.is-empty > .empty-state .es-icon svg { width: 32px; height: 32px; }
 
-body[data-style="modern"] .live-search { height: 36px; }
-body[data-style="modern"] .live-search #queue-search {
-  height: 36px; padding: 0 12px 0 36px;
-  border: 1px solid var(--mo-input); border-radius: var(--mo-radius-md);
-  background: var(--mo-input-bg); box-shadow: var(--mo-shadow-xs);
-}
-
 /* ═══ Settings ════════════════════════════════════════════════════════
    SettingsPage.tsx: the title with Reset and Save on the right, the tabs
    in a row under it (small buttons over a border-b, the active one
    filled), then each tab as two columns (md:grid-cols-2 gap-8) split by
    a hairline. No cards: a section is its label and its controls. A
    switch sits left of its label; a select or field sits under it. */
-body[data-style="modern"] #view-settings.active {
-  display: block;
-  overflow: visible;
-}
-body[data-style="modern"] #view-settings > .s-header { margin-bottom: 24px; }
-body[data-style="modern"] #view-settings > .tab-bar .stab.active svg { color: var(--mo-primary-fg); }
-body[data-style="modern"] #view-settings > .s-body { padding: 24px 0 32px; }
-body[data-style="modern"] .tc-intro { font-size: 14px; color: var(--mo-muted-fg); margin: 0 0 24px; max-width: none; }
-
-body[data-style="modern"] #view-settings .tc.active {
-  display: block;
-  columns: 2; column-gap: 64px;
-  column-rule: 1px solid var(--mo-border);
-  max-width: none;
-}
-body[data-style="modern"] #view-settings .tc.active > .tc-intro { column-span: all; }
-body[data-style="modern"] #view-settings .s-section {
-  display: inline-block; width: 100%; vertical-align: top;
-  break-inside: avoid; -webkit-column-break-inside: avoid;
-  margin: 0 0 24px; padding: 0;
-  border: 0; border-radius: 0;
-  background: transparent; box-shadow: none;
-}
-body[data-style="modern"] #view-settings .s-section.s-wide,
-body[data-style="modern"] #view-settings .s-section.source-priority-section { column-span: all; display: block; }
-body[data-style="modern"] .s-title {
-  margin: 0 0 12px; padding: 0;
-  font-family: var(--font); font-size: 14px; font-weight: 600;
-  letter-spacing: 0; text-transform: none;
-  color: var(--mo-fg);
-}
-body[data-style="modern"] .s-sub { font-size: 13px; color: var(--mo-muted-fg); }
-body[data-style="modern"] .s-section > .s-row,
-body[data-style="modern"] .s-row {
-  border: 0 !important;
-  padding: 8px 0; min-height: 0; margin: 0;
-  gap: 12px;
-}
-body[data-style="modern"] .s-label {
-  font-size: 14px; font-weight: 500; line-height: 20px;
-  color: var(--mo-fg); letter-spacing: 0; text-transform: none;
-}
-body[data-style="modern"] .s-label small {
-  margin-top: 2px;
-  font-size: 12px; line-height: 16px; font-weight: 400;
-  color: var(--mo-muted-fg);
-}
-/* A switch row: the switch first, then its label (flex items-center
-   gap-3, as SpotiFLAC's "Embed lyrics" rows). */
-body[data-style="modern"] .s-row:has(> .toggle) {
-  display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: flex-start;
-}
-body[data-style="modern"] .s-row:has(> .toggle) > .s-label { flex: 1; }
-/* A select or a field: the label above it (space-y-2). */
-body[data-style="modern"] .s-row:has(> select),
-body[data-style="modern"] .s-row:has(> input[type="text"]),
-body[data-style="modern"] .s-row:has(> input[type="number"]),
-body[data-style="modern"] .s-row:has(> .accent-picker),
-body[data-style="modern"] .s-row:has(> .volume-control) {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
-}
-body[data-style="modern"] .accent-dot { width: 12px; height: 12px; border: 0; background: var(--mo-primary); }
 
 /* ═══ Tools (Fix Local Files) ═════════════════════════════════════════
    ToolsPage.tsx: "Tools", then a two-column grid of cards (rounded-xl
    border bg-card p-4), each a 36px tile in a solid colour with a white
    icon, the name in semibold, a muted line under it, a chevron at the end.
-   js/modern.js builds them; outside this look they are not drawn. */
-.mo-tools, .mo-alt { display: none; }
+   The grid itself is shared now (css/components/pages.css); Modern keeps
+   only its title for the page, "Tools". */
+.mo-alt { display: none; }
 body[data-style="modern"] #view-local .s-header h1 > span:not(.mo-alt) { display: none; }
 body[data-style="modern"] #view-local .s-header h1 > .mo-alt { display: inline; }
 body[data-style="modern"] #view-local .s-header .m-sub { display: none; }
-body[data-style="modern"] #btn-scan-dedup,
-body[data-style="modern"] #btn-edit-history { display: none; }
-body[data-style="modern"] .mo-tools {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px; margin: 0 0 32px;
-}
-body[data-style="modern"] .mo-tool {
-  display: flex; align-items: center; gap: 16px;
-  padding: 16px; text-align: left;
-  border: 1px solid var(--mo-border); border-radius: var(--mo-radius-xl);
-  background: var(--mo-card); color: var(--mo-fg);
-  box-shadow: var(--mo-shadow-sm);
-  font-family: var(--font); cursor: pointer;
-  transition: border-color var(--motion), background-color var(--motion);
-}
-body[data-style="modern"] .mo-tool:hover { background: var(--mo-accent-half); }
-body[data-style="modern"] .mo-tool:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--mo-ring-soft); }
-body[data-style="modern"] .mo-tool-icon {
-  width: 36px; height: 36px; flex-shrink: 0;
-  display: grid; place-items: center;
-  border-radius: var(--mo-radius-md); color: var(--mo-tile-ink);
-}
-body[data-style="modern"] .mo-tool-icon svg { width: 18px; height: 18px; }
-body[data-style="modern"] .mo-tone-green { background: var(--mo-tile-green); }
-body[data-style="modern"] .mo-tone-violet { background: var(--mo-tile-violet); }
-body[data-style="modern"] .mo-tone-rose { background: var(--mo-tile-rose); }
-body[data-style="modern"] .mo-tone-blue { background: var(--mo-tile-blue); }
-body[data-style="modern"] .mo-tone-amber { background: var(--mo-tile-amber); }
-body[data-style="modern"] .mo-tone-teal { background: var(--mo-tile-teal); }
-body[data-style="modern"] .mo-tool-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-body[data-style="modern"] .mo-tool-name { font-size: 15px; font-weight: 600; }
-body[data-style="modern"] .mo-tool-sub {
-  font-size: 13px; color: var(--mo-muted-fg);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-body[data-style="modern"] .mo-tool-go { width: 16px; height: 16px; color: var(--mo-muted-fg); flex-shrink: 0; }
-/* The auto-tagger's own sections, as cards under the grid. */
-body[data-style="modern"] #view-local .s-section {
-  border: 1px solid var(--mo-border); border-radius: var(--mo-radius-xl);
-  background: var(--mo-card); box-shadow: var(--mo-shadow-sm);
-  padding: 24px;
-}
-body[data-style="modern"] .local-drop-zone {
-  border: 1px dashed var(--mo-input); border-radius: var(--mo-radius);
-  background: transparent;
-}
 
 /* ═══ Logs ════════════════════════════════════════════════════════════
    DebugLoggerPage.tsx: the title as the page heading with the actions on
@@ -625,12 +398,6 @@ body[data-style="modern"] #logArea {
   font-family: var(--font); font-size: 12px; line-height: 20px;
 }
 body[data-style="modern"] .log-ts { color: var(--mo-muted-fg); }/* ═══ Stats ═══════════════════════════════════════════════════════════ */
-body[data-style="modern"] #view-stats .s-section,
-body[data-style="modern"] #view-stats .stat-card,
-body[data-style="modern"] #view-stats .stats-card {
-  border: 1px solid var(--mo-border); border-radius: var(--mo-radius-xl);
-  background: var(--mo-card); box-shadow: var(--mo-shadow-sm);
-}
 
 /* ═══ Dialogs ═════════════════════════════════════════════════════════
    shadcn Dialog: an overlay of black at 50%, the box rounded-lg with a
@@ -695,8 +462,6 @@ body[data-style="modern"] #view-radio .s-section {
   background: var(--mo-card); box-shadow: var(--mo-shadow-sm);
   padding: 24px;
 }
-body[data-style="modern"] .s-section > .s-title + p,
-body[data-style="modern"] .s-section > .s-title + .s-sub { margin-top: -6px; }
 
 /* ═══ Phone (web mode, ≤700px) ════════════════════════════════════════
    The shell is the phone's own (bottom tab bar); only the page content
@@ -706,6 +471,4 @@ body[data-style="modern"] .s-section > .s-title + .s-sub { margin-top: -6px; }
   body[data-style="modern"] .view { padding-left: 16px; padding-right: 16px; }
   body[data-style="modern"] .search-container { flex-wrap: wrap; }
   body[data-style="modern"] .search-container .url-wrap { flex: 1 1 100%; }
-  body[data-style="modern"] .mo-tools { grid-template-columns: 1fr; }
-  body[data-style="modern"] #view-settings .tc.active { columns: 1; }
 }

@@ -59,8 +59,8 @@ function modernBuildBar() {
 // ToolsPage.tsx: the title "Tools" and a grid of cards, each a coloured
 // icon tile, a name, a line under it and a chevron. Mornye's tools live on
 // the Fix Local Files page and in dialogs it opens; the cards call the
-// same functions as its buttons. Built once, before the page's body; the
-// look's sheet hides them outside Modern.
+// same functions as its buttons. Built once, before the page's body, in
+// both styles (css/components/pages.css).
 const MODERN_TOOLS = [
   { tone: 'green', name: 'Auto-tagger', sub: 'Match local files and fix their tags', run: () => $('local-path-input')?.focus(),
     icon: '<path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/><path d="M7 7h.01"/>' },
@@ -102,7 +102,7 @@ function modernToolsGrid() {
 }
 
 function applyModernLayout(on) {
-  if (on) modernToolsGrid();
+  modernToolsGrid();
   const titlebar = $('titlebar');
   const history = document.querySelector('.sb-history');
   if (!titlebar) return;

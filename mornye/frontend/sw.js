@@ -41,6 +41,7 @@ const SHELL_FILES = [
   "css/presets/music.css",
   "css/components/controls.css",
   "css/components/tracklist.css",
+  "css/components/pages.css",
   "css/music.css",
   "css/presets/modern.css",
   "css/modern.css",

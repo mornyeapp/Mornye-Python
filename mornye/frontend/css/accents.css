@@ -101,3 +101,15 @@ html.light-theme[data-accent="cyan"], body.light-theme[data-accent="cyan"] {
   --swatch-red: #ff6b6b;
   --swatch-amber: var(--amber-400);
 }
+
+/* The Tools cards' tiles (css/components/pages.css): strong colours under
+   a white icon, the same in both themes. */
+:root {
+  --tile-green: #008236;
+  --tile-violet: #7008e7;
+  --tile-rose: #c70036;
+  --tile-blue: #155dfc;
+  --tile-amber: #bb4d00;
+  --tile-teal: #00786f;
+  --tile-ink: #ffffff;
+}
