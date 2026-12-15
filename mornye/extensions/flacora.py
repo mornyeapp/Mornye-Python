@@ -841,12 +841,14 @@ def _process_table() -> list[tuple[int, int, int, str]]:
 
     ``-A``, not ``-ax``: on Linux (procps) ``-a`` leaves out session leaders
     and processes with no terminal, which is exactly what an extension
-    started in its own session is, so nothing it left was found there."""
+    started in its own session is, so nothing it left was found there.
+    ``-ww``: procps cuts every line at 80 columns when its output is not
+    a terminal, which loses the paths the command is matched on."""
     import subprocess
 
     try:
         out = subprocess.run(
-            ["ps", "-Ao", "pid=,ppid=,pgid=,command="],
+            ["ps", "-wwAo", "pid=,ppid=,pgid=,command="],
             capture_output=True,
             text=True,
             timeout=10,
@@ -979,7 +981,7 @@ def _command_of(pid: int) -> str:
             ).stdout
             return out.split('","')[0].strip('"') if f'"{pid}"' in out else ""
         return subprocess.run(
-            ["ps", "-o", "command=", "-p", str(pid)],
+            ["ps", "-wwo", "command=", "-p", str(pid)],
             capture_output=True,
             text=True,
             timeout=10,
@@ -1037,7 +1039,7 @@ def _group_commands(pgid: int) -> list[str]:
 
     try:
         out = subprocess.run(
-            ["ps", "-Ao", "pgid=,command="],
+            ["ps", "-wwAo", "pgid=,command="],
             capture_output=True,
             text=True,
             timeout=10,
