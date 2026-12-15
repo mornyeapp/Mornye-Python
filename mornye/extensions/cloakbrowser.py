@@ -241,8 +241,8 @@ def _extract(archive: Path, target: Path) -> None:
         t.extractall(target)
 
 
-def _download(b: Build) -> str:
-    root = home()
+def _download(b: Build, root: Path | None = None) -> str:
+    root = root or home()
     root.mkdir(parents=True, exist_ok=True)
     final = root / f"chromium-{b.version}"
     work = Path(
@@ -347,3 +347,31 @@ __all__ = [
     "status",
     "wait",
 ]
+
+
+def _main(argv: list[str]) -> int:
+    """``python -m mornye.extensions.cloakbrowser install DIR``: put the
+    pinned build for this machine into DIR (as ``chromium-<version>``) and
+    link ``DIR/chrome`` (``chrome.exe``, ``Chromium``…) to it. The Docker
+    image does this at build time and points CLOAKBROWSER_EXECUTABLE at the
+    link, so containers never download it."""
+    if len(argv) != 2 or argv[0] != "install":
+        print("usage: python -m mornye.extensions.cloakbrowser install DIR")
+        return 2
+    b = build()
+    if b is None:
+        print(f"no CloakBrowser build for {platform_tag()}")
+        return 1
+    root = Path(argv[1])
+    exe = Path(_download(b, root))
+    link = root / Path(b.executable).name
+    if link.is_symlink() or link.exists():
+        link.unlink()
+    link.symlink_to(exe.relative_to(root))
+    print(link)
+    return 0
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    raise SystemExit(_main(sys.argv[1:]))

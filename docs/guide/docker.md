@@ -245,7 +245,7 @@ them.
 | `TS_BROWSER_START_TIMEOUT` | `45` | Seconds to wait for Chromium to start |
 | `TS_BROWSER_SLOT_TIMEOUT` | `120` | Seconds to wait for a free slot when all are busy |
 | `TS_PROFILE_DIR` | unset | A persistent browser profile instead of a throwaway one. It is never cleaned up for you |
-| `CHROME_PATH` | autodetected | Chromium-based browser to use (the image ships `chromium`) |
+| `CHROME_PATH` | `/opt/cloakbrowser/chrome` | Chromium-based browser to use. The image ships CloakBrowser, the Chromium build the Flacora extensions use (`CLOAKBROWSER_EXECUTABLE`), so one browser serves both |
 | `TURNSTILE_SOLVER_URL` | unset | An external Turnstile solver service to use instead of the built-in browser |
 
 **Security escape hatches.** Each of these weakens a protection; all are off unless set to `1`/`true`/`yes`.

@@ -188,3 +188,29 @@ def test_the_utilities_solver_is_pointed_at_cloakbrowser(monkeypatch):
     monkeypatch.setenv("CHROME_PATH", "/opt/my/chrome")
     assert utilities.prefer_cloakbrowser() is None
     assert os.environ["CHROME_PATH"] == "/opt/my/chrome"
+
+
+def test_the_docker_image_installs_it_at_build_time(monkeypatch, tmp_path):
+    fake_release(monkeypatch, tarball())
+    target = tmp_path / "opt"
+    assert cloakbrowser._main(["install", str(target)]) == 0
+    link = target / EXE
+    assert link.is_symlink() and link.resolve().is_file()
+    assert link.resolve().parent.name == "chromium-145.0.1.2"
+    # Run again (a rebuilt layer): same result, nothing left over.
+    assert cloakbrowser._main(["install", str(target)]) == 0
+    assert sorted(p.name for p in target.iterdir()) == [EXE, "chromium-145.0.1.2"]
+    # What the image then sets is what Mornye uses.
+    monkeypatch.setenv("CLOAKBROWSER_EXECUTABLE", str(link))
+    assert cloakbrowser.installed_executable() == str(link)
+    assert cloakbrowser._main(["nope"]) == 2
+
+
+def test_the_dockerfile_ships_cloakbrowser_not_chromium():
+    root = Path(__file__).resolve().parents[1]
+    dockerfile = (root / "Dockerfile").read_text()
+    packages = dockerfile.split("apt-get install", 1)[1].split("rm -rf", 1)[0]
+    assert " chromium " not in packages.replace("\\", " ").replace("\n", " ")
+    assert "mornye.extensions.cloakbrowser install /opt/cloakbrowser" in dockerfile
+    assert "CLOAKBROWSER_EXECUTABLE=/opt/cloakbrowser/chrome" in dockerfile
+    assert "CHROME_PATH=/opt/cloakbrowser/chrome" in dockerfile
