@@ -1026,18 +1026,44 @@ function nodeFileDownload(rawUrl, outputPath, opts, callId) {
     };
     // ──────────────────────────────────────────────────────────────────
 
-    const stream = fs.createWriteStream(outputPath);
+    // The bytes go to a ".part" sibling, created only once the server
+    // answered with the file, and take the real name when they are all
+    // there. Written straight to outputPath, a download in progress — or
+    // an empty file for a request about to fail — sat in the music folder
+    // under its final name, where the library sync read it as a track.
+    const partPath = outputPath + '.part';
+    let stream = null;
+    let settled = false;
+    // The .part is gone before the failure is reported, so whoever reads
+    // the result never sees it.
+    const fail = (error) => {
+      if (settled) return;
+      settled = true;
+      const done = () => {
+        try { fs.unlinkSync(partPath); } catch (_) {}
+        resolve({ success: false, error });
+      };
+      if (stream && !stream.closed) {
+        stream.once('close', done);
+        stream.destroy();
+      } else {
+        done();
+      }
+    };
     const req = lib.request(reqOpts, (res) => {
       if (res.statusCode >= 400) {
         if (res.statusCode === 429) logRateLimited('file download', rawUrl, res.headers);
         res.resume();
-        stream.close();
-        fs.unlink(outputPath, () => {});
-        resolve({ success: false, error: `HTTP ${res.statusCode}` });
+        fail(`HTTP ${res.statusCode}`);
         return;
       }
 
       total = parseInt(res.headers['content-length'] || '0', 10) || 0; // NEW
+
+      stream = fs.createWriteStream(partPath);
+      stream.on('error', (e) => { req.destroy(); fail(e.message); });
+      res.on('error', (e) => fail(e.message));
+      res.on('aborted', () => fail('download interrupted'));
 
       res.on('data', (chunk) => { // NEW
         received += chunk.length;
@@ -1048,26 +1074,28 @@ function nodeFileDownload(rawUrl, outputPath, opts, callId) {
 
       res.pipe(stream);
       stream.on('finish', () => {
-        emitProgress(1); // NEW: segnale finale al 100%
         stream.close(() => {
+          if (settled) return;
+          if (!res.complete || (total > 0 && received < total)) {
+            fail('download interrupted');
+            return;
+          }
           try {
+            fs.renameSync(partPath, outputPath);
             const sz = fs.statSync(outputPath).size;
+            settled = true;
+            emitProgress(1); // NEW: segnale finale al 100%
             resolve({ success: true, path: outputPath, size: sz });
           } catch (e) {
-            resolve({ success: false, error: e.message });
+            fail(e.message);
           }
         });
       });
     });
-    req.on('error', (e) => {
-      stream.close();
-      fs.unlink(outputPath, () => {});
-      resolve({ success: false, error: e.message });
-    });
+    req.on('error', (e) => fail(e.message));
     req.setTimeout(120_000, () => {
       req.destroy();
-      stream.close();
-      resolve({ success: false, error: 'download timeout' });
+      fail('download timeout');
     });
     req.end();
   });
