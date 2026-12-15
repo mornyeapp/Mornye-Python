@@ -255,3 +255,31 @@ def test_presets_set_the_same_component_tokens():
 
     modern = (FRONT / "css" / "presets" / "modern.css").read_text("utf-8")
     assert set(re.findall(r"--([\w-]+):", modern)) & set(bt.V2_COMPONENT)
+
+
+def test_state_transitions_read_the_motion_tokens() -> None:
+    """Voce 16: no hand-written time of 300ms or less in a transition; the
+    longer ones (the Now Playing backdrop and lyric lines) are on purpose."""
+    import re
+
+    offenders = []
+    for sheet in sorted((FRONT / "css").rglob("*.css")):
+        if sheet.name in {"base.css", "components.css"}:
+            continue  # the styleguide's own sheets, not loaded by the app
+        text = re.sub(r"/\*.*?\*/", "", sheet.read_text(encoding="utf-8"), flags=re.S)
+        for m in re.finditer(r"\btransition(?:-duration)?\s*:([^;{}]*)", text):
+            value = re.sub(r"var\([^)]*\)", "", m.group(1))
+            for num, unit in re.findall(r"(?<![\w.-])(\d*\.?\d+)(ms|s)\b", value):
+                ms = float(num) * (1000 if unit == "s" else 1)
+                if 0 < ms <= 300 and "!important" not in m.group(1):
+                    offenders.append(f"{sheet.name}: {m.group(1).strip()}")
+    assert not offenders, offenders
+
+
+def test_reduced_motion_stops_everything() -> None:
+    feedback = (FRONT / "css" / "feedback.css").read_text(encoding="utf-8")
+    block = feedback[feedback.index("@media (prefers-reduced-motion: reduce) {\n  *, *::before, *::after {"):]
+    assert "transition-duration: 0ms !important" in block[:300]
+    assert "animation-duration: 0ms !important" in block[:300]
+    assert "behavior: 'smooth'" not in APP_JS
+    assert "function scrollBehavior()" in APP_JS

@@ -23,7 +23,7 @@
   margin-bottom: var(--space-6);
 }
 .explore-card {
-  transition: transform 0.2s;
+  transition: transform var(--motion) var(--ease);
 }
 .explore-card img {
   object-fit: cover;

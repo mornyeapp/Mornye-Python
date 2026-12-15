@@ -53,7 +53,7 @@
     rgba(var(--media-ink-rgb), .62) 0 var(--p, 0%),
     rgba(var(--media-ink-rgb), .2) var(--p, 0%) 100%);
   cursor: pointer; outline: none;
-  transition: height .22s cubic-bezier(.2, .8, .2, 1);
+  transition: height var(--motion) var(--ease);
 }
 .np-seek::-webkit-slider-runnable-track { height: 100%; background: transparent; border: 0; }
 .np-seek::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 0; height: 100%; border: 0; background: transparent; box-shadow: none; }
@@ -67,7 +67,7 @@
     rgba(var(--media-ink-rgb), .24) var(--p, 0%) 100%);
 }
 .np-seek:focus-visible { box-shadow: 0 0 0 2px rgba(var(--media-ink-rgb), .5); }
-.np-times { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: rgba(var(--media-ink-rgb), .6); font-variant-numeric: tabular-nums; transition: color .2s; }
+.np-times { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: rgba(var(--media-ink-rgb), .6); font-variant-numeric: tabular-nums; transition: color var(--motion) var(--ease); }
 .np-left:has(.np-seek.dragging) .np-times > span:not(.np-tech) { color: var(--media-ink); }
 @media (prefers-reduced-motion: reduce) { .np-seek { transition: none; } }
 .np-tech { font-size: 12px; font-weight: 600; letter-spacing: .02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 10px; }
@@ -139,7 +139,7 @@
   transition: filter .42s cubic-bezier(.65, 0, .35, 1);
 }
 .np-line.gap { display: flex; align-items: center; gap: 8px; height: 24px; padding: 18px 0; cursor: default; }
-.np-line.gap .gd { width: 10px; height: 10px; border-radius: 50%; background: var(--media-ink); opacity: 0; transition: opacity .12s linear; }
+.np-line.gap .gd { width: 10px; height: 10px; border-radius: 50%; background: var(--media-ink); opacity: 0; transition: opacity var(--motion) var(--ease); }
 .np-line.gap.active .gd { opacity: .25; }
 .np-lyrics.plain .np-line { filter: none; cursor: default; font-size: calc(clamp(18px, 1.8vw, 26px) * var(--np-lyrics-size, 1)); font-weight: 600; }
 /* Increased contrast: every row sharp and fully lit, as in the mobile app. */
@@ -157,7 +157,7 @@
    the text around them until pointed at. */
 .np-link {
   border: 0; padding: 0; background: none; font: inherit; color: inherit; cursor: pointer;
-  text-decoration: underline transparent; text-underline-offset: 3px; transition: text-decoration-color .15s, color .15s;
+  text-decoration: underline transparent; text-underline-offset: 3px; transition: text-decoration-color var(--motion) var(--ease), color var(--motion) var(--ease);
 }
 .np-link:hover, .np-link:focus-visible { color: var(--media-ink); text-decoration-color: currentColor; outline: none; }
 .np-tabs { position: absolute; right: 28px; bottom: 24px; display: flex; gap: 4px; padding: 6px; background: rgba(var(--media-ink-rgb), .12); }
@@ -393,7 +393,7 @@
 .pt-btn {
   display: inline-flex; align-items: center; gap: 8px; box-sizing: border-box;
   font: inherit; white-space: nowrap; cursor: pointer;
-  transition: background .15s ease, border-color .15s ease;
+  transition: background var(--motion) var(--ease), border-color var(--motion) var(--ease);
 }
 .pt-btn:last-child { border-left-width: 0; }
 .pt-search { position: relative; flex: 1 1 220px; min-width: 180px; max-width: 460px; display: block; }
@@ -696,15 +696,15 @@
 
 /* Scrolling the music folds the subtitle and the library bar up (app.js
    adds .player-compact), giving the list their room. */
-#view-player .s-header, #view-player #player-body { transition: padding .2s ease; }
-.player-heading { transition: gap .2s ease; }
-.player-heading p { max-height: 2.6em; overflow: hidden; transition: max-height .2s ease, opacity .2s ease; }
+#view-player .s-header, #view-player #player-body { transition: padding var(--motion) var(--ease); }
+.player-heading { transition: gap var(--motion) var(--ease); }
+.player-heading p { max-height: 2.6em; overflow: hidden; transition: max-height var(--motion) var(--ease), opacity var(--motion) var(--ease); }
 #view-player .player-libbar {
   /* Never squeezed by the folder panel opening under it (it used to shrink
      until its text was cut). */
   flex: 0 0 auto;
   max-height: 140px; overflow: hidden;
-  transition: max-height .2s ease, padding .2s ease, margin .2s ease, opacity .15s ease;
+  transition: max-height var(--motion) var(--ease), padding var(--motion) var(--ease), margin var(--motion) var(--ease), opacity var(--motion) var(--ease);
 }
 #view-player.player-compact .s-header { padding-top: var(--space-3); padding-bottom: 0; }
 #view-player.player-compact #player-body { padding-top: 0; }
@@ -779,7 +779,7 @@
   padding: var(--space-2); margin: calc(-1 * var(--space-2));
   border-radius: var(--radius-2); cursor: pointer;
   content-visibility: auto; contain-intrinsic-size: auto 230px;
-  transition: background var(--motion, .15s) ease;
+  transition: background var(--motion) ease;
 }
 .pl-card:hover { background: var(--raised); }
 .pl-card:focus-visible { outline: 2px solid var(--signal-strong); outline-offset: 0; }
@@ -793,7 +793,7 @@
   display: grid; place-items: center; border: 0; border-radius: var(--radius-1);
   background: var(--signal); color: var(--signal-ink); cursor: pointer;
   opacity: 0; transform: translateY(4px);
-  transition: opacity .15s ease, transform .15s ease;
+  transition: opacity var(--motion) var(--ease), transform var(--motion) var(--ease);
   box-shadow: 0 4px 14px rgba(var(--shade-rgb), .35);
 }
 .pl-card-play svg { width: 16px; height: 16px; }
@@ -922,7 +922,7 @@
   width: 56px; height: 56px; display: grid; place-items: center;
   border: 0; border-radius: 50%; cursor: pointer;
   background: rgba(var(--media-ink-rgb), .16); color: var(--media-ink);
-  backdrop-filter: blur(10px); transition: transform .15s ease, background .15s ease;
+  backdrop-filter: blur(10px); transition: transform var(--motion) var(--ease), background var(--motion) var(--ease);
 }
 .pl-round svg { width: 22px; height: 22px; }
 .pl-round:hover { background: rgba(var(--media-ink-rgb), .24); transform: scale(1.05); }
@@ -1280,7 +1280,7 @@ body.has-player .side-panel { padding-bottom: 92px; }
 .sp-lyrics { padding-inline: 20px; }
 .sp-line {
   padding: 7px 0; font-size: 19px; font-weight: 700; line-height: 1.3; color: var(--text);
-  opacity: .32; cursor: pointer; transition: opacity .25s ease;
+  opacity: .32; cursor: pointer; transition: opacity var(--motion) var(--ease);
 }
 .sp-line:hover { opacity: .6; }
 .sp-line.active { opacity: 1; }

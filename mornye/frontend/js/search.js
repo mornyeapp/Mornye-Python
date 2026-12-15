@@ -546,7 +546,7 @@ function selectOnlyTracks(indices) {
   });
   onCheckChange();
   const first = document.getElementById(`track-row-${indices[0]}`);
-  first?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  first?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
 }
 
 function onCheckChange() {

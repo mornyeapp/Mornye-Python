@@ -23,7 +23,7 @@
   font-family: var(--font);
   font-weight: 700;
   margin-left: 10px;
-  transition: transform 0.15s ease, opacity 0.15s ease;
+  transition: transform var(--motion) var(--ease), opacity var(--motion) var(--ease);
 }
 
 /* ══════════ HOME VIEW ══════════ */
@@ -263,7 +263,7 @@
 #album-cover::after {
   content: ''; position: absolute; inset: 0; pointer-events: none;
   background: radial-gradient(circle at center, rgba(var(--shade-rgb), .38), rgba(var(--shade-rgb), .12) 70%);
-  opacity: 0; transition: opacity .2s ease;
+  opacity: 0; transition: opacity var(--motion) var(--ease);
 }
 #album-cover:hover::after { opacity: 1; }
 /* The button sits on artwork of any colour, so it carries its own contrast:
@@ -276,7 +276,7 @@
   background: rgba(var(--shade-rgb), .58); border-radius: 50%; opacity: 0;
   -webkit-backdrop-filter: blur(10px) saturate(140%); backdrop-filter: blur(10px) saturate(140%);
   box-shadow: 0 4px 18px rgba(var(--shade-rgb), .35), inset 0 0 0 1px rgba(var(--media-ink-rgb), .22);
-  transition: opacity .2s ease, transform .2s ease, background-color .2s ease;
+  transition: opacity var(--motion) var(--ease), transform var(--motion) var(--ease), background-color var(--motion) var(--ease);
   border: none; cursor: pointer; color: var(--media-ink); font-family: inherit;
 }
 .cover-download-btn:hover { background: rgba(var(--shade-rgb), .78); transform: translate(-50%, -50%) scale(1.08) !important; }
@@ -750,7 +750,7 @@
   background: var(--surface); color: var(--text); border: 1px solid var(--rule);
   font-family: var(--font); font-size: var(--text-xs);
   padding: 3px 7px; border-radius: 4px; white-space: nowrap;
-  pointer-events: none; opacity: 0; transition: opacity .15s;
+  pointer-events: none; opacity: 0; transition: opacity var(--motion) var(--ease);
   z-index: 100;
 }
 .act-btn[data-tip] { position: relative; }
@@ -879,7 +879,7 @@
   background: var(--overlay); color: var(--text);
   font-size: var(--text-sm); cursor: pointer;
   display: flex; align-items: center; justify-content: center;
-  opacity: 0; transition: opacity .2s ease;
+  opacity: 0; transition: opacity var(--motion) var(--ease);
 }
 .recent-card:hover .rc-remove { opacity: 1; }
 .rc-remove:hover { background: var(--error) !important; opacity: 1 !important; }
@@ -960,7 +960,7 @@
 .artist-album-card {
   background: var(--surface); border: 1px solid var(--rule);
   border-radius: var(--radius-2); overflow: hidden; cursor: pointer;
-  transition: border-color var(--motion) var(--ease), transform .15s, box-shadow .15s;
+  transition: border-color var(--motion) var(--ease), transform var(--motion) var(--ease), box-shadow var(--motion) var(--ease);
 }
 .artist-album-card:hover {
   border-color: var(--signal); transform: translateY(-2px);
@@ -1030,7 +1030,7 @@
 .artist-gallery-img {
   width: 100%; aspect-ratio: 1; object-fit: cover;
   border-radius: 10px; border: 1.5px solid var(--rule);
-  cursor: pointer; transition: transform .15s, border-color var(--motion) var(--ease);
+  cursor: pointer; transition: transform var(--motion) var(--ease), border-color var(--motion) var(--ease);
   display: block;
 }
 .artist-gallery-img:hover { transform: scale(1.02); border-color: var(--signal); }
@@ -1844,7 +1844,7 @@ body:has(#album-card:not(.hidden)) #fetchBtn {
   display: inline-flex; align-items: center; justify-content: center; font-size: 0; gap: 0;
   border: 0; border-radius: 50%;
   background: var(--raised); color: var(--text);
-  transition: transform .15s ease, filter .15s ease;
+  transition: transform var(--motion) var(--ease), filter var(--motion) var(--ease);
 }
 :is(#album-card.artist-mode, #album-card.playlist-mode) #album-actions .act-btn svg { width: 20px; height: 20px; }
 :is(#album-card.artist-mode, #album-card.playlist-mode) #album-actions .act-btn:hover { filter: brightness(1.08); transform: scale(1.05); }
@@ -1941,7 +1941,7 @@ body:has(#album-card:not(.hidden)) #fetchBtn {
 .about-card:not(.no-photo)::after {
   content: ""; position: absolute; inset: 0; z-index: -1;
   background: linear-gradient(180deg, rgba(var(--shade-rgb), 0) 35%, rgba(var(--shade-rgb), .8) 100%);
-  transition: background .2s ease;
+  transition: background var(--motion) var(--ease);
 }
 /* The open bio can climb over the bright parts of the photo: darken all of it. */
 .artist-about.expanded .about-card:not(.no-photo)::after { background: rgba(var(--shade-rgb), .78); }
@@ -2068,7 +2068,7 @@ body:has(#album-card:not(.hidden)) #fetchBtn {
   position: absolute; right: 8px; bottom: 8px; width: 40px; height: 40px; border: 0; border-radius: 50%;
   display: grid; place-items: center; background: var(--signal); color: var(--signal-ink);
   box-shadow: 0 4px 14px rgba(var(--shade-rgb), .35); cursor: pointer;
-  opacity: 0; transform: translateY(6px); transition: opacity .15s ease, transform .15s ease;
+  opacity: 0; transform: translateY(6px); transition: opacity var(--motion) var(--ease), transform var(--motion) var(--ease);
 }
 .ao-card:hover .ao-card-dl, .ao-card:focus-within .ao-card-dl, .ao-card-dl:focus-visible { opacity: 1; transform: none; }
 @media (hover: none) { .ao-card-dl { opacity: 1; transform: none; } }
@@ -2219,7 +2219,7 @@ html:root .m-shortcut {
   position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; height: 56px;
   padding-right: 10px; border-radius: 6px; overflow: hidden; cursor: pointer;
   background: var(--m-fill, var(--raised));
-  transition: background var(--motion-fast, .12s) ease;
+  transition: background var(--motion-fast) ease;
 }
 html:root .m-shortcut:hover { background: var(--m-fill-2, var(--raised)); }
 html:root .m-shortcut:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
@@ -2239,7 +2239,7 @@ html:root .m-shortcut-play {
   background: var(--signal); color: var(--player-main-ink); cursor: pointer;
   box-shadow: 0 4px 10px rgba(var(--shade-rgb), .3);
   opacity: 0; transform: translateY(2px);
-  transition: opacity var(--motion-fast, .12s) ease, transform var(--motion-fast, .12s) ease;
+  transition: opacity var(--motion-fast) ease, transform var(--motion-fast) ease;
 }
 html:root .m-shortcut-play svg { width: 15px; height: 15px; margin-left: 2px; }
 html:root .m-shortcut:hover .m-shortcut-play,

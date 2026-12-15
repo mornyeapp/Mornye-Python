@@ -808,6 +808,12 @@ function ensureHomeFeed() {
 }
 
 // ── Escape HTML ───────────────────────────────────────────────────────────────
+// How a script scrolls: smoothly, unless the system asks for reduced
+// motion (css/feedback.css stops the rest of the motion then).
+function scrollBehavior() {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+}
+
 function escHtml(s) {
   return String(s || '')
     .replace(/&/g, '&amp;')

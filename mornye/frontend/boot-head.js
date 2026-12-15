@@ -77,8 +77,8 @@ document.write('<link rel="stylesheet" href="css/shell.css?_=' + Date.now() + '"
   } catch (e) {}
   // Accent, for the same reason and in the same breath: without it the
   // first frames paint the default amber before applyAccent() runs.
-  // 'amber' (the console signal) is the default and has no data-accent
-  // value. A stored 'teal' or 'green' from before the console redesign
+  // 'amber' (the first swatch) is the default and has no data-accent
+  // value. A stored 'teal' or 'green' from before the redesign
   // is almost always an untouched old default: moved to amber once
   // ('mornye-brand' marks it done; see migrateAccent in app.js).
   try {

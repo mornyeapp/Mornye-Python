@@ -83,7 +83,7 @@ body.web-mode #titlebar { display: none; }
 .dots { display: flex; gap: 6px; }
 .dot {
   width: 12px; height: 12px; border-radius: 50%; cursor: pointer;
-  transition: filter .15s, transform .15s; flex-shrink: 0;
+  transition: filter var(--motion) var(--ease), transform var(--motion) var(--ease); flex-shrink: 0;
 }
 .dot:hover { filter: brightness(1.15); transform: scale(1.05); }
 
@@ -124,7 +124,7 @@ body.windows-style .dot.x { background: var(--dot-max-win); }
   padding: 0 7px;
   margin-left: 8px;
   cursor: pointer;
-  transition: transform 0.15s ease, opacity 0.15s ease;
+  transition: transform var(--motion) var(--ease), opacity var(--motion) var(--ease);
 }
 .update-badge.hidden {
   display: none;
@@ -386,7 +386,7 @@ body.has-dock #content { padding-bottom: var(--dock-h); }
   font-family: var(--font); font-size: 11.5px; font-weight: 600;
   padding: 5px 11px; border-radius: var(--radius-1);
   white-space: nowrap; pointer-events: none;
-  opacity: 0; transition: opacity .12s ease;
+  opacity: 0; transition: opacity var(--motion) var(--ease);
   z-index: var(--z-nav-tooltip);
   box-shadow: var(--elevation-overlay);
 }
@@ -871,62 +871,18 @@ body.web-mode #np-view > .np-drag { display: none; }
   .nav-spacer { border-bottom: 1px solid var(--rule); margin: 0 var(--space-2) var(--space-2); }
 }
 
-/* ── Folding the sidebar: a slide, not a cut ──────────────────────────
-   Collapse/Expand used to swap two layouts at once: labels, group
-   headings and the name went display:none, every row re-centred and the
-   destinations jumped up by the height of the headings, while the width
-   alone ran a 120ms transition nobody could see under all that. Folded,
-   the rail now keeps the open layout — same padding, rows left-aligned,
-   so each icon stays where it was (16px in, which on a 52px rail is its
-   centre) — and only the width moves. The labels are squeezed by it and
-   fade; the headings fold to zero height. Below 901px the window folds
-   the rail on its own (layout above) and none of this applies.
-   It also runs under prefers-reduced-motion, which base.css otherwise
-   honours by zeroing every transition: see the block after this one. */
+/* ── The open sidebar's pieces ──
+   Clipped rather than ellipsised, and the headings with a height to keep:
+   what the old foldable sidebar left behind that its layout still reads.
+   The sidebar no longer folds, so nothing here moves. */
 @media (min-width: 901px) {
-  #sidebar {
-    --fold: 240ms;
-    transition: width var(--fold) var(--ease);
-  }
   /* body: the plain #queue-dock rule further down sets its own transition
      (background) and would win over an equal selector. */
-  body #queue-dock {
-    transition: background var(--motion-fast) var(--ease), left 240ms var(--ease);
-  }
-
-  /* Labels: kept in the row, squeezed to nothing by the narrowing rail
-     (min-width 0) and faded; clipped rather than ellipsised on the way. */
-  .nav-label { min-width: 0; text-overflow: clip; transition: opacity var(--fold) var(--ease); }
-
-  /* Brand: the logo slides from 16px to the rail's centre (12px); the name
-     and the version fold away beside it. */
-  .sb-brand { overflow: hidden; transition: padding var(--fold) var(--ease); }
-  .sb-name, .sb-version {
-    min-width: 0; overflow: hidden;
-    transition: opacity var(--fold) var(--ease);
-  }
-
-  /* Group headings fold to zero height instead of vanishing, so the rows
-     under them glide up rather than jump. */
-  .sb-group {
-    overflow: hidden; max-height: 48px;
-    transition: max-height var(--fold) var(--ease), padding var(--fold) var(--ease), opacity var(--fold) var(--ease);
-  }
-}
-/* Folding the sidebar is the one transition kept under Reduce Motion
-   (base.css zeroes the rest): it is the user's own click on a control,
-   and the slide is what shows where the labels went — macOS animates its
-   own sidebars with the setting on, too. Only the elements the fold moves
-   are named, so their hover and focus transitions stay off. The selectors
-   outrank base.css's `*`, both being !important. */
-@media (min-width: 901px) and (prefers-reduced-motion: reduce) {
-  #sidebar,
-  #sidebar .nav-label,
-  #sidebar .sb-brand,
-  #sidebar .sb-name,
-  #sidebar .sb-version,
-  #sidebar .sb-group { transition-duration: 240ms !important; }
-  body #queue-dock { transition: left 240ms var(--ease) !important; }
+  body #queue-dock { transition: background var(--motion-fast) var(--ease); }
+  .nav-label { min-width: 0; text-overflow: clip; }
+  .sb-brand { overflow: hidden; }
+  .sb-name, .sb-version { min-width: 0; overflow: hidden; }
+  .sb-group { overflow: hidden; max-height: 48px; }
 }
 /* A narrow desktop window folds the rail on its own (layout above); same
    shape as the folded rail. */
@@ -1108,7 +1064,7 @@ body.has-player #queue-dock { bottom: var(--player-h); }
 .am-range::-webkit-slider-runnable-track {
   height: var(--am-h); border-radius: 999px; border: 0;
   background: linear-gradient(to right, var(--am-fill) 0 var(--p, 0%), var(--am-track) var(--p, 0%) 100%);
-  transition: height .18s cubic-bezier(.2, .8, .2, 1);
+  transition: height var(--motion) var(--ease);
 }
 .am-range::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 0; height: var(--am-h); border: 0; background: transparent; box-shadow: none; }
 .am-range::-moz-range-track { height: var(--am-h); border-radius: 999px; border: 0; background: var(--am-track); }
@@ -1145,11 +1101,9 @@ body.has-player #queue-dock { bottom: var(--player-h); }
 #nav-player { display: none; }
 #view-player .player-tabs { display: none; }
 
-/* The playlists fold away with the rail, like the group headings: a column
-   of identical icons would say nothing. */
+/* The playlists: a grid row, hidden in a narrow window (below). */
 .sb-playlists {
   display: grid; grid-template-rows: 1fr;
-  transition: grid-template-rows var(--fold, 240ms) var(--ease), opacity var(--fold, 240ms) var(--ease);
 }
 .sb-playlists-inner { min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 

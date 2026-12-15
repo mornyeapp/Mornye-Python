@@ -294,7 +294,7 @@
   padding: 0 4px;
   margin-left: 12px;
   line-height: 1;
-  transition: color 0.2s;
+  transition: color var(--motion) var(--ease);
 }
 
 /* Compact variant (the live download toast): narrower and tighter so it
@@ -584,7 +584,15 @@
 .error-state .es-detail { color: var(--text-muted); font-size: var(--text-xs); }
 .error-state .es-detail code { border-radius: var(--radius-1); background: var(--raised); }
 
-/* ── Reduced motion: no transitions or animations at all ────────────── */
+/* ── Motion (design-system plan, voce 16) ─────────────────────────────
+   A state change (hover, press, open, a row that turns active) moves in
+   var(--motion) or var(--motion-fast) on var(--ease): no hand-written
+   times. Kept on their own clocks: what loops (spinners, the equaliser
+   bars, the skeleton sweep, the scan bar, the marquee), the Now Playing
+   backdrop and its lyric lines, and the first-load loader's fade.
+   Reduced motion: no transitions or animations at all, here for every
+   sheet; scrolls a script starts follow it too (scrollBehavior() in
+   app.js). */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     transition-duration: 0ms !important;
