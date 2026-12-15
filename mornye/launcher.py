@@ -387,14 +387,47 @@ def _coerce_log_level(value: str | int) -> int:
 #: WARNING so the default level can be INFO and stay readable; --verbose
 #: lifts the pin, because a network problem is exactly when their frames
 #: are worth reading.
-_NOISY_LIBRARY_LOGGERS = ("httpx", "httpcore", "hpack", "urllib3", "asyncio")
+_NOISY_LIBRARY_LOGGERS = (
+    "httpx",
+    "httpx2",
+    "httpcore",
+    "httpcore2",
+    "hpack",
+    "urllib3",
+    "asyncio",
+)
+
+#: Loggers that copy httpx's per-request line ("HTTP Request: GET … 200 OK")
+#: themselves. The utilities extension's signed session logs one at INFO for
+#: every gateway call: a single Qobuz lookup printed 38 of them. Only those
+#: lines are dropped, the rest of what these loggers say is kept.
+_REQUEST_TRACE_LOGGERS = ("mornye.core.signed_session_mobile",)
+
+
+class _RequestTraceFilter(logging.Filter):
+    """Drops "HTTP Request:" lines below WARNING, as the httpx pin does."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return record.levelno >= logging.WARNING or not str(record.msg).startswith(
+            "HTTP Request:"
+        )
+
+
+_REQUEST_TRACE_FILTER = _RequestTraceFilter()
 
 
 def _quiet_noisy_libraries(level: int) -> None:
     """Pins third-party loggers to WARNING unless we are debugging."""
-    pinned = logging.NOTSET if level <= logging.DEBUG else logging.WARNING
+    debugging = level <= logging.DEBUG
+    pinned = logging.NOTSET if debugging else logging.WARNING
     for name in _NOISY_LIBRARY_LOGGERS:
         logging.getLogger(name).setLevel(pinned)
+    for name in _REQUEST_TRACE_LOGGERS:
+        logger = logging.getLogger(name)
+        if debugging:
+            logger.removeFilter(_REQUEST_TRACE_FILTER)
+        elif _REQUEST_TRACE_FILTER not in logger.filters:
+            logger.addFilter(_REQUEST_TRACE_FILTER)
 
 
 def _resolve_log_level(
