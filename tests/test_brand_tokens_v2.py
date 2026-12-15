@@ -111,7 +111,8 @@ def test_textual_theme_builds(mode: str) -> None:
 SHEETS = sorted(
     str(p.relative_to(TOKENS_CSS.parent))
     for p in TOKENS_CSS.parent.rglob("*.css")
-    if p.name not in ("tokens.css", "accents.css", "music-tokens.css", "modern-tokens.css")
+    if p.name
+    not in ("tokens.css", "accents.css", "music-tokens.css", "modern-tokens.css")
 )
 
 
