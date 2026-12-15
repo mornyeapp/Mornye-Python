@@ -1,8 +1,7 @@
 /* frontend/css/feedback.css — toasts, modals, empty and error states,
    skeletons and reduced motion, the base both interface styles build on (redesign voce 21).
-   Shared by every view; mirrors the notice, fault, blank, dialog and skel
-   components of components.css (see docs/styleguide.html) on the class
-   names app.js and toast-system.js already write.
+   Shared by every view (see docs/styleguide.html), on the class names
+   app.js and toast-system.js already write.
 
    The structure of toasts, dialogs and banners comes first (moved out of
    styles.css in voce 22), the base styling after it. Semantic tokens only. */

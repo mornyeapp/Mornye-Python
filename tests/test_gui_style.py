@@ -264,8 +264,6 @@ def test_state_transitions_read_the_motion_tokens() -> None:
 
     offenders = []
     for sheet in sorted((FRONT / "css").rglob("*.css")):
-        if sheet.name in {"base.css", "components.css"}:
-            continue  # the styleguide's own sheets, not loaded by the app
         text = re.sub(r"/\*.*?\*/", "", sheet.read_text(encoding="utf-8"), flags=re.S)
         for m in re.finditer(r"\btransition(?:-duration)?\s*:([^;{}]*)", text):
             value = re.sub(r"var\([^)]*\)", "", m.group(1))
@@ -278,7 +276,11 @@ def test_state_transitions_read_the_motion_tokens() -> None:
 
 def test_reduced_motion_stops_everything() -> None:
     feedback = (FRONT / "css" / "feedback.css").read_text(encoding="utf-8")
-    block = feedback[feedback.index("@media (prefers-reduced-motion: reduce) {\n  *, *::before, *::after {"):]
+    block = feedback[
+        feedback.index(
+            "@media (prefers-reduced-motion: reduce) {\n  *, *::before, *::after {"
+        ) :
+    ]
     assert "transition-duration: 0ms !important" in block[:300]
     assert "animation-duration: 0ms !important" in block[:300]
     assert "behavior: 'smooth'" not in APP_JS
@@ -288,16 +290,50 @@ def test_reduced_motion_stops_everything() -> None:
 def test_fields_show_focus_in_the_signal_colour() -> None:
     """Voce 17: a field, or the box that frames one, turns the signal colour
     when focused; the shared field rules outweigh the views' own."""
-    controls = (FRONT / "css" / "components" / "controls.css").read_text(encoding="utf-8")
+    controls = (FRONT / "css" / "components" / "controls.css").read_text(
+        encoding="utf-8"
+    )
     assert "):focus-visible {\n  border-color: var(--signal-strong);" in controls
     assert "html:root :is(.tb-field, .pt-search, .pt-sort):focus-within," in controls
-    assert ".s-search:focus-within { box-shadow: inset 0 0 0 1px var(--signal-strong); }" in controls
+    assert (
+        ".s-search:focus-within { box-shadow: inset 0 0 0 1px var(--signal-strong); }"
+        in controls
+    )
 
 
 def test_dialogs_share_one_keyboard_layer() -> None:
     """Voce 17: every .api-modal takes the focus, keeps Tab inside, closes on
     Escape through its backdrop and hands the focus back."""
     keynav = (FRONT / "keynav.js").read_text(encoding="utf-8")
-    layer = keynav[keynav.index("// ── Dialogs (design-system plan, voce 17)"):]
-    for needed in ("new MutationObserver(", "e.key === 'Escape'", "backdrop.click()", "e.key === 'Tab'", "back.focus("):
+    layer = keynav[keynav.index("// ── Dialogs (design-system plan, voce 17)") :]
+    for needed in (
+        "new MutationObserver(",
+        "e.key === 'Escape'",
+        "backdrop.click()",
+        "e.key === 'Tab'",
+        "back.focus(",
+    ):
         assert needed in layer, needed
+
+
+def test_styleguide_is_current_and_loads_the_apps_sheets() -> None:
+    """Voce 18: docs/styleguide.html is tools/build_styleguide.py's output and
+    links the stylesheets boot-head.js writes, in the same order."""
+    import importlib.util
+    import re
+
+    root = FRONT.parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "build_styleguide", root / "tools" / "build_styleguide.py"
+    )
+    assert spec and spec.loader
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    guide = (root / "docs" / "styleguide.html").read_text(encoding="utf-8")
+    assert guide == builder.render(), "run: python tools/build_styleguide.py"
+    boot = (FRONT / "boot-head.js").read_text(encoding="utf-8")
+    app_sheets = re.findall(r'href="(css/[^"?]+)\?', boot)
+    guide_sheets = re.findall(r'href="\.\./mornye/frontend/(css/[^"]+)"', guide)
+    assert guide_sheets == app_sheets
+    for gone in ("base.css", "components.css"):
+        assert not (FRONT / "css" / gone).exists()

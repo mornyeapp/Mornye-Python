@@ -1,7 +1,7 @@
 /* frontend/css/legacy.css — the old shared control classes, the base both
    interface styles build on (redesign Fase 3). app.js and index.html use .act-btn, .page-btn and
-   .explicit-badge in every view; until each view is rebuilt on the new
-   components (components.css: .btn, .qd…) their structure comes first
+   .explicit-badge in every view (the shared look of them is in
+   css/components/, see docs/styleguide.html); their structure comes first
    (moved out of styles.css in voce 22) and the base styling restates each
    property it changes. Semantic tokens only. */
 
