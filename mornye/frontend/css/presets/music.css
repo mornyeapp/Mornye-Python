@@ -1,11 +1,13 @@
-/* frontend/css/music-tokens.css — the token values of the music-app look
-   (Settings → General → Interface Style → Music).
+/* frontend/css/presets/music.css — the Music preset (Settings → General →
+   Interface Style → Music): token values only, no component selector
+   (tests/test_gui_style.py). Music is the reference look: tokens.css
+   carries its sizes as defaults, and this sheet sets its colours, type and
+   the --m-* names the components read. css/presets/modern.css sets the
+   same names for Modern (docs/design-system-plan.md, D3).
 
-   Like accents.css this sheet defines values rather than using them, so it
-   is the one place the music look names colours; css/music.css builds on
-   these names only. Everything is keyed off data-style="music", which
-   applyStyle() in app.js (and boot-head.js / boot-body.js before the first
-   paint) puts on <html> and <body>, so the console look is untouched.
+   Keyed off data-style="music", which applyStyle() in app.js (and
+   boot-head.js / boot-body.js before the first paint) puts on <html> and
+   <body>.
 
    The values follow a music-app web player measured at 1440×900: a
    #1f1f1f page, a 260px translucent sidebar, 13px system text, white at
@@ -20,7 +22,7 @@
 
 :root[data-style="music"],
 body[data-style="music"] {
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Inter", "Segoe UI", system-ui, sans-serif;
+  --font: var(--font-ui);
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", "Inter", "Segoe UI", system-ui, sans-serif;
   --text-xs: 11px;
   --text-sm: 12px;
@@ -82,6 +84,9 @@ body[data-style="music"] {
   --m-divider: rgba(0, 0, 0, .45);
   --m-btn: rgba(255, 255, 255, .16);
   --m-btn-hover: rgba(255, 255, 255, .22);
+
+  /* The "default" swatch of Settings → General: this look's red. */
+  --swatch-amber: #fa2d48;
 }
 
 html.light-theme[data-style="music"],
@@ -146,16 +151,3 @@ body.light-theme[data-style="music"]:not([data-accent]) {
   --signal-text: #d30f45;
   --signal-ink: #ffffff;
 }
-
-/* The accent swatches of Settings → General (.m-swatches): each one's
-   colour, as accents.css paints it in dark; "amber" is this look's default
-   red, the colour it gives when no accent is picked. */
-html[data-style="music"] .m-swatches [data-a="amber"] { --sw: #fa2d48; }
-html[data-style="music"] .m-swatches [data-a="orange"] { --sw: #ff9f45; }
-html[data-style="music"] .m-swatches [data-a="green"] { --sw: #30d158; }
-html[data-style="music"] .m-swatches [data-a="teal"] { --sw: #5cd3c3; }
-html[data-style="music"] .m-swatches [data-a="cyan"] { --sw: #3fd6d6; }
-html[data-style="music"] .m-swatches [data-a="blue"] { --sw: #4d9dff; }
-html[data-style="music"] .m-swatches [data-a="purple"] { --sw: #a97bff; }
-html[data-style="music"] .m-swatches [data-a="pink"] { --sw: #ff6fae; }
-html[data-style="music"] .m-swatches [data-a="red"] { --sw: #ff6b6b; }

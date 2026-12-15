@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import textwrap
+import unicodedata
 from typing import Any
 
 from .output_sink import STDERR, emit
@@ -144,24 +146,50 @@ def print_summary(
     elapsed_s: float,
 ) -> None:
     bar = "═" * _BANNER_WIDTH
-    summary = f"\n╔{bar}╗\n"
-    summary += f"║  SESSION SUMMARY{'':<43}║\n"
-    summary += f"╠{bar}╣\n"
-    summary += f"║  Total Tracks  : {total:<42}║\n"
-    summary += f"║  Successful    : {succeeded:<42}║\n"
-    summary += f"║  Skipped       : {skipped:<42}║\n"
-    summary += f"║  Failed        : {len(failed):<42}║\n"
-    summary += f"║  Time Elapsed  : {_fmt_seconds(elapsed_s):<42}║"
-
+    lines = [
+        f"╔{bar}╗",
+        _box_row("  SESSION SUMMARY"),
+        f"╠{bar}╣",
+        _box_row(f"  Total Tracks  : {total}"),
+        _box_row(f"  Successful    : {succeeded}"),
+        _box_row(f"  Skipped       : {skipped}"),
+        _box_row(f"  Failed        : {len(failed)}"),
+        _box_row(f"  Time Elapsed  : {_fmt_seconds(elapsed_s)}"),
+    ]
     if failed:
-        summary += f"\n╠{bar}╣\n"
-        summary += f"║  ✗ FAILURES{'':<47}║\n"
+        lines += [f"╠{bar}╣", _box_row("  ✗ FAILURES")]
         for title, artists, err in failed:
-            short_err = _clean_error(err)[:18]
-            short = f"{title[:20]} — {artists[:14]}: {short_err}"
-            summary += f"\n║    {short:<56}║"
-    summary += f"\n╚{bar}╝"
-    _write(summary)
+            lines.append(_box_row(f"    {title} — {artists}"))
+            # The reason in full, wrapped inside the box: cut to 18
+            # characters it read "No enabled provide" or "HTTP 503 Service U".
+            reason = textwrap.wrap(
+                _clean_error(err, limit=None),
+                _BANNER_WIDTH - 6,
+                max_lines=3,
+                placeholder=" …",
+            )
+            lines += [_box_row(f"      {part}") for part in reason or ["?"]]
+    lines.append(f"╚{bar}╝")
+    _write("\n" + "\n".join(lines))
+
+
+def _display_width(text: str) -> int:
+    """Columns a terminal gives the text: wide (CJK) characters take two."""
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+
+
+def _box_row(text: str) -> str:
+    """One row of the summary box, cut or padded to its inner width by what
+    the terminal shows, so the right border lines up whatever the text."""
+    width = _BANNER_WIDTH
+    if _display_width(text) > width:
+        out = ""
+        for c in text:
+            if _display_width(out + c) > width - 1:
+                break
+            out += c
+        text = out + "…"
+    return f"║{text}{' ' * (width - _display_width(text))}║"
 
 
 def print_playlist_resolved(name: str, track_count: int, url: str) -> None:
@@ -261,7 +289,7 @@ def _fmt_seconds(s: float) -> str:
     return " ".join(parts) or "0s"
 
 
-def _clean_error(err: str) -> str:
+def _clean_error(err: str, limit: int | None = 60) -> str:
     err_str = str(err)
     if "Max retries exceeded" in err_str or "NameResolutionError" in err_str:
         return "Connection timeout / Unreachable"
@@ -284,4 +312,5 @@ def _clean_error(err: str) -> str:
         return "HTTP 403 Forbidden (Cloudflare/WAF blocked)"
     if "Expecting value: line 1" in err_str or "invalid JSON" in err_str.lower():
         return "Invalid JSON response"
-    return err_str.split("\n", maxsplit=1)[0][:60]
+    first = err_str.split("\n", maxsplit=1)[0]
+    return first[:limit] if limit else first
