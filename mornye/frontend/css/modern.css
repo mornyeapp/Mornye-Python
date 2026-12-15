@@ -45,11 +45,11 @@ body[data-style="modern"] ::selection { background: var(--mo-primary); color: va
   body[data-style="modern"] #sidebar {
     position: fixed; left: 0; top: 0; bottom: 0;
     width: 56px; padding: 56px 0 12px;
-    /* With the library's four rows the rail holds up to 15 icons: on a
-       short window the icons and their spacing shrink (to 30px and 2px)
-       so the last ones stay on screen; from about 820px tall they are
-       SpotiFLAC's 40px, 8px apart. */
-    gap: clamp(2px, calc((100vh - 700px) / 16), 8px);
+    /* With the library's six rows the rail holds up to 17 icons: on a
+       short window the icons and their spacing shrink (to 28px and 2px)
+       so the last ones stay on screen; from about 900px tall they are
+       40px, 8px apart. */
+    gap: clamp(2px, calc((100vh - 760px) / 18), 8px);
     align-items: center;
     background: var(--mo-card);
     border-right: 1px solid var(--mo-border);
@@ -60,10 +60,10 @@ body[data-style="modern"] ::selection { background: var(--mo-primary); color: va
   body[data-style="modern"] .sb-group,
   body[data-style="modern"] .sb-playlists,
   body[data-style="modern"] .sb-collapse,
-  body[data-style="modern"] .nav-lib:not(#nav-lib-artists, #nav-lib-albums, #nav-lib-songs, #nav-lib-playlists),
+  body[data-style="modern"] #nav-lib-new,
   body[data-style="modern"] .m-search { display: none !important; }
   body[data-style="modern"] .nav-btn {
-    width: 40px; height: clamp(30px, calc((100vh - 96px) / 15 - 2px), 40px); padding: 0; margin: 0;
+    width: 40px; height: clamp(28px, calc((100vh - 96px) / 17 - 2px), 40px); padding: 0; margin: 0;
     justify-content: center; gap: 0;
     border: 0; border-radius: var(--mo-radius-md);
     background: transparent; color: var(--mo-fg);
@@ -87,25 +87,8 @@ body[data-style="modern"] ::selection { background: var(--mo-primary); color: va
     background: var(--mo-primary); color: var(--mo-primary-fg);
   }
 
-  /* SpotiFLAC's order: Home and the pages you browse, Queue, History,
-     Settings, the debug log, Tools; the bug report pinned to the foot. */
-  body[data-style="modern"] #nav-home { order: 1; }
-  body[data-style="modern"] #nav-explore { order: 2; }
-  body[data-style="modern"] #nav-following { order: 3; }
-  body[data-style="modern"] #nav-radio { order: 4; }
-  body[data-style="modern"] #nav-player { order: 5; }
-  /* The library's own pages, as the other looks have them: Artists,
-     Albums, Songs and Playlists, in Edit Library's order (they follow
-     #nav-player in the markup, applyLibrarySections), where Player was. */
-  body[data-style="modern"] .nav-lib { order: 5; }
-  body[data-style="modern"] #nav-queue { order: 6; }
-  body[data-style="modern"] #nav-history { order: 7; }
-  body[data-style="modern"] #nav-settings { order: 8; }
-  body[data-style="modern"] #nav-logs { order: 9; }
-  body[data-style="modern"] #nav-local { order: 10; }
-  body[data-style="modern"] #nav-stats { order: 11; }
-  body[data-style="modern"] .nav-spacer { order: 50; }
-  body[data-style="modern"] #sidebar > .nav-btn:last-of-type { order: 51; }
+  /* The rail shows the sidebar's own list, in its order (index.html):
+     one list of pages for both shells (voce 13). */
 
   /* Tooltips on the right (TooltipContent side="right"): the inverted
      chip shadcn draws, foreground on background. */
