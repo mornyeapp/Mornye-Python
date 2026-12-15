@@ -181,6 +181,12 @@ parte dalla prima voce senza commit. D1–D3 decise come proposto in §2.
 - **Explore dentro la Home in tutti e due gli stili** (scelta dell'utente,
   2026-12-15): come in Music, il feed sta nella Home e la voce Explore
   esce dalla navigazione anche in Modern. Si fa nelle voci 12 e 13.
+- **La griglia Tools di Modern va in tutti e due gli stili**, e così il
+  pannello laterale, le copertine in Coda/History e lo scaffale "Recent
+  fetches" che oggi ha solo Music (scelte dell'utente, 2026-12-15).
+- **Music è il riferimento dei componenti:** con Console tolto le sue
+  regole sono già il disegno; diventano le regole condivise e Modern ne
+  cambia solo i valori (vedi l'inventario in fondo).
 - Le scene girano solo in `--web` (rispondono al posto del bridge HTTP);
   nella finestra pywebview `?scene=` non fa nulla.
 
@@ -189,8 +195,89 @@ parte dalla prima voce senza commit. D1–D3 decise come proposto in §2.
 | Piano | `d35811fa` | questo file e la nota in testa a `redesign-plan.md` |
 | 1 · baseline per stile | `2294343d` | `capture_gui.py --style music\|modern`, 120 PNG in `tests/visual/baseline/gui/{music,modern}/`; orologio fisso, saluto della Home e orari dei log bloccati: due giri danno gli stessi pixel |
 | 2 · scene | `e7ab8ddc` | `js/scenes.js`, caricato da `boot-tail.js` solo con `?scene=`: `library-long`, `scanning`, `queue-errors`, `empty`, `long-names`, `no-covers`; 48 PNG in più (desktop e 375) |
+| 4 · inventario | (sotto) | tabella in fondo al file |
 | 3 · parità della navigazione | `6cc7ebb4` | `tests/test_gui_nav_parity.py` (opt-in, `MORNYE_TEST_BROWSER=1`), `xfail` stretto finché la voce 13 non fa una sola lista. Oggi: solo in Music Search, Recently Added, Favorites, New Playlist, Edit Library, aggiornamento; solo in Modern Explore (e Logs e Report a Bug sul telefono) |
 
 **Contatore** (regole con `[data-style=…]` fuori da `css/presets/`):
 partenza 1.303 (`music.css` 831, `modern.css` 416, `views/home.css` 50,
 `views/player.css` 6).
+
+---
+
+## Inventario (voce 4)
+
+Fatto con un parser minimo dei due fogli (regole = blocchi; le cifre di §1
+contano invece i selettori con `[data-style]`, separati da virgola).
+Una dichiarazione è **di valore** se cambia colore, spazio, raggio, font,
+dimensione, ombra, opacità o transizione; **di struttura** se cambia
+layout, visibilità o ordine (`display`, `order`, `grid-*`, `flex*`,
+`position`, `overflow`, `content`…).
+
+**Come si legge la colonna "Strada".** Con D3 e Console tolto, le regole di
+`music.css` sono già il disegno dei componenti: diventano le regole
+condivise, e i loro valori che in Modern cambiano passano a leggere un
+token. Le regole di `modern.css` non sopravvivono come regole: i valori
+diventano assegnazioni in `css/presets/modern.css`, la rail va in
+`shell.css`, la struttura propria di Modern (tabelle a righe con
+intestazione, card shadcn, Home sua) lascia il posto a quella condivisa.
+Le due cose che esistevano in un solo stile e che l'utente ha voluto in
+tutti e due: la griglia **Tools** di Modern, e il pannello laterale, le
+copertine in Coda/History e lo scaffale "Recent fetches" di Music.
+
+**Cosa conta davvero tra i due stili** (struttura di Modern che non è
+shell): le colonne della tabella Coda/History (`mo-thead`, ordine e
+`grid-template-columns`), i titoli delle pagine più piccoli, i campi da
+36px, le card con bordo. Diventano: intestazione generata dalle colonne
+(voce 8), `--page-title-size`, `--control-height`, `--card-border`.
+
+#### `music.css`
+
+| Sezione | Regole | Dichiarazioni di valore | Di struttura | Strada |
+| --- | ---: | ---: | ---: | --- |
+| Page & sidebar | 32 | 116 | 7 | componenti (nav) + `shell.css` sidebar |
+| Home: title, fetch field, recommendations | 29 | 62 | 6 | componenti condivisi: Music è il riferimento |
+| Album page (a fetch result) | 21 | 61 | 3 | componenti condivisi: Music è il riferimento |
+| Player: a floating pill over the page | 17 | 42 | 10 | componenti condivisi: Music è il riferimento |
+| Now playing | 4 | 5 | 0 | componenti condivisi: Music è il riferimento |
+| Settings: grouped rows on a rounded panel | 16 | 54 | 3 | componenti condivisi: Music è il riferimento |
+| Lists in Queue, History and the Library | 3 | 3 | 0 | componenti condivisi: Music è il riferimento |
+| Parity with the mockup (docs/mocks/music-style/) | 117 | 252 | 151 | componenti condivisi: Music è il riferimento |
+| The other pages (docs/mocks/music-style/) | 34 | 73 | 24 | componenti condivisi: Music è il riferimento |
+| History: title & artist, album, format, size, time, remove | 17 | 22 | 24 | componenti condivisi: Music è il riferimento |
+| Queue: the numbers as tiles, the missing tracks as a banner, | 42 | 97 | 26 | componenti condivisi: Music è il riferimento |
+| Library (Songs, Albums, Artists, Playlists) | 34 | 78 | 3 | componenti condivisi: Music è il riferimento |
+| Fix Local Files | 22 | 59 | 7 | componenti condivisi: Music è il riferimento |
+| Stats: tiles with the label on top, the rankings as cards tw | 17 | 46 | 16 | componenti condivisi: Music è il riferimento |
+| Following | 59 | 100 | 44 | componenti condivisi: Music è il riferimento |
+| Settings › Status, like the mockup | 28 | 72 | 15 | componenti condivisi: Music è il riferimento |
+| Settings › Extensions, like the mockup | 15 | 41 | 10 | componenti condivisi: Music è il riferimento |
+| Now Playing, like the mockup | 32 | 70 | 26 | componenti condivisi: Music è il riferimento |
+| Player pill, like the mockup | 14 | 28 | 6 | componenti condivisi: Music è il riferimento |
+| Action menus, music look: a frosted rounded panel | 13 | 30 | 3 | componenti condivisi: Music è il riferimento |
+| Artist page, as a music app shows one | 42 | 76 | 20 | componenti condivisi: Music è il riferimento |
+| Artist tint | 5 | 5 | 0 | componenti condivisi: Music è il riferimento |
+| Songs, as docs/mocks/music-style/ draws it | 44 | 45 | 59 | componenti condivisi: Music è il riferimento |
+| Phone (--web, ≤700px) | 38 | 47 | 20 | componenti, nelle `@media` dei fogli di vista |
+| Colour from the cover (js/art-tint.js, css/views/player.css) | 2 | 2 | 0 | componenti condivisi: Music è il riferimento |
+| FLACintosh: the same window as the macOS player | 43 | 99 | 7 | componenti (Now Playing, voce 11) |
+| **Totale** | 740 | 1585 | 490 | |
+
+
+#### `modern.css`
+
+| Sezione | Regole | Dichiarazioni di valore | Di struttura | Strada |
+| --- | ---: | ---: | ---: | --- |
+| Shell | 48 | 97 | 62 | `shell.css` `[data-shell="rail"]` (voce 14) |
+| Primitives | 55 | 186 | 62 | token: `--control-height`, raggi, `--font-ui` (voce 7) |
+| Home | 56 | 180 | 52 | tolto: Home condivisa (voce 12, Explore nella Home) |
+| Shell, Mornye's own parts | 19 | 50 | 12 | `shell.css` `[data-shell="rail"]` (voce 14) |
+| Queue and History: the tables | 54 | 148 | 61 | intestazione condivisa della lista (voce 8) |
+| Settings | 32 | 89 | 34 | token di sezione e riga (voce 9) |
+| Tools (Fix Local Files) | 23 | 44 | 20 | griglia Tools condivisa (voce 9, scelta dell'utente) |
+| Logs | 11 | 41 | 14 | token (voce 9) |
+| Stats | 2 | 5 | 0 | token (voce 9) |
+| Dialogs | 9 | 33 | 1 | token di modale (voce 10) |
+| Toasts (Sonner, as SpotiFLAC uses) | 11 | 21 | 4 | token di toast (voce 10) |
+| Remaining pages: cards and lists as shadcn Cards | 2 | 6 | 0 | `--card-radius`, `--card-border` (voce 9) |
+| Phone (web mode, ≤700px) | 13 | 4 | 15 | `shell.css` (barra del telefono condivisa) |
+| **Totale** | 335 | 904 | 337 | |
