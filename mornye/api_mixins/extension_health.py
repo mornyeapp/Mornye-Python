@@ -96,18 +96,29 @@ class ExtensionHealthMixin:
 
             wanted = [str(n) for n in names] if names else None
 
-            async def both() -> list[dict]:
-                # Mornye's extensions, then the Flacora ones (flacora-<id>),
-                # checked the way the Flacora app checks them.
+            async def both() -> dict:
+                # Mornye's extensions and the Flacora ones (checked the way
+                # the Flacora app checks them), one row per provider with
+                # every API under it; Flacora lyrics extensions go to the
+                # Lyrics section's cards.
                 own, theirs = await asyncio.gather(
                     run_extension_health_check(wanted, probe=bool(probe)),
                     flacora.check_health(wanted, probe=bool(probe)),
                     return_exceptions=True,
                 )
-                rows = own if isinstance(own, list) else []
-                return rows + (theirs if isinstance(theirs, list) else [])
+                rows, lyrics = flacora.group_by_provider(
+                    own if isinstance(own, list) else [],
+                    theirs if isinstance(theirs, list) else [],
+                )
+                from ..core.health_check import lyrics_endpoints
 
-            return {"extensions": run_sync(both())}
+                return {
+                    "extensions": rows,
+                    "lyrics": lyrics,
+                    "lyrics_endpoints": lyrics_endpoints(),
+                }
+
+            return run_sync(both())
         except Exception as e:
             return {"extensions": [], "error": str(e)}
 

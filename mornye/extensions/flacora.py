@@ -1665,9 +1665,99 @@ def _health_row(installed: Installed) -> dict[str, Any]:
         "name": HEALTH_PREFIX + m.id,
         "display_name": f"{m.name} (Flacora)",
         "service": ", ".join(m.services) or m.kind,
+        "kind": m.kind,
+        # The providers it serves, as written in its manifest: the check
+        # shows under each of them (group_by_provider).
+        "services": list(m.services),
         "ok": None,
         "checks": [],
     }
+
+
+def _provider_id(service: str) -> str:
+    from .catalog import canonical_service_name
+
+    return canonical_service_name(service.strip().replace(" ", "-")) or ""
+
+
+def group_by_provider(
+    own: list[dict[str, Any]], flacora_rows: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Fold the Flacora checks into one row per provider.
+
+    Each Flacora extension becomes a line, "<name> (Flacora)", under every
+    provider it serves: the row of Mornye's own extension for it (Tidal,
+    Qobuz…) or a new row (MusicBrainz). A status command reports per
+    service, so each provider gets its own answer; a status endpoint
+    speaks for all of them. Lyrics extensions are returned apart, as
+    ``(rows, lyrics)``, for the Lyrics section's cards. A provider is
+    online when any of its APIs works.
+    """
+    rows = [dict(r, checks=list(r.get("checks") or [])) for r in own]
+    by_service: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        by_service.setdefault(str(row.get("service") or ""), row)
+    lyrics: dict[str, dict[str, Any]] = {}
+    added: set[int] = set()
+
+    for theirs in flacora_rows:
+        name = theirs["display_name"]
+        checks = theirs.get("checks") or []
+        for service in theirs.get("services") or [theirs["display_name"]]:
+            pid = _provider_id(service) or service
+            own_check = next(
+                (c for c in checks if c.get("id") == service),
+                None,
+            )
+            for check in [own_check] if own_check else checks:
+                line = dict(check)
+                line.update(
+                    id=theirs["name"],
+                    label=name,
+                    required=False,
+                    source=theirs["name"],
+                )
+                if theirs.get("kind") == "lyrics":
+                    target = lyrics.setdefault(
+                        pid,
+                        {
+                            "name": pid,
+                            "display_name": service,
+                            "service": pid,
+                            "ok": None,
+                            "checks": [],
+                        },
+                    )
+                elif (found := by_service.get(pid)) is not None:
+                    target = found
+                else:
+                    target = {
+                        "name": pid,
+                        "display_name": service,
+                        "service": pid,
+                        "ok": None,
+                        "checks": [],
+                    }
+                    by_service[pid] = target
+                    rows.append(target)
+                    added.add(id(target))
+                target["checks"].append(line)
+
+    added |= {id(row) for row in lyrics.values()}
+    for row in [*rows, *lyrics.values()]:
+        extra = [c for c in row["checks"] if c.get("source")]
+        if not extra:
+            continue
+        theirs_ok = [c["ok"] for c in extra]
+        own_ok = None if id(row) in added else row["ok"]
+        if own_ok is True or True in theirs_ok:
+            row["ok"] = True
+        elif own_ok is False or (own_ok is None and False in theirs_ok):
+            row["ok"] = False
+        else:
+            row["ok"] = None
+    rows.sort(key=lambda r: str(r["display_name"]).lower())
+    return rows, sorted(lyrics.values(), key=lambda r: r["display_name"].lower())
 
 
 async def check_health(

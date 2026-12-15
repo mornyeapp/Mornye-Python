@@ -172,10 +172,13 @@ What each kind does here:
   writer, only runs on tracks from those hosts. A failure is logged and does
   not fail the download.
 
-**Checks.** The extension check under Settings → Extensions also checks the
-Flacora extensions (`flacora-<id>`), as the Flacora app does: with the
-extension's status command, one result per service it reports working, or
-by asking its status endpoint. The reliability list counts each Flacora
+**Checks.** The extension check under Settings → System also checks the
+Flacora extensions, as the Flacora app does: with the extension's status
+command, one result per service it reports working, or by asking its status
+endpoint. Each one shows as a line, "<name> (Flacora)", under every provider
+it serves (Tidal, Qobuz, MusicBrainz…), next to that provider's own APIs; a
+provider is online when any of them works. Lyrics extensions show under
+their service in the Lyrics section. The reliability list counts each Flacora
 downloader's attempts under `ext:flacora-<id>`.
 
 Catalog-only extensions are not used.

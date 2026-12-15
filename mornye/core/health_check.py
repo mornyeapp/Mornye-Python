@@ -31,6 +31,17 @@ _SERVERS = {
 }
 
 
+def lyrics_endpoints() -> dict[str, dict[str, str]]:
+    """What the lyrics check asks each source, for the GUI to show under its
+    card before and after a check: ``{id: {"label": host, "url": url}}``."""
+    from urllib.parse import urlsplit
+
+    return {
+        name: {"label": urlsplit(url).hostname or url, "url": url}
+        for name, url in _SERVERS.items()
+    }
+
+
 class HealthResult(NamedTuple):
     provider: str
     url: str

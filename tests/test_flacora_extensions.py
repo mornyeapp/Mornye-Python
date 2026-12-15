@@ -934,3 +934,80 @@ def test_word_by_word_off_makes_a_flacora_answer_line_synced(tmp_path, word_by_w
     else:
         assert "[00:01.00]Hello there" in text and "[00:03.00]Again" in text
         assert not lyrics.has_word_timing(text) and "<00:" not in text
+
+
+def test_flacora_checks_show_under_their_providers():
+    own = [
+        {
+            "name": "tidal-web",
+            "display_name": "Tidal",
+            "service": "tidal",
+            "ok": False,
+            "checks": [
+                {"id": "api", "label": "Zarz API", "ok": False, "required": True}
+            ],
+        }
+    ]
+
+    def theirs(ext_id, name, kind, services, checks):
+        return {
+            "name": f"flacora-{ext_id}",
+            "display_name": f"{name} (Flacora)",
+            "kind": kind,
+            "services": services,
+            "checks": checks,
+        }
+
+    endpoint = [
+        {"id": "status", "label": "Status endpoint", "ok": True, "detail": "HTTP 200"}
+    ]
+    flacora_rows = [
+        # A status command answers per service.
+        theirs(
+            "hera",
+            "Hera",
+            "downloader",
+            ["Tidal", "Qobuz"],
+            [
+                {"id": "Tidal", "label": "Tidal", "ok": False, "detail": "not working"},
+                {"id": "Qobuz", "label": "Qobuz", "ok": True, "detail": "working"},
+            ],
+        ),
+        # An endpoint speaks for every service.
+        theirs("apollo", "Apollo", "downloader", ["Tidal"], endpoint),
+        theirs("musicbrainz", "MusicBrainz", "metadata", ["MusicBrainz"], endpoint),
+        theirs("lrclib", "LRCLIB", "lyrics", ["LRCLIB"], endpoint),
+    ]
+    rows, lyrics = flacora.group_by_provider(own, flacora_rows)
+
+    by_name = {r["display_name"]: r for r in rows}
+    assert list(by_name) == ["MusicBrainz", "Qobuz", "Tidal"]
+    tidal = by_name["Tidal"]
+    assert [(c["label"], c["ok"]) for c in tidal["checks"]] == [
+        ("Zarz API", False),
+        ("Hera (Flacora)", False),
+        ("Apollo (Flacora)", True),
+    ]
+    assert tidal["ok"] is True  # one of its APIs works
+    assert [(c["label"], c["detail"]) for c in by_name["Qobuz"]["checks"]] == [
+        ("Hera (Flacora)", "working")
+    ]
+    assert by_name["MusicBrainz"]["ok"] is True
+    assert own[0]["checks"][-1]["label"] == "Zarz API"  # the input is not changed
+    assert [(r["display_name"], [c["label"] for c in r["checks"]]) for r in lyrics] == [
+        ("LRCLIB", ["LRCLIB (Flacora)"])
+    ]
+    # Not probed yet: nothing is known.
+    unprobed = [
+        dict(r, checks=[dict(c, ok=None) for c in r["checks"]]) for r in flacora_rows
+    ]
+    rows, _ = flacora.group_by_provider([], unprobed)
+    assert all(r["ok"] is None for r in rows)
+
+
+def test_every_lyrics_source_has_an_endpoint_to_show():
+    from mornye.core.health_check import _SERVERS, lyrics_endpoints
+
+    endpoints = lyrics_endpoints()
+    assert set(endpoints) == set(_SERVERS)
+    assert endpoints["lrclib"] == {"label": "lrclib.net", "url": _SERVERS["lrclib"]}
