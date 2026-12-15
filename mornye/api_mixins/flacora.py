@@ -71,6 +71,28 @@ class FlacoraMixin:
         except Exception as e:
             return {"extensions": [], "error": str(e)}
 
+    def check_flacora_extension_updates(self, force: bool = False) -> dict:
+        """Which installed extensions have a newer version in Flacora's
+        public version feed (extensions/flacora_updates.py). Information
+        only: nothing is downloaded or installed. Shape: {"ok", "updates":
+        {id: version}, "url": where the packages are, "error"}."""
+        from ..extensions import flacora_updates
+
+        url = flacora_updates.EXTENSIONS_URL
+        try:
+            updates = flacora_updates.available_updates(force=bool(force))
+        except flacora_updates.FeedError as e:
+            return {"ok": False, "updates": {}, "url": url, "error": str(e)}
+        except Exception as e:
+            logger.warning("[flacora] extension update check failed: %s", e)
+            return {
+                "ok": False,
+                "updates": {},
+                "url": url,
+                "error": "Could not check updates.",
+            }
+        return {"ok": True, "updates": updates, "url": url}
+
     def install_flacora_extension(self, data_b64: str, filename: str = "") -> dict:
         """Install a package the browser read, sent as base64 (never a path)."""
         from ..extensions import flacora

@@ -1,0 +1,147 @@
+"""Which installed Flacora extensions have a newer version, the way
+Flacora itself says so (src/extension_updates.rs upstream).
+
+The versions come from the public feed Flacora reads. It is information
+only: a newer package is downloaded and installed by hand, like any other.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import threading
+import time
+from typing import Any
+
+from packaging.version import InvalidVersion, Version
+
+FEED_URL = (
+    "https://gist.githubusercontent.com/afkarxyz/62556be30c357c1e8cf02e8c546ea059"
+    "/raw/extension-updates.json"
+)
+#: Where the packages are published (Flacora's "Get Extensions on Rentry").
+EXTENSIONS_URL = "https://rentry.org/flacora"
+MAX_BYTES = 128 * 1024
+#: A feed read is kept this long, so opening Extensions does not fetch it
+#: every time.
+CACHE_SECONDS = 6 * 60 * 60
+
+_lock = threading.Lock()
+_cache: tuple[float, dict[str, Version]] | None = None
+
+
+class FeedError(Exception):
+    """The feed could not be read or understood."""
+
+
+def _version(raw: Any) -> Version:
+    text = str(raw or "").strip()
+    if text[:1] in ("v", "V"):
+        text = text[1:]
+    return Version(text)
+
+
+def identity_fingerprint(identity: str) -> str:
+    """Flacora's fingerprint of an id: the feed can name an extension
+    that changed its id by the SHA-256 of the old one."""
+    return hashlib.sha256(identity.strip().lower().encode("utf-8")).hexdigest()
+
+
+def parse(data: bytes) -> dict[str, Version]:
+    """``{id: version}``, plus ``{"sha256:<fingerprint>": version}`` for
+    each legacy fingerprint. Entries that are not valid are skipped; the
+    feed fails only when nothing in it was."""
+    from . import flacora
+
+    try:
+        feed = json.loads(data)
+    except ValueError:
+        raise FeedError("The extension version feed is invalid.") from None
+    if not isinstance(feed, dict) or not isinstance(feed.get("extensions"), dict):
+        raise FeedError("The extension version feed is invalid.")
+    if feed.get("schema_version") != 1:
+        raise FeedError("The extension version feed uses an unsupported format.")
+    entries = feed["extensions"]
+    versions: dict[str, Version] = {}
+    first_error = ""
+    for ext_id, entry in entries.items():
+        if not flacora._ID_RE.fullmatch(str(ext_id)) or not isinstance(entry, dict):
+            first_error = first_error or f"Invalid extension id {ext_id!r}."
+            continue
+        try:
+            version = _version(entry.get("version"))
+        except InvalidVersion:
+            first_error = first_error or f"Invalid version for extension {ext_id}."
+            continue
+        versions[ext_id] = version
+        for fingerprint in entry.get("legacy_fingerprints") or []:
+            fp = str(fingerprint)
+            if len(fp) == 64 and all(c in "0123456789abcdefABCDEF" for c in fp):
+                versions[f"sha256:{fp.lower()}"] = version
+    if entries and not versions and first_error:
+        raise FeedError(first_error)
+    return versions
+
+
+def fetch(url: str = FEED_URL) -> dict[str, Version]:
+    import httpx
+
+    try:
+        with httpx.Client(timeout=10.0, follow_redirects=True) as client:
+            with client.stream("GET", url, headers={"Cache-Control": "no-cache"}) as r:
+                if r.status_code != 200:
+                    raise FeedError(
+                        f"The extension version feed returned HTTP {r.status_code}."
+                    )
+                data = b""
+                for chunk in r.iter_bytes():
+                    data += chunk
+                    if len(data) > MAX_BYTES:
+                        raise FeedError("The extension version feed was too large.")
+    except httpx.HTTPError:
+        raise FeedError("Could not reach the extension version feed.") from None
+    return parse(data)
+
+
+def latest_versions(force: bool = False) -> dict[str, Version]:
+    """The feed, from the cache when it is recent enough."""
+    global _cache
+    with _lock:
+        if not force and _cache and time.monotonic() - _cache[0] < CACHE_SECONDS:
+            return _cache[1]
+    versions = fetch()
+    with _lock:
+        _cache = (time.monotonic(), versions)
+    return versions
+
+
+def newer(versions: dict[str, Version], ext_id: str, installed: str) -> str:
+    """The feed's version when it is newer than ``installed``, else ""."""
+    latest = versions.get(ext_id) or versions.get(
+        f"sha256:{identity_fingerprint(ext_id)}"
+    )
+    if latest is None:
+        return ""
+    try:
+        current = _version(installed)
+    except InvalidVersion:
+        return ""
+    return str(latest) if latest > current else ""
+
+
+def available_updates(force: bool = False) -> dict[str, str]:
+    """``{id: newer version}`` for the installed extensions that have one.
+    One that needs a newer package format already says so on its own, as
+    in Flacora, so it is left out here."""
+    from . import flacora
+
+    versions = latest_versions(force)
+    updates = {}
+    for installed in flacora.load_installed():
+        m = installed.manifest
+        if m.requires_update:
+            continue
+        latest = newer(versions, m.id, m.version)
+        if latest:
+            updates[m.id] = latest
+    return updates

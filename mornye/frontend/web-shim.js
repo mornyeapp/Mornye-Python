@@ -186,7 +186,7 @@
     'get_extension_health', 'reset_extension_health', 'check_extension_health',
     // Flacora extensions (api_mixins/flacora.py); changes are admin-only.
     'get_flacora_extensions', 'install_flacora_extension', 'remove_flacora_extension',
-    'set_flacora_option',
+    'set_flacora_option', 'check_flacora_extension_updates',
     'get_signed_sessions', 'clear_signed_session', 'prune_signed_sessions',
     'get_stats',
     // Listening record, personal Home and profile (api_mixins/personal.py).

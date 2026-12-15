@@ -24,7 +24,61 @@ async function loadFlacoraExtensions() {
     renderFlacoraExtensions(await window.pywebview.api.get_flacora_extensions());
   } catch (e) {
     list.innerHTML = '<div class="s-label u-fs-11_5 u-c-red">Unable to load Flacora extensions.</div>';
+    return;
   }
+  if (_flacoraUpdates.state === 'idle' && _flacoraLastData) checkFlacoraUpdates();
+}
+
+// Newer versions from Flacora's public version feed
+// (extensions/flacora_updates.py), as Flacora shows them: checked once the
+// list first loads (the server keeps the feed for six hours) and written
+// beside each version. Information only: a newer package is downloaded
+// and installed by hand.
+let _flacoraUpdates = { state: 'idle', updates: {}, url: '', error: '' };
+let _flacoraLastData = null;
+
+async function checkFlacoraUpdates(force = false) {
+  if (!window.pywebview?.api?.check_flacora_extension_updates) return;
+  if (_flacoraUpdates.state === 'checking') return;
+  const before = _flacoraUpdates;
+  _flacoraUpdates = { ...before, state: 'checking' };
+  if (_flacoraLastData) renderFlacoraExtensions(_flacoraLastData);
+  try {
+    const r = await window.pywebview.api.check_flacora_extension_updates(!!force);
+    _flacoraUpdates = r?.ok
+      ? { state: 'ready', updates: r.updates || {}, url: r.url || '', error: '' }
+      : { state: 'failed', updates: before.updates, url: r?.url || before.url, error: r?.error || 'Could not check updates.' };
+  } catch (e) {
+    _flacoraUpdates = { state: 'failed', updates: before.updates, url: before.url, error: 'Could not check updates.' };
+  }
+  if (_flacoraLastData) renderFlacoraExtensions(_flacoraLastData);
+}
+
+function flacoraUpdatesLink(label) {
+  const url = _flacoraUpdates.url;
+  return url
+    ? `<a href="#" class="u-c-accent" data-onclick="openExternalUrl('${regEscapeHtml(url)}'); return false;">${regEscapeHtml(label)}</a>`
+    : regEscapeHtml(label);
+}
+
+function flacoraUpdateSummary(rows) {
+  const u = _flacoraUpdates;
+  if (u.state === 'idle') return '';
+  const again = '<a href="#" class="u-c-accent" data-onclick="checkFlacoraUpdates(true); return false;">Check again</a>';
+  let text;
+  let tone = 'muted';
+  if (u.state === 'checking') {
+    text = 'Checking extension versions…';
+  } else if (u.state === 'failed') {
+    tone = 'warn';
+    text = regEscapeHtml(u.error) + (Object.keys(u.updates).length ? ' Previous results are kept.' : '') + ' ' + again;
+  } else {
+    const count = rows.filter((x) => u.updates[x.id]).length;
+    text = count
+      ? `${count} update${count === 1 ? '' : 's'} available. Download the packages from ${flacoraUpdatesLink('Rentry')} and install them here. ${again}`
+      : `All extensions are up to date. ${again}`;
+  }
+  return `<div class="s-label u-fs-11_5" id="flacora-update-summary" role="status" data-tone="${tone}">${text}</div>`;
 }
 
 function renderFlacoraExtensions(data) {
@@ -36,11 +90,16 @@ function renderFlacoraExtensions(data) {
   }
   const rows = data?.extensions || [];
   if (!rows.length) {
+    _flacoraLastData = null;
     list.innerHTML = '<div class="s-label u-fs-11_5">No Flacora extensions installed.</div>';
     return;
   }
-  list.innerHTML = renderCloakBrowserStatus(data.cloakbrowser) + rows.map((x) => {
+  _flacoraLastData = data;
+  list.innerHTML = renderCloakBrowserStatus(data.cloakbrowser) + flacoraUpdateSummary(rows) + rows.map((x) => {
     const id = encodeURIComponent(x.id);
+    const latest = _flacoraUpdates.updates[x.id];
+    const update = latest
+      ? ` · ${flacoraUpdatesLink('v' + latest + ' available')}` : '';
     const state = x.problem
       ? `<span class="reg-badge reg-badge-off" title="${regEscapeHtml(x.problem)}">${regEscapeHtml(x.problem)}</span>`
       : `<span class="reg-badge">${regEscapeHtml(x.usage)}</span>`;
@@ -60,7 +119,7 @@ function renderFlacoraExtensions(data) {
     return `
       <div class="sort-item reg-item">
         <div class="reg-item-main">
-          <span class="reg-url">${regEscapeHtml(x.name)} <small class="u-c-muted">${regEscapeHtml(x.version)} · ${regEscapeHtml(FLACORA_KIND_LABELS[x.kind] || x.kind)}</small></span>
+          <span class="reg-url">${regEscapeHtml(x.name)} <small class="u-c-muted">${regEscapeHtml(x.version)} · ${regEscapeHtml(FLACORA_KIND_LABELS[x.kind] || x.kind)}${update}</small></span>
           <div class="reg-badges">${state}${services}${quality}</div>
           ${options ? `<div class="s-row u-gap-8 u-mt-8" style="flex-wrap:wrap;">${options}</div>` : ''}
         </div>

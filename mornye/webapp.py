@@ -310,6 +310,7 @@ ALLOWED_METHODS: set[str] = {
     # Flacora extensions (api_mixins/flacora.py); every change is
     # admin-only in multi-user mode (FLACORA_ADMIN_METHODS).
     "get_flacora_extensions",
+    "check_flacora_extension_updates",
     "install_flacora_extension",
     "remove_flacora_extension",
     "set_flacora_option",
