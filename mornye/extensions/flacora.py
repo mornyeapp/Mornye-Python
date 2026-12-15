@@ -837,12 +837,16 @@ def _kill_tree(pid: int) -> None:
 
 
 def _process_table() -> list[tuple[int, int, int, str]]:
-    """(pid, ppid, pgid, command) of every process (POSIX)."""
+    """(pid, ppid, pgid, command) of every process (POSIX).
+
+    ``-A``, not ``-ax``: on Linux (procps) ``-a`` leaves out session leaders
+    and processes with no terminal, which is exactly what an extension
+    started in its own session is, so nothing it left was found there."""
     import subprocess
 
     try:
         out = subprocess.run(
-            ["ps", "-axo", "pid=,ppid=,pgid=,command="],
+            ["ps", "-Ao", "pid=,ppid=,pgid=,command="],
             capture_output=True,
             text=True,
             timeout=10,
@@ -1033,7 +1037,7 @@ def _group_commands(pgid: int) -> list[str]:
 
     try:
         out = subprocess.run(
-            ["ps", "-axo", "pgid=,command="],
+            ["ps", "-Ao", "pgid=,command="],
             capture_output=True,
             text=True,
             timeout=10,
