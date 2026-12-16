@@ -23,9 +23,12 @@
     'js/library.js',
     'js/menus.js',
     'js/side-panel.js',
+    'js/nav-history.js',
+    'js/art-tint.js',
     'js/following.js',
     'js/services.js',
     'js/radio.js',
+    'js/tools-grid.js',
   ];
   // inline-handlers.js first: it binds the data-on<event>="…" handlers of
   // the markup above, which a Content-Security-Policy without
@@ -39,6 +42,11 @@
   document.write('<script src="palette.js?_=' + t + '"><\/script>');
   // Arrow-key navigation of the sidebar and the Player: after the app script too.
   document.write('<script src="keynav.js?_=' + t + '"><\/script>');
+  // Development scenes (js/scenes.js): the page in a fixed, made-up state,
+  // only when the address asks for one with ?scene=<name>.
+  if (/[?&]scene=/.test(location.search)) {
+    document.write('<script src="js/scenes.js?_=' + t + '"><\/script>');
+  }
 })();
 
 // --web mode only (see sw.js's own comment for what the service worker

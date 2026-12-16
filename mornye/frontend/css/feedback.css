@@ -1,11 +1,10 @@
 /* frontend/css/feedback.css — toasts, modals, empty and error states,
-   skeletons and reduced motion in the console look (redesign voce 21).
-   Shared by every view; mirrors the notice, fault, blank, dialog and skel
-   components of components.css (see docs/styleguide.html) on the class
-   names app.js and toast-system.js already write.
+   skeletons and reduced motion, the base both interface styles build on (redesign voce 21).
+   Shared by every view (see docs/styleguide.html), on the class names
+   app.js and toast-system.js already write.
 
    The structure of toasts, dialogs and banners comes first (moved out of
-   styles.css in voce 22), the console look after it. Semantic tokens only. */
+   styles.css in voce 22), the base styling after it. Semantic tokens only. */
 
 /* Folder browser modal — was a hardcoded rgba(0,0,0,.5) scrim plus a
    card of inline style="" in index.html, so it never picked up --scrim
@@ -185,9 +184,6 @@
   }
 }
 
-.skeleton-text { height: 16px; margin: 4px 0; width: 80%; }
-.skeleton-text.short { width: 40%; }
-
 /* ── ffmpeg warning banner ── */
 .ffmpeg-banner {
   display: flex;
@@ -297,7 +293,7 @@
   padding: 0 4px;
   margin-left: 12px;
   line-height: 1;
-  transition: color 0.2s;
+  transition: color var(--motion) var(--ease);
 }
 
 /* Compact variant (the live download toast): narrower and tighter so it
@@ -587,16 +583,15 @@
 .error-state .es-detail { color: var(--text-muted); font-size: var(--text-xs); }
 .error-state .es-detail code { border-radius: var(--radius-1); background: var(--raised); }
 
-/* ── Skeletons stand still: motion is for state changes only ────────── */
-.skeleton,
-.skeleton-text {
-  border-radius: var(--radius-1);
-  background: var(--raised);
-  animation: none;
-}
-.skeleton::after, .skeleton-text::after { display: none; }
-
-/* ── Reduced motion: no transitions or animations at all ────────────── */
+/* ── Motion (design-system plan, voce 16) ─────────────────────────────
+   A state change (hover, press, open, a row that turns active) moves in
+   var(--motion) or var(--motion-fast) on var(--ease): no hand-written
+   times. Kept on their own clocks: what loops (spinners, the equaliser
+   bars, the skeleton sweep, the scan bar, the marquee), the Now Playing
+   backdrop and its lyric lines, and the first-load loader's fade.
+   Reduced motion: no transitions or animations at all, here for every
+   sheet; scrolls a script starts follow it too (scrollBehavior() in
+   app.js). */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     transition-duration: 0ms !important;

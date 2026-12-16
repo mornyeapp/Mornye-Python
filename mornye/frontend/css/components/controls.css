@@ -1,0 +1,231 @@
+/* frontend/css/components/controls.css — buttons, fields, selects,
+   segmented controls, tabs and switches, written once for both interface
+   styles (docs/design-system-plan.md, voce 7). Values come from tokens:
+   tokens.css, then css/presets/<style>.css.
+
+   "html:root" opens every selector: it weighs exactly what
+   html[data-style="music"] weighed when these rules were Music's alone,
+   so the older base rules they restate (legacy.css, the view sheets)
+   stay beaten. It can go from a rule once the base rule under it is
+   deleted. */
+
+/* Buttons: pills on the control scale (tokens: --control-sm/md/lg).
+   md is the default; a page head, a toolbar or a card takes sm, a button
+   beside a page's main 40px field takes lg (both below). The primary action
+   is the white pill (dark) or the signal pill (light), as a music app's
+   Play/Preview: same size as its neighbours, only its colour sets it apart. */
+html:root .act-btn,
+html:root .page-btn {
+  height: var(--control-height); min-height: var(--control-height); padding: 0 var(--space-4);
+  border: 0; border-radius: var(--radius-pill);
+  background: var(--m-fill-2); color: var(--text);
+  font-size: var(--text-md); font-weight: 600;
+}
+html:root .act-btn:hover,
+html:root .page-btn:hover { background: var(--selected); border-color: transparent; }
+html:root .act-btn.primary,
+html:root .act-btn.primary:hover {
+  background: var(--m-key); color: var(--m-key-ink); border: 0;
+}
+html:root .act-btn.primary:hover { filter: brightness(.92); }
+/* sm: page heads, list toolbars, cards and inline row actions. */
+html:root :where(.s-header, .player-libbar, #weekly-list, #local-footer, #tc-extensions .s-section > .s-row) .act-btn,
+html:root .sub-actions .sub-btn {
+  height: var(--control-sm); min-height: var(--control-sm); padding: 0 var(--space-3);
+  border-radius: var(--radius-pill); font-size: var(--text-md);
+}
+/* lg: the button that goes with a page's main field. */
+html:root :where(#view-local .local-drop-main, #view-following .m-follow-card > .s-row) .act-btn {
+  height: var(--control-lg); min-height: var(--control-lg); padding: 0 var(--space-5);
+  font-size: var(--text-lg);
+}
+/* Fields: every text field and select of the look, one box on the same
+   scale (md). :where() keeps them weightless, so a field framed by its
+   own box (.tb-field, .s-search) still draws nothing of its own. */
+html:root :where(select, input[type="text"], input[type="search"], input[type="url"], input[type="password"], input[type="number"]) {
+  height: var(--control-height); min-height: 0; padding-top: 0; padding-bottom: 0;
+  border: 1px solid var(--rule); border-radius: var(--radius-2);
+  background-color: var(--m-fill); color: var(--text);
+  font-size: var(--text-md);
+}
+/* Focus (voce 17) in the one colour every control shows it in. */
+html:root :where(select, input[type="text"], input[type="search"], input[type="url"], input[type="password"], input[type="number"]):focus-visible {
+  border-color: var(--signal-strong); box-shadow: none; outline: none;
+}
+/* sm: a select in a page head or on a card, beside sm buttons. */
+html:root :where(.s-header, .m-feed-pick, .sub-actions) :where(select) { height: var(--control-sm); }
+/* lg: a page's main field. */
+html:root :is(#urlInput, #local-path-input, #subscription-url-input) {
+  height: var(--control-lg); border-radius: var(--radius-2); font-size: var(--text-lg);
+}
+/* Segmented controls (queue filters and the like). */
+html:root .seg-tab {
+  height: 28px; border: 0; border-radius: 7px;
+  background: var(--m-fill); color: var(--text-2); font-size: 13px; font-weight: 500;
+}
+html:root .seg-tab.active { background: var(--m-fill-2); color: var(--text); box-shadow: 0 1px 3px rgba(var(--shade-rgb), .25); }
+html:root #urlInput { font-family: var(--font); }
+html:root .mode-btn {
+  height: var(--control-lg); border-radius: var(--radius-2); border: 0;
+  background: var(--m-fill); color: var(--text-2);
+}
+html:root .mode-btn:hover,
+html:root .mode-btn.active { background: var(--m-fill-2); color: var(--text); }
+html:root .stab {
+  min-height: 0; padding: 5px 12px; border: 0; border-radius: 7px;
+  font-size: 13px; font-weight: 500; color: var(--text-2); background: transparent;
+}
+html:root .stab:hover { background: transparent; color: var(--text); }
+html:root .stab.active { background: var(--m-fill-2); color: var(--text); box-shadow: 0 1px 3px rgba(var(--shade-rgb), .25); }
+/* Switches: a music app's rounded switch, signal when on. */
+html:root .toggle { width: 38px; height: 22px; }
+html:root .toggle-sl { border: 0; border-radius: 11px; background: var(--m-fill-2); }
+html:root .toggle-sl::before {
+  width: 18px; height: 18px; left: 2px; border-radius: 50%;
+  background: var(--m-glass-ink); box-shadow: 0 1px 3px rgba(var(--shade-rgb), .3);
+}
+html:root .toggle input:checked + .toggle-sl { background: var(--signal); border-color: transparent; }
+html:root .toggle input:checked + .toggle-sl::before { transform: translateX(16px) translateY(-50%); background: var(--m-glass-ink); }
+html:root .m-seg {
+  display: inline-flex; align-items: center; height: var(--control-lg); padding: 3px; gap: 0;
+  border-radius: var(--radius-2); background: var(--m-fill); flex: none;
+}
+html:root .m-seg button {
+  height: 100%; padding: 0 14px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--text-2); font: 500 13px var(--font); cursor: pointer;
+}
+html:root .m-seg button:hover { color: var(--text); }
+html:root .m-seg button.on { background: var(--m-fill-2); color: var(--text); box-shadow: 0 1px 3px rgba(var(--shade-rgb), .25); }
+/* The tabs are a segmented control: the seg-tabs' sm height and type. */
+html:root #view-settings > .tab-bar .stab {
+  width: auto; height: var(--control-sm); min-height: var(--control-sm); padding: 0 var(--space-3);
+  border: 0; border-radius: 7px; font-size: var(--text-md); font-weight: 500;
+}
+html:root #view-settings > .tab-bar .stab.active { background: var(--m-fill-2); font-weight: 500; }
+html:root #view-settings > .tab-bar .s-search {
+  order: 99; min-width: 170px; margin: 0 0 0 6px; height: var(--control-sm);
+  border: 0; border-radius: 7px; background: var(--m-fill-2);
+}
+html:root .m-swatches [data-a="amber"] { --sw: var(--swatch-amber); }
+html:root .m-swatches [data-a="orange"] { --sw: var(--swatch-orange); }
+html:root .m-swatches [data-a="green"] { --sw: var(--swatch-green); }
+html:root .m-swatches [data-a="teal"] { --sw: var(--swatch-teal); }
+html:root .m-swatches [data-a="cyan"] { --sw: var(--swatch-cyan); }
+html:root .m-swatches [data-a="blue"] { --sw: var(--swatch-blue); }
+html:root .m-swatches [data-a="purple"] { --sw: var(--swatch-purple); }
+html:root .m-swatches [data-a="pink"] { --sw: var(--swatch-pink); }
+html:root .m-swatches [data-a="red"] { --sw: var(--swatch-red); }
+html:root .m-swatches button {
+  width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--sw); box-shadow: inset 0 0 0 1px rgba(var(--shade-rgb), .2); cursor: pointer;
+}
+html:root .m-swatches button.on { outline: 2px solid var(--text-2); outline-offset: 2px; }
+html:root .m-swatches [data-a="red"]:not(.on) { display: var(--swatch-red-display); }
+/* The hint under Accent Color names the default (css/accents.css). */
+html:root .accent-default-name::after { content: var(--default-swatch-name); }
+html:root .tb-field.tb-search { width: 260px; flex: none; }
+html:root .seg-tabs {
+  display: inline-flex; width: auto; gap: 0; padding: 2px; margin-bottom: 14px;
+  border: 0; border-radius: 9px; background: var(--m-fill);
+}
+html:root .seg-tabs .seg-tab { height: 28px; padding: 0 14px; background: transparent; }
+html:root .seg-tabs .seg-tab.active { background: var(--m-fill-2); }
+html:root .seg-count { margin-left: 4px; background: transparent; color: var(--text-muted); font-weight: 400; }
+html:root .act-btn.danger { background: var(--m-fill-2); color: var(--text); border: 0; }
+html:root .row-btn { border-radius: 50%; }
+html:root #view-history .act-btn.danger { background: transparent; color: var(--text); font-weight: 600; }
+html:root #view-history .tb-search.tb-grow { flex: 0 0 260px; margin-left: auto; min-width: 0; }
+html:root #view-history .page-body > .seg-tabs { align-self: flex-start; margin-bottom: -50px; }
+html:root .pt-btn,
+html:root .pt-btn:first-child,
+html:root .pt-btn:last-child {
+  height: var(--control-sm); padding: 0 var(--space-3); gap: 6px; border: 0; border-radius: var(--radius-pill);
+  background: var(--m-fill-2); color: var(--text); font-size: var(--text-md); font-weight: 600;
+}
+html:root .pt-btn:hover { background: var(--selected); border: 0; }
+html:root .pt-btn.primary,
+html:root .pt-btn.primary:hover { background: var(--m-key); color: var(--m-key-ink); }
+html:root .pt-sort select,
+html:root .pt-search input { font-size: 13px; }
+html:root #view-following .m-follow-card > .s-row > .act-btn { background: var(--m-key); color: var(--m-key-ink); }
+html:root .sub-actions select { width: 100%; }
+@media (max-width: 700px) {
+  html:root #view-history .page-body > .seg-tabs { margin-bottom: 14px; }
+  html:root #view-history .tb-search.tb-grow { flex: 1 1 auto; margin-left: 0; }
+}
+html:root #tc-extensions .s-section > p + .s-row:not(:has(input)) .act-btn {
+  height: auto; min-height: 0; padding: 0; border: 0; background: transparent;
+  color: var(--text); font-size: 13px; font-weight: 600; box-shadow: none;
+}
+html:root #tc-extensions .s-section > p + .s-row:not(:has(input)) .act-btn:hover { color: var(--signal-text, var(--signal)); }
+/* The footnote is shown whole: clamping it to two lines let the clipped
+   third line show through the panel's bottom padding, and hid the half of
+   the explanation that says what "never tried" means. */
+html:root #tc-extensions .s-section > .s-row .act-btn.primary {
+  border: 0; background: var(--m-fill-2); color: var(--text); font-weight: 500;
+}
+html:root .np-volume input { width: 150px; }
+html:root #view-player .ppt-link input[type="url"] { font-size: 13px; }
+/* The toolbar line. */
+html:root #view-player.is-songs :is(#player-search-wrap, #player-add-select-wrap, #player-libbar, #player-sort-wrap) {
+  flex: none; order: 3; margin-bottom: 14px;
+}
+html:root #view-player.is-songs #player-search-wrap { flex: 0 1 220px; }
+@media (max-width: 700px) {
+  /* Following's link row (it wraps, see the 700px block above): the field
+     on its line, the two selects sharing the next, Follow under them. */
+  html:root #view-following .m-follow-card > .s-row > input { flex-basis: 100%; min-width: 0; }
+  html:root #view-following .m-follow-card > .s-row > select { flex: 1 1 0; max-width: none; }
+  html:root #view-following .m-follow-card > .s-row > .act-btn { flex: 1 1 100%; }
+  html:root .tb-field.tb-search { width: auto; flex: 1 1 140px; min-width: 0; }
+  /* A row of tabs wider than a phone scrolls sideways, each tab at its own
+     width: squeezed to fifths, the library's tabs ran into their counts
+     (voce 19). */
+  html:root .seg-tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  html:root .seg-tabs::-webkit-scrollbar { display: none; }
+  html:root .seg-tabs .seg-tab { flex: none; padding: 0 12px; white-space: nowrap; }
+}
+/* Buttons: grey rounded rectangles (radius 6) instead of pills; the
+   primary action of a dialog is the accent, as a macOS default button. */
+html:root :is(.act-btn, .page-btn, .pt-btn, .pt-btn:first-child, .pt-btn:last-child, .sub-actions .sub-btn) {
+  border-radius: 6px; background: var(--m-btn); font-weight: 500;
+}
+html:root :is(.act-btn, .page-btn, .pt-btn):hover { background: var(--m-btn-hover); }
+html:root .act-btn.primary,
+html:root .act-btn.primary:hover { background: var(--signal); color: var(--signal-ink); }
+/* Play and Shuffle on a library page: the same grey pair, 100px wide. */
+html:root .pt-btn.primary,
+html:root .pt-btn.primary:hover { background: var(--m-btn); color: var(--text); }
+html:root .pt-btn.primary:hover { background: var(--m-btn-hover); }
+html:root :is(.pt-group, .pl-detail-actions) > .pt-btn { min-width: 100px; justify-content: center; }
+
+html:root .tab-bar {
+  display: inline-flex; width: auto; margin: 0 var(--page-x) 6px; padding: 2px; gap: 0;
+  border: 0; border-radius: 9px; background: var(--m-fill);
+}
+html:root #view-settings > .tab-bar {
+  grid-row: 2; grid-column: 1; justify-self: start;
+  display: inline-flex; flex-direction: row; align-items: center; gap: 0;
+  max-width: calc(100% - 2 * var(--page-x)); margin: 0 var(--page-x) 10px; padding: 2px;
+  border: 0; border-radius: 9px; background: var(--m-fill);
+  overflow-x: auto; scrollbar-width: none;
+}
+html:root .page-toolbar { gap: 10px; margin-bottom: 18px; }
+html:root #view-history .page-toolbar { justify-content: flex-end; }
+html:root .stab svg { width: 15px; height: 15px; }
+html:root #view-settings > .tab-bar .stab.active svg { color: var(--text); }
+html:root #view-settings > .tab-bar .stab svg { display: none; }
+html:root .seg-tabs .seg-tab svg { display: none; }
+
+/* Toolbars: search fields and selects of a music app. */
+html:root .tb-field,
+html:root .pt-search,
+html:root .pt-sort,
+html:root .player-add-select select {
+  height: var(--control-md); border: 1px solid var(--rule); border-radius: var(--radius-2); background: var(--m-fill);
+}
+/* A field framed by its own box shows focus on the box (voce 17): the
+   rule above outweighs the views' own :focus-within. */
+html:root :is(.tb-field, .pt-search, .pt-sort):focus-within,
+html:root .player-add-select select:focus-visible { border-color: var(--signal-strong); }
+html:root #view-settings > .tab-bar .s-search:focus-within { box-shadow: inset 0 0 0 1px var(--signal-strong); }

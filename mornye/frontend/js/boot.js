@@ -194,7 +194,7 @@ function renderHomeSections(sections) {
       const subText = item.description || item.artists || item.type;
 
       // The first shelf is the music look's Top Picks: a label above each
-      // card (.m-only, hidden in the console look) and a tinted panel.
+      // card and a tinted panel.
       const why = KIND[String(item.type || '').toLowerCase()] || section.title || '';
       card.innerHTML = `
         ${isFirstShelf ? `<div class="m-only m-pick-why">${escHtml(why)}</div>` : ''}
@@ -261,6 +261,7 @@ window.addEventListener('pywebviewready', async () => {
   // the fresh install that most needs to be told what it can download from.
   await refreshInstalledServices();
   await refreshLyricsExtensions();
+  await refreshEnrichExtensions();
   initSettingsTracking();
   updateSearchMode();
   initPasteButton();

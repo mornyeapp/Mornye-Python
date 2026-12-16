@@ -124,6 +124,7 @@ def test_layout_keeps_new_sections_after_the_one_they_follow():
     # Each missing section lands right after the one it follows when
     # shipped: recentlyAdded after mixes, pins after quickPlay…
     assert order == [
+        "shortcuts",
         "mixes",
         "recentlyAdded",
         "unfinished",
@@ -372,11 +373,46 @@ def test_status_counts_arrivals_since_the_last_visit():
 def test_home_returns_sections_in_order():
     _store_library(_lib(60))
     out = ph.home("", now=datetime(2026, 11, 26, 9), session="x", recommend=False)
-    assert out["order"][0] == "topPicks"
+    assert out["order"][:2] == ["shortcuts", "topPicks"]
     assert "unfinished" not in out["order"]
     assert len(out["sections"]["quickPlay"]) == 9
     assert out["greeting"] in ("Good morning", "Rise and shine", "Fresh start")
     assert out["library_size"] == 60
+
+
+def test_shortcuts_put_pins_first_then_albums_played_lately():
+    pins = [
+        {"kind": "playlist", "id": "p1", "title": "Road trip"},
+        {"kind": "album", "id": "a2", "title": "Two", "cover_path": "/m/2.flac"},
+    ]
+    albums = [
+        {"key": "a1", "title": "One", "artist": "X", "cover_path": "/m/1.flac"},
+        # Pinned already: not twice.
+        {"key": "a2", "title": "Two", "artist": "X", "cover_path": "/m/2.flac"},
+        {"key": "a3", "title": "", "artist": "X", "cover_path": "/m/3.flac"},
+    ]
+    tiles = ph.shortcuts(pins, albums)
+    assert [(t["kind"], t["id"]) for t in tiles] == [
+        ("playlist", "p1"),
+        ("album", "a2"),
+        ("album", "a1"),
+    ]
+    assert "cover_path" not in tiles[0]
+    many = [
+        {"key": f"k{i}", "title": f"T{i}", "artist": "", "cover_path": "/x"}
+        for i in range(20)
+    ]
+    assert len(ph.shortcuts([], many)) == ph.SHORTCUT_COUNT
+
+
+def test_home_shortcuts_do_not_need_recently_played_shown():
+    _store_library(_lib(30))
+    ph.save_layout(
+        "", ph.layout_with(ph.load_layout(""), None, {"recentlyPlayed": False})
+    )
+    out = ph.home("", now=datetime(2026, 11, 26, 9), session="x", recommend=False)
+    assert "shortcuts" in out["sections"]
+    assert "recentlyPlayed" not in out["sections"]
 
 
 def test_api_methods_are_exposed_to_the_web():

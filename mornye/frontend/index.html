@@ -53,6 +53,14 @@
     <div class="dot x" role="button" tabindex="0" data-activate aria-label="Maximize" data-onclick="pyWin('WindowToggleMaximise')" title="Maximize"></div>
   </div>
   
+  <!-- The rail shell's bar (css/shell.css shows it only there): Back,
+       Forward and Reload, and on the right the window's own buttons. -->
+  <div class="mo-bar-nav">
+    <button type="button" class="mo-bar-btn mo-bar-back" data-onclick="navBack()" title="Back (⌘[)" aria-label="Back" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+    <button type="button" class="mo-bar-btn mo-bar-forward" data-onclick="navForward()" title="Forward (⌘])" aria-label="Forward" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+    <button type="button" class="mo-bar-btn" data-onclick="location.reload()" title="Reload" aria-label="Reload"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg></button>
+  </div>
+
   <div class="pywebview-drag-region u-flex-1 u-h-100pct u-app-region-drag"></div>
 
   <div id="tb-logo">
@@ -60,20 +68,35 @@
     <span id="tb-version" class="clickable-version" role="link" tabindex="0" data-activate data-onclick="openUpdateDialog()">v...</span>
     <span id="tb-update-badge" class="update-badge hidden" title="Update available" role="link" tabindex="0" data-activate aria-label="Update available" data-onclick="openUpdateDialog()">⬆️</span>
   </div>
+  <div class="mo-bar-win">
+    <button type="button" class="mo-bar-btn mo-win-minimize" data-onclick="pyWin('WindowMinimise')" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+    <button type="button" class="mo-bar-btn mo-win-maximize" data-onclick="pyWin('WindowToggleMaximise')" title="Maximize" aria-label="Maximize"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
+    <button type="button" class="mo-bar-btn mo-win-close" data-onclick="pyWin('Quit')" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+  </div>
 </div>
 
 <div id="app-body">
 
   <nav id="sidebar" aria-label="Main">
-    <!-- Brand, group headings and labels are what make this a sidebar rather
-         than a rail; collapsed (toggleSidebar, or a narrow window) it folds
-         back to icons and the data-label tooltips take over again. -->
+    <!-- One list of pages for both shells (css/shell.css): with its brand,
+         group headings and labels it is Music's sidebar; as icons only,
+         with the data-label tooltips, Modern's rail (and Music's own at a
+         narrow window). -->
     <div class="sb-brand">
       <img src="assets/icons/logo-transparent.png" alt="" class="sb-logo">
       <span class="sb-name">Mornye</span>
       <span id="sb-version" class="sb-version clickable-version" role="link" tabindex="0" data-activate data-onclick="openUpdateDialog()" title="Check for updates">v...</span>
+      <!-- Back and Forward through the pages visited (js/nav-history.js). -->
+      <span class="sb-history" role="group" aria-label="History">
+        <button type="button" id="nav-back" class="sb-hist-btn" data-onclick="navBack()" title="Back (⌘[)" aria-label="Back" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
+        <button type="button" id="nav-forward" class="sb-hist-btn" data-onclick="navForward()" title="Forward (⌘])" aria-label="Forward" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+        </button>
+      </span>
     </div>
-    <!-- The music look's search field (.m-only: hidden in the console look):
+    <!-- The sidebar's search field (.m-only: the sidebar shell shows it):
          a button that opens Home in search mode, see musicSearch(). -->
     <button class="nav-btn m-only m-search" type="button" data-onclick="musicSearch()" title="Search" data-label="Search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -165,10 +188,6 @@
       <span class="nav-label">Settings</span>
     </button>
     <div class="nav-spacer"></div>
-    <button class="nav-btn sb-collapse" type="button" data-onclick="toggleSidebar()" title="Collapse sidebar" data-label="Expand sidebar" aria-pressed="false">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
-      <span class="nav-label">Collapse</span>
-    </button>
     <button class="nav-btn" title="Report a Bug on GitHub" data-label="Report a Bug"
       data-onclick="pyWin('open_url', 'https://github.com/mornyeapp/Mornye-Python/issues')">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
@@ -195,9 +214,8 @@
         </div>
       </div>
       
-      <!-- The music look's page title, with the feed's source picker beside
-           it (mountHomeFeed moves #explore-source into #m-feed-slot). -->
-      <div class="m-only m-home-head">
+      <!-- Home's title, with the feed's source picker beside it. -->
+      <div class="m-home-head">
         <!-- The personal Home's greeting (renderPersonalHome) and, under it,
              what arrived since the last visit and what is downloading. -->
         <div class="m-home-greet">
@@ -207,16 +225,18 @@
         <!-- On the right, beside the feed's source: Edit Home is a page
              action, not part of the title. -->
         <div class="m-home-actions">
-          <label class="m-feed-pick"><span>Recommendations from</span><span id="m-feed-slot"></span></label>
+          <label class="m-feed-pick"><span>Recommendations from</span><span id="m-feed-slot"><select id="explore-source" data-onchange="setExploreSource(this.value)" title="Where the feed comes from">
+                <option value="spotify">Spotify</option>
+              </select></span></label>
           <button type="button" id="m-home-edit" class="m-home-link" data-onclick="openEditHome()" title="Reorder or hide Home's sections">Edit Home</button>
         </div>
       </div>
       <div id="search-bar">
         <div class="search-container">
           <div class="mode-wrap">
-            <!-- The music look's Link / Search / CSV segmented control; the
-                 console look keeps the toggle and the CSV button below. -->
-            <div class="m-only m-seg" role="group" aria-label="What to fetch">
+            <!-- The Link / Search / CSV segmented control; the older toggle
+                 and CSV button below stay hidden (css/components/home.css). -->
+            <div class="m-seg" role="group" aria-label="What to fetch">
               <button type="button" data-mode="link" data-onclick="setSearchModeTo('link')">Link</button>
               <button type="button" data-mode="search" data-onclick="setSearchModeTo('search')">Search</button>
               <button type="button" data-onclick="openCsvPicker()">CSV</button>
@@ -277,7 +297,7 @@
             </span>
           </button>
           <button id="fetchBtn" data-onclick="onFetch()" title="Fetch" aria-label="Fetch">
-            <span class="m-only m-fetch-label">Fetch</span>
+            <span class="m-fetch-label">Fetch</span>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           </button>
         </div>
@@ -410,10 +430,17 @@
 
           </div> 
           <div id="recent-wrap">
+            <!-- Explore's feed (loadExploreData in js/boot.js); its source
+                 picker sits beside Home's title, in #m-feed-slot. -->
+            <div id="explore-feed">
+              <!-- The feed's greeting (loadExploreData), hidden on Home. -->
+              <div class="explore-head"><h2 id="explore-greeting">Explore</h2></div>
+              <div id="explore-sections"></div>
+            </div>
             <!-- The music look's "Recently Added": the latest downloaded
                  songs (renderMusicRecentSongs), placed after the feed's
                  first shelf once the feed is drawn. -->
-            <section id="m-recent-songs" class="m-only m-shelf hidden" aria-label="Recently added songs">
+            <section id="m-recent-songs" class="m-shelf hidden" aria-label="Recently added songs">
               <h3 class="explore-section-title m-shelf-link" role="link" tabindex="0" data-activate data-onclick="switchView('history')">Recently Added</h3>
               <div id="m-recent-songs-grid" class="m-songs"></div>
             </section>
@@ -426,19 +453,9 @@
     </div>
     <div class="view" id="view-explore">
       <div class="explore-container u-p-20 u-oy-auto u-h-100pct">
-        <!-- #explore-feed moves into Home's #recent-wrap in the music look
-             (mountHomeFeed in app.js) and back here in the console look. -->
-        <div id="explore-feed">
-          <div class="explore-head u-items-center u-justify-space-between u-gap-12 u-mb-24 u-wrap-wrap" style="display:flex;">
-            <h2 class="u-m-0 u-fs-28" id="explore-greeting">Explore</h2>
-            <label class="s-label u-items-center u-gap-8" style="display:flex;"><span class="explore-feed-label">Feed</span>
-              <select id="explore-source" data-onchange="setExploreSource(this.value)" title="Where the feed comes from">
-                <option value="spotify">Spotify</option>
-              </select>
-            </label>
-          </div>
-          <div id="explore-sections"></div>
-        </div>
+        <!-- Explore lives in Home in both styles: its feed has its own
+             place there (#explore-feed in #recent-wrap). This page stays
+             only so an old link to it lands on Home (switchView). -->
       </div>
     </div>
     <div class="view" id="view-logs">
@@ -531,7 +548,7 @@
           <div class="pt-row">
             <div class="pt-group" id="player-play-controls" role="group" aria-label="Playback">
               <button class="pt-btn primary" type="button" data-onclick="playAllFromLibrary(false)">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Play<span class="m-hide">&nbsp;all</span></button>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg><span>Play<span class="m-hide">&nbsp;all</span></span></button>
               <button class="pt-btn" type="button" data-onclick="playAllFromLibrary(true)">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>Shuffle</button>
             </div>
@@ -556,11 +573,10 @@
             </label>
             <span id="player-count" class="player-count"></span>
           </div>
-          <!-- Songs: a header to sort by (click again to reverse) and, on its
-               right click or the ⋯ at its end, the columns to show (js/library.js). -->
-          <div class="pt-colhead" id="player-colhead">
-            <span class="c-num" aria-hidden="true">#</span><span class="c-art" aria-hidden="true"></span><button type="button" class="c-sort c-title" data-song-sort="title">Title</button><button type="button" class="c-sort m-only c-artist" data-song-sort="artist">Artist</button><button type="button" class="c-sort m-only c-album" data-song-sort="album">Album</button><button type="button" class="c-sort m-only c-year" data-song-sort="release">Year</button><button type="button" class="c-sort m-only c-added" data-song-sort="added">Date Added</button><button type="button" class="c-sort c-dur" data-song-sort="duration">Time</button><button type="button" class="c-sort c-fmt" data-song-sort="quality">Quality</button><span class="m-only c-gap" aria-hidden="true"></span><button type="button" class="m-only c-cols" id="player-colpick" aria-haspopup="menu" aria-label="Columns" title="Columns"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
-          </div>
+          <!-- Songs: the header row, built from the table's columns
+               (js/library.js LIB_SONG_COLS, libSongHeadHtml): click to sort,
+               again to reverse; right click or its ⋯ picks the columns. -->
+          <div class="pt-colhead" id="player-colhead"></div>
         </div>
         <div class="player-scroll" id="player-scroll">
           <div class="player-status" id="player-status" role="status" aria-live="polite"></div>
@@ -909,7 +925,7 @@
             </div>
           </div>
           <div id="subscription-list" class="sort-list u-mt-4">
-            <div class="s-label u-fs-11_5">Loading…</div>
+            <div class="skel-rows" role="status" aria-label="Loading"><div class="skel-row"><span class="skel-lines"><span class="skel skel-line"></span><span class="skel skel-line short"></span></span></div><div class="skel-row"><span class="skel-lines"><span class="skel skel-line"></span><span class="skel skel-line short"></span></span></div><div class="skel-row"><span class="skel-lines"><span class="skel skel-line"></span><span class="skel skel-line short"></span></span></div></div>
           </div>
         </div>
 
@@ -960,7 +976,7 @@
         </p>
         <div id="stats-smb-status" class="stats-smb-status hidden" role="status" aria-live="polite"></div>
         <div id="stats-body">
-          <div class="s-label u-fs-11_5">Loading…</div>
+          <div class="skel-rows" role="status" aria-label="Loading"><div class="skel-row"><span class="skel-lines"><span class="skel skel-line"></span><span class="skel skel-line short"></span></span></div><div class="skel-row"><span class="skel-lines"><span class="skel skel-line"></span><span class="skel skel-line short"></span></span></div><div class="skel-row"><span class="skel-lines"><span class="skel skel-line"></span><span class="skel skel-line short"></span></span></div></div>
         </div>
         </div>
       </div>
@@ -1030,7 +1046,7 @@
               </select>
             </div>
             <div class="s-row">
-              <span class="s-label">Accent Color<small>The signal colour: focus, selection, the primary action. <span class="m-hide">Default: Amber</span><span class="m-only m-alt">Default: the first swatch</span></small></span>
+              <span class="s-label">Accent Color<small>The signal colour: focus, selection, the primary action. Default: <span class="accent-default-name"></span></small></span>
               <div class="accent-picker">
                 <!-- A swatch of the current accent next to the select: the
                      names alone ("Cyan" vs "Blue") don't tell you what you
@@ -1063,24 +1079,25 @@
                 </select>
               </div>
             </div>
-            <!-- The console look, or the music-app look (css/music-tokens.css,
-                 css/music.css). See applyStyle() in app.js. -->
+            <!-- The music-app look or the modern one: a token preset
+                 (css/presets/) and a shell (css/shell.css). See applyStyle()
+                 in app.js. -->
             <div class="s-row">
-              <span class="s-label">Interface Style<small>Console is the monospace look; Music is a music-app look with the recommendations on Home</small></span>
+              <span class="s-label">Interface Style<small>Music is a music-app look with the recommendations on Home</small></span>
               <select id="config-style" data-onchange="changeStyle()">
                 <option value="music" selected>Music</option>
-                <option value="console">Console</option>
+                <option value="modern">Modern</option>
               </select>
             </div>
-            <!-- N4: rows and gaps; compact shrinks the spacing tokens a step. -->
+            <!-- N4: one zoom of the whole interface, 10% apart; Cmd/Ctrl +, − and 0 step through the same levels. -->
             <div class="s-row">
-              <span class="s-label">Density<small>Compact fits more rows on screen; Large makes everything bigger</small></span>
+              <span class="s-label">Zoom<small>Makes the whole interface smaller or bigger · ⌘/Ctrl + and − to step, ⌘/Ctrl 0 for 100%</small></span>
               <select id="config-density" data-onchange="changeDensity()">
                 <option value="extra-compact">Extra Compact (80%)</option>
                 <option value="compact">Compact (90%)</option>
                 <option value="comfortable" selected>Comfortable (100%)</option>
-                <option value="large">Large (115%)</option>
-                <option value="extra-large">Extra Large (130%)</option>
+                <option value="large">Large (110%)</option>
+                <option value="extra-large">Extra Large (120%)</option>
               </select>
             </div>
             <!-- One typeface now (redesign §2); kept hidden so app.js's reads of
@@ -1106,6 +1123,10 @@
             <div class="s-row">
               <span class="s-label">Moving background<small>The cover's colours drift slowly behind the player. Saved on this device.</small></span>
               <label class="toggle"><input type="checkbox" id="np-moving-bg-enabled" data-onchange="setMovingBackground(this.checked)"><span class="toggle-sl"></span></label>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Colour from the cover<small>The player bar, the side column and album and playlist pages take the colour of their cover. Saved on this device.</small></span>
+              <label class="toggle"><input type="checkbox" id="art-tint-enabled" checked data-onchange="setArtTintEnabled(this.checked)"><span class="toggle-sl"></span></label>
             </div>
             <div class="s-row">
               <span class="s-label">Cover size<small>How large the cover is in Now Playing. Saved on this device.</small></span>
@@ -2164,6 +2185,24 @@
           </div>
 
           <div class="s-section">
+            <div class="s-title">Flacora extensions</div>
+            <p class="u-fs-12 u-c-muted u-m-n4-0-12 u-lh-1_6">
+              Packages made for <a href="#" data-onclick="openExternalUrl('https://github.com/spotbye/Flacora'); return false;">Flacora</a>
+              (<code>.fext</code> or <code>.zip</code>). A downloader joins the services it downloads
+              from (Tidal, Qobuz…), tried after Mornye's own extensions; a resolver finds links for them; lyrics and metadata extensions
+              join the providers in Metadata &amp; Lyrics, where you switch them on. They are programs that run on this computer:
+              install only packages you trust.
+            </p>
+            <div class="s-row u-items-stretch u-gap-8">
+              <input type="file" id="flacora-file-input" accept=".fext,.flacora,.zip" multiple style="display:none" data-onchange="installFlacoraFile(this)">
+              <button class="act-btn primary u-p-8-16 u-fs-12 u-ws-nowrap" type="button" id="btn-flacora-install" data-onclick="pickFlacoraFile()">Install packages…</button>
+            </div>
+            <div id="flacora-list" class="sort-list u-mt-12">
+              <div class="s-label u-fs-11_5">Loading Flacora extensions…</div>
+            </div>
+          </div>
+
+          <div class="s-section">
             <div class="s-title">Registries</div>
             <p class="u-fs-12 u-c-muted u-m-n4-0-12 u-lh-1_6">
               Registry URLs tell Mornye where to look for installable extensions. Sources
@@ -2219,7 +2258,16 @@
         </div>
 
         <div class="tc" id="tc-system" data-title="System">
-          <p class="tc-intro">Service status, logs, storage and backups.</p>
+          <p class="tc-intro">Updates, service status, logs, storage and backups.</p>
+          <!-- The way to the update dialog that is not the version label
+               (openUpdateDialog in js/settings.js; core/self_update.py). -->
+          <div class="s-section" id="update-section">
+            <div class="s-title">Updates</div>
+            <div class="s-row">
+              <span class="s-label">Mornye<small id="update-row-detail">Checks GitHub for a newer release and installs it the way this copy was installed.</small></span>
+              <button type="button" class="act-btn secondary" data-onclick="openUpdateDialog()">Check for Updates&hellip;</button>
+            </div>
+          </div>
           <div class="s-section status-panel">
             <div class="status-panel-header">
               <div>
@@ -2790,16 +2838,18 @@
     </div>
   </div>
     <!-- Lyrics and Up Next beside the page on a computer (js/side-panel.js). -->
-  <aside id="side-panel" class="side-panel hidden" aria-label="Lyrics and Up Next">
+  <aside id="side-panel" class="side-panel hidden" aria-label="Lyrics, Up Next and Recent">
     <div class="sp-head">
       <div class="sp-tabs" role="tablist">
         <button type="button" id="sp-tab-lyrics" class="sp-tab" role="tab" aria-controls="sp-lyrics">Lyrics</button>
         <button type="button" id="sp-tab-queue" class="sp-tab" role="tab" aria-controls="sp-queue">Up Next</button>
+        <button type="button" id="sp-tab-recent" class="sp-tab" role="tab" aria-controls="sp-recent">Recent</button>
       </div>
       <button type="button" id="sp-close" class="sp-close" aria-label="Close" title="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
     </div>
     <div id="sp-lyrics" class="sp-lyrics" role="tabpanel" aria-labelledby="sp-tab-lyrics"></div>
     <div id="sp-queue" class="sp-queue hidden" role="tabpanel" aria-labelledby="sp-tab-queue"></div>
+    <div id="sp-recent" class="sp-queue hidden" role="tabpanel" aria-labelledby="sp-tab-recent"></div>
   </aside>
 </div>
   <!-- The download dock and its queue drawer live at body level, not

@@ -54,6 +54,23 @@ def _manager_with_utilities() -> ExtensionManager:
     return manager
 
 
+def prefer_cloakbrowser() -> str | None:
+    """Point ``CHROME_PATH`` at CloakBrowser when it is installed and no
+    browser was chosen: the utilities' solver takes ``CHROME_PATH`` before
+    looking for Chrome, so one browser serves both them and the Flacora
+    extensions. A ``CHROME_PATH`` set by hand is left alone."""
+    import os
+
+    if os.environ.get("CHROME_PATH"):
+        return None
+    from . import cloakbrowser
+
+    path = cloakbrowser.installed_executable()
+    if path:
+        os.environ["CHROME_PATH"] = path
+    return path
+
+
 def load_module(name: str) -> ModuleType:
     """Load one module supplied by the externally installed utilities package."""
     if name not in MODULES:
@@ -71,5 +88,9 @@ def load_module(name: str) -> ModuleType:
         # not preload every Python provider just to inspect session files.
         # Some providers initialise signed-session/browser machinery during
         # import, which used to leave the TUI on a blank screen at startup.
+        # Whichever module comes first: signed_session_mobile (Zarz) loads
+        # the solver itself, so naming only the browser modules here left it
+        # on Google Chrome. The solver reads CHROME_PATH when it launches.
+        prefer_cloakbrowser()
         manager.preload_python_modules(only={EXTENSION_ID})
         return importlib.import_module(f"mornye.extensions_plugins.{name}")

@@ -208,7 +208,8 @@ async function scanPlayerLibrary() {
   if (!folders.length) { toastMgr.error('Add a music folder first.'); openMusicFolderSettings(); return; }
   lib.items = []; lib.view = []; lib.shown = 0; lib.scan = null; lib.loading = true;
   lib.album = null; lib.artist = null;
-  $('player-list').innerHTML = '';
+  // Grey rows until the first ones arrive; the status line still says so.
+  $('player-list').innerHTML = skeletonHTML(8);
   $('player-grid').innerHTML = '';
   $('player-toolbar').classList.add('hidden');
   setPlayerStatus('Scanning…');
@@ -525,14 +526,28 @@ function libSortKey(key) {
 // ── Songs as a table ────────────────────────────────────────────────────────
 // The header sorts (a second click reverses), and its ⋯ or right click picks
 // the columns. Title is always shown; the choice and the sort are kept.
+// The Songs table's optional columns, in their order on screen: the one
+// place they are declared. The grid (--song-grid), the columns shown
+// (data-song-cols) and the header row (libSongHeadHtml) all come from it;
+// css/components/tracklist.css only reads them.
 const LIB_SONG_COLS = [
-  { id: 'artist', label: 'Artist', width: 'minmax(0, 1.3fr)' },
-  { id: 'album', label: 'Album', width: 'minmax(0, 1.3fr)' },
-  { id: 'year', label: 'Year', width: '48px' },
-  { id: 'added', label: 'Date Added', width: '96px' },
-  { id: 'fmt', label: 'Quality', width: '118px' },
-  { id: 'dur', label: 'Time', width: '50px' },
+  { id: 'artist', label: 'Artist', width: 'minmax(0, 1.3fr)', sort: 'artist' },
+  { id: 'album', label: 'Album', width: 'minmax(0, 1.3fr)', sort: 'album' },
+  { id: 'year', label: 'Year', width: '48px', sort: 'release' },
+  { id: 'added', label: 'Date Added', width: '96px', sort: 'added' },
+  { id: 'fmt', label: 'Quality', width: '118px', sort: 'quality' },
+  { id: 'dur', label: 'Time', width: '50px', sort: 'duration' },
 ];
+const LIB_COLS_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+// The header row: the cover's place, Title, a button per column (click to
+// sort, again to reverse), and the ⋯ that picks the columns.
+function libSongHeadHtml() {
+  return '<span class="c-num" aria-hidden="true">#</span><span class="c-art" aria-hidden="true"></span>'
+    + '<button type="button" class="c-sort c-title" data-song-sort="title">Title</button>'
+    + LIB_SONG_COLS.map(c => `<button type="button" class="c-sort c-${c.id}" data-song-sort="${c.sort}">${escHtml(c.label)}</button>`).join('')
+    + '<span class="c-gap" aria-hidden="true"></span>'
+    + `<button type="button" class="c-cols" id="player-colpick" aria-haspopup="menu" aria-label="Columns" title="Columns">${LIB_COLS_SVG}</button>`;
+}
 const LIB_SONG_COLS_DEFAULT = ['artist', 'album', 'fmt', 'dur'];
 const LIB_SONG_TABLE_KEY = 'mornye.songTable';
 const libSongTable = (() => {
@@ -557,7 +572,7 @@ function applySongColumns() {
   const shown = new Set(libSongTable.cols);
   view.dataset.songCols = LIB_SONG_COLS.filter(c => shown.has(c.id)).map(c => c.id).join(' ');
   const widths = LIB_SONG_COLS.filter(c => shown.has(c.id)).map(c => c.width).join(' ');
-  view.style.setProperty('--song-grid', `36px minmax(0, 2fr) ${widths} 28px 28px`);
+  view.style.setProperty('--song-grid', `var(--cover-size-row) minmax(0, 2fr) ${widths} 28px 28px`);
   const key = $('player-sort').value;
   $('player-colhead')?.querySelectorAll('[data-song-sort]').forEach(b => {
     const on = b.dataset.songSort === key;
@@ -594,6 +609,7 @@ function openSongColumnsMenu(anchor, at = null) {
 (function initSongTable() {
   const head = $('player-colhead');
   if (!head) return;
+  head.innerHTML = libSongHeadHtml();
   // The sort picked from the header last time (an option the menu has).
   const select = $('player-sort');
   if (libSongTable.sort && [...select.options].some(o => o.value === libSongTable.sort)) select.value = libSongTable.sort;
@@ -1008,8 +1024,8 @@ function renderSidebarPlaylists() {
   const box = $('sb-playlist-list');
   if (!box) return;
   const icon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15V6"/><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/></svg>';
-  // The cover when the playlist has one (the music look shows it as a tile;
-  // the console look keeps the glyph).
+  // The cover when the playlist has one, shown as a tile; the glyph stays
+  // under it for a playlist without one.
   box.innerHTML = lib.playlists.map(p => {
     const cover = p.cover ? `<img src="${escHtml(p.cover)}" alt="" loading="lazy" draggable="false">` : '';
     return `<button type="button" class="nav-btn sb-pl-item" role="listitem" data-id="${escHtml(p.id)}" title="${escHtml(p.name)}"`
@@ -2210,6 +2226,8 @@ function renderPlayerEmptyState() {
   const show = !lib.loading && lib.view.length === 0 && !lib.cards && !lib.album && !lib.artist;
   empty.classList.toggle('hidden', !show);
   if (!show) return;
+  // A scan that ended with nothing (or never started) leaves no grey rows.
+  $('player-list').querySelector('.skel-rows')?.remove();
 
   const title = empty.querySelector('.player-empty-title');
   const copy = empty.querySelector('.player-empty-copy');
@@ -2269,6 +2287,7 @@ function libAppendRows() {
   const from = list.querySelectorAll('.pl-row').length;
   const to = Math.min(lib.view.length, from + LIB_PAGE);
   list.querySelector('#player-sentinel')?.remove();
+  list.querySelector('.skel-rows')?.remove();
   list.insertAdjacentHTML('beforeend', lib.view.slice(from, to).map((t, k) => libRowHtml(t, from + k)).join('')
     + (to < lib.view.length ? '<div id="player-sentinel" class="pl-more">Loading more…</div>' : ''));
   lib.shown = to;
@@ -2450,11 +2469,17 @@ function libArtistTracks(key) {
 
 function playLibraryGroup(kind, key, shuffle) {
   let tracks = [];
-  if (kind === 'album') tracks = libAll().albums.find(a => a.key === key)?.tracks || [];
-  else {
+  let context = null;
+  if (kind === 'album') {
+    const album = libAll().albums.find(a => a.key === key);
+    tracks = album?.tracks || [];
+    if (album) context = { label: album.title, kind: 'album', id: album.key };
+  } else {
     tracks = libArtistTracks(key);
+    const artist = libAll().artists.find(a => a.key === key);
+    if (artist) context = { label: artist.name, kind: 'artist', id: artist.key };
   }
-  if (tracks.length) startPlayback(libQueueItems(tracks), 0, !!shuffle, false);
+  if (tracks.length) startPlayback(libQueueItems(tracks), 0, !!shuffle, false, context);
 }
 
 // ── Smart playlists (api_mixins/player_playlists.py, core/smart_playlists.py) ─

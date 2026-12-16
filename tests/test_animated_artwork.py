@@ -121,6 +121,7 @@ def test_conversion_writes_webp_atomically_and_does_not_overwrite(
     monkeypatch.setattr(
         animated_artwork.shutil, "which", lambda _name: "/usr/bin/ffmpeg"
     )
+    monkeypatch.setattr(animated_artwork, "_has_encoder", lambda *_a: True)
 
     class Process:
         returncode = 0
@@ -145,33 +146,67 @@ def test_conversion_writes_webp_atomically_and_does_not_overwrite(
     assert destination.read_bytes() == WEBP
 
 
-def test_conversion_explains_when_ffmpeg_lacks_animated_webp(
+def test_without_libwebp_ffmpeg_decodes_and_pillow_writes_the_webp(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Homebrew's ffmpeg has no libwebp_anim encoder: ffmpeg writes raw RGB
+    frames and Pillow encodes the animated WebP from them, a frame at a time."""
+    from PIL import Image
+
     destination = tmp_path / "album" / "cover.webp"
     monkeypatch.setattr(
         animated_artwork.shutil, "which", lambda _name: "/usr/bin/ffmpeg"
     )
+    monkeypatch.setattr(animated_artwork, "_has_encoder", lambda *_a: False)
+    frame = 4 * 4 * 3
 
     class Process:
-        returncode = 1
+        returncode = 0
 
         async def communicate(self) -> tuple[bytes, bytes]:
-            return b"", b"Unknown encoder 'libwebp_anim'\nError selecting an encoder"
+            return b"", (
+                b"Input #0, hls, from 'x':\n"
+                b"  Stream #0:0: Video: h264, yuv420p, 2048x2048\n"
+                b"Output #0, rawvideo, to 'frames.rgb':\n"
+                b"  Stream #0:0: Video: rawvideo (RGB[24] / 0x18424752), rgb24, 4x4\n"
+            )
 
-    async def fake_exec(*_args, **_kwargs):
+    async def fake_exec(*args, **_kwargs):
+        assert "rawvideo" in args and "libwebp_anim" not in args
+        Path(args[-1]).write_bytes(b"\x00" * frame + b"\xff" * frame + b"\x80" * frame)
         return Process()
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
 
-    with pytest.raises(animated_artwork.AnimatedArtworkError, match="--enable-libwebp"):
-        asyncio.run(
-            animated_artwork.convert_stream_to_webp_async(STREAM_URL, destination)
-        )
-
-    assert not destination.exists()
+    assert asyncio.run(
+        animated_artwork.convert_stream_to_webp_async(STREAM_URL, destination)
+    )
+    with Image.open(destination) as webp:
+        assert webp.format == "WEBP"
+        assert webp.size == (4, 4)
+        assert webp.n_frames == 3
+        assert webp.info.get("loop") == 0
     assert not list(destination.parent.glob(".mornye-artwork-*"))
+
+
+def test_the_encoder_check_reads_ffmpegs_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    listed = (
+        "Encoders:\n V..... = Video\n ------\n"
+        " V....D apng                 APNG (Animated Portable Network Graphics) image\n"
+        " V....D libwebp_anim         libwebp WebP image (codec webp)\n"
+    )
+
+    def run(*_a, **_k):
+        return animated_artwork.subprocess.CompletedProcess([], 0, listed, "")
+
+    monkeypatch.setattr(animated_artwork.subprocess, "run", run)
+    animated_artwork._has_encoder.cache_clear()
+    try:
+        assert animated_artwork._has_encoder("/x/ffmpeg", "libwebp_anim")
+        assert not animated_artwork._has_encoder("/x/ffmpeg", "libwebp")
+    finally:
+        animated_artwork._has_encoder.cache_clear()
 
 
 def test_post_processing_saves_album_artwork_once(

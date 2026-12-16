@@ -115,6 +115,97 @@ state is in memory, so a restart starts every provider afresh.
 
 The maintainer does not review, endorse, or take responsibility for the content or behavior of any third-party registry or extension. Choose your sources with the same care you would apply to installing any other third-party code.
 
+### Flacora extensions
+
+[Flacora](https://github.com/spotbye/Flacora) extensions run too. A Flacora
+extension is a command-line program, not a script: its package (`.fext`, or
+a plain `.zip`) holds an `extension.json` and one executable per platform.
+Mornye installs it under `~/.mornye/flacora/`, with the same manifest checks
+Flacora makes, and offers each **downloader** as the service
+`ext:flacora-<id>`:
+
+```bash
+mornye --flacora-install ~/Downloads/apollo.fext   # install or update
+mornye --flacora-install ~/Downloads/*.fext        # several at once
+mornye --flacora-list                              # what is installed, and whether it can run here
+mornye --flacora-set apollo cover-size=1400        # pick one of the extension's other options
+mornye URL ./out --lyrics-providers apple flacora:lrclib   # a Flacora lyrics provider
+mornye URL ./out --enrich-providers deezer flacora:musicbrainz
+mornye URL ./out --service tidal                  # Tidal: its extensions, then Flacora's
+mornye URL ./out --service ext:flacora-apollo      # one Flacora downloader only
+mornye --flacora-remove apollo
+```
+
+The GUI has the same controls under **Settings → Extensions → Flacora
+extensions**: install packages (several can be picked at once), pick options,
+remove. In
+multi-user `--web` mode only an admin can change them, since installing one
+puts a program on the server.
+
+What each kind does here:
+
+- **Downloader**: it joins the services its manifest lists (`"services":
+  ["Qobuz", "Tidal"]`): choosing Tidal tries Mornye's own Tidal extensions
+  first, then each Flacora downloader for Tidal, in that order, with no row
+  of its own in the service list. For each track, Mornye finds the track's link on a service
+  whose host the extension lists in `hosts`, with its own link resolver
+  first. It runs the program with `FLACORA_EVENTS=1`, reads its `@flacora`
+  progress, `saved` and `error` lines, and moves the saved file to the usual
+  filename before tagging it. A track with no such link fails over to the
+  next service. The quality comes from Mornye's own **Download quality**
+  setting, not from the extension: an option whose choices declare an
+  `audio_quality` gets `hires` for Hi-Res (and Atmos, which Flacora does not
+  have), `cd` for Lossless, `best` when there is no exact match. With quality
+  fallback off, the choice without `allow_lower_quality` is preferred. Such
+  options are not shown or saved anywhere else.
+- **Resolver**: asked for the links when Mornye's own resolver has none for a
+  downloader's hosts. Its answers are kept until Mornye exits.
+- **Lyrics**: a lyrics provider, `flacora:<id>`, in **Settings → Metadata &
+  Lyrics** (or `--lyrics-providers`), off until picked and ranked with the
+  others. When its turn comes it runs on a copy of the downloaded FLAC that
+  already carries the title, artist, album and ISRC, and the `.lrc` it writes
+  is its answer.
+- **Metadata**: a metadata provider, `flacora:<id>`, in the same settings
+  next to Deezer and Apple Music (or `--enrich-providers`). Picked ones run on
+  each FLAC after Mornye has tagged it (`{file}`), in the list's order, with
+  the track's source link as `{url}`. One that lists hosts, a service's tag
+  writer, only runs on tracks from those hosts. A failure is logged and does
+  not fail the download.
+
+**Checks.** The extension check under Settings → System also checks the
+Flacora extensions, as the Flacora app does: with the extension's status
+command, one result per service it reports working, or by asking its status
+endpoint. Each one shows as a line, "<name> (Flacora)", under every provider
+it serves (Tidal, Qobuz, MusicBrainz…), next to that provider's own APIs; a
+provider is online when any of them works. Lyrics extensions show under
+their service in the Lyrics section. The reliability list counts each Flacora
+downloader's attempts under `ext:flacora-<id>`.
+
+Catalog-only extensions are not used.
+
+**CloakBrowser.** Extensions with `"browser": true` drive CloakBrowser, a
+Chromium build with fingerprint patches. Once any Flacora extension is
+installed, Mornye installs it in the background: the build those extensions
+pin, from CloakBrowser's GitHub releases, checked against its SHA-256, no
+licence key (about 150 MB to download, 350 MB on disk), into
+`<data>/flacora/cloakbrowser`. A copy the Flacora app already downloaded is
+used instead, `CLOAKBROWSER_EXECUTABLE` picks one of your own, and
+`MORNYE_CLOAKBROWSER_AUTO_INSTALL=0` turns the download off. The same
+browser serves the utilities extension's verification (its solver): Mornye
+sets `CHROME_PATH` to CloakBrowser unless you set `CHROME_PATH` yourself, so
+Google Chrome is not needed alongside it. The CLI waits for the download
+after `--flacora-install`; the GUI shows its progress.
+
+An extension closes its browser when it is done. One still running when
+Mornye exits (quit, Ctrl+C, SIGTERM) is stopped with the browser it opened;
+after a Mornye that could not clean up (killed, crashed), the next start
+does it. Each extension keeps its browser profile (cookies, cache) in
+`<data>/flacora/data/<id>/cloakbrowser`, as in the Flacora app; deleting
+that folder is safe.
+
+Like any other extension, these are third-party programs that run with your
+user's rights: install only packages you trust.
+
 ### Extension Discovery (Directories)
 
 Finding a registry in the first place is still on you — a **directory** is just a JSON file that lists *registries* (name, URL, description), for you to review and add yourself the normal way. Nothing is bundled here either: no default directory ships with mornye.

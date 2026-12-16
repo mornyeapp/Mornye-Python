@@ -15,6 +15,8 @@ outside otherwise, and they need very different fixes.
 
 from __future__ import annotations
 
+import asyncio
+
 
 class ExtensionHealthMixin:
     def get_extension_health(self) -> dict:
@@ -90,12 +92,33 @@ class ExtensionHealthMixin:
             from ..core.health_check import run_extension_health_check
             from ..core.loop_runner import run_sync
 
+            from ..extensions import flacora
+
             wanted = [str(n) for n in names] if names else None
-            return {
-                "extensions": run_sync(
-                    run_extension_health_check(wanted, probe=bool(probe))
+
+            async def both() -> dict:
+                # Mornye's extensions and the Flacora ones (checked the way
+                # the Flacora app checks them), one row per provider with
+                # every API under it; Flacora lyrics extensions go to the
+                # Lyrics section's cards.
+                own, theirs = await asyncio.gather(
+                    run_extension_health_check(wanted, probe=bool(probe)),
+                    flacora.check_health(wanted, probe=bool(probe)),
+                    return_exceptions=True,
                 )
-            }
+                rows, lyrics = flacora.group_by_provider(
+                    own if isinstance(own, list) else [],
+                    theirs if isinstance(theirs, list) else [],
+                )
+                from ..core.health_check import lyrics_endpoints
+
+                return {
+                    "extensions": rows,
+                    "lyrics": lyrics,
+                    "lyrics_endpoints": lyrics_endpoints(),
+                }
+
+            return run_sync(both())
         except Exception as e:
             return {"extensions": [], "error": str(e)}
 
@@ -131,9 +154,17 @@ class ExtensionHealthMixin:
         try:
             from ..core.extension_lyrics import lyrics_extensions
 
-            return {"extensions": lyrics_extensions()}
+            rows = lyrics_extensions()
         except Exception as e:
             return {"extensions": [], "error": str(e)}
+        return {"extensions": rows + _flacora_rows("lyrics")}
+
+    def get_metadata_extensions(self) -> dict:
+        """Installed Flacora metadata extensions, as metadata providers next
+        to the built-in ones: ``{"extensions": [{"id": "flacora:<id>",
+        "name", "label"}]}``. Picked, they run on each FLAC after Mornye has
+        tagged it (core/tagger)."""
+        return {"extensions": _flacora_rows("metadata")}
 
     def get_home_feed_sources(self) -> dict:
         """Where Explore can take its feed from: the built-in Spotify feed,
@@ -203,11 +234,19 @@ class ExtensionHealthMixin:
                     if tier:
                         info["trust_tier"] = tier
                 index[f"ext:{ext.name}"] = info
-            return index
         except Exception:
             # The health view is worth showing without the installed-extension
             # join; losing the version column is not a reason to show nothing.
-            return {}
+            index = {}
+        try:
+            # The Flacora downloaders, under the ext:flacora-<id> their
+            # attempts are recorded as.
+            from ..extensions import flacora
+
+            index.update(flacora.health_index())
+        except Exception:
+            pass
+        return index
 
     def reset_extension_health(self) -> dict:
         """Clears the recorded stats. Useful after fixing a broken extension,
@@ -221,3 +260,16 @@ class ExtensionHealthMixin:
             return {"ok": True}
         except Exception as e:
             return {"ok": False, "error": str(e)}
+
+
+def _flacora_rows(kind: str) -> list[dict]:
+    """Flacora lyrics or metadata extensions, labelled as Flacora's."""
+    try:
+        from ..extensions import flacora
+
+        return [
+            {**row, "label": f"{row['label']} (Flacora)"}
+            for row in flacora.lookup_providers(kind)
+        ]
+    except Exception:
+        return []

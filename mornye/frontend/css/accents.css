@@ -2,7 +2,7 @@
    (redesign voce 28).
 
    An accent changes the signal and nothing else: the four --signal tokens
-   of tokens.css. Amber is the console look's own signal, the default, and
+   of tokens.css. Amber is the first swatch, the default, and
    has no block here. Every sheet draws its signal from these tokens, so
    the whole GUI follows.
 
@@ -85,4 +85,36 @@ html[data-accent="cyan"], body[data-accent="cyan"] {
 html.light-theme[data-accent="cyan"], body.light-theme[data-accent="cyan"] {
   --signal: #0d9a9a;  --signal-strong: #096b6b;
   --signal-text: #0a7474;  --signal-ink: #0b0b0d;
+}
+
+/* The swatches of the accent picker (Settings → General, .m-swatches):
+   each accent's colour as it paints in dark. "amber" is the default, the
+   colour of no accent: a preset sets it to its own signal, and names it
+   for the hint under Accent Color. A preset whose default already is red
+   hides the Red swatch (unless it is the one picked): two reds side by
+   side would be one choice twice. */
+:root {
+  --default-swatch-name: "amber";
+  --swatch-red-display: inline-block;
+  --swatch-orange: #ff9f45;
+  --swatch-green: #30d158;
+  --swatch-teal: #5cd3c3;
+  --swatch-cyan: #3fd6d6;
+  --swatch-blue: #4d9dff;
+  --swatch-purple: #a97bff;
+  --swatch-pink: #ff6fae;
+  --swatch-red: #ff6b6b;
+  --swatch-amber: var(--amber-400);
+}
+
+/* The Tools cards' tiles (css/components/pages.css): strong colours under
+   a white icon, the same in both themes. */
+:root {
+  --tile-green: #008236;
+  --tile-violet: #7008e7;
+  --tile-rose: #c70036;
+  --tile-blue: #155dfc;
+  --tile-amber: #bb4d00;
+  --tile-teal: #00786f;
+  --tile-ink: #ffffff;
 }

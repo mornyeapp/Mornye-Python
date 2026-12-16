@@ -1,9 +1,9 @@
-/* frontend/css/views/following.css — Following in the console look
-   (redesign voce 16). Sections, rows, buttons and the empty state come from
+/* frontend/css/views/following.css — Following, the base both
+   interface styles build on (redesign voce 16). Sections, rows, buttons and the empty state come from
    the shared sheets; this adds the view's fields and the bulk-follow block.
 
    The view's structure (grids, positions, the phone layout) comes first,
-   moved out of styles.css in voce 22; the console look follows it.
+   moved out of styles.css in voce 22; the base styling follows it.
    Semantic tokens only; ids and handlers untouched. */
 
 /* ── Form field: label, hint, textarea ── */

@@ -1,0 +1,156 @@
+/* frontend/css/presets/modern.css — the Modern preset (Settings → General →
+   Interface Style → Modern): token values only, no component selector
+   (tests/test_gui_style.py).
+
+   Modern is Mornye's compact variant (docs/design-system-plan.md, D1): the
+   same components as Music, with the icon rail for a shell (shell.css),
+   neutral greys, smaller titles, denser rows and squarer corners. Its
+   signal is Mornye's own (tokens.css, or the accent picked in Settings),
+   and it reads in the same interface face as Music, with the monospace for
+   figures only (D2).
+
+   The --mo-* names are what css/modern.css still reads while its rules
+   move into the shared components; they all derive from the semantic
+   tokens or from the greys below. */
+
+:root[data-style="modern"],
+body[data-style="modern"] {
+  --font: var(--font-ui);
+  --font-display: var(--font-ui);
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 18px;
+  --text-2xl: 24px;
+  --tracking-label: 0;
+  --radius-1: 6px;
+  --radius-2: 8px;
+  --radius-pill: 8px;
+  --page-x: 32px;
+  --row: 36px;
+  --row-head: 40px;
+  --rail: 56px;
+  --dock: 56px;
+  --motion: 150ms;
+
+  /* Component tokens (tokens.css): the compact variant. */
+  --row-height: 36px;
+  --cover-size-row: 28px;
+  --list-header-case: uppercase;
+  --card-radius: 8px;
+  --card-border: 1px solid var(--rule);
+  --control-height: 36px;
+  --nav-width: 56px;
+  --nav-icon-size: 18px;
+  --page-title-size: 24px;
+
+  --mo-radius: 10px;
+  --mo-radius-md: 8px;
+  --mo-radius-sm: 6px;
+  --mo-radius-xl: 12px;
+
+  /* Neutral greys, a step apart. */
+  --mo-bg: #0a0a0a;
+  --mo-fg: #fafafa;
+  --mo-card: #171717;
+  --mo-popover: #171717;
+  --mo-muted: #262626;
+  --mo-muted-fg: #a1a1a1;
+  --mo-accent: #262626;
+  --mo-accent-half: rgba(38, 38, 38, .5);
+  --mo-border: rgba(255, 255, 255, .1);
+  --mo-input: rgba(255, 255, 255, .15);
+  --mo-input-bg: rgba(255, 255, 255, .045);
+  --mo-input-hover: rgba(255, 255, 255, .075);
+  --mo-ring: #737373;
+  --mo-ring-soft: rgba(115, 115, 115, .5);
+  --mo-shadow-xs: 0 1px 2px rgba(0, 0, 0, .05);
+  --mo-shadow-sm: 0 1px 3px rgba(0, 0, 0, .1), 0 1px 2px -1px rgba(0, 0, 0, .1);
+  --mo-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, .25), 0 4px 6px -4px rgba(0, 0, 0, .2);
+  --mo-overlay: rgba(0, 0, 0, .5);
+  --mo-bar: rgba(10, 10, 10, .8);
+
+  /* Mornye's signal and states (D1), not a palette of its own. */
+  --mo-primary: var(--signal);
+  --mo-primary-fg: var(--signal-ink);
+  --mo-primary-text: var(--signal-text);
+  --mo-primary-soft: color-mix(in srgb, var(--signal) 14%, transparent);
+  --mo-primary-soft-2: color-mix(in srgb, var(--signal) 26%, transparent);
+  --mo-primary-hover: color-mix(in srgb, var(--signal) 90%, transparent);
+  --mo-ok: var(--ok);
+  --mo-warn: var(--signal-text);
+  --mo-destructive: var(--error);
+  --mo-destructive-bg: color-mix(in srgb, var(--error) 70%, transparent);
+  --mo-destructive-soft: color-mix(in srgb, var(--error) 10%, transparent);
+  --mo-on-destructive: #ffffff;
+
+  /* The semantic tokens, from the greys above. */
+  --ground: var(--mo-bg);
+  --surface: var(--mo-card);
+  --raised: var(--mo-card);
+  --selected: var(--mo-accent);
+  --rule: var(--mo-border);
+  --rule-strong: var(--mo-input);
+  --control-border: var(--mo-input);
+  --text: var(--mo-fg);
+  --text-2: #d4d4d4;
+  --text-muted: var(--mo-muted-fg);
+  --scrim: var(--mo-overlay);
+  --overlay: var(--mo-overlay);
+  --elevation-overlay: var(--mo-shadow-lg), 0 0 0 1px var(--mo-border);
+
+  /* The names the shared components read (as presets/music.css sets them
+     for Music). */
+  --m-sidebar: var(--mo-card);
+  --m-pill: var(--mo-card);
+  --m-pill-edge: var(--mo-border);
+  --m-fill: rgba(255, 255, 255, .06);
+  --m-fill-2: rgba(255, 255, 255, .1);
+  --m-sel: rgba(255, 255, 255, .05);
+  --m-zebra: transparent;
+  --m-key: var(--signal);
+  --m-key-ink: var(--signal-ink);
+  --m-nav-icon: var(--signal-text);
+  --m-nav-active: var(--mo-accent);
+  --m-nav-active-ink: var(--mo-fg);
+  --m-meta: var(--mo-muted-fg);
+  --m-shadow: var(--mo-shadow-lg);
+  --m-shadow-art: var(--mo-shadow-sm);
+  --m-shade: rgba(0, 0, 0, .28);
+  --m-glass-ink: #ffffff;
+  --m-glass: rgba(23, 23, 23, .8);
+  --m-panel: var(--mo-card);
+  --m-warn: var(--signal-text);
+  --m-divider: var(--mo-border);
+  --m-btn: var(--mo-muted);
+  --m-btn-hover: #333333;
+}
+
+html.light-theme[data-style="modern"],
+body.light-theme[data-style="modern"] {
+  --mo-bg: #ffffff;
+  --mo-fg: #0a0a0a;
+  --mo-card: #ffffff;
+  --mo-popover: #ffffff;
+  --mo-muted: #f5f5f5;
+  --mo-muted-fg: #6b6b6b;
+  --mo-accent: #f5f5f5;
+  --mo-accent-half: #f5f5f5;
+  --mo-border: #e5e5e5;
+  --mo-input: #d4d4d4;
+  --mo-input-bg: transparent;
+  --mo-input-hover: #f5f5f5;
+  --mo-ring: #a1a1a1;
+  --mo-ring-soft: rgba(161, 161, 161, .5);
+  --mo-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, .1), 0 4px 6px -4px rgba(0, 0, 0, .1);
+  --mo-bar: rgba(255, 255, 255, .8);
+  --text-2: #404040;
+
+  --m-fill: rgba(0, 0, 0, .05);
+  --m-fill-2: rgba(0, 0, 0, .08);
+  --m-sel: rgba(0, 0, 0, .04);
+  --m-glass: rgba(255, 255, 255, .82);
+  --m-glass-ink: #0a0a0a;
+  --m-btn-hover: #e5e5e5;
+}

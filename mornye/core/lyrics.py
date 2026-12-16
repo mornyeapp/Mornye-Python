@@ -34,6 +34,9 @@ class LyricsContext:
     #: Apple times every syllable; when True its lyrics are emitted as
     #: word-by-word enhanced LRC, when False as plain line-synced LRC.
     apple_word_by_word: bool = True
+    #: The downloaded file, for providers that read it (Flacora lyrics
+    #: extensions, ``flacora:<id>``); "" when there is none yet.
+    file_path: str = ""
 
     @property
     def clean_track(self) -> str:
@@ -174,6 +177,17 @@ def collapse_line_only_word_tags(lrc_text: str) -> str:
     One real word-by-word line keeps the whole text as it is.
     """
     if not lrc_text or "<" not in lrc_text or has_word_timing(lrc_text):
+        return lrc_text
+    return strip_word_timing(lrc_text)
+
+
+def strip_word_timing(lrc_text: str) -> str:
+    """Plain line-synced LRC: every inline ``<mm:ss.xx>`` word or syllable
+    tag goes, each line keeps its ``[mm:ss.xx]`` stamp and its words. What
+    word-by-word off means for every provider: Apple, BiniLyrics and Unison
+    render line-synced lyrics themselves; the others (LyricsPlus, lrc.red,
+    Flacora's lyrics extensions) answer word-by-word whatever is asked."""
+    if not lrc_text or "<" not in lrc_text:
         return lrc_text
     lines = lrc_text.split("\n")
     out = []
@@ -1297,6 +1311,7 @@ async def fetch_lyrics_async(
     isrc: str = "",
     providers: list[str] | None = None,
     apple_word_by_word: bool = True,
+    file_path: str = "",
 ) -> tuple[str, str]:
 
     if providers is None:
@@ -1348,6 +1363,7 @@ async def fetch_lyrics_async(
         ),
         isrc=isrc,
         apple_word_by_word=apple_word_by_word,
+        file_path=file_path,
     )
 
     async def run_provider(
@@ -1371,6 +1387,30 @@ async def fetch_lyrics_async(
                     ctx.duration_s,
                 )
 
+        timeout = 10
+        if fetcher is None and provider_name.startswith("flacora:"):
+            # A Flacora lyrics extension: it reads the downloaded FLAC, so
+            # it has nothing to say before there is one, and a program
+            # started per track needs longer than a web request.
+            if not ctx.file_path:
+                return "", ""
+            from ..extensions import flacora
+
+            timeout = 90
+
+            def fetcher(ctx: LyricsContext) -> Any:
+                return flacora.fetch_lyrics(
+                    provider_name.removeprefix(flacora.LOOKUP_PREFIX),
+                    ctx.file_path,
+                    {
+                        "TITLE": ctx.track_name,
+                        "ARTIST": ctx.artist_name,
+                        "ALBUM": ctx.album_name,
+                        "ISRC": ctx.isrc,
+                    },
+                    timeout_s=timeout - 5,
+                )
+
         if not fetcher:
             return "", ""
 
@@ -1381,7 +1421,7 @@ async def fetch_lyrics_async(
         try:
             result = await asyncio.wait_for(
                 fetcher(ctx),
-                timeout=10,
+                timeout=timeout,
             )
             text = result.strip() if result else ""
             put_cached_response(
@@ -1422,6 +1462,8 @@ async def fetch_lyrics_async(
     # does — among everything, so a line-synced answer from the first
     # choice no longer beats word-by-word lyrics further down the list.
     def _finish(lyrics_text: str, provider: str) -> tuple[str, str]:
+        if not apple_word_by_word:
+            lyrics_text = strip_word_timing(lyrics_text)
         if _env_flag("MORNYE_LYRICS_JELLYFIN_COMPAT"):
             lyrics_text = apply_jellyfin_word_gap(lyrics_text)
         logger.debug(

@@ -105,12 +105,12 @@ def test_textual_theme_builds(mode: str) -> None:
 #: Fase 3 files that restyle the app (layout, legacy controls, views).
 #: accents.css is left out with tokens.css: like it, it defines token values
 #: (the --signal of each accent choice, voce 28) rather than using them.
-#: music-tokens.css likewise: the token values of the music look (Settings →
-#: Interface Style), which css/music.css builds on.
+#: The style presets (css/presets/) likewise: the token values of Music and
+#: Modern (Settings → Interface Style).
 SHEETS = sorted(
     str(p.relative_to(TOKENS_CSS.parent))
     for p in TOKENS_CSS.parent.rglob("*.css")
-    if p.name not in ("tokens.css", "accents.css", "music-tokens.css")
+    if p.name not in ("tokens.css", "accents.css") and p.parent.name != "presets"
 )
 
 
@@ -150,15 +150,77 @@ def test_every_token_a_stylesheet_names_exists(sheet: str) -> None:
             (TOKENS_CSS.parent / "layout.css").read_text(encoding="utf-8"),
         )
     )
-    # The music look's own names (--m-*), defined with its token values.
-    defined |= set(
-        re.findall(
-            r"--([\w-]+):",
-            (TOKENS_CSS.parent / "music-tokens.css").read_text(encoding="utf-8"),
+    # The music and Modern looks' own names (--m-*, --mo-*), defined with
+    # their token values.
+    for look in ("accents.css", "presets/music.css", "presets/modern.css"):
+        defined |= set(
+            re.findall(
+                r"--([\w-]+):",
+                (TOKENS_CSS.parent / look).read_text(encoding="utf-8"),
+            )
         )
-    )
     script = app_source()
     defined |= set(re.findall(r"setProperty\(\s*'--([\w-]+)'", script))
     defined |= set(re.findall(r"--([\w-]+):\$\{", script))
     used = set(re.findall(r"var\(--([\w-]+)", css))
     assert used <= defined, sorted(used - defined)
+
+
+# ── Component tokens (design-system-plan voce 5) ─────────────────────────
+
+#: The names §3 of docs/design-system-plan.md asks for.
+COMPONENT_NAMES = {
+    "row-height",
+    "cover-size-row",
+    "list-header-case",
+    "card-radius",
+    "card-border",
+    "control-height",
+    "nav-width",
+    "nav-icon-size",
+    "font-ui",
+    "font-figures",
+    "page-title-size",
+}
+
+
+def test_component_tokens_are_the_planned_ones() -> None:
+    assert set(bt.V2_COMPONENT) == COMPONENT_NAMES
+
+
+def test_component_tokens_reach_tokens_css() -> None:
+    css = TOKENS_CSS.read_text(encoding="utf-8")
+    for name, value in bt.V2_COMPONENT.items():
+        assert f"  --{name}: {value};" in css, name
+
+
+def test_component_tokens_take_colour_from_semantic_tokens_only() -> None:
+    """A component token never names a colour of its own: it points at a
+    semantic token, so the contrast pairs above cover it in both themes."""
+    semantic = set(bt.V2_SEMANTIC["dark"])
+    for name, value in bt.V2_COMPONENT.items():
+        assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", value), name
+        for ref in re.findall(r"var\(--([\w-]+)\)", value):
+            assert ref in semantic or ref in bt.V2_SIZE, f"{name} -> {ref}"
+
+
+def test_component_tokens_sizes_are_whole_pixels() -> None:
+    for name in (
+        "row-height",
+        "cover-size-row",
+        "card-radius",
+        "nav-width",
+        "nav-icon-size",
+        "page-title-size",
+    ):
+        assert re.fullmatch(r"\d+px", bt.V2_COMPONENT[name]), name
+    assert bt.V2_COMPONENT["list-header-case"] in ("none", "uppercase")
+
+
+def test_one_face_for_text_and_monospace_for_figures() -> None:
+    """D2: the interface reads in one face; figures, times and formats in
+    the monospace."""
+    ui, figures = bt.V2_COMPONENT["font-ui"], bt.V2_COMPONENT["font-figures"]
+    assert ui != figures
+    assert "monospace" not in ui and ui.rstrip().endswith("sans-serif")
+    assert figures.rstrip().endswith("monospace")

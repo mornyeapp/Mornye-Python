@@ -1469,6 +1469,9 @@ class EmbedOptions:
     #: The extension the file was downloaded from ("tidal-web"). Enrichment
     #: does not ask it again: its answer is `source_tags`.
     source_extension: str = ""
+    #: The link the file was downloaded from, when known: a Flacora tag
+    #: writer only runs on tracks from its own service.
+    source_url: str = ""
     # When set, ARTIST/ALBUMARTIST are written as a single string joined
     # with this separator (e.g. ", " or " / ") instead of as a multi-value
     # Vorbis Comment field. Multi-value ARTIST fields are the "correct"
@@ -1599,6 +1602,7 @@ async def embed_metadata_async(
                 isrc=metadata.isrc,
                 providers=opts.lyrics_providers,
                 apple_word_by_word=opts.apple_lyrics_word_by_word,
+                file_path=str(path),
             )
             if isinstance(res, tuple):
                 lyrics, lyrics_prov = res
@@ -1719,6 +1723,35 @@ async def embed_metadata_async(
             f"Failed to embed metadata in {path.name}: {exc}",
             cause=exc,
         ) from exc
+
+    # ── 6. Flacora metadata extensions ("flacora:<id>" in the list) ────────
+    # They write their tags into the file themselves, so they come after
+    # Mornye's, in the order the list gives them.
+    if opts.enrich and suffix == ".flac":
+        await _run_flacora_metadata(
+            path, metadata, opts.enrich_providers, opts.source_url
+        )
+
+
+async def _run_flacora_metadata(
+    path: Path,
+    metadata: TrackMetadata,
+    providers: list[str] | None,
+    source_url: str = "",
+) -> None:
+    try:
+        from ..extensions import flacora
+
+        ids = flacora.lookup_ids(providers)
+        if not ids:
+            return
+        source = source_url or str(getattr(metadata, "external_url", "") or "")
+        if not source:
+            source = flacora._spotify_url(metadata)
+        await flacora.run_metadata(ids, path, source)
+    except Exception as exc:
+        # Never fails a download that is already tagged.
+        logger.warning("[tagger] Flacora metadata extensions failed: %s", exc)
 
 
 async def _fetch_cover_async(url: str, session: Any | None = None) -> bytes | None:

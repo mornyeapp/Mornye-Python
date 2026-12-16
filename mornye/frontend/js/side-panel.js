@@ -1,4 +1,4 @@
-// Lyrics and Up Next beside the page, on a computer.
+// Lyrics, Up Next and Recent beside the page, on a computer.
 //
 // The player bar's Lyrics and Up Next buttons open a column on the right of
 // the window instead of the full player, so the Library stays in view. A
@@ -56,19 +56,22 @@ function sideMarkButtons() {
   }
 }
 
+const SIDE_TABS = ['lyrics', 'queue', 'recent'];
+
 function sideRender() {
   if (!side.open) return;
-  const lyricsTab = side.tab === 'lyrics';
-  $('sp-tab-lyrics').classList.toggle('active', lyricsTab);
-  $('sp-tab-lyrics').setAttribute('aria-selected', String(lyricsTab));
+  for (const tab of SIDE_TABS) {
+    const on = side.tab === tab;
+    $(`sp-tab-${tab}`).classList.toggle('active', on);
+    $(`sp-tab-${tab}`).setAttribute('aria-selected', String(on));
+    $(`sp-${tab}`).classList.toggle('hidden', !on);
+  }
   $('sp-tab-lyrics').disabled = sideSpoken();
-  $('sp-tab-queue').classList.toggle('active', !lyricsTab);
-  $('sp-tab-queue').setAttribute('aria-selected', String(!lyricsTab));
-  $('sp-lyrics').classList.toggle('hidden', !lyricsTab);
-  $('sp-queue').classList.toggle('hidden', lyricsTab);
   sideMarkButtons();
-  if (lyricsTab) { sideRenderLyrics(); sideStartTick(); }
-  else { sideStopTick(); sideRenderQueue(); }
+  if (side.tab === 'lyrics') { sideRenderLyrics(); sideStartTick(); return; }
+  sideStopTick();
+  if (side.tab === 'queue') sideRenderQueue();
+  else sideRenderRecent();
 }
 
 // ── Lyrics ──────────────────────────────────────────────────────────────────
@@ -145,6 +148,14 @@ function sideRenderQueue() {
     </div>`;
   };
   let html = '';
+  // Where the queue came from, as a link to its page.
+  const ctx = cur ? playerContext : null;
+  if (ctx?.label) {
+    const link = ctx.kind && ctx.id != null
+      ? `<button type="button" class="sp-from-link" data-sp-from title="Open ${escHtml(ctx.label)}">${escHtml(ctx.label)}</button>`
+      : `<span class="sp-from-link">${escHtml(ctx.label)}</span>`;
+    html += `<div class="sp-from"><span>Playing from</span>${link}</div>`;
+  }
   if (cur) html += `<div class="sp-sec">Now Playing</div>${row(cur, '', true)}`;
   html += `<div class="sp-sec"><span>Up Next</span>${upcoming.length && !remote ? '<button type="button" class="sp-clear" id="sp-clear">Clear</button>' : ''}</div>`;
   html += upcoming.length
@@ -161,6 +172,66 @@ function sideMove(from, to) {
   connectMove(from, to);
   connectSchedule();
   sideRenderQueue();
+}
+
+// ── Recent ──────────────────────────────────────────────────────────────────
+// The songs played lately on this device, the latest first. A song counts
+// once it has been heard for 30 seconds (half of a shorter one), as
+// Spotifast's history does, so skipping through a list does not fill it.
+const RECENT_KEY = 'mornye.recentPlays';
+const RECENT_MAX = 50;
+const recentPlays = { path: '', counted: false };
+
+function recentRead() {
+  try {
+    const list = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+    return Array.isArray(list) ? list.filter(r => r && r.path) : [];
+  } catch (e) { return []; }
+}
+
+function recentRecord(item) {
+  if (!item?.path) return;
+  // Only what playing the song again needs.
+  const keep = {};
+  for (const [k, v] of Object.entries(item)) {
+    if (v == null || typeof v === 'object' || typeof v === 'function') continue;
+    keep[k] = v;
+  }
+  keep.at = Date.now();
+  const list = [keep, ...recentRead().filter(r => r.path !== item.path)].slice(0, RECENT_MAX);
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch (e) {}
+  if (side.open && side.tab === 'recent') sideRenderRecent();
+}
+
+function recentAgo(at) {
+  const s = Math.max(0, (Date.now() - at) / 1000);
+  if (s < 60) return 'Just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  const d = Math.floor(s / 86400);
+  return d === 1 ? 'Yesterday' : `${d} days ago`;
+}
+
+function sideRenderRecent() {
+  const box = $('sp-recent');
+  const list = recentRead();
+  box.innerHTML = list.length
+    ? `<div class="sp-sec"><span>Played lately</span><button type="button" class="sp-clear" id="sp-recent-clear">Clear</button></div>
+      <div class="sp-list" role="list">${list.map((q, i) => `<div class="sp-row" role="listitem" tabindex="0" data-r="${i}">
+        ${libCoverHtml(q.path, 80, 'sp-cover')}
+        <div class="sp-row-info"><span class="sp-row-t">${escHtml(q.title || '')}</span><span class="sp-row-a">${escHtml(q.artist || '')}</span></div>
+        <span class="sp-row-d">${escHtml(recentAgo(q.at))}</span>
+      </div>`).join('')}</div>`
+    : '<div class="sp-empty">Nothing played yet.<br><small>Songs you listen to show up here.</small></div>';
+  libObserve(box);
+}
+
+// Plays the recent list from row `i`.
+function recentPlay(i) {
+  const list = recentRead();
+  if (!list[i]) return;
+  const items = list.map(({ at, ...q }) => q);
+  startPlayback(items, i, false, false, { label: 'Recently played', kind: '', id: null });
 }
 
 function sideRemove(n) {
@@ -202,12 +273,41 @@ function sideQueueMenu(anchor, n, at = null) {
   if (!panel) return;
   try {
     const saved = JSON.parse(localStorage.getItem(SIDE_KEY) || '{}');
-    if (saved.tab === 'queue' || saved.tab === 'lyrics') side.tab = saved.tab;
+    if (SIDE_TABS.includes(saved.tab)) side.tab = saved.tab;
     side.wasOpen = !!saved.open;
   } catch (e) {}
 
   $('sp-tab-lyrics').addEventListener('click', () => openSidePanel('lyrics'));
   $('sp-tab-queue').addEventListener('click', () => openSidePanel('queue'));
+  $('sp-tab-recent').addEventListener('click', () => openSidePanel('recent'));
+
+  const recent = $('sp-recent');
+  recent.addEventListener('click', e => {
+    if (e.target.closest('#sp-recent-clear')) {
+      try { localStorage.removeItem(RECENT_KEY); } catch (err) {}
+      sideRenderRecent();
+      return;
+    }
+    const r = e.target.closest('.sp-row[data-r]');
+    if (r) recentPlay(Number(r.dataset.r));
+  });
+  recent.addEventListener('keydown', e => {
+    const r = e.target.closest('.sp-row[data-r]');
+    if (r && e.target === r && e.key === 'Enter') { e.preventDefault(); recentPlay(Number(r.dataset.r)); }
+  });
+  // A song joins Recent once it has been heard long enough (see above).
+  playerEngine.addEventListener('timeupdate', () => {
+    const item = playerQueue[playerIndex];
+    if (!item?.path) return;
+    if (item.path !== recentPlays.path) { recentPlays.path = item.path; recentPlays.counted = false; }
+    if (recentPlays.counted) return;
+    const dur = Number(playerEngine.duration) || Number(item.duration_s) || 0;
+    const need = dur > 0 ? Math.min(30, dur / 2) : 30;
+    if ((Number(playerEngine.currentTime) || 0) >= need) {
+      recentPlays.counted = true;
+      recentRecord(item);
+    }
+  });
   $('sp-close').addEventListener('click', closeSidePanel);
 
   const lyrics = $('sp-lyrics');
@@ -224,6 +324,7 @@ function sideQueueMenu(anchor, n, at = null) {
   const queue = $('sp-queue');
   queue.addEventListener('click', e => {
     if (e.target.closest('#sp-clear')) { sideClear(); return; }
+    if (e.target.closest('[data-sp-from]')) { openPlayerContext(); return; }
     const r = e.target.closest('.sp-row[data-n]');
     const more = e.target.closest('[data-sp-menu]');
     if (more && r) { e.stopPropagation(); sideQueueMenu(more, Number(r.dataset.n)); return; }

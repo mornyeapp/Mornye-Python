@@ -1309,7 +1309,7 @@ async function loadArtistOverview(host, tracks, albumMap) {
   const showAll = () => {
     setArtistOverviewMode(false);
     switchArtistTab('albums');
-    host.querySelector('.artist-tabs-bar')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    host.querySelector('.artist-tabs-bar')?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
   };
   const playlistSub = p => p.owner ? `By ${p.owner}` : '';
   [
@@ -1404,7 +1404,7 @@ function injectArtistTabs(tracks) {
   back.textContent = '← Overview';
   back.onclick = () => {
     setArtistOverviewMode(true);
-    $('artist-overview')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('artist-overview')?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
   };
   tabBar.prepend(back);
   section.appendChild(tabBar);

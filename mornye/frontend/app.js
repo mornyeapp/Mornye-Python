@@ -207,12 +207,12 @@ function switchView(name) {
   // palette, the mobile nav) left these pages on "Loading…".
   if (name === 'following') { loadWeeklyReleases(false); loadSubscriptions(); }
   if (name === 'stats') loadStats();
-  if (name === 'explore') loadExploreData();
+  if (name === 'explore') { switchView('home'); return; }
   if (name === 'player') initPlayerView();
   if (name === 'radio' && typeof initRadioView === 'function') initRadioView();
   if (name === 'home') { ensureHomeFeed(); renderMusicRecentSongs(); }
   if (name === 'home') renderPersonalHome();
-  placeQueueDock(name === 'home' && isMusicStyle());
+  placeQueueDock(name === 'home');
   syncLibraryNav();
 }
 
@@ -237,25 +237,6 @@ async function loadNetworkShares() {
       if (input) { input.value = btn.dataset.path; input.focus(); }
     }));
   } catch (e) { /* the field still accepts a typed path */ }
-}
-
-// ── Sidebar ──────────────────────────────────────────────────────────────────
-// Labelled by default; collapsed it folds back to the icon rail. The choice is
-// a per-browser convenience, so localStorage is enough — the <body> script in
-// index.html applies it before the first paint.
-function toggleSidebar(force) {
-  const collapsed = typeof force === 'boolean'
-    ? force
-    : !document.body.classList.contains('sidebar-collapsed');
-  document.body.classList.toggle('sidebar-collapsed', collapsed);
-  const btn = document.querySelector('.sb-collapse');
-  if (btn) {
-    btn.setAttribute('aria-pressed', String(collapsed));
-    btn.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
-    const label = btn.querySelector('.nav-label');
-    if (label) label.textContent = collapsed ? 'Expand' : 'Collapse';
-  }
-  try { localStorage.setItem('mornye-sidebar', collapsed ? 'collapsed' : 'expanded'); } catch (e) {}
 }
 
 // ── Settings search ──────────────────────────────────────────────────────────
@@ -315,6 +296,7 @@ function switchTab(name, btn) {
   if (name === 'connections') { loadLinkSettings(); loadConnectSettings(); loadIntegrationSettings(); }
   else stopLinkPolling();
   if (name === 'extensions') {
+    loadFlacoraExtensions();
     loadRegistries();
     loadDirectories();
     loadTrustedKeys();
@@ -388,7 +370,7 @@ function syncSystemTheme(e) {
 }
 
 //: Must match MornyeAPI.ACCENTS in app.py and the blocks in css/accents.css.
-//: 'amber' (the console look's signal) is the default and has no block of
+//: 'amber' (the first swatch) is the default and has no block of
 //: its own: it is what tokens.css already says, so it is applied by removing
 //: the attribute. An accent changes the signal tokens and nothing else.
 const ACCENTS = ['amber', 'teal', 'green', 'blue', 'purple', 'pink', 'orange', 'red', 'cyan'];
@@ -451,45 +433,59 @@ function changeAccent() {
   } catch (e) {}
 }
 
-// ── Density (N4) ───────────────────────────────────────────────────────────
-// Each density is a zoom of the whole interface, far enough apart to tell
-// at a glance; the compact ones also put data-density="compact" on <html>
-// and <body>, where css/layout.css takes a step off the row height and the
-// spacing tokens, so more rows fit. Stored like the accent: localStorage for
-// the next first paint (boot-head.js), the settings blob, and
-// gui-settings.json (save_density), the copy that survives.
+// ── Zoom (N4, the "Density" setting) ───────────────────────────────────────
+// Each density is one plain zoom of the whole interface, 10% apart, and
+// nothing else: the same factor in Settings, on Cmd/Ctrl +/−/0 and after a
+// restart. Stored like the accent: localStorage for the next first paint
+// (boot-head.js, which keeps its own copy of DENSITY_ZOOM — keep the two in
+// step), the settings blob, and gui-settings.json (save_density), the copy
+// that survives.
 const DENSITIES = ['extra-compact', 'compact', 'comfortable', 'large', 'extra-large'];
 // The desktop window zooms natively (set_page_zoom, WKWebView pageZoom —
-// like Cmd-+); where that isn't available (browser tab, other platforms)
-// css/layout.css applies CSS zoom under data-zoom="css", by --page-zoom.
-const DENSITY_ZOOM = { 'extra-compact': 0.8, compact: 0.9, comfortable: 1, large: 1.15, 'extra-large': 1.3 };
+// like Cmd-+ in Safari); where that isn't available (browser tab, other
+// platforms) css/layout.css applies CSS zoom under data-zoom="css", by
+// --page-zoom. Only ever one of the two, never both.
+const DENSITY_ZOOM = { 'extra-compact': 0.8, compact: 0.9, comfortable: 1, large: 1.1, 'extra-large': 1.2 };
 
 function applyDensity(density) {
   const val = DENSITIES.includes(density) ? density : 'comfortable';
-  const tokens = val.endsWith('compact') ? 'compact' : val.endsWith('large') ? 'large' : '';
-  for (const el of [document.documentElement, document.body]) {
-    if (!el) continue;
-    if (tokens) el.setAttribute('data-density', tokens);
-    else el.removeAttribute('data-density');
-  }
   applyPageZoom(DENSITY_ZOOM[val]);
 }
 
+// Every call is absolute (a factor, never "one step more"), and only the
+// latest call decides between native and CSS zoom: an older native answer
+// arriving late must not switch CSS zoom back on under a native one.
+let pageZoomCall = 0;
 function applyPageZoom(factor) {
+  const call = ++pageZoomCall;
   document.documentElement.style.setProperty('--page-zoom', String(factor));
   const setCss = (on) => {
+    if (call !== pageZoomCall) return;
     if (on) document.documentElement.setAttribute('data-zoom', 'css');
     else document.documentElement.removeAttribute('data-zoom');
   };
   const native = window.pywebview?.api?.set_page_zoom;
   if (typeof native !== 'function') { setCss(factor !== 1); return; }
+  // Until the window answers, CSS zoom holds the size (boot-head.js already
+  // put it there), so nothing jumps; the native zoom then replaces it.
   Promise.resolve(native(factor))
     .then(res => setCss(!(res && res.ok) && factor !== 1))
     .catch(() => setCss(factor !== 1));
 }
 
-function changeDensity() {
-  const val = $('config-density')?.value || 'comfortable';
+// The CSS zoom on <body> (data-zoom="css"), 1 when the window zooms
+// natively. Coordinates from the viewport (clientX, getBoundingClientRect,
+// innerWidth) must be divided by it before they go into a fixed element's
+// left/top inside <body>, or the zoom scales them a second time.
+function cssPageZoom() {
+  if (!document.documentElement.hasAttribute('data-zoom')) return 1;
+  return parseFloat(getComputedStyle(document.body).zoom) || 1;
+}
+
+function setDensity(val) {
+  if (!DENSITIES.includes(val)) val = 'comfortable';
+  const select = $('config-density');
+  if (select) select.value = val;
   applyDensity(val);
   try {
     localStorage.setItem('mornye-density', val);
@@ -502,13 +498,41 @@ function changeDensity() {
   } catch (e) {}
 }
 
+function changeDensity() {
+  setDensity($('config-density')?.value || 'comfortable');
+}
+
+// Cmd/Ctrl + and − step through the same levels as the setting, Cmd/Ctrl 0
+// goes back to 100%; each step is saved exactly like a pick in Settings.
+function currentDensity() {
+  let val = $('config-density')?.value;
+  if (!DENSITIES.includes(val)) {
+    try { val = localStorage.getItem('mornye-density'); } catch (e) {}
+  }
+  return DENSITIES.includes(val) ? val : 'comfortable';
+}
+document.addEventListener('keydown', (e) => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+  let next;
+  if (e.key === '=' || e.key === '+') next = DENSITIES.indexOf(currentDensity()) + 1;
+  else if (e.key === '-' || e.key === '_') next = DENSITIES.indexOf(currentDensity()) - 1;
+  else if (e.key === '0') next = DENSITIES.indexOf('comfortable');
+  else return;
+  e.preventDefault();
+  if (e.repeat && (next < 0 || next >= DENSITIES.length)) return;
+  next = Math.min(Math.max(next, 0), DENSITIES.length - 1);
+  if (DENSITIES[next] !== currentDensity()) setDensity(DENSITIES[next]);
+});
+
 // ── Interface style ────────────────────────────────────────────────────────
-// 'console' is the monospace console look; 'music' the music-app look
-// (css/music-tokens.css + css/music.css, keyed off data-style="music" on
-// <html> and <body>). Stored like the density: localStorage for the next
+// Two presets of the same components (css/presets/, docs/design-system-plan.md):
+// 'music', the sidebar look, and 'modern', the compact variant with the icon
+// rail (js/modern.js), keyed off data-style on <html> and <body>. Stored like the density: localStorage for the next
 // first paint (boot-head.js), the settings blob, and gui-settings.json
 // (save_style). Must match MornyeAPI.STYLES in app.py.
-const STYLES = ['music', 'console'];
+// The console look is no longer offered: its stylesheet is still the base
+// both looks build on, and a stored 'console' falls back to 'music'.
+const STYLES = ['music', 'modern'];
 
 function isMusicStyle() {
   return document.documentElement.getAttribute('data-style') === 'music';
@@ -516,18 +540,16 @@ function isMusicStyle() {
 
 function applyStyle(style) {
   const val = STYLES.includes(style) ? style : STYLES[0];
+  // The shell (css/shell.css) goes with the style: a labelled sidebar in
+  // Music, an icon rail in Modern.
   for (const el of [document.documentElement, document.body]) {
     if (!el) continue;
-    if (val === 'music') el.setAttribute('data-style', 'music');
-    else el.removeAttribute('data-style');
+    el.setAttribute('data-style', val);
+    el.setAttribute('data-shell', val === 'modern' ? 'rail' : 'sidebar');
   }
-  // Music has a labelled sidebar and deliberately hides the collapse
-  // control. Remove a stale Console preference at runtime too, so a style
-  // switch cannot leave it compressed for the rest of the session.
-  if (val === 'music') {
-    document.body.classList.remove('sidebar-collapsed');
-    try { localStorage.setItem('mornye-sidebar', 'expanded'); } catch (e) {}
-  }
+  // The sidebar no longer folds: the key the old collapse control kept
+  // is dropped.
+  try { localStorage.removeItem('mornye-sidebar'); } catch (e) {}
   mountHomeFeed(val === 'music');
   // History's rows carry the covers only in the music look: redrawn on a
   // switch either way.
@@ -535,7 +557,7 @@ function applyStyle(style) {
 }
 
 function changeStyle() {
-  const val = $('config-style')?.value || 'console';
+  const val = $('config-style')?.value || STYLES[0];
   applyStyle(val);
   try {
     localStorage.setItem('mornye-style', val);
@@ -548,45 +570,23 @@ function changeStyle() {
   } catch (e) {}
 }
 
-// In the music look Home is also where the recommendations are, the way a
-// music app's Home is: Explore's feed (picker and sections, #explore-feed)
-// moves into #recent-wrap, which Home already hides while an album is open
-// and shows again when it closes, and the Explore entry leaves the sidebar.
-// Back in the console look the feed returns to its own page. Moving the
-// nodes keeps their ids and handlers, so loadExploreData() works in both.
-let exploreFeedHome = null;
-let exploreSourceHome = null;
+// Home is also where the recommendations are, the way a music app's Home
+// is, in both styles: Explore's feed has its place in #recent-wrap
+// (index.html) and the Explore entry stays out of the navigation. What
+// still depends on the style is the shell: where the version sits.
 let homeFeedLoaded = false;
 
 function mountHomeFeed(music) {
-  const feed = $('explore-feed');
-  const slot = $('recent-wrap');
-  if (!feed || !slot) return;
-  if (!exploreFeedHome) exploreFeedHome = feed.parentElement;
-  if (music) {
-    if (feed.parentElement !== slot) slot.prepend(feed);
-  } else if (exploreFeedHome && feed.parentElement !== exploreFeedHome) {
-    exploreFeedHome.appendChild(feed);
-  }
-  // The source picker sits beside Home's title in the music look
-  // ("Recommendations from …"), in the feed's own header otherwise.
-  const picker = $('explore-source');
-  const pickSlot = $('m-feed-slot');
-  if (picker && pickSlot) {
-    if (!exploreSourceHome) exploreSourceHome = picker.parentElement;
-    if (music) pickSlot.appendChild(picker);
-    else if (exploreSourceHome && picker.parentElement !== exploreSourceHome) exploreSourceHome.appendChild(picker);
-  }
-  $('nav-explore')?.classList.toggle('hidden', music);
+  $('nav-explore')?.classList.add('hidden');
   placeVersion(music);
-  if (music && $('view-explore')?.classList.contains('active')) switchView('home');
+  if ($('view-explore')?.classList.contains('active')) switchView('home');
   const onHome = $('view-home')?.classList.contains('active');
-  placeQueueDock(music && onHome);
-  if (music && onHome) { ensureHomeFeed(); renderMusicRecentSongs(); renderPersonalHome(); }
+  placeQueueDock(onHome);
+  if (onHome) { ensureHomeFeed(); renderMusicRecentSongs(); renderPersonalHome(); }
 }
 
-// The version sits under Settings, at the foot of the sidebar, in the music
-// look; beside the brand in the console look.
+// The version sits under Settings, at the foot of the sidebar, in the
+// sidebar shell; beside the brand otherwise (the rail hides it).
 let versionHome = null;
 
 function placeVersion(music) {
@@ -605,8 +605,8 @@ function musicSearch() {
   $('urlInput')?.focus();
 }
 
-// The Link / Search / CSV control drives the same mode the console look's
-// toggle does; this only says which one to be in.
+// The Link / Search / CSV control drives the same mode the older toggle
+// does; this only says which one to be in.
 function setSearchModeTo(mode) {
   if ($('searchMode') && $('searchMode').value !== mode) toggleSearchMode();
   syncModeSeg();
@@ -701,7 +701,7 @@ async function renderMusicRecentSongs() {
   const shelf = $('m-recent-songs');
   const grid = $('m-recent-songs-grid');
   const api = window.pywebview?.api;
-  if (!shelf || !grid || !isMusicStyle() || typeof api?.get_download_history !== 'function') return;
+  if (!shelf || !grid || typeof api?.get_download_history !== 'function') return;
   let items = [];
   try {
     const res = await api.get_download_history('', 'newest', 30);
@@ -747,7 +747,7 @@ function placeRecentSongs() {
   if (personalHome) return;
   const shelf = $('m-recent-songs');
   const first = $('explore-sections')?.firstElementChild;
-  if (shelf && first && isMusicStyle() && first.nextElementSibling !== shelf) first.after(shelf);
+  if (shelf && first && first.nextElementSibling !== shelf) first.after(shelf);
 }
 
 // Top Picks: the panel under each card takes the colour of its artwork, the
@@ -801,13 +801,19 @@ function updateMusicQueueSub() {
 // The feed is fetched once per launch when Home first shows it; the picker
 // and the error state's retry reload it on demand, as on Explore.
 function ensureHomeFeed() {
-  if (homeFeedLoaded || !isMusicStyle()) return;
+  if (homeFeedLoaded) return;
   if (!window.pywebview?.api) return; // the boot handler asks again once the backend is up
   homeFeedLoaded = true;
   loadExploreData({ quiet: true });
 }
 
 // ── Escape HTML ───────────────────────────────────────────────────────────────
+// How a script scrolls: smoothly, unless the system asks for reduced
+// motion (css/feedback.css stops the rest of the motion then).
+function scrollBehavior() {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+}
+
 function escHtml(s) {
   return String(s || '')
     .replace(/&/g, '&amp;')

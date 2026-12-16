@@ -68,12 +68,13 @@
     ['Finish current tracks, then stop', 'Action', () => window.finishCurrentDownloads()],
     ['Retry failed tracks', 'Action', () => window.retryFailedTracks()],
     ['Check providers', 'Action', () => { settingsTab('system')(); window.checkAll(); }],
+    ['Back', 'Go to', () => window.navBack(), `${MOD}[`],
+    ['Forward', 'Go to', () => window.navForward(), `${MOD}]`],
     ['Play / pause', 'Player', () => window.playerToggle()],
     ['Open Now Playing', 'Player', () => window.openNowPlaying()],
     ['Theme: dark', 'Appearance', setTheme('dark')],
     ['Theme: light', 'Appearance', setTheme('light')],
     ['Theme: follow the system', 'Appearance', setTheme('auto')],
-    ['Collapse or expand the sidebar', 'Appearance', () => window.toggleSidebar()],
     ['Command palette', 'Help', () => {}, `${MOD}K`],
   ].map(([label, group, run, key, available]) => ({ label, group, run, key, available }));
 

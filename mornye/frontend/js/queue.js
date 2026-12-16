@@ -56,6 +56,14 @@ function emptyState(icon, title, hint) {
   </div>`;
 }
 
+// What is still loading, drawn as grey rows in the place of the real ones
+// (css/components/feedback.css): `rows` rows, with a cover at the start
+// unless `cover` is false. Screen readers hear "Loading".
+function skeletonHTML(rows = 6, cover = true) {
+  const row = `<div class="skel-row">${cover ? '<span class="skel skel-cover"></span>' : ''}<span class="skel-lines"><span class="skel skel-line"></span><span class="skel skel-line short"></span></span></div>`;
+  return `<div class="skel-rows" role="status" aria-label="Loading">${row.repeat(rows)}</div>`;
+}
+
 function renderRecent(hist) {
   const grid = $('recent-grid'); grid.innerHTML = '';
   // Artwork tiles, not the one-line rows renderRecentSearches() builds.
@@ -990,8 +998,9 @@ function renderDownloadHistory(items, totals, q) {
       : emptyState('disc', 'No download history yet', 'Tracks you download show up here.');
     return;
   }
-  // The music look groups the rows by day (Today, Yesterday…) when they are
-  // in date order, and reads them as columns: the .m-only cells below.
+  // The rows group by day (Today, Yesterday…) when they are in date order,
+  // and read as columns: the .m-only cells below
+  // (css/components/tracklist.css shows them).
   const byDate = ['newest', 'oldest'].includes($('hist-sort')?.value || 'newest');
   let lastGroup = '';
   list.innerHTML = items.map(r => {
@@ -1038,12 +1047,12 @@ function historyDay(seconds) {
   };
 }
 
-// The music look's History shows each file's own cover, read from the file
-// (get_track_thumbs, as the Library does); the console look keeps its icon.
+// History shows each file's own cover, read from the file
+// (get_track_thumbs, as the Library does), in both styles.
 // Only the first rows ask, the ones that are on screen.
 async function fillHistoryCovers(list) {
   const api = window.pywebview?.api;
-  if (!isMusicStyle() || typeof api?.get_track_thumbs !== 'function') return;
+  if (typeof api?.get_track_thumbs !== 'function') return;
   const cells = [...list.querySelectorAll('.pr-cover[data-thumb]')].filter((c) => c.dataset.thumb).slice(0, 120);
   if (!cells.length) return;
   let thumbs = {};
@@ -1700,8 +1709,9 @@ async function onFetch() {
       await window.pywebview.api.fetch_metadata(url);
       // We do not unlock the UI here. Wait for Python callbacks!
     } catch (e) {
-      logMessage('Fetch error: ' + e, 'error');
-      setFetchingState('error'); // Sblocca in caso di crash Python
+      logMessage('Fetch error: ' + e, 'error-quiet');
+      // The card with Try again and Back, not the loader left up.
+      window.app_handle_fetch_error(String(e));
     }
   } else {
     // Demo mode

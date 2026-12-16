@@ -1,5 +1,5 @@
-/* frontend/css/views/player.css — the folder Player and Now Playing in the
-   console look (redesign voce 19).
+/* frontend/css/views/player.css — the folder Player and Now Playing, the
+   base both interface styles build on (redesign voce 19).
 
    The Player page: 32px controls, Play all / Shuffle as one square
    segmented control, tracks on rules with a signal bar on the one playing.
@@ -8,7 +8,7 @@
    pills or circles, a square cover, small-caps readouts.
 
    The view's structure (grids, positions, the phone layout) comes first,
-   moved out of styles.css in voce 22; the console look follows it.
+   moved out of styles.css in voce 22; the base styling follows it.
    Semantic and fixed tokens only; ids and handlers untouched. */
 
 .pl-title { font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -53,7 +53,7 @@
     rgba(var(--media-ink-rgb), .62) 0 var(--p, 0%),
     rgba(var(--media-ink-rgb), .2) var(--p, 0%) 100%);
   cursor: pointer; outline: none;
-  transition: height .22s cubic-bezier(.2, .8, .2, 1);
+  transition: height var(--motion) var(--ease);
 }
 .np-seek::-webkit-slider-runnable-track { height: 100%; background: transparent; border: 0; }
 .np-seek::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 0; height: 100%; border: 0; background: transparent; box-shadow: none; }
@@ -67,7 +67,7 @@
     rgba(var(--media-ink-rgb), .24) var(--p, 0%) 100%);
 }
 .np-seek:focus-visible { box-shadow: 0 0 0 2px rgba(var(--media-ink-rgb), .5); }
-.np-times { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: rgba(var(--media-ink-rgb), .6); font-variant-numeric: tabular-nums; transition: color .2s; }
+.np-times { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: rgba(var(--media-ink-rgb), .6); font-variant-numeric: tabular-nums; transition: color var(--motion) var(--ease); }
 .np-left:has(.np-seek.dragging) .np-times > span:not(.np-tech) { color: var(--media-ink); }
 @media (prefers-reduced-motion: reduce) { .np-seek { transition: none; } }
 .np-tech { font-size: 12px; font-weight: 600; letter-spacing: .02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 10px; }
@@ -139,7 +139,7 @@
   transition: filter .42s cubic-bezier(.65, 0, .35, 1);
 }
 .np-line.gap { display: flex; align-items: center; gap: 8px; height: 24px; padding: 18px 0; cursor: default; }
-.np-line.gap .gd { width: 10px; height: 10px; border-radius: 50%; background: var(--media-ink); opacity: 0; transition: opacity .12s linear; }
+.np-line.gap .gd { width: 10px; height: 10px; border-radius: 50%; background: var(--media-ink); opacity: 0; transition: opacity var(--motion) var(--ease); }
 .np-line.gap.active .gd { opacity: .25; }
 .np-lyrics.plain .np-line { filter: none; cursor: default; font-size: calc(clamp(18px, 1.8vw, 26px) * var(--np-lyrics-size, 1)); font-weight: 600; }
 /* Increased contrast: every row sharp and fully lit, as in the mobile app. */
@@ -157,7 +157,7 @@
    the text around them until pointed at. */
 .np-link {
   border: 0; padding: 0; background: none; font: inherit; color: inherit; cursor: pointer;
-  text-decoration: underline transparent; text-underline-offset: 3px; transition: text-decoration-color .15s, color .15s;
+  text-decoration: underline transparent; text-underline-offset: 3px; transition: text-decoration-color var(--motion) var(--ease), color var(--motion) var(--ease);
 }
 .np-link:hover, .np-link:focus-visible { color: var(--media-ink); text-decoration-color: currentColor; outline: none; }
 .np-tabs { position: absolute; right: 28px; bottom: 24px; display: flex; gap: 4px; padding: 6px; background: rgba(var(--media-ink-rgb), .12); }
@@ -393,7 +393,7 @@
 .pt-btn {
   display: inline-flex; align-items: center; gap: 8px; box-sizing: border-box;
   font: inherit; white-space: nowrap; cursor: pointer;
-  transition: background .15s ease, border-color .15s ease;
+  transition: background var(--motion) var(--ease), border-color var(--motion) var(--ease);
 }
 .pt-btn:last-child { border-left-width: 0; }
 .pt-search { position: relative; flex: 1 1 220px; min-width: 180px; max-width: 460px; display: block; }
@@ -425,6 +425,10 @@
 .pt-colhead .c-sort.is-sorted { color: var(--text); }
 .pt-colhead .c-sort.is-sorted::after { content: ' ▲'; font-size: 9px; vertical-align: 1px; }
 .pt-colhead .c-sort.is-sorted.is-reversed::after { content: ' ▼'; }
+/* `all: unset` above also unsets .m-only's display:none: the music look's
+   Artist/Album/Year/Date Added headings then spilled onto a second row in
+   the other looks, whose rows have no such cells. music.css shows them. */
+.pt-colhead .m-only { display: none; }
 .pt-colhead .c-dur { text-align: right; }
 .pt-colhead .c-fmt { text-align: left; }
 
@@ -692,15 +696,15 @@
 
 /* Scrolling the music folds the subtitle and the library bar up (app.js
    adds .player-compact), giving the list their room. */
-#view-player .s-header, #view-player #player-body { transition: padding .2s ease; }
-.player-heading { transition: gap .2s ease; }
-.player-heading p { max-height: 2.6em; overflow: hidden; transition: max-height .2s ease, opacity .2s ease; }
+#view-player .s-header, #view-player #player-body { transition: padding var(--motion) var(--ease); }
+.player-heading { transition: gap var(--motion) var(--ease); }
+.player-heading p { max-height: 2.6em; overflow: hidden; transition: max-height var(--motion) var(--ease), opacity var(--motion) var(--ease); }
 #view-player .player-libbar {
   /* Never squeezed by the folder panel opening under it (it used to shrink
      until its text was cut). */
   flex: 0 0 auto;
   max-height: 140px; overflow: hidden;
-  transition: max-height .2s ease, padding .2s ease, margin .2s ease, opacity .15s ease;
+  transition: max-height var(--motion) var(--ease), padding var(--motion) var(--ease), margin var(--motion) var(--ease), opacity var(--motion) var(--ease);
 }
 #view-player.player-compact .s-header { padding-top: var(--space-3); padding-bottom: 0; }
 #view-player.player-compact #player-body { padding-top: 0; }
@@ -775,7 +779,7 @@
   padding: var(--space-2); margin: calc(-1 * var(--space-2));
   border-radius: var(--radius-2); cursor: pointer;
   content-visibility: auto; contain-intrinsic-size: auto 230px;
-  transition: background var(--motion, .15s) ease;
+  transition: background var(--motion) ease;
 }
 .pl-card:hover { background: var(--raised); }
 .pl-card:focus-visible { outline: 2px solid var(--signal-strong); outline-offset: 0; }
@@ -789,7 +793,7 @@
   display: grid; place-items: center; border: 0; border-radius: var(--radius-1);
   background: var(--signal); color: var(--signal-ink); cursor: pointer;
   opacity: 0; transform: translateY(4px);
-  transition: opacity .15s ease, transform .15s ease;
+  transition: opacity var(--motion) var(--ease), transform var(--motion) var(--ease);
   box-shadow: 0 4px 14px rgba(var(--shade-rgb), .35);
 }
 .pl-card-play svg { width: 16px; height: 16px; }
@@ -844,7 +848,7 @@
   .player-libbar { flex-wrap: wrap; }
   .plb-actions { width: 100%; }
   .plb-actions .act-btn { flex: 1 1 0; }
-  .player-tabs .seg-tab { flex: 1 1 0; justify-content: center; gap: 6px; padding: 0 8px; min-width: 0; }
+  .player-tabs .seg-tab { justify-content: center; gap: 6px; }
   .player-tabs .seg-tab svg { display: none; }
   .pl-detail-head { grid-template-columns: 1fr; justify-items: start; }
   .pl-detail-cover { width: min(240px, 70vw); }
@@ -918,7 +922,7 @@
   width: 56px; height: 56px; display: grid; place-items: center;
   border: 0; border-radius: 50%; cursor: pointer;
   background: rgba(var(--media-ink-rgb), .16); color: var(--media-ink);
-  backdrop-filter: blur(10px); transition: transform .15s ease, background .15s ease;
+  backdrop-filter: blur(10px); transition: transform var(--motion) var(--ease), background var(--motion) var(--ease);
 }
 .pl-round svg { width: 22px; height: 22px; }
 .pl-round:hover { background: rgba(var(--media-ink-rgb), .24); transform: scale(1.05); }
@@ -933,7 +937,6 @@
 }
 .pl-artist-sec { display: grid; gap: var(--space-3); align-content: start; min-width: 0; }
 .pl-sec-title { margin: 0; color: var(--text); font-size: var(--text-lg); font-weight: 700; }
-.pl-grid-sec { grid-column: 1 / -1; margin-top: var(--space-2); }
 
 .pl-latest {
   display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: var(--space-4); align-items: center;
@@ -1062,8 +1065,8 @@
    the signal colour while the music plays somewhere else, as Spotify's does.
    The music look's player bar greys its buttons; this one stays lit. */
 #pl-cast-btn.on, .np-cast.on,
-html[data-style="music"] #player-bar #pl-cast-btn.on { color: var(--signal); }
-html[data-style="music"] #player-bar #pl-cast-btn.on:hover { color: var(--signal); }
+html:root #player-bar #pl-cast-btn.on { color: var(--signal); }
+html:root #player-bar #pl-cast-btn.on:hover { color: var(--signal); }
 
 /* The Connect panel, on the right above the player, as Spotify's. */
 .connect-panel {
@@ -1277,7 +1280,7 @@ body.has-player .side-panel { padding-bottom: 92px; }
 .sp-lyrics { padding-inline: 20px; }
 .sp-line {
   padding: 7px 0; font-size: 19px; font-weight: 700; line-height: 1.3; color: var(--text);
-  opacity: .32; cursor: pointer; transition: opacity .25s ease;
+  opacity: .32; cursor: pointer; transition: opacity var(--motion) var(--ease);
 }
 .sp-line:hover { opacity: .6; }
 .sp-line.active { opacity: 1; }
@@ -1319,14 +1322,14 @@ body.has-player .side-panel { padding-bottom: 92px; }
 .sp-row:hover .sp-row-more, .sp-row-more:focus-visible, .sp-row-more[aria-expanded="true"] { opacity: 1; }
 .sp-row-more:hover { color: var(--text); background: var(--m-fill, var(--raised)); }
 /* The bar's Lyrics and Up Next light while their column is open. */
-html[data-style="music"] #player-bar .pl-btn.on { color: var(--signal); }
+html:root #player-bar .pl-btn.on { color: var(--signal); }
 /* The floating player and the download bar centre on the page beside it. */
-html[data-style="music"] body.side-open :is(#player-bar, #queue-dock) {
+html:root body.side-open :is(#player-bar, #queue-dock) {
   left: calc(var(--rail-w) + (100% - var(--rail-w) - var(--side-w)) / 2);
   width: min(720px, calc(100% - var(--rail-w) - var(--side-w) - 48px));
 }
 @media (max-width: 1099px) { .side-panel { display: none; } }
-.pl-disco-head .pl-round, html[data-style="music"] .pl-disco-head .pl-round { width: 32px; height: 32px; }
+.pl-disco-head .pl-round, html:root .pl-disco-head .pl-round { width: 32px; height: 32px; }
 .pl-disco-head .pl-round svg { width: 15px; height: 15px; }
 
 /* Now Playing on a computer slides up from the bottom and back down when it
@@ -1341,8 +1344,45 @@ html[data-style="music"] body.side-open :is(#player-bar, #queue-dock) {
 @starting-style { #np-view { transform: translateY(100%); } }
 .np-cover-wrap { transition: transform .5s cubic-bezier(.2, .8, .2, 1), box-shadow .5s ease; }
 #np-view.is-paused .np-cover-wrap { transform: scale(.84); }
-html[data-style="music"] #np-view.is-paused .np-cover-wrap { box-shadow: 0 14px 30px rgba(var(--shade-rgb), .3); }
+html:root #np-view.is-paused .np-cover-wrap { box-shadow: 0 14px 30px rgba(var(--shade-rgb), .3); }
 @media (prefers-reduced-motion: reduce) {
   #np-view, #np-view.hidden { transform: none; transition: none; }
   .np-cover-wrap { transition: none; }
 }
+
+/* ── Colour from the cover (js/art-tint.js) ──────────────────────────────
+   --art-tint is the song playing's cover colour, --page-tint the album or
+   playlist page's, both already moved to a lightness that sits behind text.
+   The player bar and the side column carry a little of the first; the page
+   is washed in the second from the top, scrolling away with the header. */
+@property --art-tint { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --page-tint { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@media (prefers-reduced-motion: no-preference) {
+  html { transition: --art-tint .45s ease; }
+  #content { transition: --page-tint .45s ease; }
+}
+html.art-tinted #player-bar { background: color-mix(in srgb, var(--art-tint) 14%, var(--surface)); }
+html.art-tinted .side-panel { background: color-mix(in srgb, var(--art-tint) 10%, var(--surface, var(--ground))); }
+#content:has(> #view-player.active.page-tinted) {
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--page-tint) 75%, transparent) 0, transparent 460px);
+  background-repeat: no-repeat;
+  background-attachment: local;
+}
+
+/* ── Up Next's "Playing from", Recent (js/side-panel.js) ───────────────── */
+.sp-from {
+  display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap;
+  margin: 6px 0 2px; font-size: 13px; color: var(--text-2);
+}
+.sp-from-link {
+  min-width: 0; max-width: 100%; padding: 0; border: 0; background: none;
+  color: var(--text); font: inherit; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+button.sp-from-link { cursor: pointer; }
+button.sp-from-link:hover { text-decoration: underline; }
+button.sp-from-link:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; border-radius: 3px; }
+.sp-row[data-r] { grid-template-columns: 40px minmax(0, 1fr) auto; cursor: pointer; }
+.sp-row[data-r]:hover { background: var(--m-fill-2, var(--raised)); }
+.sp-row[data-r]:focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
+.sp-row[data-r] .sp-row-d { font-size: 12px; }

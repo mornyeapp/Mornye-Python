@@ -15,8 +15,23 @@ def build_providers_for_name(name: str, options: Any) -> list[BaseProvider]:
     the runtime implementations needed by the compatibility adapter.
     """
     from mornye.extensions.catalog import extension_id
+    from mornye.extensions.flacora import FlacoraExtensionProvider, service_ext_id
     from mornye.extensions.manager import ExtensionManager
     from mornye.extensions.provider import JSExtensionProvider
+
+    # ext:flacora-<id> is a Flacora extension (a command-line program), kept
+    # apart from Mornye's own JS/Python extensions.
+    flacora_id = service_ext_id(name)
+    if flacora_id is not None:
+        try:
+            return [
+                FlacoraExtensionProvider(
+                    flacora_id, timeout_s=max(options.timeout_s or 0, 600)
+                )
+            ]
+        except Exception as exc:
+            logger.warning("Flacora extension '%s' is not usable: %s", flacora_id, exc)
+            return []
 
     providers: list[BaseProvider] = []
     try:
@@ -91,4 +106,38 @@ def build_providers_for_name(name: str, options: Any) -> list[BaseProvider]:
     except Exception as exc:
         logger.warning("Failed to resolve providers for %s: %s", name, exc)
 
+    # Installed Flacora downloaders that serve this service come after
+    # Mornye's own extensions, as more of its sources.
+    if "-web" not in name.lower() and "-py" not in name.lower():
+        providers.extend(_flacora_providers_for(name, options))
+    return providers
+
+
+def _flacora_providers_for(name: str, options: Any) -> list[BaseProvider]:
+    from mornye.extensions.catalog import canonical_service_name
+    from mornye.extensions.flacora import (
+        FlacoraExtensionProvider,
+        downloaders_by_service,
+    )
+
+    service = canonical_service_name(name) or ""
+    try:
+        downloaders = downloaders_by_service().get(service, [])
+    except Exception as exc:
+        logger.warning("Flacora extensions could not be listed: %s", exc)
+        return []
+    providers: list[BaseProvider] = []
+    for installed in downloaders:
+        try:
+            providers.append(
+                FlacoraExtensionProvider(
+                    installed.manifest.id,
+                    timeout_s=max(options.timeout_s or 0, 600),
+                    service=service,
+                )
+            )
+        except Exception as exc:
+            logger.warning(
+                "Flacora extension '%s' is not usable: %s", installed.manifest.id, exc
+            )
     return providers

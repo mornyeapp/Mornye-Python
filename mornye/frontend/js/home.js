@@ -47,14 +47,15 @@ function homeSongItem(s) {
   return { path: s.path, title: s.title || s.path.split(/[\\/]/).pop(), artist: s.artist || '', album: s.album || '' };
 }
 
-function playHomeSongs(songs, index = 0, shuffle) {
+// `from` names the list in Up Next's "Playing from" (a mix's title, a shelf).
+function playHomeSongs(songs, index = 0, shuffle, from = '') {
   const items = (songs || []).filter(s => s && s.path).map(homeSongItem);
   if (!items.length) { toastMgr.error('Nothing to play here.'); return; }
-  startPlayback(items, Math.min(index, items.length - 1), shuffle, false);
+  const context = from ? { label: from, kind: 'view', id: 'home' } : undefined;
+  startPlayback(items, Math.min(index, items.length - 1), shuffle, false, context);
 }
 
 async function renderPersonalHome({ force = false } = {}) {
-  if (!isMusicStyle()) return;
   const api = window.pywebview?.api;
   if (typeof api?.get_personal_home !== 'function') return;
   if (personalHomeLoading && !force) return personalHomeLoading;
@@ -175,7 +176,22 @@ function drawHomeSection(id) {
   const data = personalHome.sections?.[id];
   let html = '';
   let action = '';
-  if (id === 'quickPlay') {
+  if (id === 'shortcuts') {
+    // Jump back in: wide tiles, two or four to a row, right under the
+    // greeting and with no title of their own (as Spotifast's Home).
+    const tiles = data || [];
+    const el = homeSectionEl(id);
+    if (!el) return;
+    el.innerHTML = tiles.length ? `<div class="m-shortcuts" role="list" aria-label="${escHtml(homeTitleOf(id))}">${tiles.map((t, i) => `
+      <div class="m-shortcut" role="listitem" tabindex="0" data-activate data-home-shortcut="${i}"${t.cover_path ? ` data-cover-path="${escHtml(t.cover_path)}"` : ''} title="${escHtml(t.title)}">
+        <div class="explore-cover-blank" aria-hidden="true">${t.kind === 'playlist' ? '≡' : '♪'}</div>
+        <span class="m-shortcut-title">${escHtml(t.title)}</span>
+        <button type="button" class="m-shortcut-play" data-home-shortcut-play="${i}" aria-label="Play ${escHtml(t.title)}" title="Play">${LIB_PLAY_SVG}</button>
+      </div>`).join('')}</div>` : '';
+    el.classList.toggle('hidden', !tiles.length);
+    if (tiles.length) fillHomeCovers(el);
+    return;
+  } else if (id === 'quickPlay') {
     const songs = data || [];
     html = songs.length ? `<div class="m-quick">${songs.map((s, i) => `
       <button type="button" class="m-quick-tile" data-home-quick="${i}" data-cover-path="${escHtml(s.path)}" title="${escHtml(`${s.title} — ${s.artist}`)}">
@@ -285,7 +301,41 @@ async function openHomePin(key) {
   // Genres and folders have no page in the Library: they play.
   const res = await apiSafe(window.pywebview?.api?.get_home_pin_songs?.(key));
   if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Could not open this pin.'); return; }
-  playHomeSongs(res.songs, 0, true);
+  playHomeSongs(res.songs, 0, true, pin.title);
+}
+
+// A tile of the shortcut grid: a pin opens as one does; an album played
+// lately opens its Library page.
+function openHomeShortcut(i) {
+  const t = personalHome?.sections?.shortcuts?.[i];
+  if (!t) return;
+  const key = homePinKey(t);
+  if ((personalHome.pins || []).some(p => homePinKey(p) === key)) { openHomePin(key); return; }
+  if (t.kind === 'album') openHomeAlbum(t.id, t.title);
+}
+
+async function playHomeShortcut(i) {
+  const t = personalHome?.sections?.shortcuts?.[i];
+  if (!t) return;
+  const key = homePinKey(t);
+  if ((personalHome.pins || []).some(p => homePinKey(p) === key)) {
+    const res = await apiSafe(window.pywebview?.api?.get_home_pin_songs?.(key));
+    if (res?.status !== 'ok') { toastMgr.error(res?.error || 'Could not play this.'); return; }
+    const context = t.kind === 'album' || t.kind === 'artist' || t.kind === 'playlist'
+      ? { label: t.title, kind: t.kind, id: t.id } : { label: t.title, kind: 'view', id: 'home' };
+    const items = (res.songs || []).filter(s => s && s.path).map(homeSongItem);
+    if (items.length) startPlayback(items, 0, false, false, context);
+    else toastMgr.info('None of these songs is downloaded yet.');
+    return;
+  }
+  // An album played lately is in the Library, which loads the first time
+  // the Player opens: then its page opens and it plays once it is there.
+  if (t.kind !== 'album') return;
+  const has = () => libAll().albums.some(a => a.key === t.id);
+  if (has()) { playLibraryGroup('album', t.id, false); return; }
+  openHomeShortcut(i);
+  for (let waited = 0; waited < 5000 && !has(); waited += 250) await new Promise(r => setTimeout(r, 250));
+  if (has()) playLibraryGroup('album', t.id, false);
 }
 
 async function pinToHome(pin) {
@@ -411,8 +461,8 @@ async function resetEditHome() {
       const mix = personalHome?.sections?.mixes?.[Number(mixMenu.dataset.homeMixMenu)];
       if (!mix) return;
       openActionMenu(mixMenu, [
-        { label: 'Play', action: () => playHomeSongs(mix.songs, 0, false) },
-        { label: 'Shuffle', action: () => playHomeSongs(mix.songs, 0, true) },
+        { label: 'Play', action: () => playHomeSongs(mix.songs, 0, false, mix.title) },
+        { label: 'Shuffle', action: () => playHomeSongs(mix.songs, 0, true, mix.title) },
         { label: 'Save as Playlist', submenu: () => playlistPickerItems(mix.songs.map(homeSongItem)) },
       ], mix.title);
       return;
@@ -425,16 +475,20 @@ async function resetEditHome() {
       return;
     }
     if (t.closest('[data-home-open-radio]')) { openRadio('podcasts'); return; }
+    const shortcutPlay = t.closest('[data-home-shortcut-play]');
+    if (shortcutPlay) { e.stopPropagation(); playHomeShortcut(Number(shortcutPlay.dataset.homeShortcutPlay)); return; }
+    const shortcut = t.closest('[data-home-shortcut]');
+    if (shortcut) { openHomeShortcut(Number(shortcut.dataset.homeShortcut)); return; }
     const quick = t.closest('[data-home-quick]');
-    if (quick) { playHomeSongs(quickPlayQueue(personalHome.sections.quickPlay, Number(quick.dataset.homeQuick)), 0, false); return; }
+    if (quick) { playHomeSongs(quickPlayQueue(personalHome.sections.quickPlay, Number(quick.dataset.homeQuick)), 0, false, homeTitleOf('quickPlay')); return; }
     const pin = t.closest('[data-home-pin]');
     if (pin) { openHomePin(pin.dataset.homePin); return; }
     const mix = t.closest('[data-home-mix]');
-    if (mix) { playHomeSongs(personalHome.sections.mixes[Number(mix.dataset.homeMix)]?.songs, 0, false); return; }
+    if (mix) { const m = personalHome.sections.mixes[Number(mix.dataset.homeMix)]; playHomeSongs(m?.songs, 0, false, m?.title); return; }
     const album = t.closest('[data-home-album]');
     if (album) { openHomeAlbum(album.dataset.homeAlbum, album.dataset.albumTitle); return; }
     const repeat = t.closest('[data-home-repeat]');
-    if (repeat) { playHomeSongs(personalHome.sections.onRepeat.songs, Number(repeat.dataset.homeRepeat), false); return; }
+    if (repeat) { playHomeSongs(personalHome.sections.onRepeat.songs, Number(repeat.dataset.homeRepeat), false, homeTitleOf('onRepeat')); return; }
     const reco = t.closest('[data-home-reco]');
     if (reco) {
       const track = personalHome.sections.recommended?.[Number(reco.dataset.homeReco)];
@@ -694,6 +748,7 @@ function applySettings(settings = {}) {
   applyListState('services-list', cfg.services);
   if (Array.isArray(cfg.lyrics_providers)) lastAppliedLyrics = cfg.lyrics_providers;
   applyListState('lyrics-list', cfg.lyrics_providers);
+  if (Array.isArray(cfg.enrich_providers)) lastAppliedEnrich = cfg.enrich_providers;
   applyListState('enrich-list', cfg.enrich_providers);
   updateAllApiConfigDisplays();
 }

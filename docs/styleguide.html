@@ -1,238 +1,418 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mornye styleguide</title>
-<!-- Development only (redesign-plan voce 9): every component of token v2 in
-     every state, dark and light. Serve the repository root and open
-     /docs/styleguide.html; it loads the real files from mornye/frontend/css. -->
-<link rel="stylesheet" href="../mornye/frontend/css/tokens.css">
-<link rel="stylesheet" href="../mornye/frontend/css/base.css">
-<link rel="stylesheet" href="../mornye/frontend/css/components.css">
-<style>
-  /* Page layout only — nothing here belongs to a component. */
-  .sg { max-width: 1100px; margin: 0 auto; padding: var(--space-6) var(--space-5) 120px; display: grid; gap: var(--space-8); }
-  .sg-head { display: flex; align-items: center; gap: var(--space-4); }
-  .sg-head h1 { flex: 1; }
-  .sg section { display: grid; gap: var(--space-4); }
-  .sg section > h2 { font-size: var(--text-sm); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--text-muted); border-bottom: 1px solid var(--rule); padding-bottom: var(--space-2); }
-  .sg .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-  .sg .col { display: grid; gap: var(--space-2); }
-  .sg .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-2); }
-  .sw { border: 1px solid var(--rule); border-radius: var(--radius-1); overflow: hidden; }
-  .sw i { display: block; height: 40px; }
-  .sw div { padding: var(--space-1) var(--space-2); font-size: var(--text-xs); }
-  .sw div span { display: block; color: var(--text-muted); }
-  .type-row { display: flex; align-items: baseline; gap: var(--space-4); }
-  .type-row > .label:first-child { width: 90px; flex: none; }
-  .narrow { width: 375px; max-width: 100%; border: 1px dashed var(--rule-strong); padding-top: var(--space-3); }
-  .shell { display: grid; grid-template: var(--titlebar) 200px var(--dock) / var(--rail) 1fr; border: 1px solid var(--rule); }
-  .shell .titlebar, .shell .dock { grid-column: 1 / -1; }
-  .shell main { padding: var(--space-4); background: var(--ground); }
-  .notices { display: grid; gap: var(--space-2); max-width: 520px; }
-  .field-wrap { width: 360px; max-width: 100%; }
-  .sub { font-size: var(--text-md); font-weight: var(--weight-regular); }
-</style>
-</head>
-<body>
-<div class="sg">
-  <header class="sg-head">
-    <h1>Styleguide <span class="muted sub">token v2 · console</span></h1>
-    <button class="btn" id="theme">Light theme</button>
-  </header>
-
-  <section>
-    <h2>Semantic colours</h2>
-    <div class="grid" id="swatches"></div>
-  </section>
-
-  <section>
-    <h2>Type — one family, hierarchy by size, weight and capitals</h2>
-    <div class="type-row"><span class="label">2xl · 700</span><h1>Night Signals</h1></div>
-    <div class="type-row"><span class="label">xl · 700</span><h2>Queue</h2></div>
-    <div class="type-row"><span class="label">lg · 500</span><h3>Low Hours</h3></div>
-    <div class="type-row"><span class="label">md · 400</span><span>Arden Vale · Night Signals · track 3 of 12</span></div>
-    <div class="type-row"><span class="label">sm · 400</span><span class="muted" style="font-size: var(--text-sm)">Failed tracks stay here until you retry or clear them.</span></div>
-    <div class="type-row"><span class="label">label</span><span class="label">Downloads · Released · Tracks</span></div>
-    <div class="type-row"><span class="label">data</span><span class="num">0602567891234 · 18.4 / 29.6 MB · 4.2 MB/s · -&gt; != fi</span></div>
-  </section>
-
-  <section>
-    <h2>Buttons</h2>
-    <div class="row">
-      <button class="btn primary">Download 12 <span class="key">⏎</span></button>
-      <button class="btn">Download selected</button>
-      <button class="btn ghost">Copy as CLI</button>
-      <button class="btn danger">Delete</button>
-      <button class="btn" disabled>Disabled</button>
-      <button class="btn sm">Small</button>
-      <button class="btn icon" aria-label="Settings">⚙</button>
-      <button class="btn ghost">Search <span class="key">⌘K</span></button>
-    </div>
-  </section>
-
-  <section>
-    <h2>Fields</h2>
-    <div class="row" style="align-items: flex-start">
-      <div class="field-wrap"><label class="field"><span class="pre">URL</span><input placeholder="Paste a link or search"></label></div>
-      <div class="field-wrap"><label class="field"><input value="https://open.spotify.com/album/5d1Kc0Q7pX3vXa" aria-label="Link"></label></div>
-      <div class="field-wrap">
-        <label class="field" data-state="error"><span class="pre">Server</span><input value="http://192.168.1.20"></label>
-        <p class="hint" data-tone="error">Could not reach the server: connection refused.</p>
-      </div>
-      <div class="field-wrap"><label class="field select"><select aria-label="Quality"><option>LOSSLESS</option><option>HI_RES</option></select></label><p class="hint">Falls back to lossless when hi-res is missing.</p></div>
-      <div class="field-wrap"><label class="field" aria-disabled="true"><input value="Disabled" disabled aria-label="Disabled"></label></div>
-    </div>
-    <div class="row">
-      <label class="row"><input type="checkbox" class="check" checked> Checked</label>
-      <label class="row"><input type="checkbox" class="check"> Unchecked</label>
-      <label class="row"><input type="checkbox" class="check" disabled> Disabled</label>
-      <label class="row"><input type="checkbox" class="switch" checked> Embed lyrics</label>
-      <label class="row"><input type="checkbox" class="switch"> Save .lrc</label>
-    </div>
-  </section>
-
-  <section>
-    <h2>Readouts — quality display, state words</h2>
-    <div class="row">
-      <span class="qd">24 / 96 · FLAC</span>
-      <span class="qd">24 / 192 · FLAC</span>
-      <span class="qd dim">16 / 44.1</span>
-      <span class="qd dim">ATMOS</span>
-      <span class="qd dim">320 · MP3</span>
-    </div>
-    <div class="row">
-      <span class="state" data-tone="run">running</span>
-      <span class="state" data-tone="ok">done</span>
-      <span class="state" data-tone="error">not found</span>
-      <span class="state">queued</span>
-    </div>
-  </section>
-
-  <section>
-    <h2>Segment meters</h2>
-    <div class="col">
-      <div class="row"><span class="meter" data-v="0" data-n="16"></span><span class="muted">0%</span></div>
-      <div class="row"><span class="meter" data-v=".62" data-n="16"></span><span class="signal">62%</span></div>
-      <div class="row"><span class="meter lg" data-v=".25" data-n="24"></span><span class="signal">3 / 12</span></div>
-      <div class="row"><span class="meter" data-tone="ok" data-v="1" data-n="16"></span><span class="state" data-tone="ok">done</span></div>
-      <div class="row"><span class="meter" data-tone="error" data-v=".4" data-n="16"></span><span class="state" data-tone="error">failed at 40%</span></div>
-    </div>
-  </section>
-
-  <section>
-    <h2>Panels and table</h2>
-    <section class="panel">
-      <span class="legend">Tracks <b>4</b></span>
-      <span class="legend end">Tidal → Qobuz</span>
-      <table class="table">
-        <thead><tr><th class="fit"></th><th class="fit end">#</th><th>Title</th><th class="fit">Quality</th><th class="fit end">Time</th><th class="fit">State</th></tr></thead>
-        <tbody>
-          <tr aria-selected="true"><td><input type="checkbox" class="check" checked aria-label="Select"></td><td class="end muted">1</td><td class="grow">Carrier Wave<small>Arden Vale</small></td><td><span class="qd dim">24 / 96</span></td><td class="end num">3:42</td><td><span class="state" data-tone="ok">done</span></td></tr>
-          <tr aria-selected="true"><td><input type="checkbox" class="check" checked aria-label="Select"></td><td class="end muted">3</td><td class="grow">Low Hours<small>Arden Vale</small></td><td><span class="qd dim">24 / 96</span></td><td class="end num">3:18</td><td><span class="meter" data-v=".62" data-n="10"></span></td></tr>
-          <tr><td><input type="checkbox" class="check" aria-label="Select"></td><td class="end muted">7</td><td class="grow">Northbound Signal Path — Extended Version For The Long Drive Home Tonight<small>Arden Vale, Mira Sol, Kō</small></td><td><span class="qd dim">24 / 96</span></td><td class="end num">7:48</td><td></td></tr>
-          <tr><td><input type="checkbox" class="check" aria-label="Select"></td><td class="end muted">8</td><td class="grow">Dial Tone<small>Arden Vale</small></td><td><span class="qd dim">—</span></td><td class="end num">3:02</td><td><span class="state" data-tone="error">not found</span></td></tr>
-        </tbody>
-      </table>
-    </section>
-    <p class="label">The same table at 375px — monospace takes more width than Inter (redesign-plan §5)</p>
-    <div class="narrow">
-      <section class="panel">
-        <span class="legend">Tracks</span>
-        <table class="table">
-          <tbody>
-            <tr aria-selected="true"><td class="end muted fit">1</td><td class="grow">Carrier Wave<small>Arden Vale</small></td><td class="end num fit">3:42</td></tr>
-            <tr><td class="end muted fit">7</td><td class="grow">Northbound Signal Path — Extended Version<small>Arden Vale</small></td><td class="end num fit">7:48</td></tr>
-          </tbody>
-        </table>
+<!DOCTYPE html>
+    <!-- docs/styleguide.html — generated from mornye/frontend/index.html and
+         boot-head.js's stylesheet list (docs/design-system-plan.md, voce 18).
+         Open it from disk: the top page shows each component in both interface
+         styles, dark and light, one frame each; ?style=music|modern&theme=dark|light
+         opens one frame alone. The fragments are the app's own markup with the
+         handlers and ids taken out, so a rule that changes in css/ shows here. -->
+    <html lang="en">
+    <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Mornye — styleguide</title>
+    <script>
+      // Which frame this is: none (the 2 × 2 overview) or one style and theme.
+      var q = new URLSearchParams(location.search);
+      var frame = q.get('style');
+      if (frame) {
+        var st = frame === 'modern' ? 'modern' : 'music';
+        var dark = q.get('theme') !== 'light';
+        var h = document.documentElement;
+        h.setAttribute('data-style', st);
+        h.setAttribute('data-shell', st === 'modern' ? 'rail' : 'sidebar');
+        h.classList.add(dark ? 'dark-theme' : 'light-theme');
+        if (q.get('accent')) h.setAttribute('data-accent', q.get('accent'));
+      }
+    </script>
+    <link rel="stylesheet" href="../mornye/frontend/css/tokens.css">
+<link rel="stylesheet" href="../mornye/frontend/css/accents.css">
+<link rel="stylesheet" href="../mornye/frontend/css/layout.css">
+<link rel="stylesheet" href="../mornye/frontend/css/legacy.css">
+<link rel="stylesheet" href="../mornye/frontend/css/feedback.css">
+<link rel="stylesheet" href="../mornye/frontend/css/views/home.css">
+<link rel="stylesheet" href="../mornye/frontend/css/views/queue.css">
+<link rel="stylesheet" href="../mornye/frontend/css/views/settings.css">
+<link rel="stylesheet" href="../mornye/frontend/css/views/local.css">
+<link rel="stylesheet" href="../mornye/frontend/css/views/following.css">
+<link rel="stylesheet" href="../mornye/frontend/css/views/explore.css">
+<link rel="stylesheet" href="../mornye/frontend/css/views/stats.css">
+<link rel="stylesheet" href="../mornye/frontend/css/views/player.css">
+<link rel="stylesheet" href="../mornye/frontend/css/views/logs.css">
+<link rel="stylesheet" href="../mornye/frontend/css/utilities.css">
+<link rel="stylesheet" href="../mornye/frontend/css/presets/music.css">
+<link rel="stylesheet" href="../mornye/frontend/css/components/controls.css">
+<link rel="stylesheet" href="../mornye/frontend/css/components/tracklist.css">
+<link rel="stylesheet" href="../mornye/frontend/css/components/pages.css">
+<link rel="stylesheet" href="../mornye/frontend/css/components/feedback.css">
+<link rel="stylesheet" href="../mornye/frontend/css/components/player.css">
+<link rel="stylesheet" href="../mornye/frontend/css/components/home.css">
+<link rel="stylesheet" href="../mornye/frontend/css/presets/modern.css">
+<link rel="stylesheet" href="../mornye/frontend/css/shell.css">
+    <style>
+      /* The styleguide's own frame: nothing here styles a component. The app
+         locks the page to the window; here it scrolls. */
+      html, body { height: auto !important; overflow: auto !important; }
+      body { display: block !important; }
+      .sg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px; }
+      .sg-grid iframe { width: 100%; height: 1500px; border: 1px solid #8884; border-radius: 8px; }
+      .sg-grid h2 { font: 600 13px system-ui; margin: 0 0 6px; }
+      .sg { padding: 24px 28px 160px; display: grid; gap: 28px; }
+      .sg > section > h2.sg-h { font-size: var(--text-xs); letter-spacing: .08em; text-transform: uppercase;
+        color: var(--text-muted); margin: 0 0 10px; font-weight: 600; }
+      .sg-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+      .sg-sw { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+      .sg-sw div { border: 1px solid var(--rule); border-radius: var(--radius-1, 6px); padding: 8px;
+        font-size: var(--text-xs); color: var(--text-2); }
+      .sg-sw i { display: block; height: 36px; border-radius: 4px; margin-bottom: 6px; border: 1px solid var(--rule); }
+      .sg-type > * { margin: 0 0 6px; }
+      /* Shell pieces shown in place rather than fixed to the window. */
+      .sg-shell { position: relative; height: 680px; overflow: hidden; border: 1px solid var(--rule); border-radius: 8px; transform: translateZ(0); }
+      .sg-shell #sidebar, .sg-shell nav { position: absolute !important; inset: 0 auto 0 0 !important; height: auto !important; }
+      .sg-dock { position: relative; height: 96px; transform: translateZ(0); }
+      .sg-modal .api-modal { position: relative !important; inset: auto !important; display: block !important; min-height: 360px; }
+      .sg-modal .api-modal-backdrop { position: absolute !important; }
+      .sg-toasts { display: grid; gap: 8px; max-width: 380px; }
+      .sg-toasts .toast { position: static; opacity: 1; transform: none; animation: none; }
+    </style>
+    </head>
+    <body>
+    <script>
+      if (!frame) {
+        document.body.classList.add('sg-overview');
+        var frames = [['music', 'dark'], ['music', 'light'], ['modern', 'dark'], ['modern', 'light']];
+        document.write('<div class="sg-grid">' + frames.map(function (f) {
+          var src = '?style=' + f[0] + '&theme=' + f[1];
+          return '<div><h2><a href="' + src + '">' + f[0] + ' · ' + f[1] + '</a></h2><iframe title="' + f[0] + ' ' + f[1] + '" src="' + src + '"></iframe></div>';
+        }).join('') + '</div>');
+      } else {
+        document.body.classList.add(document.documentElement.classList.contains('dark-theme') ? 'dark-theme' : 'light-theme');
+        document.body.setAttribute('data-style', document.documentElement.getAttribute('data-style'));
+        document.body.setAttribute('data-shell', document.documentElement.getAttribute('data-shell'));
+      }
+    </script>
+    <main class="sg" id="sg-frame">
+      <section>
+        <h2 class="sg-h">Colour — the semantic tokens</h2>
+        <div class="sg-sw" id="sg-swatches"></div>
       </section>
-    </div>
-    <section class="panel" data-focus>
-      <span class="legend">Configuration</span>
-      <div class="body muted">A focused panel: the border and legend take the signal.</div>
-    </section>
-  </section>
-
-  <section>
-    <h2>Navigation — rail and tabs</h2>
-    <div class="shell">
-      <header class="titlebar"><span class="wordmark">MORNYE<small>2.0.6</small></span><span class="rule"></span><span class="state" data-tone="run">● downloading 3 / 12</span></header>
-      <nav class="rail">
-        <div class="group"><div class="label">Library</div>
-          <a href="#" aria-current="page"><span class="ico">≡</span>Queue<span class="count">9</span></a>
-          <a href="#"><span class="ico">↺</span>History</a>
-          <a href="#"><span class="ico">▤</span>Server</a>
+      <section class="sg-type">
+        <h2 class="sg-h">Type — one family; figures in monospace</h2>
+        <div style="font-size: var(--text-xl); font-weight: 700">Queue · text-xl 700</div>
+        <div style="font-size: var(--text-lg); font-weight: 700">Recently fetched · text-lg 700</div>
+        <div style="font-size: var(--text-md, 15px)">A track title · text-md</div>
+        <div style="font-size: var(--text-sm); color: var(--text-2)">An artist, a hint · text-sm</div>
+        <div style="font-size: var(--text-xs); color: var(--text-muted)">A caption · text-xs</div>
+        <div style="font-family: var(--font-figures); font-size: var(--text-sm)">FLAC 24/96 · 3:42 · 128 MB</div>
+      </section>
+      <section>
+        <h2 class="sg-h">Buttons</h2>
+        <div class="sg-row">
+          <button class="act-btn primary" type="button">Save Changes</button>
+          <button class="act-btn secondary" type="button">Open Config Folder</button>
+          <button class="act-btn" type="button">Plain</button>
+          <button class="act-btn primary" type="button" disabled>Disabled</button>
+          <button class="act-btn secondary" type="button" disabled>Disabled</button>
         </div>
-      </nav>
-      <main>
-        <div class="tabs" role="tablist">
-          <button role="tab" aria-selected="true">General</button>
-          <button role="tab" aria-selected="false">Download</button>
-          <button role="tab" aria-selected="false">Metadata</button>
-          <button role="tab" aria-selected="false">Extensions</button>
+      </section>
+      <section>
+        <h2 class="sg-h">Segmented controls</h2>
+        <div class="sg-row" style="flex-direction: column; align-items: flex-start">
+          <div class="view active" style="display:block"><div class="seg-tabs" role="tablist" aria-label="Queue by type">
+          <button type="button" class="seg-tab active" data-kind="" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg><span>All</span><span class="seg-count" id="sq-count-all">0</span></button>
+          <button type="button" class="seg-tab" data-kind="track" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg><span>Tracks</span><span class="seg-count" id="sq-count-track">0</span></button>
+          <button type="button" class="seg-tab" data-kind="album" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg><span>Albums</span><span class="seg-count" id="sq-count-album">0</span></button>
+          <button type="button" class="seg-tab" data-kind="playlist" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15V6"/><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/></svg><span>Playlists</span><span class="seg-count" id="sq-count-playlist">0</span></button>
+          <button type="button" class="seg-tab" data-kind="artist" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg><span>Artists</span><span class="seg-count" id="sq-count-artist">0</span></button>
+        </div></div>
+          <div class="view active" style="display:block"><div class="mode-wrap"><div class="m-seg" role="group" aria-label="What to fetch">
+              <button type="button" data-mode="link">Link</button>
+              <button type="button" data-mode="search">Search</button>
+              <button type="button">CSV</button>
+            </div></div></div>
         </div>
-      </main>
-      <footer class="dock"><span class="label">Downloads</span><span class="meter lg" data-v=".25" data-n="24"></span><span class="signal">3 / 12</span><span class="sep"></span><span class="what">Low Hours — Arden Vale · tidal · 4.2 MB/s</span><span class="qd">24 / 96 · FLAC</span></footer>
-    </div>
-  </section>
-
-  <section>
-    <h2>Feedback — notice, fault, blank, skeleton, dialog</h2>
-    <div class="notices">
-      <div class="notice" data-tone="ok"><span class="what">Settings saved for Jellyfin.</span><button class="btn ghost sm">Undo</button></div>
-      <div class="notice" data-tone="run"><span class="what">Checking 14 extensions…</span></div>
-      <div class="notice" data-tone="error"><span class="what">Could not save the extension settings.</span><button class="btn ghost sm">Details</button></div>
-    </div>
-    <section class="panel">
-      <span class="legend">Search</span>
-      <div class="fault">
-        <div class="what"><b>Could not reach Amazon Music</b>The extension answered with an error. Your other sources still work.
-          <details><summary>Technical details</summary>NETWORK_ERROR · ext:amazon · HTTP 503 after 3 attempts</details>
-        </div>
-        <button class="btn">Try again</button>
+      </section>
+      <section>
+        <h2 class="sg-h">Settings — header, toggles, fields</h2>
+        <div class="view active" style="display:block; position:static">
+          <div class="sg-settings"><div class="s-header">
+      <h1>Settings</h1>
+      <div class="s-actions">
+        <button class="act-btn secondary" type="button">Open Config Folder</button>
+        <button class="act-btn secondary" type="button">Reset to Default</button>
+        <button class="act-btn primary" type="button" id="settings-save-btn">Save Changes</button>
       </div>
-    </section>
-    <section class="panel">
-      <span class="legend">History</span>
-      <div class="blank"><span class="label">Nothing yet</span><span>Downloads you finish appear here.</span><button class="btn">Open Home</button></div>
-    </section>
-    <section class="panel"><span class="legend">Loading</span>
-      <div class="body col"><span class="skel" style="width: 60%"></span><span class="skel" style="width: 40%"></span><span class="skel" style="width: 75%"></span></div>
-    </section>
-    <div class="row"><button class="btn" id="open-dialog">Open a confirm dialog</button></div>
-    <dialog class="dialog" id="dialog">
-      <header><h3>Reset every setting of Jellyfin?</h3></header>
-      <div class="body">The server address, user name and saved session are forgotten.</div>
-      <footer><button class="btn ghost" onclick="this.closest('dialog').close()">Cancel</button><button class="btn danger" onclick="this.closest('dialog').close()">Reset</button></footer>
-    </dialog>
-  </section>
-</div>
-<script>
-  const SEMANTIC = ['ground','surface','raised','selected','rule','rule-strong','control-border','text','text-2','text-muted','signal','signal-strong','signal-text','signal-ink','ok','error'];
-  function swatches() {
-    const cs = getComputedStyle(document.body);
-    document.getElementById('swatches').innerHTML = SEMANTIC.map((n) => {
-      const v = cs.getPropertyValue('--' + n).trim();
-      return `<div class="sw"><i style="background: var(--${n})"></i><div>${n}<span>${v}</span></div></div>`;
-    }).join('');
-  }
-  function meters() {
-    for (const m of document.querySelectorAll('.meter[data-v]')) {
-      const n = +m.dataset.n, lit = Math.round(+m.dataset.v * n);
-      m.innerHTML = Array.from({ length: n }, (_, i) => `<i class="${i < lit ? 'on' : ''}"></i>`).join('');
-    }
-  }
-  const btn = document.getElementById('theme');
-  btn.onclick = () => {
-    const light = !document.body.classList.contains('light-theme');
-    for (const el of [document.documentElement, document.body]) el.classList.toggle('light-theme', light);
-    btn.textContent = light ? 'Dark theme' : 'Light theme';
-    swatches();
-  };
-  if (location.hash === '#light') btn.click();
-  document.getElementById('open-dialog').onclick = () => document.getElementById('dialog').showModal();
-  swatches(); meters();
-</script>
-</body>
-</html>
+    </div><div class="s-section">
+            <div class="s-title">Theme</div>
+            <div class="s-row">
+              <span class="s-label">Color Mode</span>
+              <select id="config-theme">
+                <option value="auto" selected>Auto</option>
+                <option value="dark">Dark</option>
+                <option value="light">Light</option>
+              </select>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Accent Color<small>The signal colour: focus, selection, the primary action. Default: <span class="accent-default-name"></span></small></span>
+              <div class="accent-picker">
+                <div class="m-only m-swatches" role="radiogroup" aria-label="Accent colour">
+                  <button type="button" role="radio" data-a="amber" title="Default"></button>
+                  <button type="button" role="radio" data-a="orange" title="Orange"></button>
+                  <button type="button" role="radio" data-a="green" title="Green"></button>
+                  <button type="button" role="radio" data-a="teal" title="Teal"></button>
+                  <button type="button" role="radio" data-a="cyan" title="Cyan"></button>
+                  <button type="button" role="radio" data-a="blue" title="Blue"></button>
+                  <button type="button" role="radio" data-a="purple" title="Purple"></button>
+                  <button type="button" role="radio" data-a="pink" title="Pink"></button>
+                  <button type="button" role="radio" data-a="red" title="Red"></button>
+                </div>
+                <span class="accent-dot" aria-hidden="true"></span>
+                <select id="config-accent">
+                  <option value="amber" selected>Amber</option>
+                  <option value="teal">Teal</option>
+                  <option value="green">Green</option>
+                  <option value="blue">Blue</option>
+                  <option value="purple">Purple</option>
+                  <option value="pink">Pink</option>
+                  <option value="orange">Orange</option>
+                  <option value="red">Red</option>
+                  <option value="cyan">Cyan</option>
+                </select>
+              </div>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Interface Style<small>Music is a music-app look with the recommendations on Home</small></span>
+              <select id="config-style">
+                <option value="music" selected>Music</option>
+                <option value="modern">Modern</option>
+              </select>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Zoom<small>Makes the whole interface smaller or bigger · ⌘/Ctrl + and − to step, ⌘/Ctrl 0 for 100%</small></span>
+              <select id="config-density">
+                <option value="extra-compact">Extra Compact (80%)</option>
+                <option value="compact">Compact (90%)</option>
+                <option value="comfortable" selected>Comfortable (100%)</option>
+                <option value="large">Large (110%)</option>
+                <option value="extra-large">Extra Large (120%)</option>
+              </select>
+            </div>
+            <div class="s-row" aria-hidden="true">
+              <span class="s-label">App Font<small>Default: Inter</small></span>
+              <select id="config-font">
+                <option value="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" selected>Inter</option>
+                <option value="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">System</option>
+                <option value="'JetBrains Mono', monospace">JetBrains Mono</option>
+                <option value="'Fraunces', Georgia, serif">Fraunces</option>
+                <option value="Georgia, serif">Georgia</option>
+                <option value="Arial, sans-serif">Arial</option>
+              </select>
+            </div>
+          </div></div>
+        </div>
+      </section>
+      <section>
+        <h2 class="sg-h">Loading and empty states</h2>
+        <div class="sg-row" style="align-items:flex-start; gap:24px">
+          <div style="flex:1; min-width:260px"><div class="skel-rows" role="status" aria-label="Loading"><div class="skel-row"><span class="skel skel-cover"></span><span class="skel-lines"><span class="skel skel-line"></span><span class="skel skel-line short"></span></span></div><div class="skel-row"><span class="skel skel-cover"></span><span class="skel-lines"><span class="skel skel-line"></span><span class="skel skel-line short"></span></span></div><div class="skel-row"><span class="skel skel-cover"></span><span class="skel-lines"><span class="skel skel-line"></span><span class="skel skel-line short"></span></span></div></div></div>
+          <div style="flex:1; min-width:260px"><div class="empty-state">
+        <div class="es-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg></div>
+        <div class="es-title">No recent fetches yet</div>
+        <div class="es-hint">Paste a Spotify track, album or playlist link above — what you fetch shows up here.</div>
+      </div></div>
+        </div>
+      </section>
+      <section>
+        <h2 class="sg-h">Toasts</h2>
+        <div class="sg-toasts"><div class="toast success" role="alert"><div class="toast-content"><div class="toast-title">Downloaded</div><div class="toast-message">12 tracks saved to Music/Mornye.</div></div></div><div class="toast error" role="alert"><div class="toast-content"><div class="toast-title">Download failed</div><div class="toast-message">The link could not be read.</div></div></div><div class="toast info" role="alert"><div class="toast-content"><div class="toast-title">Queued</div><div class="toast-message">3 albums added to the queue.</div></div></div></div>
+      </section>
+      <section class="sg-modal">
+        <h2 class="sg-h">Dialog</h2>
+        <div id="login-modal" class="api-modal">
+    <div class="api-modal-backdrop"></div>
+    <div class="api-modal-card">
+      <div class="api-modal-header">
+        <div>
+          <div class="s-title">Sign in</div>
+          <div class="u-fs-12 u-c-muted u-mt-4">This Mornye instance requires an account.</div>
+        </div>
+      </div>
+      <div class="api-modal-body">
+        <input type="text" id="login-username" placeholder="Username" autocomplete="username">
+        <input class="u-mt-8" type="password" id="login-password" placeholder="Password" autocomplete="current-password">
+        <div class="u-fs-12 u-c-red u-mt-8 u-minh-16" id="login-error"></div>
+      </div>
+      <div class="api-modal-actions">
+        <div></div>
+        <div class="u-gap-10 u-wrap-wrap" style="display:flex;">
+          <button class="act-btn primary" type="button" id="login-submit-btn">Sign in</button>
+        </div>
+      </div>
+    </div>
+  </div>
+      </section>
+      <section>
+        <h2 class="sg-h">Player bar</h2>
+        <div class="sg-dock"><div id="player-bar" class="" role="region" aria-label="Player">
+  <div class="pl-info u-cursor-pointer" role="button" tabindex="0" title="Open the full player">
+    <span id="pl-artwork" class="pl-artwork" aria-hidden="true">
+      <img id="pl-cover" alt="">
+      <svg class="pl-artwork-placeholder" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M9 18V5l12-2v13" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="6" cy="18" r="3" stroke="currentColor" stroke-width="1.7"/>
+        <circle cx="18" cy="16" r="3" stroke="currentColor" stroke-width="1.7"/>
+      </svg>
+    </span>
+    <span class="pl-track-meta">
+      <span id="pl-title" class="pl-title">—</span>
+      <span id="pl-quality" class="pl-quality" title="Played exactly as stored. Formats the window cannot decode are played as a lossless FLAC copy. The operating system may still resample to your output device's rate."></span>
+    </span>
+  </div>
+  <div class="pl-controls">
+    <button type="button" class="pl-btn pl-mode" id="pl-shuffle" aria-label="Shuffle" title="Shuffle"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg></button>
+    <button type="button" class="pl-btn" aria-label="Previous"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+    <button type="button" class="pl-btn pl-main" id="pl-play" aria-label="Play or pause"><svg id="pl-play-icon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
+    <button type="button" class="pl-btn" aria-label="Next"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+    <button type="button" class="pl-btn pl-mode" id="pl-repeat" data-mode="off" aria-label="Repeat" title="Repeat"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg><span class="rep1">1</span></button>
+  </div>
+  <div class="pl-seek">
+    <span id="pl-cur" class="pl-time">0:00</span>
+    <input type="range" id="pl-seek" class="am-range" min="0" max="1000" value="0" aria-label="Seek">
+    <span id="pl-dur" class="pl-time">0:00</span>
+  </div>
+  <button type="button" class="pl-btn m-only" id="pl-lyrics-btn" aria-label="Lyrics" title="Lyrics" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg></button>
+  <button type="button" class="pl-btn m-only" id="pl-queue-btn" aria-label="Up next" title="Up next" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg></button>
+  <svg class="pl-vol-icon m-only" width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+  <input type="range" id="pl-vol" class="pl-vol am-range" min="0" max="100" value="100" aria-label="Volume">
+  <button type="button" class="pl-btn cast-btn" id="pl-cast-btn" aria-haspopup="menu" aria-label="Play on another device" title="Play on another device"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="12" height="10" rx="1.5"/><path d="M5.5 18h5"/><path d="M8 14v4"/><rect x="16" y="7" width="6" height="13" rx="1.5"/><circle cx="19" cy="15.5" r="1.6"/><line x1="19" y1="10.4" x2="19.01" y2="10.4"/></svg></button>
+  <button type="button" class="pl-btn" id="pl-stats-btn" aria-label="Playback statistics" title="Playback statistics (I)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></button>
+  <button type="button" class="pl-btn" aria-label="Open the full player" title="Open the full player"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></button>
+  <button type="button" class="pl-btn" aria-label="Close player">✕</button>
+</div></div>
+      </section>
+      <section>
+        <h2 class="sg-h">Navigation — the sidebar (Music) or the rail (Modern)</h2>
+        <div class="sg-shell"><nav id="sidebar" aria-label="Main">
+    <div class="sb-brand">
+      <img src="../mornye/frontend/assets/icons/logo-transparent.png" alt="" class="sb-logo">
+      <span class="sb-name">Mornye</span>
+      <span id="sb-version" class="sb-version clickable-version" role="link" tabindex="0" title="Check for updates">v...</span>
+      <span class="sb-history" role="group" aria-label="History">
+        <button type="button" id="nav-back" class="sb-hist-btn" title="Back (⌘[)" aria-label="Back" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
+        <button type="button" id="nav-forward" class="sb-hist-btn" title="Forward (⌘])" aria-label="Forward" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+        </button>
+      </span>
+    </div>
+    <button class="nav-btn m-only m-search" type="button" title="Search" data-label="Search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span class="nav-label">Search</span>
+    </button>
+    <div class="sb-group">Discover</div>
+    <button class="nav-btn active" id="nav-home"         title="Home" data-label="Home">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5L12 3l9 6.5V21H15v-5h-6v5H3z"/></svg>
+      <span class="nav-label">Home</span>
+    </button>
+    <button class="nav-btn" id="nav-explore" title="Explore" data-label="Explore">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+      <span class="nav-label">Explore</span>
+    </button>
+    <button class="nav-btn" id="nav-following" title="Following" data-label="Following">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/></svg>
+      <span class="nav-label">Following</span>
+    </button>
+    <button class="nav-btn" id="nav-radio" title="Radio" data-label="Radio">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1a10 10 0 0 1 0-14.2"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4"/><path d="M19.1 4.9a10 10 0 0 1 0 14.2"/></svg>
+      <span class="nav-label">Radio</span>
+    </button>
+    <div class="sb-group sb-lib-group" id="sb-library-group"><span class="sb-group-label sb-group-static">Library</span><button type="button" class="sb-group-add sb-lib-edit" title="Edit Library" aria-label="Edit Library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button></div>
+    <button class="nav-btn" id="nav-player" title="Play the music in a folder" data-label="Player">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8" fill="currentColor"/></svg>
+      <span class="nav-label">Player</span>
+    </button>
+    <button class="nav-btn nav-lib" id="nav-lib-recent" type="button" title="Recently Added" data-label="Recently Added">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+      <span class="nav-label">Recently Added</span>
+    </button>
+    <button class="nav-btn nav-lib" id="nav-lib-artists" type="button" title="Artists" data-label="Artists">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a4 4 0 0 1 4 4v1a4 4 0 0 1-8 0V7a4 4 0 0 1 4-4z"/><path d="M12 16v5"/><path d="M8 21h8"/><path d="M5 11a7 7 0 0 0 14 0"/></svg>
+      <span class="nav-label">Artists</span>
+    </button>
+    <button class="nav-btn nav-lib" id="nav-lib-albums" type="button" title="Albums" data-label="Albums">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="14" rx="2"/><path d="M6 4h12"/></svg>
+      <span class="nav-label">Albums</span>
+    </button>
+    <button class="nav-btn nav-lib" id="nav-lib-songs" type="button" title="Songs" data-label="Songs">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l10-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></svg>
+      <span class="nav-label">Songs</span>
+    </button>
+    <button class="nav-btn nav-lib" id="nav-lib-favorites" type="button" title="Favorite Songs" data-label="Favorite Songs">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 14.8 8.8 21 9.6 16.5 14 17.6 20.3 12 17.3 6.4 20.3 7.5 14 3 9.6 9.2 8.8 12 3"/></svg>
+      <span class="nav-label">Favorite Songs</span>
+    </button>
+    <div class="sb-group sb-lib-group"><button type="button" class="sb-group-label" title="All Playlists">Playlists</button><button type="button" class="sb-group-add m-only" title="New Playlist" aria-label="New Playlist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>
+    <button class="nav-btn nav-lib" id="nav-lib-playlists" type="button" title="All Playlists" data-label="All Playlists">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+      <span class="nav-label">All Playlists</span>
+    </button>
+    <div class="sb-playlists" id="sb-playlists"><div class="sb-playlists-inner" id="sb-playlist-list" role="list" aria-label="Playlists"></div></div>
+    <button class="nav-btn nav-lib sb-pl-new" id="nav-lib-new" type="button" title="New Playlist" data-label="New Playlist">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      <span class="nav-label">New Playlist</span>
+    </button>
+    <div class="sb-group">Downloads</div>
+    <button class="nav-btn" id="nav-queue" title="Queue" data-label="Queue">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg>
+      <span class="nav-label">Queue</span>
+      <svg class="nav-ring" id="nav-queue-ring" viewBox="0 0 20 20" role="img" aria-label="Download progress"><circle cx="10" cy="10" r="7.5"/><circle class="nav-ring-fill" cx="10" cy="10" r="7.5" pathLength="100" stroke-dasharray="0 100"/></svg>
+      <span class="nav-badge" id="nav-queue-badge"></span>
+    </button>
+    <button class="nav-btn" id="nav-history" title="History" data-label="History">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+      <span class="nav-label">History</span>
+    </button>
+    <div class="sb-group">Tools</div>
+    <button class="nav-btn" id="nav-local" title="Fix Local Files" data-label="Fix Local Files">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+      <span class="nav-label">Fix Local Files</span>
+    </button>
+    <button class="nav-btn" id="nav-stats" title="Your library in numbers" data-label="Stats">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+      <span class="nav-label">Stats</span>
+    </button>
+    <div class="sb-group">System</div>
+    <button class="nav-btn" id="nav-logs"         title="Logs" data-label="Logs">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+      <span class="nav-label">Logs</span>
+    </button>
+    <button class="nav-btn" id="nav-settings" title="Settings" data-label="Settings">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span class="nav-label">Settings</span>
+    </button>
+    <div class="nav-spacer"></div>
+    <button class="nav-btn" title="Report a Bug on GitHub" data-label="Report a Bug"
+     >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      <span class="nav-label">Report a Bug</span>
+    </button>
+  </nav></div>
+      </section>
+    </main>
+    <script>
+      // The swatches read the live tokens, so they always show this frame's values.
+      (function () {
+        var box = document.getElementById('sg-swatches');
+        if (!box || !frame) return;
+        var names = ['--ground', '--surface', '--raised', '--rule', '--rule-strong', '--text', '--text-2', '--text-muted',
+                     '--signal', '--signal-strong', '--signal-text', '--on-signal', '--ok', '--error', '--selected', '--scrim'];
+        var cs = getComputedStyle(document.documentElement);
+        box.innerHTML = names.filter(function (n) { return cs.getPropertyValue(n).trim(); }).map(function (n) {
+          return '<div><i style="background: var(' + n + ')"></i>' + n + '<br>' + cs.getPropertyValue(n).trim() + '</div>';
+        }).join('');
+      })();
+      if (!frame) document.getElementById('sg-frame').remove();
+    </script>
+    </body>
+    </html>
+    

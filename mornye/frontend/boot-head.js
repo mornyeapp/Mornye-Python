@@ -28,11 +28,21 @@ document.write('<link rel="stylesheet" href="css/views/player.css?_=' + Date.now
 document.write('<link rel="stylesheet" href="css/views/logs.css?_=' + Date.now() + '">');
 // css/utilities.css: the u-* classes and the status tones, last so they win.
 document.write('<link rel="stylesheet" href="css/utilities.css?_=' + Date.now() + '">');
-// The music-app look (Settings → General → Interface Style): its token
-// values and its rules, both scoped to data-style="music", so they change
-// nothing in the console look. Last, so they win the ties.
-document.write('<link rel="stylesheet" href="css/music-tokens.css?_=' + Date.now() + '">');
-document.write('<link rel="stylesheet" href="css/music.css?_=' + Date.now() + '">');
+// The interface styles (Settings → General → Interface Style): each a
+// preset of token values (css/presets/, docs/design-system-plan.md) and a
+// shell (css/shell.css). Last, so they win the ties.
+document.write('<link rel="stylesheet" href="css/presets/music.css?_=' + Date.now() + '">');
+// The shared components (docs/design-system-plan.md, Fase 2): one set of
+// rules for both styles, reading the preset's tokens.
+document.write('<link rel="stylesheet" href="css/components/controls.css?_=' + Date.now() + '">');
+document.write('<link rel="stylesheet" href="css/components/tracklist.css?_=' + Date.now() + '">');
+document.write('<link rel="stylesheet" href="css/components/pages.css?_=' + Date.now() + '">');
+document.write('<link rel="stylesheet" href="css/components/feedback.css?_=' + Date.now() + '">');
+document.write('<link rel="stylesheet" href="css/components/player.css?_=' + Date.now() + '">');
+document.write('<link rel="stylesheet" href="css/components/home.css?_=' + Date.now() + '">');
+document.write('<link rel="stylesheet" href="css/presets/modern.css?_=' + Date.now() + '">');
+// The two shells, the one part that differs between the styles.
+document.write('<link rel="stylesheet" href="css/shell.css?_=' + Date.now() + '">');
 // Theme, applied before the first paint. app.js used to do this only from
 // its 'pywebviewready' handler, which meant the window painted light and
 // then flipped — and in --web mode that event never fires until you are
@@ -67,8 +77,8 @@ document.write('<link rel="stylesheet" href="css/music.css?_=' + Date.now() + '"
   } catch (e) {}
   // Accent, for the same reason and in the same breath: without it the
   // first frames paint the default amber before applyAccent() runs.
-  // 'amber' (the console signal) is the default and has no data-accent
-  // value. A stored 'teal' or 'green' from before the console redesign
+  // 'amber' (the first swatch) is the default and has no data-accent
+  // value. A stored 'teal' or 'green' from before the redesign
   // is almost always an untouched old default: moved to amber once
   // ('mornye-brand' marks it done; see migrateAccent in app.js).
   try {
@@ -76,14 +86,19 @@ document.write('<link rel="stylesheet" href="css/music.css?_=' + Date.now() + '"
     if ((accent === 'teal' || accent === 'green') && localStorage.getItem('mornye-brand') !== '3') accent = 'amber';
     if (accent && accent !== 'amber') document.documentElement.setAttribute('data-accent', accent);
   } catch (e) {}
-  // Density (N4), for the same reason: the rows would jump once
-  // applyDensity() runs. boot-body.js copies it onto <body>.
   try {
-    if (localStorage.getItem('mornye-style') !== 'console') document.documentElement.setAttribute('data-style', 'music');
+    var _st = localStorage.getItem('mornye-style');
+    document.documentElement.setAttribute('data-style', _st === 'modern' ? 'modern' : 'music');
+    document.documentElement.setAttribute('data-shell', _st === 'modern' ? 'rail' : 'sidebar');
   } catch (e) {}
+  // The zoom (DENSITY_ZOOM in app.js — keep the two in step) as CSS zoom,
+  // so the first paint is already the right size; applyDensity() hands it
+  // to the window's native zoom once pywebview is ready.
   try {
-    var _d = localStorage.getItem('mornye-density');
-    if (_d === 'compact' || _d === 'extra-compact') document.documentElement.setAttribute('data-density', 'compact');
-    else if (_d === 'large' || _d === 'extra-large') document.documentElement.setAttribute('data-density', 'large');
+    var _z = { 'extra-compact': 0.8, compact: 0.9, comfortable: 1, large: 1.1, 'extra-large': 1.2 }[localStorage.getItem('mornye-density')];
+    if (_z && _z !== 1) {
+      document.documentElement.style.setProperty('--page-zoom', String(_z));
+      document.documentElement.setAttribute('data-zoom', 'css');
+    }
   } catch (e) {}
 })();

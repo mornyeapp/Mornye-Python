@@ -30,6 +30,7 @@ from .api_mixins.queue_history import QueueHistoryMixin
 from .api_mixins.discovery import DiscoveryMixin
 from .api_mixins.extension_health import ExtensionHealthMixin
 from .api_mixins.extension_settings import ExtensionSettingsMixin
+from .api_mixins.flacora import FlacoraMixin
 from .api_mixins.failed_tracks import FailedTracksMixin
 from .api_mixins.integrations import IntegrationsMixin
 from .api_mixins.library_tools import LibraryToolsMixin
@@ -305,6 +306,7 @@ class MornyeAPI(
     IntegrationsMixin,
     SpokenMixin,
     BackupMixin,
+    FlacoraMixin,
 ):
     """pywebview/`--web` bridge — every method here (plus the two mixins
     above) becomes a callable the frontend invokes as `pywebview.api.<name>`
@@ -1091,10 +1093,13 @@ class MornyeAPI(
             self.log(f"Failed to save density: {e}", "error")
             return {"ok": False, "error": str(e)}
 
-    #: The look of the GUI: "console" is the monospace console look,
-    #: "music" the music-app look (frontend/css/music-tokens.css and
-    #: music.css, keyed off data-style="music" on <html> and <body>).
-    STYLES = ("music", "console")
+    #: The look of the GUI: two presets of the same components
+    #: (frontend/css/presets/, docs/design-system-plan.md), keyed off
+    #: data-style on <html> and <body>: "music" the sidebar look, "modern"
+    #: Mornye's compact variant with the icon rail.
+    #: The console look is no longer offered; a stored "console" falls
+    #: back to the first style when the GUI loads.
+    STYLES = ("music", "modern")
 
     def save_style(self, style: str) -> dict:
         """Persists the interface style, same reasoning as save_theme()."""
@@ -1928,7 +1933,10 @@ class MornyeAPI(
             if not tracks:
                 if playcount_task is not None:
                     playcount_task.cancel()
-                self.log("No tracks found at this URL.", "error")
+                # -quiet: the error card on Home says it (app_handle_fetch_error).
+                self.log("No tracks found at this URL.", "error-quiet")
+                self.set_progress("")
+                self._push_fetch_error("No tracks found at this URL.", url)
                 return
 
             self.current_tracks = tracks
@@ -2191,8 +2199,17 @@ class MornyeAPI(
                 self._start_isrc_playcounts(track_data, list_id)
 
         except Exception as e:
-            self.log(f"Error fetching metadata: {e!s}", "error")
-            self.set_progress("Error.")
+            self.log(f"Error fetching metadata: {e!s}", "error-quiet")
+            self.set_progress("")
+            self._push_fetch_error(str(e), url)
+
+    def _push_fetch_error(self, message: str, url: str) -> None:
+        """Tells Home a link fetch failed: without it the loader stayed up,
+        Fetch stayed disabled and the feed stayed hidden, with no way back."""
+        try:
+            self._push("app_handle_fetch_error", {"message": message, "url": url})
+        except Exception:
+            _quiet_log.debug("could not push app_handle_fetch_error", exc_info=True)
 
     # ── Phase 2: Download ─────────────────────────────────────────────────────
 
@@ -3501,10 +3518,12 @@ class MornyeAPI(
                 }
                 for r in results
             ]
-            ok_providers = [r.provider for r in results if r.ok]
+            # Only the lyrics servers' share of the check: as a toast it gave
+            # a count ("6/8") that the System tab's total, which also waits
+            # for the extensions, then contradicted. The Logs keep it.
             self.log(
-                f"Health check — {len([r for r in results if r.ok])}/{len(results)} endpoints OK.",
-                "ok" if ok_providers else "error",
+                f"Health check — {len([r for r in results if r.ok])}/{len(results)} lyrics endpoints OK.",
+                "debug",
             )
             self._push("updateHealthResults", data)
         except ImportError:

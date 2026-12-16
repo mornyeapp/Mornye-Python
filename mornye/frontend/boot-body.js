@@ -13,18 +13,5 @@ document.body.classList.add(
 // off html *and* body (see setThemeClass/applyAccent in app.js).
 var _accent = document.documentElement.getAttribute('data-accent');
 if (_accent) document.body.setAttribute('data-accent', _accent);
-var _density = document.documentElement.getAttribute('data-density');
-if (_density) document.body.setAttribute('data-density', _density);
 var _style = document.documentElement.getAttribute('data-style');
 if (_style) document.body.setAttribute('data-style', _style);
-// Sidebar collapsed or labelled (toggleSidebar in app.js), before paint so
-// the content does not jump sideways once the app has loaded.
-try {
-  // The Music look is designed around a labelled 260px sidebar and has no
-  // collapse control. A stale collapsed preference must not compress it
-  // (or hide every label) when Music is restored on launch.
-  if (
-    document.documentElement.getAttribute('data-style') !== 'music'
-    && localStorage.getItem('mornye-sidebar') === 'collapsed'
-  ) document.body.classList.add('sidebar-collapsed');
-} catch (e) {}

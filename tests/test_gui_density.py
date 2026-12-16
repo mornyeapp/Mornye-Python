@@ -1,4 +1,4 @@
-"""N4: adjustable density in the GUI (comfortable / compact)."""
+"""N4: the GUI zoom (the "density" setting), 80% to 120% in even steps."""
 
 from __future__ import annotations
 
@@ -40,19 +40,62 @@ def test_reachable_from_the_web_ui():
     assert "'save_density'" in (FRONT / "web-shim.js").read_text(encoding="utf-8")
 
 
+def _zoom_table(text: str) -> dict[str, float]:
+    match = re.search(r"\{ 'extra-compact': [^}]*\}", text)
+    assert match, "zoom table not found"
+    pairs = re.findall(r"'?([\w-]+)'?: ([\d.]+)", match.group(0))
+    return {key: float(value) for key, value in pairs}
+
+
 def test_applied_before_the_first_paint_and_on_change():
-    assert "mornye-density" in (FRONT / "boot-head.js").read_text(encoding="utf-8")
-    assert "data-density" in (FRONT / "boot-body.js").read_text(encoding="utf-8")
+    head = (FRONT / "boot-head.js").read_text(encoding="utf-8")
+    assert "mornye-density" in head
+    assert "data-zoom" in head and "--page-zoom" in head
     html = (FRONT / "index.html").read_text(encoding="utf-8")
     assert 'id="config-density" data-onchange="changeDensity()"' in html
 
 
-def test_compact_tokens_stay_on_the_4px_grid():
-    css = (FRONT / "css" / "layout.css").read_text(encoding="utf-8")
-    block = re.search(r':root\[data-density="compact"\] \{(.*?)\}', css, re.S)
-    assert block
-    values = [int(v) for v in re.findall(r":\s*(\d+)px;", block.group(1))]
-    assert values and all(v % 4 == 0 for v in values)
+def test_zoom_levels_are_even_and_agree_everywhere():
+    """The setting was "too random": uneven steps, and the compact levels
+    also swapped in smaller row/spacing tokens on top of their zoom."""
+    app_js = (FRONT / "app.js").read_text(encoding="utf-8")
+    levels = _zoom_table(app_js)
+    # The pre-paint copy in boot-head.js must match app.js exactly.
+    assert _zoom_table((FRONT / "boot-head.js").read_text(encoding="utf-8")) == levels
+    assert list(levels) == list(MornyeAPI.DENSITIES)
+    factors = list(levels.values())
+    assert levels["comfortable"] == 1
+    steps = {round(b - a, 4) for a, b in zip(factors, factors[1:], strict=False)}
+    assert steps == {0.1}
+    # Each option says the zoom it applies.
+    html = (FRONT / "index.html").read_text(encoding="utf-8")
+    for key, factor in levels.items():
+        assert re.search(
+            rf'<option value="{key}"[^>]*>[^<]*\({round(factor * 100)}%\)<', html
+        )
+    # The zoom is the only thing a level changes: no density tokens on top.
+    assert ':root[data-density="compact"]' not in (
+        FRONT / "css" / "layout.css"
+    ).read_text(encoding="utf-8")
+    assert "data-density" not in app_js
+
+
+def test_zoom_is_applied_absolutely_and_latest_call_wins():
+    app_js = (FRONT / "app.js").read_text(encoding="utf-8")
+    body = app_js[app_js.index("function applyPageZoom(") :]
+    body = body[: body.index("\n}\n")]
+    assert "call !== pageZoomCall" in body
+    assert "*=" not in body  # never compounds on the previous zoom
+
+
+def test_shortcuts_step_through_the_same_levels():
+    app_js = (FRONT / "app.js").read_text(encoding="utf-8")
+    block = app_js[app_js.index("function currentDensity()") :]
+    block = block[: block.index("\n});\n")]
+    assert "e.metaKey || e.ctrlKey" in block
+    for key in ("'='", "'+'", "'-'", "'0'"):
+        assert key in block
+    assert "DENSITIES.indexOf(" in block and "setDensity(" in block
 
 
 def test_large_density_is_offered_saved_and_zooms(api):

@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import math
 import os
 import queue
 import re
@@ -193,6 +194,11 @@ def _concatenate_files(parts: list[Any], destination: Path) -> None:
                 shutil.copyfileobj(part_f, out_f, 1024 * 1024)
 
 
+#: One percent: a progress fraction cut down to a whole percent can be up
+#: to this far below the real one; a rounded one, half of it either way.
+_PERCENT_STEP = 0.01
+
+
 class _TransferProgress:
     """What is actually known about one download's byte counts.
 
@@ -204,7 +210,14 @@ class _TransferProgress:
     poller stops guessing the moment the bridge starts reporting.
     """
 
-    __slots__ = ("bridge_reporting", "bytes_on_disk", "first_byte_at", "total_bytes")
+    __slots__ = (
+        "bridge_reporting",
+        "bytes_on_disk",
+        "estimate",
+        "estimate_range",
+        "first_byte_at",
+        "total_bytes",
+    )
 
     def __init__(self) -> None:
         self.bytes_on_disk = 0
@@ -216,6 +229,10 @@ class _TransferProgress:
         #: for the stream (tickets, URLs, keys, rate-limit waits): the
         #: "Download finished" line keeps that apart from the transfer.
         self.first_byte_at: float | None = None
+        #: The last size estimate_total() gave, kept while new reports agree,
+        #: and the sizes every report so far allows.
+        self.estimate = 0
+        self.estimate_range: tuple[float, float] = (0.0, math.inf)
 
     def saw_bytes(self, received: int | None) -> None:
         """Note when the first byte of the transfer arrived."""
@@ -251,9 +268,29 @@ class _TransferProgress:
         """
         if self.total_bytes:
             return self.total_bytes
-        if fraction >= 0.01 and self.bytes_on_disk > 0:
-            return int(self.bytes_on_disk / min(1.0, fraction))
-        return 0
+        if fraction < 0.01 or self.bytes_on_disk <= 0:
+            return 0
+        fraction = min(1.0, fraction)
+        # Extensions report whole percents, rounded or cut down, so "27%" is
+        # anything from 26.5 to 28, and dividing by it moved the total at
+        # every event (37.9, 35.7, 36.8 MB for one file). Each report gives a
+        # range of sizes; the ranges of all of them narrow around the real
+        # one, and the shown total moves only when it falls outside.
+        low = self.bytes_on_disk / min(1.0, fraction + _PERCENT_STEP)
+        high = self.bytes_on_disk / max(fraction - _PERCENT_STEP / 2, 1e-9)
+        lo, hi = self.estimate_range
+        lo, hi = max(lo, low), min(hi, high)
+        if lo > hi:
+            # The reports disagree (a percent that does not follow the
+            # bytes): this one alone decides.
+            lo, hi = low, high
+        self.estimate_range = (lo, hi)
+        if not (self.estimate and lo <= self.estimate <= hi):
+            # This report's own figure when every report allows it, the
+            # middle of what they allow otherwise.
+            point = self.bytes_on_disk / fraction
+            self.estimate = int(point if lo <= point <= hi else (lo + hi) / 2)
+        return max(self.estimate, self.bytes_on_disk)
 
 
 def _timing_note(

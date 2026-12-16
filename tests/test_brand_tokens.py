@@ -25,7 +25,7 @@ TOKENS_CSS = (FRONTEND / "css" / "tokens.css").read_text(encoding="utf-8")
 SHEETS = {
     str(p.relative_to(FRONTEND)): p.read_text(encoding="utf-8")
     for p in sorted((FRONTEND / "css").rglob("*.css"))
-    if p.name not in ("tokens.css", "accents.css", "music-tokens.css")
+    if p.name not in ("tokens.css", "accents.css") and p.parent.name != "presets"
 }
 V2_NAMES = set(bt.V2_SEMANTIC["dark"]) | {
     *bt.V2_SPACE,

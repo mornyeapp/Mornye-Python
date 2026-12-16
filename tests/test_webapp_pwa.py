@@ -7,6 +7,7 @@ offline-caching-of-live-data.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -107,3 +108,23 @@ def test_the_browser_chrome_is_painted_in_the_console_ground() -> None:
     for source in (boot_head, app_js):
         assert f"dark ? '{dark}' : '{light}'" in source
     assert manifest["theme_color"] == manifest["background_color"] == dark
+
+
+def test_service_worker_keeps_every_sheet_and_script_the_page_loads():
+    """The shell list in sw.js names every stylesheet boot-head.js writes,
+    every script boot-tail.js writes, and the bundled fonts."""
+    import re
+
+    front = Path(__file__).resolve().parents[1] / "mornye" / "frontend"
+    sw = (front / "sw.js").read_text(encoding="utf-8")
+    head = (front / "boot-head.js").read_text(encoding="utf-8")
+    tail = (front / "boot-tail.js").read_text(encoding="utf-8")
+    wanted = set(re.findall(r'href="(css/[^?"]+)', head))
+    wanted |= set(re.findall(r"'(js/[\w-]+\.js)'", tail))
+    wanted |= {
+        f"assets/fonts/{f.name}"
+        for f in (front / "assets" / "fonts").iterdir()
+        if f.suffix in {".ttf", ".woff2"}
+    }
+    missing = sorted(name for name in wanted if f'"{name}"' not in sw)
+    assert not missing, missing

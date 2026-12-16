@@ -11,7 +11,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # - ffmpeg and flac: for audio processing
 # - nodejs: for Mornye extensions
 # - xvfb: to create the virtual display (MANDATORY for Chromium even without VNC)
-# - chromium and fonts-liberation: browser for Pydoll and web fonts
+# - the libraries and fonts CloakBrowser needs (the list its own image uses):
+#   the browser itself is not Debian's chromium but CloakBrowser, installed
+#   below, which serves both the Flacora extensions and the Turnstile solver
 # - tini: PID 1 that reaps orphaned processes (see ENTRYPOINT below)
 # - procps: pkill, which core/solver.py uses to force-kill a browser that
 #   will not stop — without it that kill silently does nothing
@@ -29,8 +31,15 @@ RUN apt-get update \
         x11vnc \
         novnc \
         websockify \
-        chromium \
-        fonts-liberation \
+        libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 \
+        libdbus-1-3 libdrm2 libxkbcommon0 libatspi2.0-0 libxcomposite1 \
+        libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 \
+        libcairo2 libasound2 libx11-xcb1 libfontconfig1 libx11-6 \
+        libxcb1 libxext6 libxshmfence1 \
+        libglib2.0-0 libgtk-3-0 libpangocairo-1.0-0 libcairo-gobject2 \
+        libgdk-pixbuf-2.0-0 libxss1 libxtst6 \
+        fonts-liberation fonts-noto-color-emoji fonts-freefont-ttf \
+        fonts-ipafont-gothic fonts-wqy-zenhei \
     && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml requirements.txt ./
@@ -40,6 +49,16 @@ RUN python3 -m pip install --upgrade pip setuptools wheel \
 
 COPY . .
 RUN python3 -m pip install --no-cache-dir .
+
+# CloakBrowser, the Chromium build the Flacora extensions pin (amd64 and
+# arm64), downloaded from its GitHub release and checked against its SHA-256
+# at build time, so no container downloads it. One browser for everything:
+# the Flacora extensions find it through CLOAKBROWSER_EXECUTABLE, the
+# utilities' Turnstile solver through CHROME_PATH.
+RUN python3 -m mornye.extensions.cloakbrowser install /opt/cloakbrowser \
+    && /opt/cloakbrowser/chrome --version
+ENV CLOAKBROWSER_EXECUTABLE=/opt/cloakbrowser/chrome \
+    CHROME_PATH=/opt/cloakbrowser/chrome
 
 # Mornye runs as a normal user, not root. This image installs and then executes
 # third-party extensions (Node and Python) fetched from whatever registry the

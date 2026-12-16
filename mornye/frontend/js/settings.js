@@ -234,8 +234,6 @@ async function fetchVersionWithRetry(retries = 10, delayMs = 200) {
 }
 
 document.addEventListener('DOMContentLoaded', () => fetchVersionWithRetry(20, 200));
-// Sync the collapse button's label/aria with the state the <body> script restored.
-document.addEventListener('DOMContentLoaded', () => toggleSidebar(document.body.classList.contains('sidebar-collapsed')));
 
 const UPDATE_RELEASE_URL = 'https://github.com/mornyeapp/Mornye-Python/releases';
 
@@ -280,6 +278,17 @@ function showUpdateBadge(latestVersion, publishedAt) {
     heroBadge.title = publishedAt ? `${title}\nReleased: ${publishedAt}` : title;
     heroBadge.classList.remove('hidden');
   }
+  // Neither badge above shows (the title bar is hidden in a browser, the
+  // hero is hidden on Home): the sidebar's version label
+  // carries an "Update" pill instead (css/shell.css), and Settings → System
+  // says which version is waiting.
+  const sbVersion = document.getElementById('sb-version');
+  if (sbVersion) {
+    sbVersion.classList.add('has-update');
+    sbVersion.title = `${title} — click to update`;
+  }
+  const detail = document.getElementById('update-row-detail');
+  if (detail && latestVersion) detail.textContent = `Mornye ${latestVersion} is available.`;
 }
 
 async function openReleasePage() {
@@ -550,6 +559,7 @@ populateList('enrich-list',   ALL_ENRICH.map(x => ({ ...x, badge: null })));
 window.app_extensions_changed = function () {
   refreshInstalledServices();
   refreshLyricsExtensions();
+  refreshEnrichExtensions();
   if ($('tc-extensions')?.classList.contains('active')) {
     loadExtensionSettings?.();
     loadExtensionHealth?.();
@@ -560,6 +570,8 @@ window.app_extensions_changed = function () {
 // keeps its place and tick even though the list is drawn before the backend
 // has said which extensions are installed.
 let lastAppliedLyrics = null;
+//: The same for the metadata providers ("flacora:musicbrainz").
+let lastAppliedEnrich = null;
 
 // Extensions of type lyrics_provider (core/extension_lyrics.py) join the
 // built-in lyrics providers, off by default, ranked like any other.
@@ -587,6 +599,35 @@ async function refreshLyricsExtensions() {
   }));
   populateList('lyrics-list', [...builtIn, ...fromExtensions]);
   applyListState('lyrics-list', wanted);
+}
+
+// Flacora metadata extensions (api get_metadata_extensions) join the
+// built-in metadata providers, off by default: picked, they run on each
+// FLAC after Mornye has tagged it, in this list's order.
+async function refreshEnrichExtensions() {
+  const api = window.pywebview?.api;
+  if (typeof api?.get_metadata_extensions !== 'function' || !$('enrich-list')) return;
+  let rows;
+  try {
+    rows = (await api.get_metadata_extensions())?.extensions || [];
+  } catch (e) {
+    return;
+  }
+  const el = $('enrich-list');
+  const shown = [...el.querySelectorAll('.sort-item')].map((x) => x.dataset.value);
+  const wanted = getChecked('enrich-list');
+  (lastAppliedEnrich || []).forEach((id, i) => {
+    if (!shown.includes(id) && rows.some((r) => r.id === id)) {
+      wanted.splice(Math.min(i, wanted.length), 0, id);
+    }
+  });
+  const builtIn = ALL_ENRICH.map((x) => ({ ...x, badge: null }));
+  const fromExtensions = rows.map((r) => ({
+    id: r.id, label: escHtml(r.label), on: false, icon: 'FL', iconClass: 'ext',
+    title: `the ${r.label} extension, run on the FLAC after tagging`,
+  }));
+  populateList('enrich-list', [...builtIn, ...fromExtensions]);
+  applyListState('enrich-list', wanted);
 }
 
 async function refreshInstalledServices() {
@@ -726,6 +767,10 @@ const API_SOURCES = [
 let apiStatusState = {
   checkingSources: {},
   statuses: {},
+  // id → {label, url}: the endpoint the check asks (api check_extension_health).
+  endpoints: {},
+  // id → [{label, url, ok, latency, detail}]: what the last check found.
+  results: {},
 };
 
 function renderStatusIcon(status) {
@@ -814,18 +859,75 @@ function renderPlatformIcon(type) {
   return `<span class="svc-icon icon-image ${type}"><img src="assets/icons/${iconFile}" alt="${type}" data-onerror="this.onerror=null; this.src='assets/icons/${type}.png';"></span>`;
 }
 
-function buildStatusCard(source) {
+function flacoraLyricsFor(source) {
+  return (flacoraLyricsRows || []).find((row) => lyricsSourceKey(row.display_name) === lyricsSourceKey(source.id));
+}
+
+/** A lyrics card's state: online when any of its APIs works, Flacora's
+ *  included, as for the providers above. */
+function lyricsCardStatus(source) {
   const status = apiStatusState.statuses[source.id] || 'idle';
-  const checking = apiStatusState.checkingSources[source.id] === true;
+  if (apiStatusState.checkingSources[source.id] === true) return 'checking';
+  return flacoraLyricsFor(source)?.ok === true ? 'online' : status;
+}
+
+function buildStatusCard(source) {
+  // A Flacora lyrics extension for the same service shows under it.
+  const flacora = flacoraLyricsFor(source);
+  const shown = lyricsCardStatus(source);
   return `<div class="status-card">
     <div class="status-card-header">
       <div class="status-card-left">
         ${renderPlatformIcon(source.id)}
         <div class="status-card-name">${source.name}</div>
       </div>
-      ${renderStatusIcon(checking ? 'checking' : status)}
+      ${renderStatusIcon(shown)}
     </div>
+    ${renderCheckLines(lyricsSourceChecks(source.id))}
+    ${flacora ? renderCheckLines(flacora.checks) : ''}
   </div>`;
+}
+
+/** The endpoint lines under a lyrics card: the last result, else (not
+ *  checked yet) the endpoint a check would ask. */
+function lyricsSourceChecks(id) {
+  const found = apiStatusState.results[id];
+  if (found?.length) return found;
+  const endpoint = apiStatusState.endpoints[id];
+  return endpoint ? [{ ...endpoint, ok: null, latency: -1, detail: '' }] : [];
+}
+
+function hostOf(url) {
+  try { return new URL(url).hostname; } catch (e) { return url || ''; }
+}
+
+/** "lrc.red", "LRCLIB", "lrcred" → one key, to match a lyrics service. */
+function lyricsSourceKey(name) {
+  return String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+/** A Flacora lyrics provider with no card of Mornye's own (Musixmatch). */
+function buildFlacoraLyricsCard(row) {
+  return `<div class="status-card" title="${regEscapeHtml(row.name)}">
+    <div class="status-card-header">
+      <div class="status-card-left">
+        ${renderPlatformIcon(row.service)}
+        <div class="status-card-name">${regEscapeHtml(row.display_name)}</div>
+      </div>
+      ${renderStatusIcon(extensionStatusOf(row))}
+    </div>
+    ${renderCheckLines(row.checks)}
+  </div>`;
+}
+
+/** One line per API under a provider: "✓ Zarz API — HTTP 200 · 566 ms". */
+function renderCheckLines(checks) {
+  return (checks || []).map((c) => {
+    const state = c.ok === true ? '✓' : c.ok === false ? '✗' : '·';
+    const latency = c.latency >= 0 ? ` · ${c.latency} ms` : '';
+    const detail = c.detail ? ` — ${c.detail}` : '';
+    return `<div class="s-label u-fs-11" title="${regEscapeHtml(c.url)}">${state} ${regEscapeHtml(c.label)}${regEscapeHtml(detail)}${latency}</div>`;
+  }).join('');
 }
 
 /** Renders the extension and lyrics provider status cards. */
@@ -833,16 +935,22 @@ function renderStatusGrids() {
   renderExtensionStatusGrid();
   const servicesGrid = $('status-services-grid');
   if (servicesGrid) {
-    servicesGrid.innerHTML = API_SOURCES
-      .filter((source) => apiStatusState.statuses[source.id] !== 'none')
-      .map((source) => buildStatusCard(source))
-      .join('');
+    const shown = API_SOURCES.filter((source) => apiStatusState.statuses[source.id] !== 'none');
+    const own = new Set(shown.map((source) => lyricsSourceKey(source.id)));
+    servicesGrid.innerHTML = shown.map((source) => buildStatusCard(source)).join('')
+      + (flacoraLyricsRows || [])
+        .filter((row) => !own.has(lyricsSourceKey(row.display_name)))
+        .map((row) => buildFlacoraLyricsCard(row))
+        .join('');
   }
 }
 
 // ── Extension checks (manifest `serviceHealth`, core/health_check.py) ──────
 // `var`: renderStatusGrids() runs while this file is still being evaluated.
 var extensionStatusRows = [];
+// Flacora lyrics extensions (api check_extension_health → lyrics): shown in
+// the Lyrics section, under the card of the service they read.
+var flacoraLyricsRows = [];
 var extensionStatusChecking = false;
 var extensionStatusLoaded = false;
 
@@ -864,12 +972,7 @@ function renderExtensionStatusGrid() {
     return;
   }
   grid.innerHTML = extensionStatusRows.map((row) => {
-    const checks = (row.checks || []).map((c) => {
-      const state = c.ok === true ? '✓' : c.ok === false ? '✗' : '·';
-      const latency = c.latency >= 0 ? ` · ${c.latency} ms` : '';
-      const detail = c.detail ? ` — ${c.detail}` : '';
-      return `<div class="s-label u-fs-11" title="${regEscapeHtml(c.url)}">${state} ${regEscapeHtml(c.label)}${regEscapeHtml(detail)}${latency}</div>`;
-    }).join('');
+    const checks = renderCheckLines(row.checks);
     return `<div class="status-card" title="${regEscapeHtml(row.name)}">
       <div class="status-card-header">
         <div class="status-card-left">
@@ -890,11 +993,15 @@ async function loadExtensionStatusList() {
     // Keep the last result of an extension that is still installed.
     const previous = new Map(extensionStatusRows.map((row) => [row.name, row]));
     extensionStatusRows = (res?.extensions || []).map((row) => previous.get(row.name) || row);
+    apiStatusState.endpoints = res?.lyrics_endpoints || apiStatusState.endpoints;
+    const previousLyrics = new Map(flacoraLyricsRows.map((row) => [row.name, row]));
+    flacoraLyricsRows = (res?.lyrics || []).map((row) => previousLyrics.get(row.name) || row);
   } catch (e) {
     extensionStatusRows = [];
+    flacoraLyricsRows = [];
   }
   extensionStatusLoaded = true;
-  renderExtensionStatusGrid();
+  renderStatusGrids();
 }
 
 async function checkExtensions() {
@@ -904,12 +1011,14 @@ async function checkExtensions() {
   try {
     const res = await window.pywebview.api.check_extension_health(null, true);
     extensionStatusRows = res?.extensions || [];
+    flacoraLyricsRows = res?.lyrics || [];
+    apiStatusState.endpoints = res?.lyrics_endpoints || apiStatusState.endpoints;
   } catch (e) {
     extensionStatusRows = extensionStatusRows.map((row) => ({ ...row, ok: false }));
   } finally {
     extensionStatusChecking = false;
     extensionStatusLoaded = true;
-    renderExtensionStatusGrid();
+    renderStatusGrids();
   }
   return {
     ok: extensionStatusRows.filter((row) => row.ok === true).length,
@@ -922,12 +1031,34 @@ async function checkExtensions() {
  * @param {string} text - The summary text to display.
  */
 /** The overall pill from what the cards show: extensions and lyrics. */
+//: The pill counts once both checks are in: the lyrics servers' (pushed
+//: through updateHealthResults) answer first, the extensions' — with the
+//: Flacora ones, which can take seconds — after. Counting each as it came
+//: showed a total ("6/8") that then changed.
 function updateOverallStatusFromCards() {
-  const lyricsDone = API_SOURCES.filter((s) => ['online', 'offline'].includes(apiStatusState.statuses[s.id]));
-  const lyricsOk = lyricsDone.filter((s) => apiStatusState.statuses[s.id] === 'online').length;
-  const extDone = extensionStatusRows.filter((row) => row.ok === true || row.ok === false);
-  const extOk = extDone.filter((row) => row.ok === true).length;
-  updateOverallStatus(lyricsOk + extOk, lyricsDone.length + extDone.length);
+  const lyricsChecking = API_SOURCES.some((s) => apiStatusState.checkingSources[s.id] === true);
+  if (extensionStatusChecking || lyricsChecking) {
+    const el = $('status-overall');
+    if (el) {
+      el.className = 'status-overall idle';
+      el.querySelector('.status-overall-icon').textContent = '…';
+      el.querySelector('.status-overall-text').textContent = 'Checking…';
+    }
+    return;
+  }
+  setFetchingState('hide');
+  // Every card as it shows: a lyrics card is online when any of its APIs
+  // is, Flacora's included (buildStatusCard), and the Flacora-only lyrics
+  // cards (Musixmatch…) count too.
+  const states = [
+    ...API_SOURCES.map((source) => lyricsCardStatus(source)),
+    ...flacoraLyricsRows
+      .filter((row) => !API_SOURCES.some((s) => lyricsSourceKey(s.id) === lyricsSourceKey(row.display_name)))
+      .map((row) => (row.ok === true ? 'online' : row.ok === false ? 'offline' : 'idle')),
+    ...extensionStatusRows.map((row) => (row.ok === true ? 'online' : row.ok === false ? 'offline' : 'idle')),
+  ];
+  const done = states.filter((state) => state === 'online' || state === 'offline');
+  updateOverallStatus(done.filter((state) => state === 'online').length, done.length);
 }
 
 function updateOverallStatus(okCount, totalCount) {
@@ -954,6 +1085,7 @@ function checkAll() {
   // The extensions' own checks run alongside; they answer directly rather
   // than through the pushed updateHealthResults().
   checkExtensions().then(() => updateOverallStatusFromCards());
+  updateOverallStatusFromCards();  // "Checking…" until both are in
   if (window.pywebview?.api?.run_health_check) {
     window.pywebview.api.run_health_check(sources).catch(() => {
       setFetchingState('hide');
@@ -962,7 +1094,7 @@ function checkAll() {
         apiStatusState.checkingSources[sourceId] = false;
       });
       renderStatusGrids();
-      updateOverallStatus(0, sources.length);
+      updateOverallStatusFromCards();
     });
   } else {
     setTimeout(() => {
@@ -971,7 +1103,7 @@ function checkAll() {
         apiStatusState.checkingSources[sourceId] = false;
       });
       renderStatusGrids();
-      updateOverallStatus(0, sources.length);
+      updateOverallStatusFromCards();
     }, 800);
   }
 }
@@ -1010,8 +1142,16 @@ function checkOne(sourceId) {
  */
 function updateStatusesFromResults(data) {
   const statusMap = {};
+  const found = {};
   data.forEach((result) => {
     if (!result.provider) return;
+    (found[result.provider] ||= []).push({
+      label: apiStatusState.endpoints[result.provider]?.label || hostOf(result.url),
+      url: result.url || '',
+      ok: result.ok,
+      latency: typeof result.latency === 'number' ? result.latency : -1,
+      detail: result.detail || '',
+    });
     const current = statusMap[result.provider];
     if (result.ok) {
       statusMap[result.provider] = 'online';
@@ -1019,6 +1159,7 @@ function updateStatusesFromResults(data) {
       statusMap[result.provider] = 'offline';
     }
   });
+  Object.assign(apiStatusState.results, found);
   for (const source of API_SOURCES) {
     if (statusMap[source.id]) {
       apiStatusState.statuses[source.id] = statusMap[source.id];
@@ -1033,7 +1174,6 @@ function updateStatusesFromResults(data) {
 }
 
 window.updateHealthResults = (results) => {
-  setFetchingState('hide');
   const data = typeof results === 'string' ? JSON.parse(results) : results;
   updateStatusesFromResults(data);
   updateOverallStatusFromCards();

@@ -1,10 +1,10 @@
-/* frontend/css/views/explore.css — Explore in the console look (redesign
+/* frontend/css/views/explore.css — Explore, the base both interface styles build on (redesign
    voce 17): the greeting, the Feed picker, section labels and a grid of
    square covers. Artwork stays the only colour on screen; a missing cover
    is a neutral square, not another service's logo.
 
    The view's structure (grids, positions, the phone layout) comes first,
-   moved out of styles.css in voce 22; the console look follows it.
+   moved out of styles.css in voce 22; the base styling follows it.
    Semantic tokens only; ids and handlers untouched. */
 
 #explore-greeting {
@@ -23,7 +23,7 @@
   margin-bottom: var(--space-6);
 }
 .explore-card {
-  transition: transform 0.2s;
+  transition: transform var(--motion) var(--ease);
 }
 .explore-card img {
   object-fit: cover;

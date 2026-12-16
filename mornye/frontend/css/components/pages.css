@@ -1,0 +1,730 @@
+/* frontend/css/components/pages.css — what the pages are made of, the
+   same in both interface styles (docs/design-system-plan.md, voce 9):
+   page heads, sections and cards, the library bar with its scan bar, and
+   the pages built from them (Settings, Queue, History, Library, Fix Local
+   Files, Stats, Following, the artist and album pages). Values come from
+   tokens; Modern differs only in them.
+
+   "html:root" opens every selector for the reason given at the top of
+   controls.css. */
+
+/* The accent swatches of Settings → General: each paints its accent
+   (css/accents.css). */
+html:root body { letter-spacing: normal; -webkit-font-smoothing: antialiased; }
+html:root .nav-badge {
+  min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 6px;
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  background: var(--signal); color: var(--signal-ink); border-radius: 10px; font-size: 11px; font-weight: 600;
+}
+html:root .s-header { padding: var(--space-8) var(--page-x) 18px; }
+html:root #home-hero { display: none; }
+html:root .search-container { gap: 10px; }
+html:root #status-bar { margin: 8px var(--page-x) 0; border-radius: 10px; }
+html:root .recent-card,
+html:root .recent-card:hover { border: 0; background: transparent; }
+html:root #album-cover {
+  width: 238px; height: 238px; border: 0; border-radius: 6px;
+  box-shadow: var(--m-shadow-art);
+}
+html:root #album-type-badge {
+  font-size: 11px; font-weight: 600; color: var(--m-meta);
+  letter-spacing: normal; text-transform: none;
+}
+html:root #album-title {
+  font-family: var(--font-display); font-size: 26px; line-height: 30px; font-weight: 700; letter-spacing: -.01em;
+}
+html:root #album-meta,
+html:root #album-artist { font-size: 26px; line-height: 30px; font-weight: 400; color: var(--text); }
+html:root body.light-theme #album-artist { color: var(--signal-text); }
+html:root .album-meta-details { font-size: 11px; font-weight: 600; color: var(--m-meta); }
+html:root .album-description { font-size: 13px; line-height: 16px; color: var(--text); max-width: 520px; }
+html:root #album-actions { gap: 10px; }
+/* The facts column: a frosted panel over the cover's tint (a grey fill
+   read as dirty on it), with the same margin on every side; the barcode
+   keeps its white paper, rounded, inside that margin. */
+html:root #album-tech {
+  box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--m-pill-edge); border-left-width: 1px;
+  border-radius: 12px; background: var(--m-panel);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4);
+}
+html:root #album-tech .tech-barcode { box-sizing: border-box; border-radius: 8px; }
+/* Track list: zebra rows, no rules between them. */
+html:root #track-controls { margin-top: 18px; }
+html:root .track-table-header {
+  border: 0; font-size: 11px; font-weight: 600; color: var(--text-muted);
+  letter-spacing: normal; text-transform: none;
+}
+html:root .track-row { min-height: 46px; border: 0; border-radius: 6px; }
+html:root #track-rows > .track-row:nth-child(even) { background: var(--m-zebra); }
+html:root #track-rows > .track-row:hover { background: var(--m-fill-2); }
+html:root .tr-thumb { border-radius: 4px; }
+html:root #view-settings .s-body { padding-left: var(--page-x); padding-right: var(--page-x); }
+html:root .s-title {
+  margin: 0; padding: 12px 0 6px;
+  font-size: 13px; font-weight: 600; color: var(--text-2);
+  letter-spacing: normal; text-transform: none;
+}
+html:root .s-row { min-height: 46px; margin: 0; padding: 6px 0; }
+html:root .s-section > .s-row + .s-row { border-top: 1px solid var(--rule); }
+html:root .s-label small { color: var(--text-2); }
+html:root .queue-item { border-bottom: 1px solid var(--rule); }
+html:root .metric { border-radius: 12px; }
+html:root .m-fetch-label { display: inline; }
+html:root .m-shelf-link { cursor: pointer; }
+/* Top Picks: a label above each card, the artwork, then a panel in the
+   artwork's colour (--pick-bg, from tintPickCard) with the name. */
+html:root .m-pick-why {
+  display: block; margin-bottom: 6px;
+  font-size: 11px; font-weight: 600; color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+html:root .m-songs {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, auto);
+  grid-auto-flow: column; column-gap: 28px;
+}
+html:root .m-song {
+  display: flex; align-items: center; gap: 12px; min-width: 0;
+  padding: 7px 14px 7px 0; border-top: 1px solid var(--rule);
+}
+html:root .m-song-art { width: 40px; height: 40px; flex: none; border-radius: 4px; object-fit: cover; }
+html:root .m-song-blank { display: grid; place-items: center; background: var(--m-fill-2); color: var(--text-muted); }
+html:root .m-song-text { flex: 1; min-width: 0; }
+html:root .m-song-title,
+html:root .m-song-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html:root .m-song-title { font-size: 13px; line-height: 16px; color: var(--text); }
+html:root .m-song-artist { font-size: 12px; line-height: 15px; color: var(--text-2); }
+html:root .m-song-q {
+  flex: none; padding: 1px 5px; border: 1px solid var(--rule); border-radius: 4px;
+  font-size: 11px; font-weight: 600; color: var(--text-muted);
+}
+/* Settings: one column, the sections as a segmented control on top (the
+   phone layout's arrangement), the search field at its end. */
+html:root #view-settings.active {
+  grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr);
+}
+html:root #view-settings > .s-body { grid-row: 3; grid-column: 1; padding: 6px var(--page-x) var(--page-x); }
+html:root #view-settings > .s-body > .tc { max-width: none; }
+/* Fix Local Files: the drop zone is a dashed tile, as in the mockup. */
+html:root #local-drop-zone {
+  border: 2px dashed var(--rule-strong); border-radius: 14px; background: transparent;
+}
+/* The fetch row stays one line, as in the mockup: Link/Search/CSV, the
+   field (taking the room), paste, Fetch. The base narrow-window rule
+   wraps it into three rows; here that happens only on a phone. */
+html:root .search-container { flex-wrap: nowrap; }
+html:root .search-container > .url-wrap { order: 0; flex: 1 1 auto; width: auto; min-width: 0; }
+@media (max-width: 700px) {
+  html:root .search-container { flex-wrap: wrap; }
+  html:root .search-container > .url-wrap { flex-basis: 100%; order: -1; }
+}
+html:root .s-row.m-logs-row { display: flex; }
+@media (max-width: 1100px) {
+  html:root .m-songs { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(5, auto); }
+}
+/* Texts only one look has: .m-alt is inline text of the music look (a
+   title it words differently), .m-hide what it leaves out. */
+html:root .m-only.m-alt { display: inline; }
+html:root .m-hide { display: none; }
+/* Page heads: the big title, a line under it, the actions at the right,
+   centred on the title as in Settings (the one head without a line). */
+html:root :is(#view-local, #view-following, #view-stats, #view-queue, #view-history) > .s-header {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: 16px;
+  padding: var(--space-8) var(--page-x) 22px;
+}
+html:root :is(#view-local, #view-following, #view-stats, #view-queue, #view-history) > .s-header > h1 { grid-column: 1; grid-row: 1; margin: 0; }
+html:root :is(#view-local, #view-following, #view-stats, #view-queue, #view-history) > .s-header > .s-actions {
+  grid-column: 2; grid-row: 1; align-self: center; display: flex; gap: var(--space-2); align-items: center;
+}
+html:root .s-header > .m-sub,
+html:root #view-history #hist-totals {
+  display: block; grid-column: 1; grid-row: 2; margin: 4px 0 0;
+  font-size: 15px; font-weight: 400; color: var(--text-2); letter-spacing: normal; text-transform: none;
+}
+html:root .s-header > .m-sub:empty { display: none; }
+/* History's totals are its subtitle: its actions box only holds them. */
+html:root #view-history > .s-header > .s-actions { display: contents; }
+html:root .player-heading p { font-size: 15px; color: var(--text-2); }
+/* Page bodies line up with the page margin (--page-x) of the heads. */
+html:root :is(#view-queue, #view-history) > .page-body { padding: 0 var(--page-x) var(--page-x); max-width: none; }
+html:root :is(#view-local, #view-following, #view-stats) > .s-body { padding: 0 var(--page-x) var(--page-x); }
+/* Logs has no head: its panel keeps the same page margins as every view. */
+html:root #view-logs { padding: var(--space-8) var(--page-x) var(--page-x); }
+html:root #view-history .act-btn.danger svg { display: none; }
+html:root #view-history .page-body { display: flex; flex-direction: column; }
+html:root #view-queue .page-body { display: flex; flex-direction: column; }
+html:root #view-queue #queue-drawer,
+html:root #view-queue .queue-panel,
+html:root #view-queue .live-head { display: contents; }
+html:root #view-queue .live-metrics {
+  order: -3; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin-bottom: 16px;
+}
+html:root #view-queue .metric {
+  min-width: 0; padding: 14px 16px; border: 1px solid var(--rule); border-radius: 12px; background: var(--m-fill);
+}
+html:root #view-queue .metric-label { order: -1; font-size: 12px; font-weight: 600; color: var(--text-2); letter-spacing: normal; text-transform: none; }
+html:root #view-queue .metric strong {
+  margin-top: 4px; font-family: var(--font-display); font-size: 26px; line-height: 1.1; font-weight: 700;
+  letter-spacing: -.02em; color: var(--text); font-variant-numeric: tabular-nums;
+}
+html:root #view-queue #failed-panel { order: -2; }
+html:root #view-queue #failed-panel.hidden { display: none; }
+html:root #view-queue .failed-panel {
+  margin: 0 0 28px; padding: 14px 18px;
+  border: 1px solid color-mix(in srgb, var(--error) 35%, transparent); border-radius: 12px;
+  background: color-mix(in srgb, var(--error) 9%, transparent);
+}
+html:root #view-queue .fp-head { gap: 14px; }
+html:root #view-queue .fp-text strong { font-size: 13px; font-weight: 600; color: var(--text); text-transform: none; letter-spacing: normal; }
+html:root #view-queue .fp-sub { font-size: 13px; color: var(--text-2); }
+html:root #view-queue #fp-retry { background: var(--m-key); color: var(--m-key-ink); }
+html:root #view-queue .page-section-title,
+html:root #view-queue .live-filters,
+html:root #view-queue .live-actions,
+html:root #view-queue .queue-content,
+html:root #view-queue #queue-counter { order: -1; }
+html:root #view-queue .page-section-title {
+  margin: 12px 0 6px 12px; font-size: 13px; font-weight: 600; color: var(--text-2);
+  letter-spacing: normal; text-transform: none;
+}
+html:root #view-queue .live-filters { margin-top: 10px; padding: 0 0 10px; border: 0; }
+html:root #view-queue .live-actions { align-self: flex-end; margin-top: 0; }
+html:root #view-queue .queue-summary .qs-item {
+  height: 28px; border: 0; border-radius: 14px; background: var(--m-fill); font-size: 13px;
+}
+html:root #view-queue .queue-summary .qs-item.is-filtering { background: var(--m-fill-2); color: var(--text); }
+html:root #view-queue .queue-content { padding: 0; }
+html:root #view-queue .queue-content:has(#queue-empty:not([style*="none"])) { min-height: 0; }
+html:root #view-queue .queue-empty {
+  flex-direction: row; justify-content: flex-start; gap: 12px; padding: 10px 12px; text-align: left;
+}
+html:root #view-queue .queue-empty .q-icon { width: 28px; height: 28px; margin: 0; flex: none; }
+html:root #view-queue .queue-empty .q-icon svg { width: 15px; height: 15px; }
+html:root #view-queue .queue-empty .q-hint { max-width: none; }
+html:root #view-queue #queue-counter { border-top: 1px solid var(--rule); padding: 10px 12px; }
+html:root #view-queue .queue-item {
+  padding: 10px 12px; border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: transparent;
+}
+html:root #view-queue .queue-item:first-child { border-top: 0; }
+html:root #view-queue .qi-title { font-size: 13px; font-weight: 400; color: var(--text); }
+html:root #view-queue .qi-artist { font-size: 13px; color: var(--text-2); }
+html:root #view-queue .qi-pill { text-transform: none; letter-spacing: normal; font-size: 13px; background: transparent; border: 0; }
+html:root #view-queue .qi-meter {
+  display: block; height: 4px; width: 230px; border-radius: 2px; overflow: hidden; background: var(--m-fill-2);
+  -webkit-mask-image: none; mask-image: none;
+}
+html:root #view-queue .qi-meter i { display: none; }
+html:root #view-queue .qi-meter {
+  background: linear-gradient(90deg, var(--signal) 0 var(--qi-p, 0%), var(--m-fill-2) var(--qi-p, 0%) 100%);
+}
+html:root #view-queue .page-toolbar .tb-spacer { flex: 1; }
+html:root #view-player > .s-header { padding: var(--space-8) var(--page-x) 18px; }
+html:root #view-player #player-body { padding: 0 var(--page-x) var(--page-x); }
+/* The library's folder: one quiet line, not a panel. */
+html:root .player-libbar {
+  padding: 0; border: 0; background: transparent; box-shadow: none; gap: 10px;
+}
+html:root .player-libbar .plb-icon { display: none; }
+html:root .player-libbar #plb-name { font-size: 13px; font-weight: 400; color: var(--text-2); }
+html:root .player-libbar .plb-stats { font-size: 13px; color: var(--text-muted); }
+/* Play is the white pill, Shuffle a grey one, apart. */
+html:root .pt-group { gap: 8px; box-shadow: none; }
+html:root .player-count { font-size: 13px; color: var(--text-2); }
+/* Albums & playlists: covers with rounded corners and nothing around. */
+html:root .player-grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 28px 22px; }
+html:root .pl-card { padding: 0; border: 0; background: transparent; }
+html:root .pl-card:hover { background: transparent; }
+html:root .pl-card-art .pl-cover { border-radius: 8px; box-shadow: 0 0 0 1px var(--rule) inset; }
+html:root .pl-card-art { margin-bottom: 8px; }
+html:root .pl-card-play { background: var(--signal); color: var(--signal-ink); border-radius: 50%; }
+html:root .pl-card-t { font-size: 14px; font-weight: 400; color: var(--text); }
+html:root .pl-card-a { font-size: 14px; color: var(--text-2); }
+/* Artists: round photos, the name centred under them. */
+html:root .pl-card.artist { text-align: center; }
+html:root .pl-card.artist .pl-cover { border-radius: 50%; }
+html:root .pl-card.artist .pl-card-t { margin-top: 10px; font-weight: 500; }
+html:root .pl-card.artist .pl-card-a { font-size: 13px; }
+html:root #view-local .local-target { padding: 0; border: 0; background: transparent; }
+html:root #view-local .local-target > .s-title { display: none; }
+html:root #view-local .local-drop-zone {
+  flex-direction: row; align-items: center; gap: 20px; padding: 28px;
+  border: 2px dashed var(--rule-strong); border-radius: 14px; background: transparent;
+}
+html:root #view-local .local-drop-icon {
+  width: 56px; height: 56px; flex: none; display: grid; place-items: center; border: 0; border-radius: 14px;
+  background: color-mix(in srgb, var(--signal) 14%, transparent); color: var(--signal-text);
+}
+html:root #view-local .local-drop-icon svg { width: 26px; height: 26px; color: currentColor; }
+html:root #view-local .local-drop-zone-text { font-size: 17px; font-weight: 600; color: var(--text); }
+html:root #view-local .local-help { margin-top: 10px; font-size: 13px; color: var(--text-2); }
+html:root #view-local .local-empty {
+  border: 0; background: transparent; color: var(--text-2);
+}
+html:root #view-local .local-empty-icon { border-radius: 14px; background: var(--m-fill); }
+/* The selection and its actions: a bar above the rows. */
+html:root #view-local #local-footer {
+  margin: 0 var(--page-x) 18px; padding: 10px 12px;
+  border: 1px solid var(--rule); border-radius: 10px; background: var(--m-fill);
+}
+html:root #view-local .local-search { height: var(--control-md); border: 1px solid var(--rule); border-radius: var(--radius-2); background: var(--m-fill); }
+html:root #local-track-rows { gap: 0 !important; }
+html:root #local-track-rows > .local-row { border: 0; border-radius: 6px; padding: 8px 12px; background: transparent; }
+html:root #local-track-rows > .local-row:nth-child(even) { background: var(--m-zebra); }
+html:root #local-track-rows > .local-row:hover { background: var(--m-fill-2); }
+html:root .local-thumb { border-radius: 4px; overflow: hidden; }
+html:root .local-badge { padding: 2px 8px; border-radius: 10px; font-size: 12px; }
+html:root .local-badge.ok { background: color-mix(in srgb, var(--ok) 15%, transparent); }
+html:root .local-badge.warn { color: var(--m-warn); background: color-mix(in srgb, var(--m-warn) 15%, transparent); }
+html:root .local-badge.err { color: var(--text-muted); background: var(--m-fill); }
+html:root .local-convert-btn { border-radius: 10px; background: var(--m-fill); border: 0; }
+html:root #view-local .local-tools,
+html:root #view-local #dedup-results-wrap { border: 1px solid var(--rule); border-radius: 12px; background: var(--m-fill); }
+html:root #view-stats .stats-intro { display: none; }
+html:root #stats-body {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start;
+}
+html:root #stats-body > :is(.stat-tiles, .stats-source-note, .s-label) { grid-column: 1 / -1; }
+html:root #stats-body > .s-section:only-child { grid-column: 1 / -1; }
+html:root .stat-tiles {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px;
+  margin: 0 0 10px; border: 0; border-radius: 0;
+}
+html:root .stat-tile {
+  display: flex; flex-direction: column; padding: 14px 16px;
+  border: 1px solid var(--rule); border-radius: 12px; background: var(--m-fill);
+}
+html:root .stat-tile:last-child { border-right: 1px solid var(--rule); }
+html:root .stat-tile-label {
+  order: -1; margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--text-2);
+  letter-spacing: normal; text-transform: none;
+}
+html:root .stat-tile-label::first-letter { text-transform: uppercase; }
+html:root .stat-tile-value {
+  font-family: var(--font-display); font-size: 26px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em;
+}
+html:root .stat-tile-hint { font-size: 12px; color: var(--text-muted); }
+html:root #view-stats #stats-body > .s-section {
+  margin: 0; padding: 18px 20px; border: 1px solid var(--rule); border-radius: 12px; background: var(--m-fill);
+}
+html:root #view-stats #stats-body > .s-section > .s-title {
+  position: static; margin: 0 0 14px; padding: 0;
+  font-family: var(--font-display); font-size: 17px; font-weight: 700; letter-spacing: -.01em; color: var(--text);
+}
+html:root .stat-bar-row { display: grid; grid-template-columns: minmax(0, 150px) 1fr 40px; gap: 10px; padding: 5px 0; min-height: 0; }
+html:root .stat-bar-label { max-width: none; font-size: 14px; }
+html:root .stat-bar-value { font-size: 14px; color: var(--text-2); }
+html:root .stat-bar-track {
+  height: 8px; border-radius: 4px;
+  background: linear-gradient(90deg, var(--signal) 0 calc(var(--v) * 100%), var(--m-fill-2) calc(var(--v) * 100%) 100%);
+  -webkit-mask-image: none; mask-image: none;
+}
+/* The follow form first, as one card: no paragraphs, the bulk form behind
+   a plain button; then New This Week; then who you follow. */
+html:root #view-following > .s-body { display: flex; flex-direction: column; }
+/* The body scrolls; its sections keep their height. Left to shrink, a short
+   window squeezed them and their overflow: hidden cut the text off. */
+html:root #view-following > .s-body > * { flex-shrink: 0; }
+html:root #view-following .m-follow-card { order: -2; }
+html:root #view-following #weekly-section { order: -1; }
+html:root #view-following .s-section {
+  margin: 0 0 40px; padding: 0; border: 0; background: transparent;
+}
+html:root #view-following .m-follow-card {
+  padding: 18px 20px; border: 1px solid var(--rule); border-radius: 12px; background: var(--m-fill);
+}
+html:root #view-following .m-follow-card > .s-title,
+html:root #view-following .m-follow-card > p { display: none; }
+html:root #view-following .m-follow-card > .s-row { gap: 10px; align-items: center; flex-wrap: nowrap; }
+html:root .m-bulk-toggle {
+  display: inline-block; margin-top: 10px; padding: 0 6px; height: 28px; border: 0; background: none;
+  font: 600 13px var(--font); color: var(--text); cursor: pointer;
+}
+html:root body.light-theme .m-bulk-toggle { color: var(--signal-text); }
+html:root #view-following .bulk-follow { display: none; border-top: 0; margin-top: 8px; }
+html:root #view-following .bulk-follow.m-open { display: block; }
+/* The bulk box matches the link field above it: same fill, radius, size;
+   focus is a border change, not a heavy ring. */
+html:root #view-following #subscription-bulk-input {
+  min-height: 96px; padding: 10px 14px; border-radius: 10px;
+  background-color: var(--m-fill); border-color: var(--rule);
+  font-size: 14px; line-height: 1.6;
+}
+html:root #view-following #subscription-bulk-input::placeholder { font-size: 14px; }
+html:root #view-following #subscription-bulk-input:focus { border-color: var(--text-muted); box-shadow: none; }
+html:root #view-following .s-title {
+  margin: 0 0 10px; padding: 0; font-size: 17px; font-weight: 700; color: var(--text);
+}
+html:root #weekly-section > .s-row { margin-bottom: 10px; }
+html:root #weekly-status { font-size: 13px; color: var(--text-2); }
+html:root #weekly-list {
+  display: grid !important; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px;
+}
+html:root #weekly-list .weekly-row {
+  padding: 12px 14px; border: 1px solid var(--rule); border-radius: 12px; background: var(--m-fill);
+}
+html:root #weekly-list .weekly-day { min-width: 0; font-size: 11px; font-weight: 600; color: var(--signal-text); }
+html:root #weekly-list .weekly-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; }
+html:root #weekly-list .weekly-day { grid-column: 1 / -1; }
+html:root #weekly-list .weekly-title { font-size: 14px; }
+html:root #weekly-list .weekly-artist { font-size: 13px; color: var(--text-2); }
+/* Followed artists and playlists: round photos (square covers for
+   playlists) in a grid, the controls under each. */
+html:root #subscription-list.sort-list {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 28px 22px;
+}
+html:root .sub-row {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0;
+  border: 0; text-align: center;
+}
+html:root .sub-row:hover { background: transparent; }
+html:root .sub-art { width: 100%; height: auto; aspect-ratio: 1; border: 0; box-shadow: 0 0 0 1px var(--rule) inset; background: var(--m-fill-2); }
+html:root .sub-art.is-playlist { border-radius: 10px; }
+html:root .sub-art svg { width: 40px; height: 40px; }
+html:root .sub-main { align-items: center; width: 100%; margin-top: 4px; }
+html:root .sub-name-row { justify-content: center; }
+html:root .sub-kind { display: none; }
+html:root .sub-name { font-size: 14px; font-weight: 500; }
+html:root .sub-state { border-radius: 8px; letter-spacing: normal; text-transform: none; }
+html:root .sub-facts,
+html:root .sub-meta { font-size: 12px; color: var(--text-2); white-space: normal; }
+html:root .sub-meta { color: var(--text-muted); }
+html:root .sub-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+@media (max-width: 1100px) {
+  html:root #stats-body { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 700px) {
+  html:root :is(#view-local, #view-following, #view-stats, #view-queue, #view-history) > .s-header { padding: 20px 16px 14px; grid-template-columns: minmax(0, 1fr); }
+  html:root :is(#view-local, #view-following, #view-stats, #view-queue, #view-history) > .s-header > .s-actions { grid-column: 1; grid-row: 3; margin-top: 10px; flex-wrap: wrap; }
+  html:root :is(#view-queue, #view-history) > .page-body,
+  html:root :is(#view-local, #view-following, #view-stats) > .s-body,
+  html:root #view-player #player-body { padding: 0 16px 32px; }
+  html:root #view-local .local-drop-zone { flex-direction: column; align-items: stretch; }
+  html:root #view-following .m-follow-card > .s-row { flex-wrap: wrap; }
+}
+html:root #view-queue .queue-summary .qs-item { text-transform: none; letter-spacing: normal; }
+html:root #view-following .s-section > .s-row { border-top: 0; }
+html:root .player-grid:has(> .pl-card.artist) { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+/* Each list is its own panel under a section title; the run button and
+   the overall readout sit on the first title's line as plain text; each
+   source is a row with its logo, its name and a coloured dot + word. */
+html:root #tc-system .status-panel {
+  padding: 0; border: 0; background: transparent; margin-top: 30px;
+}
+html:root #tc-system .status-panel-header {
+  position: absolute; top: -6px; right: 4px; margin: 0;
+}
+html:root #tc-system .status-panel-header > div:first-child { display: none; }
+html:root #tc-system .status-toolbar { gap: 12px; flex-wrap: nowrap; }
+html:root #tc-system .status-check-all {
+  height: auto; padding: 0; border: 0; background: transparent;
+  color: var(--text); font-size: 13px; font-weight: 600;
+}
+html:root #tc-system .status-check-all:hover { background: transparent; color: var(--signal-text, var(--signal)); }
+html:root #tc-system .status-overall,
+html:root #tc-system .status-overall.online,
+html:root #tc-system .status-overall.offline {
+  order: -1; height: auto; padding: 0; border: 0;
+  color: var(--text-muted); font-size: 12px; font-weight: 400;
+  letter-spacing: normal; text-transform: none;
+}
+html:root #tc-system .status-overall-icon { display: none; }
+html:root #tc-system .status-section-title {
+  margin: 22px 4px 8px; padding: 0; border: 0;
+  font-size: 13px; font-weight: 600; color: var(--text-2);
+}
+html:root #tc-system .status-panel-header + .status-section-title { margin-top: 0; }
+html:root #tc-system .status-section-hint { font-size: 12px; color: var(--text-muted); }
+html:root #tc-system .status-grid {
+  display: block; margin: 0; padding: 0 16px;
+  border: 1px solid var(--rule); border-radius: 12px; background: var(--m-fill);
+}
+html:root #tc-system .status-grid > .s-label { padding: 13px 0; color: var(--text-2); }
+html:root #tc-system .status-card {
+  padding: 9px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
+}
+html:root #tc-system .status-card + .status-card { border-top: 1px solid var(--rule); }
+html:root #tc-system .status-card-left { gap: 12px; }
+html:root #tc-system .status-card-name { font-size: 13px; font-weight: 500; }
+html:root #tc-system .status-card .svc-icon {
+  width: 28px; height: 28px; border-radius: 7px; font-size: 12px;
+}
+html:root #tc-system .status-card > .s-label {
+  padding: 2px 0 0 40px; font-size: 12px; color: var(--text-muted);
+}
+html:root #tc-system .status-icon-dot {
+  display: inline-flex; align-items: center; gap: 6px;
+  width: auto; height: auto; padding: 0; border: 0; background: transparent;
+  font-size: 0; color: var(--text-muted);
+}
+html:root #tc-system .status-icon-dot::before {
+  content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor;
+}
+html:root #tc-system .status-icon-dot::after { content: "Not checked"; font-size: 12px; color: var(--text-2); }
+html:root #tc-system .status-icon-dot.online { color: var(--ok); }
+html:root #tc-system .status-icon-dot.online::after { content: "Online"; }
+html:root #tc-system .status-icon-dot.offline { color: var(--error); }
+html:root #tc-system .status-icon-dot.offline::after { content: "Offline"; }
+html:root #tc-system .status-icon-dot.checking { color: var(--text-2); }
+html:root #tc-system .status-icon-dot.checking::after { content: "Checking…"; }
+/* The list leads each panel, its rows split by hairlines; Refresh and the
+   like move up to the section title's line as plain text buttons; the
+   explanation drops to a small footnote at the bottom of the panel. */
+html:root #tc-extensions .s-section { display: flex; flex-direction: column; padding: 0 16px; }
+html:root #tc-extensions .s-section > .sort-list { order: 1; margin: 0; gap: 0; }
+html:root #tc-extensions .s-section > .s-row { order: 2; border-top: 1px solid var(--rule); }
+html:root #tc-extensions .s-section > p {
+  order: 3; margin: 0; padding: 10px 0 12px; border-top: 1px solid var(--rule);
+  font-size: 12px; line-height: 1.45; color: var(--text-muted);
+}
+html:root #tc-extensions .s-section > p + .s-row:not(:has(input)) {
+  position: absolute; top: -30px; right: 4px;
+  min-height: 0; padding: 0; gap: 14px; border: 0;
+}
+html:root #tc-extensions .sort-list > .sort-item {
+  margin: 0; padding: 10px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
+}
+html:root #tc-extensions .sort-list > .sort-item:hover { background: transparent; }
+html:root #tc-extensions .sort-list > * + * { border-top: 1px solid var(--rule); }
+html:root #tc-extensions .sort-list > .s-label { padding: 13px 0; font-size: 13px; color: var(--text-2); }
+html:root #tc-extensions .sort-list:empty { display: none; }
+html:root #tc-extensions .reg-url { font-size: 13px; }
+/* Playlist / album head: Play, Shuffle, Edit and Export as separate pills. */
+html:root .pl-detail-actions { gap: 8px; flex-wrap: wrap; }
+html:root .pl-detail-actions .pl-more-btn {
+  width: 28px; padding: 0; justify-content: center; border-radius: 50%; color: var(--signal);
+}
+/* The photo runs edge to edge from the top of the page, the name and the
+   round buttons (Shuffle, a white Play, "…") at its foot; under it Latest
+   Release beside Top Songs (three rows, scrolling sideways), then shelves. */
+html:root #view-player.is-artist-page > .s-header,
+html:root #view-player.is-artist-page #player-toolbar,
+html:root #view-player.is-artist-page #player-libbar { display: none; }
+html:root #view-player.is-artist-page #player-scroll { margin: 0 calc(-1 * var(--page-x)); padding: 0 var(--page-x); }
+html:root #view-player.is-artist-page .pl-artist-hero {
+  margin: 0 -40px; min-height: min(62vh, 560px);
+  place-items: end center; padding: 72px var(--page-x) 34px; border-radius: 0;
+}
+html:root .pl-artist-hero .pl-artist-hero-bg { inset: 0; filter: saturate(1.05) brightness(.8); transform: none; }
+html:root .pl-artist-hero::after {
+  background: linear-gradient(180deg, rgba(var(--shade-rgb), .25) 0%, rgba(var(--shade-rgb), 0) 35%, rgba(var(--shade-rgb), .7) 100%);
+}
+html:root .pl-artist-name { font-family: var(--font-display); font-size: clamp(36px, 6vw, 72px); font-weight: 800; }
+html:root .pl-artist-actions { gap: 18px; margin-top: 12px; }
+html:root .pl-round { width: 40px; height: 40px; background: rgba(var(--media-ink-rgb), .2); }
+html:root .pl-round svg { width: 18px; height: 18px; }
+html:root .pl-round.primary { width: 56px; height: 56px; background: var(--media-ink); color: var(--media-ink-inverse); }
+html:root .pl-round.primary svg { width: 24px; height: 24px; margin-left: 2px; }
+html:root .pl-round.primary:hover { background: var(--media-ink); }
+html:root .pl-sec-title { font-family: var(--font-display); font-size: 20px; font-weight: 700; }
+html:root .pl-sec-link span { color: var(--text-2); }
+html:root .pl-artist-cols { grid-template-columns: minmax(220px, 1fr) minmax(0, 2.6fr); gap: 36px; padding-top: 28px; }
+html:root .pl-latest { grid-template-columns: 150px minmax(0, 1fr); align-items: end; padding: 0; background: transparent; }
+html:root .pl-latest:hover { background: transparent; }
+html:root .pl-latest-cover { width: 150px; border-radius: 6px; overflow: hidden; }
+html:root .pl-latest-date { font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--text-2); }
+html:root .pl-latest-title { font-size: 14px; }
+html:root .pl-top-list {
+  grid-auto-flow: column; grid-template-rows: repeat(3, auto);
+  grid-auto-columns: minmax(260px, calc((100% - 24px) / 2)); column-gap: 24px;
+  overflow-x: auto; scrollbar-width: none;
+}
+html:root .pl-top-list::-webkit-scrollbar { display: none; }
+html:root .pl-top-row { grid-template-columns: 44px minmax(0, 1fr) auto; padding: 6px 0; border-radius: 0; }
+html:root .pl-top-row:hover { background: transparent; }
+html:root .pl-top-row:hover .pl-top-t { color: var(--signal); }
+html:root .pl-top-cover { width: 44px; border-radius: 4px; overflow: hidden; }
+html:root .pl-top-dur { display: none; }
+html:root .pl-top-more { color: var(--signal); border-radius: 50%; }
+html:root .pl-shelf { padding-top: 30px; }
+html:root .pl-shelf-row {
+  grid-auto-columns: max(150px, calc((100% - 5 * 20px) / 6)); gap: 20px; scrollbar-width: none;
+}
+html:root .pl-shelf-row::-webkit-scrollbar { display: none; }
+html:root .pl-shelf.artists .pl-shelf-row { grid-auto-columns: max(130px, calc((100% - 6 * 20px) / 7)); }
+/* In a shelf a card is exactly its column: the grid's negative card margin
+   (for its hover wash) would push the first one under the row's edge. */
+html:root .pl-shelf-row > .pl-card { margin: 0; padding: 0; background: transparent; }
+/* Playlists toolbar: the link field as a music app's search field. */
+html:root #view-player .ppt-link {
+  height: var(--control-md); border: 1px solid var(--rule); border-radius: var(--radius-2); background: var(--m-fill);
+}
+html:root #view-player .ppt-link:focus-within { border-color: var(--rule-strong); }
+html:root #view-player .ppt-link-go { height: var(--control-sm); border-radius: var(--radius-pill); background: var(--m-fill-2); font-size: var(--text-sm); }
+html:root #view-player .ppt-link-go:hover:not(:disabled) { background: var(--signal); color: var(--signal-ink); }
+/* The fetch loader: rounder bars, a little larger, the label in the music
+   look's own size. */
+html:root .fetch-loader { padding-top: 96px; }
+html:root .fl-bars { height: 40px; gap: 6px; }
+html:root .fl-bars i { width: 7px; border-radius: 4px; }
+html:root .fl-label { font-size: 13px; font-weight: 500; }
+@media (max-width: 700px) {
+  /* Page heads and bodies: 16px margins instead of the desktop's 40. */
+  html:root,
+  html:root body { --page-x: 16px; }
+  html:root :is(#view-local, #view-following, #view-stats, #view-queue, #view-history) > .s-header {
+    padding: 20px 16px 16px; column-gap: 10px;
+  }
+  html:root :is(#view-queue, #view-history) > .page-body,
+  html:root :is(#view-local, #view-following, #view-stats) > .s-body { padding: 0 16px 24px; }
+  html:root .s-header,
+  html:root #view-player > .s-header { padding: 20px 16px 14px; }
+  html:root #status-bar { margin: 8px 16px 0; }
+  html:root #view-settings .s-body,
+  html:root #view-settings > .s-body { padding-left: 16px; padding-right: 16px; }
+  html:root #view-player #player-body { padding: 0 16px 24px; }
+  html:root #view-local #local-footer { margin: 0 16px 14px; }
+  html:root #view-player.is-artist-page #player-scroll { margin: 0 -16px; padding: 0 16px; }
+  html:root #view-player.is-artist-page .pl-artist-hero { margin: 0 -16px; padding-inline: 16px; }
+}
+html:root .pl-detail-actions .pl-more-btn { min-width: 0; width: 30px; border-radius: 6px; }
+/* Albums: 24px between covers, rounded 6, the title in semibold and the
+   artist in grey on the line under it. */
+html:root .player-grid { grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 26px 24px; }
+/* No negative margin: player.css pulls a card out by its 8px padding so
+   the hover fill reaches past the cover, but this look has neither, and
+   the pull made each card 16px wider than its column, cover touching
+   cover. */
+html:root .player-grid > .pl-card { margin: 0; }
+html:root .pl-card-art .pl-cover { border-radius: 6px; }
+html:root .pl-card-t { font-size: 13px; font-weight: 600; }
+html:root .pl-card-a { font-size: 13px; color: var(--text-2); }
+/* An album or playlist page: the 264px cover beside its facts, centred on
+   it; the kind in small capitals, the title, the artist in the accent. */
+html:root .pl-detail-head {
+  grid-template-columns: 264px minmax(0, 1fr); gap: 30px; align-items: center;
+  padding-bottom: 22px; border-bottom: 0;
+}
+html:root .pl-detail-cover { width: 264px; border-radius: 8px; box-shadow: var(--m-shadow-art); }
+html:root .pl-detail-kind {
+  font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2);
+}
+html:root .pl-detail-title { font-size: 26px; line-height: 1.15; }
+html:root :is(.pl-detail-artists, .pl-detail-artist) { font-size: 20px; font-weight: 500; color: var(--signal-text); }
+html:root .pl-detail-meta { font-size: 12px; color: var(--text-2); }
+html:root .pl-detail-actions { margin-top: 10px; }
+/* A fetched album: the same cover and the artist in the accent. */
+html:root #album-cover { width: 264px; height: 264px; border-radius: 8px; }
+html:root #album-artist { color: var(--signal-text); font-size: 20px; font-weight: 500; }
+html:root #album-type-badge { font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); }
+/* The library toolbar (Play, Shuffle, search) on no band of its own: its
+   flat --ground covered the page's cover tint and read as a black strip.
+   It stays put (player.css: position static) and the rows scroll in their
+   own box, so nothing shows through. */
+html:root #view-player .player-toolbar { background: transparent; border-bottom: 0; }
+
+/* ── Tools (Fix Local Files) ───────────────────────────────────────────
+   A two-column grid of cards, each a coloured tile with a white icon,
+   the name, a line under it and a chevron (js/modern.js builds them). They
+   open the same tools as the page's own buttons, so those two step aside. */
+html:root #btn-scan-dedup,
+html:root #btn-edit-history { display: none; }
+html:root .mo-tools {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px; margin: 0 var(--page-x) 32px;
+}
+html:root .mo-tool {
+  display: flex; align-items: center; gap: 16px;
+  padding: 16px; text-align: left;
+  border: var(--card-border); border-radius: var(--card-radius);
+  background: var(--m-fill); color: var(--text);
+  font-family: var(--font); cursor: pointer;
+  transition: background-color var(--motion);
+}
+html:root .mo-tool:hover { background: var(--m-fill-2); }
+html:root .mo-tool:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+html:root .mo-tool-icon {
+  width: 36px; height: 36px; flex-shrink: 0;
+  display: grid; place-items: center;
+  border-radius: var(--radius-2); color: var(--tile-ink);
+}
+html:root .mo-tool-icon svg { width: 18px; height: 18px; }
+html:root .mo-tone-green { background: var(--tile-green); }
+html:root .mo-tone-violet { background: var(--tile-violet); }
+html:root .mo-tone-rose { background: var(--tile-rose); }
+html:root .mo-tone-blue { background: var(--tile-blue); }
+html:root .mo-tone-amber { background: var(--tile-amber); }
+html:root .mo-tone-teal { background: var(--tile-teal); }
+html:root .mo-tool-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+html:root .mo-tool-name { font-size: 15px; font-weight: 600; }
+html:root .mo-tool-sub {
+  font-size: 13px; color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+html:root .mo-tool-go { width: 16px; height: 16px; color: var(--text-2); flex-shrink: 0; }
+@media (max-width: 700px) {
+  html:root .mo-tools { grid-template-columns: 1fr; margin-inline: 16px; }
+}
+
+/* Settings, the same page in both styles (the user's choice: Modern's).
+   Each tab is two columns split by a hairline, with no panels: a section
+   is its title and its rows. A switch sits left of its label; a select,
+   a field or the accent picker sits under it. Two columns only where
+   each gets 340px, so one on a phone or beside Music's sidebar. */
+html:root #view-settings > .s-body { padding-top: 18px; }
+html:root #view-settings .tc-intro {
+  max-width: none; margin: 0 0 24px; font-size: 14px; color: var(--text-2);
+}
+html:root #view-settings .tc.active {
+  display: block; max-width: none;
+  columns: 340px 2; column-gap: 64px; column-rule: 1px solid var(--rule);
+}
+html:root #view-settings .tc.active > .tc-intro { column-span: all; }
+html:root #view-settings .s-section {
+  display: inline-block; width: 100%; vertical-align: top;
+  break-inside: avoid; -webkit-column-break-inside: avoid;
+  margin: 0 0 24px; padding: 0;
+  border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  /* No panel to trim (legacy.css's overflow:hidden was for its corners):
+     a ring drawn outside a control at the edge, the picked accent swatch
+     or a focus ring, stays whole instead of losing its left side. */
+  overflow: visible;
+}
+html:root #view-settings .s-section:is(.s-wide, .source-priority-section) { column-span: all; display: block; }
+html:root #view-settings .s-title {
+  margin: 0 0 12px; padding: 0;
+  font-family: var(--font-ui); font-size: 14px; font-weight: 600; color: var(--text);
+  letter-spacing: normal; text-transform: none;
+}
+html:root #view-settings .s-section > .s-title + p { margin: -6px 0 8px; }
+html:root #view-settings .s-row { min-height: 0; margin: 0; padding: 8px 0; gap: 12px; border: 0; }
+html:root #view-settings .s-label {
+  font-size: 14px; font-weight: 500; line-height: 20px; color: var(--text);
+  letter-spacing: normal; text-transform: none;
+}
+html:root #view-settings .s-label small {
+  margin-top: 2px; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--text-2);
+}
+html:root #view-settings .s-row:has(> .toggle) {
+  display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: flex-start;
+}
+html:root #view-settings .s-row:has(> .toggle) > .s-label { flex: 1; }
+html:root #view-settings .s-row:has(> select, > input[type="text"], > input[type="number"], > .accent-picker, > .volume-control) {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+}
+
+html:root #main-split { padding: 0 var(--page-x); }
+/* The page takes the cover's colour (--album-glow, sampled in app.js) and
+   lets it fade into the page, instead of a bordered card. */
+html:root #album-card {
+  margin: 18px 0 0; padding: 26px 26px 22px; gap: 34px;
+  border: 0; border-radius: 14px;
+  background: linear-gradient(180deg, var(--album-glow, var(--m-fill)) 0%, transparent 100%);
+}
+html:root #album-card::before { display: none; }
+/* The playlist header is a grid of seven rows (home.css): the 34px gap above
+   is meant for the flex card's columns, and as a row gap it opened every
+   empty row too, pushing the text apart and the cover to the bottom. */
+html:root #album-card.playlist-mode { row-gap: 0; column-gap: var(--space-5); }
+html:root #album-card:not(.artist-mode) #album-tech { margin-top: 18px; }
+/* An artist's page is its photo banner: no tinted card behind it. */
+html:root #album-card.artist-mode { padding: 0; border-radius: 0; background: none; }
+html:root .m-swatches { display: flex; align-items: center; gap: 8px; }
+html:root .m-swatches ~ .accent-dot,
+html:root .m-swatches ~ #config-accent { display: none; }
+html:root #sidebar,
+html:root #content { transition: background-color var(--motion) ease, background var(--motion) ease; }
+@media (max-width: 700px) {
+  html:root #main-split { padding: 0 16px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:root #content { transition: background-color var(--motion) ease, background var(--motion) ease, --page-tint .45s ease; }
+}

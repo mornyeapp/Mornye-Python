@@ -86,11 +86,25 @@ def _lyrics_provider_arg(value: str) -> str:
     value = str(value).strip()
     if value in _BUILTIN_LYRICS_PROVIDERS:
         return value
-    if value.startswith("ext:") and len(value) > len("ext:"):
-        return value
+    for prefix in ("ext:", "flacora:"):
+        if value.startswith(prefix) and len(value) > len(prefix):
+            return value
     raise argparse.ArgumentTypeError(
         f"invalid choice: {value!r} (choose from "
-        f"{', '.join(_BUILTIN_LYRICS_PROVIDERS)}, or ext:<extension name>)"
+        f"{', '.join(_BUILTIN_LYRICS_PROVIDERS)}, ext:<extension name> "
+        "or flacora:<Flacora extension id>)"
+    )
+
+
+def _enrich_provider_arg(value: str) -> str:
+    value = str(value).strip()
+    if value in ("deezer", "apple"):
+        return value
+    if value.startswith("flacora:") and len(value) > len("flacora:"):
+        return value
+    raise argparse.ArgumentTypeError(
+        f"invalid choice: {value!r} (choose from deezer, apple, "
+        "or flacora:<Flacora metadata extension id>)"
     )
 
 
@@ -373,14 +387,47 @@ def _coerce_log_level(value: str | int) -> int:
 #: WARNING so the default level can be INFO and stay readable; --verbose
 #: lifts the pin, because a network problem is exactly when their frames
 #: are worth reading.
-_NOISY_LIBRARY_LOGGERS = ("httpx", "httpcore", "hpack", "urllib3", "asyncio")
+_NOISY_LIBRARY_LOGGERS = (
+    "httpx",
+    "httpx2",
+    "httpcore",
+    "httpcore2",
+    "hpack",
+    "urllib3",
+    "asyncio",
+)
+
+#: Loggers that copy httpx's per-request line ("HTTP Request: GET … 200 OK")
+#: themselves. The utilities extension's signed session logs one at INFO for
+#: every gateway call: a single Qobuz lookup printed 38 of them. Only those
+#: lines are dropped, the rest of what these loggers say is kept.
+_REQUEST_TRACE_LOGGERS = ("mornye.core.signed_session_mobile",)
+
+
+class _RequestTraceFilter(logging.Filter):
+    """Drops "HTTP Request:" lines below WARNING, as the httpx pin does."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return record.levelno >= logging.WARNING or not str(record.msg).startswith(
+            "HTTP Request:"
+        )
+
+
+_REQUEST_TRACE_FILTER = _RequestTraceFilter()
 
 
 def _quiet_noisy_libraries(level: int) -> None:
     """Pins third-party loggers to WARNING unless we are debugging."""
-    pinned = logging.NOTSET if level <= logging.DEBUG else logging.WARNING
+    debugging = level <= logging.DEBUG
+    pinned = logging.NOTSET if debugging else logging.WARNING
     for name in _NOISY_LIBRARY_LOGGERS:
         logging.getLogger(name).setLevel(pinned)
+    for name in _REQUEST_TRACE_LOGGERS:
+        logger = logging.getLogger(name)
+        if debugging:
+            logger.removeFilter(_REQUEST_TRACE_FILTER)
+        elif _REQUEST_TRACE_FILTER not in logger.filters:
+            logger.addFilter(_REQUEST_TRACE_FILTER)
 
 
 def _resolve_log_level(
@@ -910,7 +957,8 @@ def parse_args(profile_defaults: dict | None = None) -> argparse.Namespace:
         metavar="PROVIDER",
         help=(
             f"in order of preference: {', '.join(_BUILTIN_LYRICS_PROVIDERS)}, "
-            "or ext:<name> for an installed extension that supplies lyrics"
+            "ext:<name> for an installed extension that supplies lyrics, or "
+            "flacora:<id> for a Flacora lyrics extension"
         ),
     )
     lyrics_grp.add_argument(
@@ -991,7 +1039,12 @@ def parse_args(profile_defaults: dict | None = None) -> argparse.Namespace:
         nargs="+",
         default=pd.get("enrich_providers", ["deezer", "apple"]),
         dest="enrich_providers",
-        choices=["deezer", "apple"],
+        type=_enrich_provider_arg,
+        metavar="PROVIDER",
+        help=(
+            "deezer, apple, and flacora:<id> for a Flacora metadata extension "
+            "(run on the FLAC after tagging, in this order)"
+        ),
     )
     enrich_grp.add_argument(
         "--animated-artwork",
@@ -2856,6 +2909,118 @@ def _cli_ext_dry_run() -> None:
     return
 
 
+def _cli_wait_for_cloakbrowser() -> None:
+    """Installing a Flacora extension starts CloakBrowser's download in the
+    background; a command that exits right after would cut it off, so the
+    CLI waits for it here (Ctrl+C skips: the next install or run resumes)."""
+    from .extensions import cloakbrowser
+
+    current = cloakbrowser.status()
+    if current["state"] == "installing":
+        print("Downloading CloakBrowser for Flacora extensions (Ctrl+C to skip)...")
+        shown = -1
+        try:
+            while cloakbrowser.wait(5.0):
+                percent = cloakbrowser.status()["progress"]
+                if percent // 10 != shown // 10:
+                    print(f"  {percent}%", flush=True)
+                    shown = percent
+        except KeyboardInterrupt:
+            print(
+                "\nSkipped: CloakBrowser installs with the next Flacora install or run."
+            )
+            return
+        current = cloakbrowser.status()
+    if current["state"] == "installed":
+        print(f"CloakBrowser: {current['path']}")
+    elif current["state"] in ("failed", "unsupported"):
+        print(f"CloakBrowser could not be installed: {current['error']}")
+
+
+def _cli_flacora() -> None:
+    """--flacora-install/-list/-remove/-set/-enable/-disable: manage Flacora extensions."""
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument(
+        "--flacora-install", dest="install", action="extend", nargs="+", default=[]
+    )
+    parser.add_argument("--flacora-list", dest="list", action="store_true")
+    parser.add_argument("--flacora-remove", dest="remove", default=None)
+    parser.add_argument(
+        "--flacora-set",
+        dest="assign",
+        nargs=2,
+        metavar=("ID", "KEY=VALUE"),
+        default=None,
+    )
+    args, _ = parser.parse_known_args(sys.argv[1:])
+
+    from .extensions import flacora
+
+    status = 0
+    try:
+        for package in args.install:
+            # One bad package does not stop the others.
+            try:
+                installed = flacora.install_package(package)
+            except (flacora.FlacoraError, OSError) as e:
+                print(f"Not installed: {package}: {e}", file=sys.stderr)
+                status = 1
+                continue
+            m = installed.manifest
+            problem = flacora.status_problem(installed)
+            print(f"Installed {m.name} {m.version}: {flacora.usage(installed)}")
+            if m.is_lookup:
+                flag = (
+                    "--lyrics-providers" if m.kind == "lyrics" else "--enrich-providers"
+                )
+                print(f"  Use it with {flag} ... {flacora.LOOKUP_PREFIX}{m.id}")
+            if problem:
+                print(f"  Not usable here: {problem}")
+        if args.install:
+            _cli_wait_for_cloakbrowser()
+        if args.remove:
+            if flacora.remove(args.remove):
+                print(f"Removed {args.remove}")
+            else:
+                print(
+                    f"Error: Flacora extension {args.remove!r} is not installed",
+                    file=sys.stderr,
+                )
+                status = 1
+        if args.assign:
+            ext_id, assignment = args.assign
+            key, sep, value = assignment.partition("=")
+            if not sep:
+                raise flacora.FlacoraError("use --flacora-set ID KEY=VALUE")
+            flacora.save_option_pick(ext_id, key.strip(), value.strip())
+            print(f"{ext_id}: {key.strip()} = {value.strip()}")
+    except (OSError, flacora.FlacoraError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    acted = args.install or args.remove or args.assign
+    if args.list or not acted:
+        installed_all = flacora.load_installed()
+        if not installed_all:
+            print("No Flacora extensions installed (--flacora-install FILE.fext).")
+        for installed in installed_all:
+            m = installed.manifest
+            problem = flacora.status_problem(installed)
+            state = flacora.usage(installed) if problem is None else problem
+            print(f"{m.id:24} {m.name} {m.version} [{m.kind}] — {state}")
+            if m.services:
+                print(f"    services: {', '.join(m.services)}")
+            picks = flacora.load_option_picks(m.id)
+            for option in m.options:
+                if option.is_quality:
+                    print(f"    {option.key}: follows the download quality setting")
+                    continue
+                current = picks.get(option.key) or option.default_value()
+                values = "/".join(c.value for c in option.choices)
+                print(f"    {option.key} = {current}  ({values})")
+    sys.exit(status)
+
+
 def _cli_trust_key_add() -> None:
     """The --trust-key-add command, as amain runs it (split out of amain, M2)."""
     trust_parser = argparse.ArgumentParser(add_help=False)
@@ -3256,6 +3421,18 @@ async def amain() -> None:
 
     if "--ext-dry-run" in sys.argv:
         _cli_ext_dry_run()
+        return
+
+    if any(
+        a in sys.argv
+        for a in (
+            "--flacora-install",
+            "--flacora-list",
+            "--flacora-remove",
+            "--flacora-set",
+        )
+    ):
+        _cli_flacora()
         return
 
     if "--trust-key-add" in sys.argv:
@@ -3661,6 +3838,13 @@ def main() -> None:
         from .tools.link_cli import run as link_cli
 
         sys.exit(link_cli(sys.argv[2:]))
+
+    # Flacora extensions (and the browsers they open) run in process groups
+    # of their own: stop the ones a previous run left, and this run's on exit.
+    with contextlib.suppress(Exception):
+        from .extensions import flacora
+
+        flacora.install_exit_handlers()
 
     with contextlib.suppress(KeyboardInterrupt):
         asyncio.run(amain())

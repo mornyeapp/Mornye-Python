@@ -1,10 +1,10 @@
-/* frontend/css/views/local.css — Fix Local Files in the console look
-   (redesign voce 15). Sections, buttons and the result rows come from the
+/* frontend/css/views/local.css — Fix Local Files, the base both
+   interface styles build on (redesign voce 15). Sections, buttons and the result rows come from the
    shared sheets (legacy.css, settings.css's .s-section, home.css's
    .track-row); this adds the drop zone and the view's own fields.
 
    The view's structure (grids, positions, the phone layout) comes first,
-   moved out of styles.css in voce 22; the console look follows it.
+   moved out of styles.css in voce 22; the base styling follows it.
    Semantic tokens only; ids and handlers untouched. */
 
 /* ══════════ LOCAL AUTO-TAGGER ══════════ */
