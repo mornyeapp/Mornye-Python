@@ -265,11 +265,11 @@ def test_the_issue_alone_never_retags() -> None:
     alone = _entry(Path("/m/a.flac"), ["lyrics_censored"])
     both = _entry(Path("/m/b.flac"), ["lyrics_censored", "missing_cover"])
     assert [i["file_path"] for i in local_autofix.pick([alone, both], skip=skip)] == [
-        "/m/b.flac"
+        both["file_path"]
     ]
     assert local_autofix.pick_censored([alone, both], skip=skip) == [
-        "/m/a.flac",
-        "/m/b.flac",
+        alone["file_path"],
+        both["file_path"],
     ]
 
 
@@ -419,14 +419,14 @@ def test_links_and_attributes_survive(tmp_path, monkeypatch) -> None:
     real = tmp_path / "real.txt"
     real.write_text(CENSORED, encoding="utf-8")
     link.with_suffix(".lrc").symlink_to(real)
-    inode = song.stat().st_ino
+    before = song.stat()  # Windows keeps only the read-only bit of the mode
 
     assert _restore(link).status == "restored"
 
     assert link.is_symlink() and link.with_suffix(".lrc").is_symlink()
     assert real.read_text(encoding="utf-8") == OPEN
-    assert song.stat().st_ino == inode == other.stat().st_ino
-    assert song.stat().st_mode & 0o777 == 0o640
+    assert song.stat().st_ino == before.st_ino == other.stat().st_ino
+    assert song.stat().st_mode == before.st_mode
 
 
 def test_auto_fix_skips_what_it_cannot_do_without_a_word(tmp_path, monkeypatch):
