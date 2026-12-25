@@ -79,6 +79,8 @@ LRCLIB returns line-level lyrics. Put `apple` first and you get the first form w
 
 Synced lyrics that run past the end of the track, have every line at 00:00 or pile more than 40% of their lines onto one timestamp are skipped in favour of the next provider.
 
+When the chosen lyrics have censored words (`f**k`, `s***`, `f--k`, `****`), Mornye looks them up in the other listed providers' answers and, only if some are still masked, also asks the built-in providers that are not on your list (`apple`, `binilyrics`, `lrclib`). Those extra sources are asked only when a word is censored. A word is put back only when another copy has it between the same neighbouring words and it fits the letters left visible; otherwise the mask stays. A word only one source has must also be as long as its mask (`f**k`, not `s**t` for "shoot"), and have four letters or two of them visible; a fully masked word (`****`) always needs two sources; the mask also stays when sources disagree. Stamps, timing and the chosen provider do not change. Titles and albums marked as clean or censored editions are left as they are, and an empty provider list still asks nobody.
+
 Each provider's own answer is cached separately (7 days for a hit, 6 hours for a miss), so changing the order takes effect immediately rather than being masked by a cached result from a previous ordering.
 
 ### Apple Lyrics: Word-by-Word or Line-Synced
