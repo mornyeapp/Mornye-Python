@@ -67,6 +67,26 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(skip)
 
 
+@pytest.fixture(autouse=True)
+def _real_utility_modules(request, monkeypatch):
+    """Points a test file's utility imports at the real modules.
+
+    `from mornye.core import solver` at the top of a file binds the lazy proxy
+    in `mornye.core`, not the module it loads. A stub set on the proxy is
+    never seen by the module's own functions, so a test that stubbed the
+    solver launched a real Chromium instead.
+    """
+    if os.environ.get("MORNYE_TEST_REAL_EXT_DIR") != "1":
+        return
+    from mornye.core import _UtilityModuleProxy
+    from mornye.extensions.utilities import load_module
+
+    for name, value in list(vars(request.module).items()):
+        if isinstance(value, _UtilityModuleProxy):
+            real = load_module(value.__name__.rsplit(".", 1)[-1])
+            monkeypatch.setattr(request.module, name, real)
+
+
 _SPOTIFY_URL = re.compile(
     r"^(?:https?://open\.spotify\.com/(?:intl-[a-z-]+/)?(?:user/[^/]+/)?"
     r"|spotify:(?:user:[^:]+:)?)"
