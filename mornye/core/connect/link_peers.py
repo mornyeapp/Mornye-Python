@@ -983,7 +983,8 @@ class LinkPeers:
                     asking.update(state="confirm", peer=peer)
                     return
                 del self._asking[key]
-            self._paired(peer)
+                old = self._keep(peer)
+            self._reconnect(peer, old)
 
         threading.Thread(target=run, name="mornye-peer-ask", daemon=True).start()
         return {"name": name or host, "state": "waiting"}
@@ -1007,7 +1008,8 @@ class LinkPeers:
             if peer is None:
                 return True
             del self._asking[key]
-        self._paired(peer)
+            old = self._keep(peer)
+        self._reconnect(peer, old)
         return True
 
     def discover(self) -> list[dict[str, Any]]:
@@ -1037,10 +1039,21 @@ class LinkPeers:
 
     def _paired(self, peer: Peer) -> None:
         with self._lock:
-            old = self._links.pop(peer.serverId, None)
-            self._peers[peer.serverId] = peer
-            self._unauthorized.discard(peer.serverId)
-            self._save()
+            old = self._keep(peer)
+        self._reconnect(peer, old)
+
+    def _keep(self, peer: Peer) -> PeerLink | None:
+        """Saves a paired computer and returns the link it replaces.
+
+        Call it with the lock held: a request is dropped in the same step, so
+        that ``status()`` always lists the computer, as one or the other."""
+        old = self._links.pop(peer.serverId, None)
+        self._peers[peer.serverId] = peer
+        self._unauthorized.discard(peer.serverId)
+        self._save()
+        return old
+
+    def _reconnect(self, peer: Peer, old: PeerLink | None) -> None:
         if old is not None:
             old.stop()
         self._connect(peer)

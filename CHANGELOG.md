@@ -90,6 +90,7 @@
 
 ### Fixed
 
+- **A computer being connected no longer drops out of the list for a moment**: between the request being accepted and the pairing being saved, Mornye Connect could briefly list neither.
 - **Mornye Link pairs with the phone app 5.6.0** (#327): the app dropped the old way of pairing, so it asked for an update that did not exist. Pairing with a PIN now runs a key exchange: someone on the same network can no longer work out the PIN or pair in between. Pairing without a PIN shows the same six digits on both screens to compare, also when one computer connects to another. New pairings need the phone app 5.6.0 or newer, and this version on both computers; devices already paired stay paired.
 - **A desktop with Mornye 5.6.0 no longer shows up as a paired computer that never connects**: its "update to pair" answer was saved as a pairing.
 - **A strict Hi-Res download stops before the file when the catalogue says 16-bit**: with quality fallback off (or in the Hi-Res pass of the fallback), a Qobuz or TIDAL track whose own catalogue metadata explicitly lists it at 16-bit is turned down before anything is downloaded, instead of being fetched only to be deleted. When the catalogue track carries no listing, the `quality` object the extension returns from `checkAvailability()` (bit depth, then the Hi-Res flag and quality label) decides instead. MQA, a flag and label that disagree, or an unknown answer never skip a track.

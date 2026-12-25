@@ -398,8 +398,44 @@ def test_a_trusting_computer_lets_it_in_at_once(pair_of):
     assert asking["code"] == "" and asking["agreed"] is False
     assert env["a"].agree(asking["serverId"])
     assert _until(
-        lambda: env["a"].status() and env["a"].status()[0]["state"] == "connected"
+        lambda: env["a"].status()[0]["state"] == "connected", timeout=CONNECT_S
     )
+
+
+@pytest.mark.parametrize("agree_first", [True, False])
+def test_a_computer_stays_listed_while_its_request_becomes_a_pairing(
+    pair_of, agree_first
+):
+    env = pair_of
+    a, b = env["a"], env["b"]
+    listed: list[bool] = []
+
+    class WatchedLock:
+        """Notes, each time the lock is let go, whether status() has an entry."""
+
+        def __init__(self, lock):
+            self._lock = lock
+
+        def __enter__(self):
+            return self._lock.__enter__()
+
+        def __exit__(self, *exc):
+            listed.append(bool(a._asking or a._peers))
+            return self._lock.__exit__(*exc)
+
+    a.ask("127.0.0.1", b.port, b.fingerprint, "Computer B")
+    a._lock = WatchedLock(a._lock)
+    assert _until(lambda: a.status()[0]["code"])
+    key = a.status()[0]["serverId"]
+    if agree_first:
+        assert a.agree(key)
+    b.answer_request(b.status()["requests"][0]["id"], True)
+    if not agree_first:
+        assert _until(lambda: a.status()[0]["state"] == "confirm")
+        assert a.agree(key)
+    # Connected, so that no link starts after the fixture has stopped them.
+    assert _until(lambda: a.status()[0]["state"] == "connected", timeout=CONNECT_S)
+    assert all(listed)
 
 
 def test_what_plays_here_shows_on_the_other_computer(pair_of):
