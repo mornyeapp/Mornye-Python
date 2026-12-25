@@ -174,3 +174,185 @@ def test_a_failed_provider_may_still_fill_in_a_blank(_no_network, tmp_path) -> N
     assert result.success
     assert result.provider == "qobuz"
     assert track.isrc == REQUESTED_ISRC
+
+
+# ── core/clean_edit.py: the same place in the pipeline, judged from audio ──
+
+
+@pytest.fixture
+def clean_check(_no_network, monkeypatch):
+    """Records each check; `reasons` maps a file name to what it answers."""
+    reasons: dict[str, str | Exception] = {}
+    asked: list[dict] = []
+
+    async def fake(**kwargs):
+        asked.append(kwargs)
+        answer = reasons.get(Path(kwargs["file_path"]).name, "")
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(dl, "clean_edit_reason_async", fake)
+    return reasons, asked
+
+
+def _run_checked(providers, tmp_path, track, check=True):
+    opts = dl.DownloadOptions(
+        output_dir=str(tmp_path), embed_lyrics=False, check_clean_edits=check
+    )
+    return asyncio.run(dl.download_one_async(track, str(tmp_path), providers, opts))
+
+
+def _two_providers(tmp_path):
+    return [
+        _Provider("qobuz", REQUESTED_ISRC, tmp_path),
+        _Provider("tidal", REQUESTED_ISRC, tmp_path),
+    ]
+
+
+def test_a_censored_file_is_removed_and_the_next_provider_tried(
+    clean_check, tmp_path
+) -> None:
+    reasons, asked = clean_check
+    reasons["qobuz.flac"] = "censored version of an explicit track"
+    track = _track()
+
+    result = _run_checked(_two_providers(tmp_path), tmp_path, track)
+
+    assert result.success
+    assert result.provider == "tidal"
+    assert not (tmp_path / "qobuz.flac").exists()
+    assert track.cover_url == "https://example.invalid/tidal.jpg"
+    assert asked[0]["artist"] == "Tyler, The Creator"
+    assert asked[0]["isrc"] == REQUESTED_ISRC
+
+
+def test_the_failure_says_why(clean_check, tmp_path) -> None:
+    reasons, _ = clean_check
+    reasons["qobuz.flac"] = "censored version of an explicit track"
+
+    result = _run_checked(_two_providers(tmp_path)[:1], tmp_path, _track())
+
+    assert not result.success
+    assert "Wrong recording: censored version" in (result.error or "")
+
+
+def test_a_check_that_raises_keeps_the_file(clean_check, tmp_path) -> None:
+    reasons, _ = clean_check
+    reasons["qobuz.flac"] = RuntimeError("boom")
+
+    result = _run_checked(_two_providers(tmp_path), tmp_path, _track())
+
+    assert result.provider == "qobuz"
+    assert (tmp_path / "qobuz.flac").exists()
+
+
+@pytest.mark.parametrize(("check", "explicit"), [(False, True), (True, False)])
+def test_the_check_needs_the_setting_and_an_explicit_track(
+    clean_check, tmp_path, check, explicit
+) -> None:
+    _, asked = clean_check
+    track = _track()
+    track.is_explicit = explicit
+
+    result = _run_checked(_two_providers(tmp_path), tmp_path, track, check)
+
+    assert result.success
+    assert asked == []
+
+
+def test_an_atmos_file_is_not_compared_with_stereo_previews(
+    clean_check, tmp_path, monkeypatch
+) -> None:
+    _, asked = clean_check
+    monkeypatch.setattr(dl, "_delivered_tier", lambda path: ("ATMOS", "Dolby ec-3"))
+
+    result = _run_checked(_two_providers(tmp_path), tmp_path, _track())
+
+    assert result.success
+    assert asked == []
+
+
+def test_a_refused_file_is_not_asked_for_again(
+    clean_check, tmp_path, monkeypatch
+) -> None:
+    reasons, asked = clean_check
+    reasons["qobuz.flac"] = "censored version of an explicit track"
+    failed: list[str] = []
+    monkeypatch.setattr(
+        "mornye.core.provider_circuit.record_failure",
+        lambda name, error: failed.append(name),
+    )
+    opts = dl.DownloadOptions(
+        output_dir=str(tmp_path),
+        embed_lyrics=False,
+        check_clean_edits=True,
+        track_max_retries=2,
+    )
+
+    result = asyncio.run(
+        dl.download_one_async(
+            _track(), str(tmp_path), _two_providers(tmp_path)[:1], opts
+        )
+    )
+
+    assert len(asked) == 1
+    assert failed == []
+    assert result.error == (
+        "Download failed on qobuz: "
+        "Wrong recording: censored version of an explicit track"
+    )
+    assert result.error_kind is None
+    [failure] = result.provider_failures
+    assert failure.error_kind is None
+    assert not failure.retryable
+
+
+def test_a_hi_res_refusal_is_not_downloaded_again_as_lossless(
+    clean_check, tmp_path
+) -> None:
+    reasons, asked = clean_check
+    reasons["qobuz.flac"] = "censored version of an explicit track"
+    opts = dl.DownloadOptions(
+        output_dir=str(tmp_path),
+        embed_lyrics=False,
+        check_clean_edits=True,
+        quality="HI_RES_LOSSLESS",
+    )
+    assert len(dl._quality_passes(opts) or []) > 1
+
+    result = asyncio.run(
+        dl.download_one_async(
+            _track(), str(tmp_path), _two_providers(tmp_path)[:1], opts
+        )
+    )
+
+    assert not result.success
+    assert len(asked) == 1
+
+
+def test_a_refusal_quoting_a_status_like_word_is_still_definitive() -> None:
+    assert dl._definitive_failure(
+        "Wrong recording: provider resolved ISRC X — different title: 'Connection'"
+    )
+
+
+def test_the_provider_is_not_charged_for_the_analysis(
+    clean_check, tmp_path, monkeypatch
+) -> None:
+    durations: list[float] = []
+
+    async def record(name, success, duration_s, error=""):
+        durations.append(duration_s)
+
+    async def slow(**kwargs):
+        await asyncio.sleep(0.5)
+        return "censored version" if "qobuz" in kwargs["file_path"] else ""
+
+    monkeypatch.setattr(dl, "_record_provider_outcome", record)
+    monkeypatch.setattr(dl, "clean_edit_reason_async", slow)
+
+    _run_checked(_two_providers(tmp_path), tmp_path, _track())
+
+    assert len(durations) == 2
+    assert max(durations) < 0.4

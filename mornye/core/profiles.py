@@ -111,6 +111,7 @@ class ProfileConfig(BaseModel):
     create_playlist_subfolders: bool = True
     verify_hires: bool = False
     redownload_fake_hires: bool = False
+    check_clean_edits: bool = False
 
     model_config = {"extra": "ignore"}
 

@@ -85,6 +85,7 @@
  "config-artist-sub",
  "config-ask-provider",
  "config-auto-rate-limit-cooldown",
+ "config-check-clean-edits",
  "config-concurrent",
  "config-density",
  "config-dolby-ac3",

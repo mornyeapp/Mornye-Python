@@ -452,6 +452,18 @@ Mornye(
 - **A false positive costs bit depth.** Suspect findings are reported and kept. Certain or likely findings are eligible for replacement, but can still be wrong: a real 24-bit Hi-Res file can be replaced with a 16-bit `LOSSLESS` one if the spectral evidence is misgraded, an artifact-only finding is called certain, or a likely finding is based on a misread noise floor. A finding that names the bit depth instead ("declares 24-bit but only 16 bits carry data") is not a judgement call, and replacing that file loses nothing at all. Nothing audible is lost in that case, but it is a real trade — leave the option off and read the warnings if you would rather decide track by track.
 - **`transcode_keep_original` is handled too.** With that option on, the converted file *and* the provider source kept beside it are both set aside, and both are replaced or both put back. Setting aside only the converted one would leave the source where the next provider's "already downloaded" check finds it, and the track would never actually be replaced.
 
+### Rejecting censored versions of explicit songs
+
+Some services answer an explicit track with the clean edit, under the same ISRC. Enable `check_clean_edits=True` (Python), `--check-clean-edits` (CLI), `MORNYE_CHECK_CLEAN_EDITS` or **Reject censored versions of explicit songs** in the GUI's quality settings to have the audio itself checked. Off by default.
+
+The downloaded file is compared with the 30-second previews iTunes and Deezer publish of the explicit and clean editions. It is rejected only when the audio is clearly the clean edit, or has words muted that the explicit preview sings: the file is removed, the track is reported as `Wrong recording: censored version of an explicit track`, and the next extension is tried. If every service only has the censored version, the track fails and no file is kept.
+
+Because a rejected file is deleted, one preview is not enough: Deezer's preview for the track's own ISRC must agree or, if there is none, two different explicit previews.
+
+- Only tracks marked explicit are checked, and only files that were just downloaded.
+- Needs `ffmpeg`. It asks iTunes and Deezer about the song and downloads their previews, and adds some seconds per explicit track.
+- Any doubt keeps the file: no matching preview, too little evidence, edits that fall outside the previews, a catalogue or preview that fails, or a file ffmpeg cannot decode. Passing the check is therefore no proof that a file is uncensored.
+
 ### Multiple Playlists in One Folder
 
 Pass `--playlist` (`-p`) once per playlist to sync several of them into a **single destination folder**. Repeat the flag as many times as you need — the last positional argument is the destination:
@@ -650,6 +662,7 @@ MORNYE_EXTENSION_QUALITY=amazon=ac4,tidal=LOSSLESS
 | `MORNYE_TRANSCODE_DITHER` | text | `--transcode-dither` |
 | `MORNYE_VERIFY_HIRES` | true/false | `--verify-hires` |
 | `MORNYE_REDOWNLOAD_FAKE_HIRES` | true/false | `--redownload-fake-hires` |
+| `MORNYE_CHECK_CLEAN_EDITS` | true/false | `--check-clean-edits` |
 
 Deliberately not settable this way: `tidal_custom_api` and `qobuz_local_api_url` (set the extension's `customEndpoint` setting instead, as above). A post-download *command* still needs `MORNYE_ALLOW_POST_COMMAND=1` to run from the GUI. The variables that are not download settings — storage paths, registries, Mornye Link, Subsonic, notifications, security switches and the rest — are listed in [Docker › Environment Variables](docker.md#environment-variables).
 

@@ -44,6 +44,7 @@ from ..core.animated_artwork import (
     artwork_api_url,
     animated_artworks_enabled_by_default,
 )
+from ..core.clean_edit import clean_edit_reason_async
 from ..core.disk_space import low_space_message
 from ..core.errors import (
     NOT_FOUND_KINDS,
@@ -54,6 +55,7 @@ from ..core.errors import (
 from ..core.hooks import Hook, load_hooks, run_hooks
 from ..core.http import AsyncHttpClient
 from ..core.isrc_helper import IsrcHelper
+from ..core.isrc_utils import normalize_isrc
 from ..core.models import (
     DownloadResult,
     ProviderFailure,
@@ -363,6 +365,11 @@ class DownloadOptions:
     # (-q HI_RES / HI_RES_LOSSLESS): asking for LOSSLESS and getting
     # standard-definition audio is not a fake, it is the request.
     redownload_fake_hires: bool = False
+
+    # For a track requested as explicit: compare the downloaded audio with
+    # short iTunes/Deezer previews and refuse a censored version (see
+    # core/clean_edit.py). Needs ffmpeg and adds some seconds per track.
+    check_clean_edits: bool = False
 
     # Playlist file written next to a playlist download ("m3u8", "m3u", or
     # "none"). A whole-playlist run rewrites it in playlist order; a run of
@@ -1170,12 +1177,55 @@ async def _reject_wrong_recording_async(
     if not reason:
         return result
 
+    return _refuse_recording(metadata, snapshot, result, provider_name, reason)
+
+
+def _refuse_recording(
+    metadata: TrackMetadata,
+    snapshot: TrackMetadata,
+    result: DownloadResult,
+    provider_name: str,
+    reason: str,
+) -> DownloadResult:
+    """Removes the refused file and fails this provider's attempt."""
     logger.warning("[%s] Wrong recording: %s", provider_name, reason)
     if result.file_path:
         with contextlib.suppress(OSError):
             Path(result.file_path).unlink()
     _restore_metadata(metadata, snapshot)
     return DownloadResult.fail(provider_name, f"Wrong recording: {reason}")
+
+
+async def _reject_clean_edit_async(
+    metadata: TrackMetadata,
+    snapshot: TrackMetadata,
+    result: DownloadResult,
+    provider_name: str,
+    opts: DownloadOptions,
+) -> DownloadResult:
+    """`result` unchanged, or a failure if the audio of an explicit track is
+    decisively a censored version. See core/clean_edit.py.
+    """
+    if not (opts.check_clean_edits and snapshot.is_explicit and result.file_path):
+        return result
+    delivered = await asyncio.to_thread(_delivered_tier, result.file_path)
+    if delivered and delivered[0] == "ATMOS":
+        # Another mix than the stereo previews: a comparison proves nothing.
+        return result
+    try:
+        reason = await clean_edit_reason_async(
+            file_path=result.file_path,
+            title=snapshot.title,
+            artist=(snapshot.artist_names or snapshot.artists.split(","))[0],
+            isrc=normalize_isrc(snapshot.isrc),
+            duration_ms=snapshot.duration_ms,
+        )
+    except Exception as exc:  # noqa: BLE001 - a check must never fail a download
+        logger.debug("[clean-edit] skipped for '%s': %s", result.file_path, exc)
+        return result
+    if not reason:
+        return result
+    return _refuse_recording(metadata, snapshot, result, provider_name, reason)
 
 
 #: Ranks for the "is this at least what was asked for" check below.
@@ -1682,6 +1732,10 @@ def _definitive_failure(error: str | None) -> bool:
     """Whether a provider's failure is an answer ("not there") rather than
     a hiccup. A 503 or a timeout is never definitive."""
     text = str(error or "")
+    # A refused file (see _refuse_recording): the same request returns the
+    # same one. Asked first, since the reason may quote any title or length.
+    if text.startswith("Wrong recording:"):
+        return True
     if re.search(r"\b(5\d\d|429)\b|timed? ?out|timeout|connection", text, re.I):
         return False
     return bool(_DEFINITIVE_FAILURE.search(text))
@@ -2351,6 +2405,19 @@ async def _download_one_pass_inner_async(
                 if not result.success:
                     _restore_metadata(metadata, requested)
 
+            # The provider's time, without our own analysis of its file.
+            provider_elapsed = time.monotonic() - provider_started_at
+
+            # After the quality check, so a file refused there is not analysed.
+            if result.success and not result.skipped:
+                result = await _reject_clean_edit_async(
+                    metadata,
+                    requested,
+                    result,
+                    provider.name,
+                    opts,
+                )
+
             if result.success and not result.skipped:
                 await _inject_provider_metadata_async(
                     provider,
@@ -2370,7 +2437,7 @@ async def _download_one_pass_inner_async(
                 await _record_provider_outcome(
                     provider.name,
                     True,
-                    time.monotonic() - provider_started_at,
+                    provider_elapsed,
                 )
                 provider_circuit.record_success(provider.name)
 
@@ -2441,7 +2508,7 @@ async def _download_one_pass_inner_async(
                 await _record_provider_outcome(
                     provider.name,
                     False,
-                    time.monotonic() - provider_started_at,
+                    provider_elapsed,
                     errors[provider.name],
                 )
             safe_tqdm_write(
@@ -2475,7 +2542,8 @@ def _all_failed(
     kind = common_error_kind(failures)
     if len(errors) == 1:
         ((name, error),) = errors.items()
-        if _definitive_failure(error):
+        # A refused recording was found and downloaded: not "not found".
+        if _definitive_failure(error) and not error.startswith("Wrong recording:"):
             return DownloadResult.fail(
                 name, f"Not found on {_provider_label(name)}: {error}", kind, failures
             )
