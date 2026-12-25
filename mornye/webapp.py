@@ -207,6 +207,7 @@ ALLOWED_METHODS: set[str] = {
     "run_health_check",
     "scan_local",
     "apply_local_tags",
+    "restore_censored_lyrics",
     "get_convert_formats",
     "convert_local_files",
     "read_file_tags",

@@ -38,7 +38,7 @@ Files with confidence ≥ 90% are marked as "safe to auto-apply"; files below th
 
 #### What needs fixing
 
-How sure a match is says nothing about whether the file needs fixing at all. Each scanned file also lists what is wrong with it, read from its own tags with no network:
+How sure a match is says nothing about whether the file needs fixing at all. Each scanned file also lists what is wrong with it, read from its own tags (and, for censored words, the `.lrc` / `.mlrc` next to it) with no network:
 
 | Flag | Meaning |
 | --- | --- |
@@ -46,15 +46,24 @@ How sure a match is says nothing about whether the file needs fixing at all. Eac
 | No cover | No embedded artwork |
 | No lyrics | No embedded lyrics |
 | Lyrics not synced | Plain text only, no timestamps |
+| Censored words in lyrics | Saved lyrics, embedded or in a `.lrc` / `.mlrc`, with words such as `f**k`, `s***` or `****`. Listed next to other lyrics flags too; not on clean or censored editions, nor on files tagged as the clean version (iTunes advisory 2) |
 | Lyrics all at 00:00 | "Synced" lyrics whose every line is stamped 00:00 |
 | Lyrics timed for another length | The last line falls well past the end of the file, or stops before 40% of it — timed for a radio edit or another track. Also more than 40% of the lines on one timestamp, or a first line after half of the file |
 | Lyrics in another script | Mostly Chinese, Japanese, Korean, Cyrillic or Thai on a song whose tags are not (a common wrong match) |
 
 The **Needs fixing** filter shows only the files with at least one flag, whatever their match. The lyrics fetch applies the same timing checks: synced lyrics timed for another recording are turned down and the next lyrics provider is asked.
 
+#### Restoring censored words
+
+**Restore censored words** (below the list) works on the files flagged for it: the ones you ticked, else all those listed. A match is not needed. Mornye asks your lyrics providers, then the built-in ones not on your list, and writes back only the words another copy has between the same neighbouring words (a word only one source has must also be as long as its mask, and have four letters or two of them visible; `****`, with nothing visible, always needs two sources). Nothing else changes: the other tags, the cover, translation rows and timestamps stay, and a file for which nothing is found is not written. With no lyrics provider configured (an empty list) nothing is asked.
+
+The change to embedded lyrics can be undone from **Edit History**, which puts back the lyrics alone; auto-fix then leaves the file as it is until it changes. A sidecar cannot, so the previous version is kept next to it as `<name>.lrc.bak` (or `.mlrc.bak`).
+
 #### Auto-fix
 
 With **Fix sure matches automatically** on, the files that have both a sure match ("Ready") and something to fix are retagged after every scan, without a click. "Check" matches are never touched — a live take or a remix matched to the studio version is exactly the mistake nobody would notice afterwards — and each file keeps a backup until its tags are written.
+
+It also restores censored words, after a scan and on the schedule, in every file flagged for them, sure match or not, since nothing else changes. That flag alone never causes a retag. A file whose words no source has is not asked about again until it changes.
 
 **Check the download folder** (Never, every 6 hours, every day, every week) scans the download folder in the background on that schedule and does the same. A fixed file is remembered by its size and modification time and left alone until it changes again, so a track no service has lyrics for is not rewritten on every run.
 

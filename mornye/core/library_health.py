@@ -10,8 +10,10 @@ already embedded, with no network:
 * metadata: no title, no artist (or a placeholder such as "Unknown"), no
   album, no cover;
 * lyrics: none, plain text only, "synced" with every stamp at 00:00, timed
-  for a different length than the file, or mostly in another script than
-  the tags (Chinese lyrics on an English song, a common wrong match).
+  for a different length than the file, piled onto one timestamp, starting
+  only past half of the file, or mostly in another script than
+  the tags (Chinese lyrics on an English song, a common wrong match), or
+  with censored words another copy may have (core/local_uncensor.py).
 
 ``lyrics_fit_duration`` and ``stamps_collapsed`` are also what the lyrics
 fetch uses to turn down a broken synced answer (core/lyrics.py).
@@ -22,6 +24,8 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Iterable
+
+from .lyrics_uncensor import count_masks, is_clean_edition
 
 #: Values that stand for "no artist / no title" rather than a real one.
 PLACEHOLDER_NAMES = frozenset(
@@ -61,6 +65,7 @@ ISSUES = (
     "lyrics_zero_stamps",
     "lyrics_timing",
     "lyrics_wrong_script",
+    "lyrics_censored",
 )
 
 
@@ -142,6 +147,7 @@ def lyrics_issue(
 ) -> str | None:
     """The one thing wrong with a file's lyrics, or None."""
     body = (text or "").strip()
+    tag_values = tuple(tag_values)
     if not body:
         return "lyrics_missing"
     if foreign_ratio(body) > FOREIGN_RATIO_LIMIT and not has_foreign_script(tag_values):
@@ -156,6 +162,8 @@ def lyrics_issue(
     # lyrics_fit_duration: the fetch must not turn an answer down for this.
     if duration_s and duration_s > 0 and min(stamp_seconds(body)) > duration_s / 2:
         return "lyrics_timing"
+    if not is_clean_edition(*tag_values) and count_masks(body):
+        return "lyrics_censored"
     return None
 
 
@@ -167,6 +175,8 @@ def file_issues(
     has_cover: bool,
     lyrics: str | None,
     duration_ms: int = 0,
+    sidecar_lyrics: Iterable[str] = (),
+    clean_advisory: bool = False,
 ) -> list[str]:
     """Every issue code for one file, in ISSUES order."""
     found: list[str] = []
@@ -181,4 +191,15 @@ def file_issues(
     issue = lyrics_issue(lyrics, (duration_ms or 0) / 1000, (title, artist, album))
     if issue:
         found.append(issue)
+    # Censored words can be put back next to any other lyrics problem (plain,
+    # unsynced text included), except lyrics that are another song's.
+    if (
+        issue not in ("lyrics_censored", "lyrics_wrong_script")
+        and not is_clean_edition(title, album)
+        and any(count_masks(t) for t in (lyrics or "", *sidecar_lyrics))
+    ):
+        found.append("lyrics_censored")
+    # Tagged as the clean version: censored on purpose.
+    if clean_advisory and "lyrics_censored" in found:
+        found.remove("lyrics_censored")
     return found
