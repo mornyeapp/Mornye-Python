@@ -90,6 +90,7 @@
 
 ### Fixed
 
+- **File names with `{isrc}` keep the real ISRC with a Python Qobuz extension**: the file was named after the extension's lookup key (`qobuz_1234567`) instead.
 - **A computer being connected no longer drops out of the list for a moment**: between the request being accepted and the pairing being saved, Mornye Connect could briefly list neither.
 - **Mornye Link pairs with the phone app 5.6.0** (#327): the app dropped the old way of pairing, so it asked for an update that did not exist. Pairing with a PIN now runs a key exchange: someone on the same network can no longer work out the PIN or pair in between. Pairing without a PIN shows the same six digits on both screens to compare, also when one computer connects to another. New pairings need the phone app 5.6.0 or newer, and this version on both computers; devices already paired stay paired.
 - **A desktop with Mornye 5.6.0 no longer shows up as a paired computer that never connects**: its "update to pair" answer was saved as a pairing.

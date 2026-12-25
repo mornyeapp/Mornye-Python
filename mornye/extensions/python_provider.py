@@ -6,6 +6,7 @@ import importlib.util
 import logging
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 from mornye.core.base import BaseProvider
@@ -174,6 +175,18 @@ class PythonExtensionProvider(BaseProvider):
         # This wrapper is deliberately installed on the instance: no file in
         # ~/.mornye/extensions is changed.
         original_download = provider.download_track_async
+        original_path = provider._build_output_path
+        # The ISRC of each track handed over with a ``qobuz_<id>`` lookup key.
+        own_isrc: dict[str, str] = {}
+
+        def path_with_own_isrc(
+            metadata: TrackMetadata, *args: Any, **path_kwargs: Any
+        ) -> Path:
+            """Name the file by the track's ISRC, not by the lookup key."""
+            isrc = own_isrc.get(metadata.isrc)
+            if isrc:
+                metadata = metadata.model_copy(update={"isrc": isrc})
+            return original_path(metadata, *args, **path_kwargs)
 
         async def download_with_provider_hint(
             metadata: TrackMetadata,
@@ -182,7 +195,10 @@ class PythonExtensionProvider(BaseProvider):
         ):
             """Adapt metadata with a native provider ID before delegating the download."""
             adapted = await _metadata_with_provider_hint(provider, metadata)
+            if adapted is not metadata and adapted.isrc.startswith("qobuz_"):
+                own_isrc[adapted.isrc] = metadata.isrc
             return await original_download(adapted, output_dir, **download_kwargs)
 
         setattr(provider, "download_track_async", download_with_provider_hint)
+        setattr(provider, "_build_output_path", path_with_own_isrc)
         return provider
