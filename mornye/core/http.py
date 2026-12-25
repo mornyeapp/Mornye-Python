@@ -40,7 +40,7 @@ from .errors import (
     ParseError,
     RateLimitedError,
     RedirectNotFollowedError,
-    TrackNotFoundError,
+    HttpNotFoundError,
 )
 
 try:
@@ -511,7 +511,7 @@ class AsyncHttpClient:
         if sc == 403:
             raise AuthError(self._provider, "Forbidden (403)")
         if sc == 404:
-            raise TrackNotFoundError(self._provider, str(resp.url))
+            raise HttpNotFoundError(self._provider, str(resp.url))
         if sc == 429:
             raise RateLimitedError(
                 self._provider,

@@ -3420,11 +3420,9 @@ class MornyeAPI(
                 )
 
         except Exception as e:
-            from .core.errors import ErrorKind, MornyeError
+            from .core.errors import NOT_FOUND_KINDS, MornyeError
 
-            not_found = (
-                isinstance(e, MornyeError) and e.kind is ErrorKind.TRACK_NOT_FOUND
-            )
+            not_found = isinstance(e, MornyeError) and e.kind in NOT_FOUND_KINDS
             self.log(f"Download error: {e!s}", "warn" if not_found else "error")
             if staging_dir is not None and staging_dir.exists():
                 self.log(

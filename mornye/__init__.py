@@ -25,6 +25,7 @@ from .core.config import (
     DownloadSkip,
     MornyeConfig,
 )
+from .core.models import ProviderFailure
 from .downloader import DownloadOptions, MornyeDownloader
 
 # Legacy provider classes stay importable for one release, but are lazy so an
@@ -80,6 +81,7 @@ __all__ = [
     "Mornye",
     "MornyeConfig",
     "MornyeDownloader",
+    "ProviderFailure",
     "SpotifyMetadataClient",
     "TrackMetadata",
 ]

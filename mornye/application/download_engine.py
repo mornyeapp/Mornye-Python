@@ -43,16 +43,24 @@ from ..core.animated_artwork import (
     artwork_api_url,
     animated_artworks_enabled_by_default,
 )
-from ..core.errors import ErrorKind, MornyeError
+from ..core.errors import (
+    NOT_FOUND_KINDS,
+    ErrorKind,
+    MornyeError,
+    error_kind_of,
+)
 from ..core.hooks import Hook, load_hooks, run_hooks
 from ..core.http import AsyncHttpClient
 from ..core.isrc_helper import IsrcHelper
 from ..core.models import (
     DownloadResult,
+    ProviderFailure,
     TrackMetadata,
     album_dir_name,
     build_filename,
+    common_error_kind,
     fit_name_bytes,
+    provider_failure,
     safe_dir_name,
     sanitize,
 )
@@ -1321,6 +1329,7 @@ async def _download_by_tier_async(
     the second. The last tier keeps the fallback the services do themselves.
     """
     failures: list[str] = []
+    asked: list[ProviderFailure] = []
     for index, tier in enumerate(tiers):
         last = index == len(tiers) - 1
         if index:
@@ -1359,7 +1368,10 @@ async def _download_by_tier_async(
         if result.success:
             return result
         failures.append(f"{_TIER_LABELS.get(tier, tier)}: {result.error}")
-    return DownloadResult.fail("none", " | ".join(failures))
+        asked.extend(f for f in result.provider_failures if f not in asked)
+    return DownloadResult.fail(
+        "none", " | ".join(failures), common_error_kind(asked), asked
+    )
 
 
 def _required_tier(quality: str) -> str | None:
@@ -1542,7 +1554,9 @@ class _HeldFileProvider:
         try:
             await asyncio.to_thread(os.replace, held.held_path, held.original_path)
         except OSError as exc:
-            return DownloadResult.fail(held.provider, f"Held file is gone: {exc}")
+            return DownloadResult.fail(
+                held.provider, f"Held file is gone: {exc}", ErrorKind.FILE_IO
+            )
         logger.info(
             "[%s] Using the file already downloaded in the stricter pass: %s — %s",
             held.provider,
@@ -1684,8 +1698,8 @@ def _definitive_failure(error: str | None) -> bool:
 
 #: How long an answer is trusted: well past one tier walk.
 _NOT_THERE_TTL_S = 15 * 60
-#: key -> provider name -> (tier rank it was asked at, monotonic time, error)
-_NOT_THERE: dict[str, dict[str, tuple[int, float, str]]] = {}
+#: key -> provider name -> (tier rank it was asked at, monotonic time, answer)
+_NOT_THERE: dict[str, dict[str, tuple[int, float, ProviderFailure]]] = {}
 _NOT_THERE_LOCK = threading.Lock()
 
 
@@ -1694,7 +1708,7 @@ def _pass_rank(opts: DownloadOptions) -> int | None:
     return _TIER_RANK.get(tier) if tier else None
 
 
-def _carried_not_there(key: str, opts: DownloadOptions) -> dict[str, str]:
+def _carried_not_there(key: str, opts: DownloadOptions) -> dict[str, ProviderFailure]:
     """{provider name: its answer} for the providers this pass can skip."""
     rank = _pass_rank(opts)
     if rank is None:
@@ -1703,13 +1717,15 @@ def _carried_not_there(key: str, opts: DownloadOptions) -> dict[str, str]:
     with _NOT_THERE_LOCK:
         known = _NOT_THERE.get(key) or {}
         return {
-            name: error
-            for name, (asked_rank, at, error) in known.items()
+            name: answer
+            for name, (asked_rank, at, answer) in known.items()
             if asked_rank > rank and now - at < _NOT_THERE_TTL_S
         }
 
 
-def _remember_answers(key: str, opts: DownloadOptions, errors: dict[str, str]) -> None:
+def _remember_answers(
+    key: str, opts: DownloadOptions, answers: dict[str, ProviderFailure]
+) -> None:
     """Keeps the "not there" answers of a pass, and forgets an older one
     for a provider that answered anything else this time."""
     rank = _pass_rank(opts)
@@ -1718,11 +1734,12 @@ def _remember_answers(key: str, opts: DownloadOptions, errors: dict[str, str]) -
     now = time.monotonic()
     with _NOT_THERE_LOCK:
         known = _NOT_THERE.setdefault(key, {})
-        for name, error in errors.items():
+        for name, answer in answers.items():
+            error = answer.reason
             if _definitive_failure(error) and not str(error).startswith(
                 "Quality below requested"
             ):
-                known[name] = (rank, now, error)
+                known[name] = (rank, now, answer)
             else:
                 known.pop(name, None)
         stale = [
@@ -1772,11 +1789,13 @@ async def _download_one_pass_async(
     if not providers and held is None:
         return DownloadResult.fail(
             "none",
-            "; ".join(f"{name}: {error}" for name, error in carried.items())
+            "; ".join(f"{name}: {a.reason}" for name, a in carried.items())
             or "No provider left to ask",
+            common_error_kind(carried.values()),
+            carried.values(),
         )
     result: DownloadResult | None = None
-    answers: dict[str, str] = {}
+    answers: dict[str, ProviderFailure] = {}
     try:
         result = await _download_one_pass_inner_async(
             metadata,
@@ -1793,6 +1812,16 @@ async def _download_one_pass_async(
             _forget_answers(key)
         else:
             _remember_answers(key, opts, answers)
+            if carried:
+                earlier = [
+                    a for a in carried.values() if a not in result.provider_failures
+                ]
+                result.provider_failures[:0] = earlier
+                result.error_kind = (
+                    common_error_kind(result.provider_failures)
+                    if result.provider_failures
+                    else result.error_kind
+                )
         return result
     finally:
         if held is not None and Path(held.held_path).is_file():
@@ -1882,7 +1911,7 @@ async def _download_one_pass_inner_async(
     *,
     hold_key: str | None = None,
     held: _HeldFile | None = None,
-    answers: dict[str, str] | None = None,
+    answers: dict[str, ProviderFailure] | None = None,
 ) -> DownloadResult:
     """One full pass over the providers for a single track.
 
@@ -1921,6 +1950,18 @@ async def _download_one_pass_inner_async(
     if held is not None:
         providers = [cast(Any, _HeldFileProvider(held)), *providers]
     errors: dict[str, str] = {}
+    #: Each provider's last answer, kept across retries for the report.
+    failures: dict[str, ProviderFailure] = {}
+
+    def add_unasked(reason: str) -> list[ProviderFailure]:
+        # A provider left out (paused, failing) may well have the track.
+        for p in providers:
+            if p.name not in failures:
+                failures[p.name] = provider_failure(
+                    p.name, reason, ErrorKind.UNAVAILABLE.name
+                )
+        return list(failures.values())
+
     #: Providers that answered "not there" (see _definitive_failure).
     settled: set[str] = set()
     started_at = time.monotonic()
@@ -1983,6 +2024,8 @@ async def _download_one_pass_inner_async(
             return DownloadResult.fail(
                 "none",
                 f"Download timed out after {opts.timeout_s}s",
+                ErrorKind.NETWORK_ERROR,
+                failures.values(),
             )
 
         # Paused (said when it works again) or failing over and over (see
@@ -1994,7 +2037,10 @@ async def _download_one_pass_inner_async(
         )
         if circuit_error is not None:
             safe_tqdm_write(f"  ✗  [#{position}] {circuit_error}")
-            return DownloadResult.fail("none", circuit_error)
+            asked = add_unasked(f"Not asked: {circuit_error}")
+            return DownloadResult.fail(
+                "none", circuit_error, common_error_kind(asked), asked
+            )
         if attempt > 0:
             # A provider that answered "not there" is not asked again: the
             # log of a track no service carries showed every provider asked
@@ -2134,6 +2180,7 @@ async def _download_one_pass_inner_async(
                         result = DownloadResult.fail(
                             provider.name,
                             "Dolby Atmos is unavailable (HTTP 502 Bad Gateway)",
+                            ErrorKind.UNAVAILABLE,
                         )
                     else:
                         attempted_qualities = {
@@ -2213,6 +2260,7 @@ async def _download_one_pass_inner_async(
                                 result = DownloadResult.fail(
                                     provider.name,
                                     f"Provider timed out after {opts.timeout_s}s",
+                                    ErrorKind.NETWORK_ERROR,
                                 )
                             except Exception as exc:
                                 pause_after_429(exc, provider.name)
@@ -2225,6 +2273,7 @@ async def _download_one_pass_inner_async(
                                 result = DownloadResult.fail(
                                     provider.name,
                                     str(exc) or type(exc).__name__,
+                                    error_kind_of(exc),
                                 )
                             if result.success:
                                 break
@@ -2259,6 +2308,7 @@ async def _download_one_pass_inner_async(
                 result = DownloadResult.fail(
                     provider.name,
                     f"Provider timed out after {opts.timeout_s}s",
+                    ErrorKind.NETWORK_ERROR,
                 )
             except Exception as exc:
                 # A well-behaved provider never raises — it returns
@@ -2275,7 +2325,7 @@ async def _download_one_pass_inner_async(
                 )
                 pause_after_429(exc, provider.name)
                 result = DownloadResult.fail(
-                    provider.name, str(exc) or type(exc).__name__
+                    provider.name, str(exc) or type(exc).__name__, error_kind_of(exc)
                 )
 
             if not result.success:
@@ -2371,8 +2421,14 @@ async def _download_one_pass_inner_async(
             _restore_identity(metadata, requested)
 
             errors[provider.name] = result.error or "unknown error"
+            failures[provider.name] = provider_failure(
+                provider.name,
+                errors[provider.name],
+                result.error_kind,
+                not _definitive_failure(result.error),
+            )
             if answers is not None:
-                answers[provider.name] = errors[provider.name]
+                answers[provider.name] = failures[provider.name]
             if _definitive_failure(result.error):
                 settled.add(provider.name)
                 # "Not there" is an answer: the provider itself works.
@@ -2392,7 +2448,9 @@ async def _download_one_pass_inner_async(
             )
             logger.debug("[%s] ✗ %s", provider.name, result.error)
 
-    return _all_failed(errors, attempts_made)
+    return _all_failed(
+        errors, attempts_made, add_unasked("Not asked: failing or paused")
+    )
 
 
 def _provider_label(name: str) -> str:
@@ -2400,7 +2458,11 @@ def _provider_label(name: str) -> str:
     return name.removeprefix("ext:")
 
 
-def _all_failed(errors: dict[str, str], attempts_made: int) -> DownloadResult:
+def _all_failed(
+    errors: dict[str, str],
+    attempts_made: int,
+    failures: Sequence[ProviderFailure] = (),
+) -> DownloadResult:
     """The failure of a track no provider delivered.
 
     "On any service" is only true when more than one was asked: with Auto
@@ -2408,20 +2470,26 @@ def _all_failed(errors: dict[str, str], attempts_made: int) -> DownloadResult:
     one provider that was really asked is named (Mornye mobile 5.5.0).
     """
     logger.info("[downloader] providers tried: %d", len(errors))
+    kind = common_error_kind(failures)
     if len(errors) == 1:
         ((name, error),) = errors.items()
         if _definitive_failure(error):
             return DownloadResult.fail(
-                name, f"Not found on {_provider_label(name)}: {error}"
+                name, f"Not found on {_provider_label(name)}: {error}", kind, failures
             )
         return DownloadResult.fail(
-            name, f"Download failed on {_provider_label(name)}: {error}"
+            name,
+            f"Download failed on {_provider_label(name)}: {error}",
+            kind,
+            failures,
         )
     attempts_str = f"{attempts_made} attempt(s)"
     summary = "; ".join(f"{k}: {v}" for k, v in errors.items())
     return DownloadResult.fail(
         "none",
         f"All providers failed after {attempts_str} — {summary}",
+        kind,
+        failures,
     )
 
 
@@ -2929,7 +2997,9 @@ class LegacyDownloadWorker:
                 logger.exception(
                     "[worker] Unexpected exception downloading '%s'", track.title
                 )
-                return DownloadResult.fail("none", f"Unexpected error: {exc}")
+                return DownloadResult.fail(
+                    "none", f"Unexpected error: {exc}", error_kind_of(exc)
+                )
 
         async def output_directory(track: TrackMetadata) -> str:
             return await self._track_output_dir_async(base_out, track)
@@ -3333,9 +3403,7 @@ class MornyeDownloader:
                     # A song the catalogue no longer has is one song skipped,
                     # not a failed batch: a warning, the rest carry on.
                     log = (
-                        logger.warning
-                        if exc.kind is ErrorKind.TRACK_NOT_FOUND
-                        else logger.error
+                        logger.warning if exc.kind in NOT_FOUND_KINDS else logger.error
                     )
                     log("[downloader] %s: %s", url, exc)
                     return []

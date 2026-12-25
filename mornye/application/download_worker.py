@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from mornye.application.post_processing import PostProcessingService
+from mornye.core.errors import error_kind_of
 from mornye.core.models import DownloadResult, TrackMetadata
 
 TrackExecutor = Callable[[TrackMetadata, str, int], Awaitable[DownloadResult]]
@@ -165,7 +166,9 @@ class ApplicationDownloadWorker:
                             track, output_dir, self._positions[index]
                         )
                     except Exception as exc:
-                        result = DownloadResult.fail("none", f"Unexpected error: {exc}")
+                        result = DownloadResult.fail(
+                            "none", f"Unexpected error: {exc}", error_kind_of(exc)
+                        )
 
                 result = await self._post_processing.process(result, track, options)
                 report.results[track.id] = result.model_copy(

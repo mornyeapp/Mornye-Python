@@ -6,9 +6,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from typing import Any, Literal, cast
 
 from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
+
+from .errors import RETRYABLE_KINDS, ErrorKind
 
 _COPYRIGHT_MARK = re.compile(r"^\s*(?:[©℗]|\([cp]\))\s*", re.IGNORECASE)
 
@@ -255,6 +258,33 @@ class TrackMetadata(BaseModel):
 AudioFormat = Literal["flac", "mp3", "m4a", "mp4", "wav", "aiff", "wv", "tta", "opus"]
 
 
+@dataclass
+class ProviderFailure:
+    """Why one provider did not deliver a track."""
+
+    provider: str
+    reason: str
+    #: An ErrorKind name ("NETWORK_ERROR"), or None when it is not known.
+    error_kind: str | None = None
+    retryable: bool = False
+
+
+def common_error_kind(failures: Iterable[ProviderFailure]) -> str | None:
+    """The kind every failure shares, or None: one provider being down must
+    not be read as the track being missing."""
+    kinds = {failure.error_kind for failure in failures}
+    return kinds.pop() if len(kinds) == 1 else None
+
+
+def provider_failure(
+    provider: str, reason: str, kind: str | None, retryable: bool = False
+) -> ProviderFailure:
+    """A ProviderFailure whose `retryable` follows `kind` when it is known."""
+    if kind is not None:
+        retryable = ErrorKind[kind] in RETRYABLE_KINDS
+    return ProviderFailure(provider, reason, kind, retryable)
+
+
 class DownloadResult(BaseModel):
     """Represents the outcome of a download operation."""
 
@@ -265,6 +295,10 @@ class DownloadResult(BaseModel):
     format: AudioFormat | None = None
     error: str | None = None
     skipped: bool = False
+    #: An ErrorKind name, or None when the cause is not known.
+    error_kind: str | None = None
+    #: What each provider asked for this track answered, in the order tried.
+    provider_failures: list[ProviderFailure] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check_consistency(self) -> DownloadResult:
@@ -308,8 +342,20 @@ class DownloadResult(BaseModel):
         )
 
     @classmethod
-    def fail(cls, provider: str, error: str) -> DownloadResult:
-        return cls(success=False, provider=provider, error=error)
+    def fail(
+        cls,
+        provider: str,
+        error: str,
+        kind: ErrorKind | str | None = None,
+        provider_failures: Iterable[ProviderFailure] = (),
+    ) -> DownloadResult:
+        return cls(
+            success=False,
+            provider=provider,
+            error=error,
+            error_kind=kind.name if isinstance(kind, ErrorKind) else kind,
+            provider_failures=list(provider_failures),
+        )
 
 
 # ---------------------------------------------------------------------------

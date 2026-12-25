@@ -40,11 +40,46 @@ from mornye.core.config import (
     DownloadSkip,
 )
 from mornye.core import provider_circuit
-from mornye.core.models import DownloadResult, TrackMetadata
+from mornye.core.errors import ErrorKind, error_kind_of
+from mornye.core.models import (
+    DownloadResult,
+    ProviderFailure,
+    TrackMetadata,
+    common_error_kind,
+    provider_failure,
+)
 from mornye.core.rate_limiting import await_or_stop, download_rate_limiter
 from mornye.core.retry import RetryPolicy
 
 logger = logging.getLogger(__name__)
+
+
+def _attempt_failures(
+    provider: str, error: Exception, policy: RetryPolicy
+) -> list[ProviderFailure]:
+    """What one provider run says about why it failed."""
+    retryable = ProviderExecutor.is_retryable(error, policy)
+    if isinstance(error, ProviderResultError):
+        result = error.result
+        if result.provider_failures:
+            return result.provider_failures
+        return [
+            provider_failure(
+                result.provider or provider,
+                result.error or "download_failed",
+                result.error_kind,
+                retryable,
+            )
+        ]
+    kind = error_kind_of(error)
+    return [
+        provider_failure(
+            provider,
+            str(error) or type(error).__name__,
+            kind.name if kind else None,
+            retryable,
+        )
+    ]
 
 
 def _quality_attempts(
@@ -396,6 +431,7 @@ class DownloadService:
             # so a later service failing outright does not turn the tracks
             # already downloaded into a failed album.
             partial: tuple[str, DownloadResult] | None = None
+            provider_failures: list[ProviderFailure] = []
             for attempt_index, (candidate, tier, permissive) in enumerate(attempts):
                 provider = candidate.name
                 if tier is not None:
@@ -428,6 +464,13 @@ class DownloadService:
                         provider,
                         left,
                     )
+                    skipped_failure = provider_failure(
+                        provider,
+                        "Not asked: failing, retried later",
+                        ErrorKind.UNAVAILABLE.name,
+                    )
+                    if skipped_failure not in provider_failures:
+                        provider_failures.append(skipped_failure)
                     continue
                 await self._event_bus.publish(
                     "provider.selected",
@@ -526,6 +569,11 @@ class DownloadService:
                         continue
                     partial = None
                     break
+                provider_failures.extend(
+                    failure
+                    for failure in _attempt_failures(provider, last_error, policy)
+                    if failure not in provider_failures
+                )
                 if not ProviderExecutor.is_retryable(last_error, policy):
                     continue
             if attempts and attempts[0][1] is not None:
@@ -578,6 +626,8 @@ class DownloadService:
                         ),
                         attempts=policy.attempts,
                         retryable=ProviderExecutor.is_retryable(last_error, policy),
+                        error_kind=common_error_kind(provider_failures),
+                        provider_failures=provider_failures,
                     )
                 )
                 continue

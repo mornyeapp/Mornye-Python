@@ -67,6 +67,25 @@
 | `batch_tracks` | `bool` | `False` | `Mornye()` only. Treats a list `url` as individual tracks downloaded in one run, instead of one collection per URL, so `max_concurrent_downloads` applies across them. |
 | `prefetched_tracks` | `dict` | `None` | `Mornye()` only, with `batch_tracks`: link → `TrackMetadata` already in hand, so those tracks are not looked up again. |
 
+### Why a download failed
+
+`await client.download_request(request)` returns a `DownloadReport`. Each entry of `report.failed` says why without parsing `reason`:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `DownloadFailure.error_kind` | `str \| None` | The kind **every** provider failure shares. `None` when they differ or one is unknown, so a provider that was down is never read as a missing track. |
+| `DownloadFailure.provider_failures` | `list[ProviderFailure]` | What each provider answered, in the order tried: `provider`, `reason`, `error_kind`, `retryable`. A provider can appear once per quality tier. One that was skipped because it is failing or paused is listed as `UNAVAILABLE`. |
+| `DownloadResult.error_kind`, `DownloadResult.provider_failures` | as above | The same, on the result of a single track. |
+
+`error_kind` is the name of a `mornye.core.ErrorKind`, or `None` when the cause is not known. An extension's refusal has a kind only when its answer states one in `error_type` (`not_found`, `track_not_found`, `rate_limited`, `network_error`, `unavailable`, `auth_failed`) or the call itself failed. The names to expect:
+
+- `TRACK_NOT_FOUND`: the provider answered that it does not have the track.
+- `HTTP_NOT_FOUND`: a plain HTTP 404, which can also mean a dead URL or relay.
+- `NETWORK_ERROR`, `UNAVAILABLE`, `RATE_LIMITED`: the service could not be asked or did not answer.
+- `AUTH_FAILED`, `PARSE_ERROR`, `FILE_IO`: the other causes.
+
+A collection link is one source: its failure describes the first track of the list.
+
 ### Filename Format Placeholders & Custom Formatting
 
 #### String Template with Placeholders

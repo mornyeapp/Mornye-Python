@@ -304,7 +304,13 @@ from .config import (
     DownloadSkip,
     MornyeConfig,
 )
-from .models import DownloadResult, TrackMetadata, build_filename, sanitize
+from .models import (
+    DownloadResult,
+    ProviderFailure,
+    TrackMetadata,
+    build_filename,
+    sanitize,
+)
 from .progress import DownloadManager, ProgressCallback, RichProgressCallback
 from .provider_stats import (
     prioritize_async as prioritize_providers_async,
@@ -332,6 +338,7 @@ __all__ = [
     "NetworkManager",
     "ParseError",
     "ProgressCallback",
+    "ProviderFailure",
     "RateLimitedError",
     "RetryConfig",
     "RichProgressCallback",

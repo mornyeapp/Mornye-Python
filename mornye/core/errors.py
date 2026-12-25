@@ -4,6 +4,7 @@ Inspired by the Go pattern: sentinel errors + errors.As/Is.
 
 from __future__ import annotations
 
+import errno
 from dataclasses import dataclass, field
 from enum import Enum, auto
 
@@ -18,6 +19,16 @@ class ErrorKind(Enum):
     FILE_IO = auto()
     INVALID_URL = auto()
     METADATA_ERROR = auto()
+    #: An HTTP 404: the track may be missing, or the URL or relay may be dead.
+    HTTP_NOT_FOUND = auto()
+
+
+#: The kinds that are handled as "the track was not found".
+NOT_FOUND_KINDS = frozenset({ErrorKind.TRACK_NOT_FOUND, ErrorKind.HTTP_NOT_FOUND})
+
+RETRYABLE_KINDS = frozenset(
+    {ErrorKind.RATE_LIMITED, ErrorKind.NETWORK_ERROR, ErrorKind.UNAVAILABLE}
+)
 
 
 @dataclass
@@ -33,11 +44,7 @@ class MornyeError(Exception):
         return f"{prefix}{self.kind.name}: {self.message}{cause_str}"
 
     def is_retryable(self) -> bool:
-        return self.kind in {
-            ErrorKind.RATE_LIMITED,
-            ErrorKind.NETWORK_ERROR,
-            ErrorKind.UNAVAILABLE,
-        }
+        return self.kind in RETRYABLE_KINDS
 
 
 class AuthError(MornyeError):
@@ -57,6 +64,29 @@ class TrackNotFoundError(MornyeError):
             f"Track not found for: {identifier}",
             provider,
         )
+
+
+class HttpNotFoundError(TrackNotFoundError):
+    """A plain HTTP 404, which a dead relay answers as well as a catalogue."""
+
+    def __init__(self, provider: str, identifier: str) -> None:
+        super().__init__(provider, identifier)
+        self.kind = ErrorKind.HTTP_NOT_FOUND
+
+    def __str__(self) -> str:
+        # The text stays what it was: retry and circuit rules read it.
+        return super().__str__().replace("HTTP_NOT_FOUND:", "TRACK_NOT_FOUND:", 1)
+
+
+def error_kind_of(exc: BaseException) -> ErrorKind | None:
+    """The kind an exception states, or None when it does not say."""
+    if isinstance(exc, MornyeError):
+        return exc.kind
+    if isinstance(exc, TimeoutError):
+        return ErrorKind.NETWORK_ERROR
+    if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+        return ErrorKind.FILE_IO
+    return None
 
 
 class RateLimitedError(MornyeError):
