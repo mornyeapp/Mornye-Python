@@ -77,6 +77,8 @@ LRCLIB returns line-level lyrics. Put `apple` first and you get the first form w
 
 `kugou` and `qq` (QQ Music) are fetched directly from those services and return line-synced LRC; they are strongest on Chinese-language catalogue. `genius` returns plain, unsynced lyrics — useful as a last entry. Genius may refuse anonymous requests; set `MORNYE_GENIUS_TOKEN` to a client access token from [genius.com/api-clients](https://genius.com/api-clients) to use its official search API instead. None of the three is on by default.
 
+Synced lyrics that run past the end of the track, have every line at 00:00 or pile more than 40% of their lines onto one timestamp are skipped in favour of the next provider.
+
 Each provider's own answer is cached separately (7 days for a hit, 6 hours for a miss), so changing the order takes effect immediately rather than being masked by a cached result from a previous ordering.
 
 ### Apple Lyrics: Word-by-Word or Line-Synced

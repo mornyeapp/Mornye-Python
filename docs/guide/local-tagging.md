@@ -47,7 +47,7 @@ How sure a match is says nothing about whether the file needs fixing at all. Eac
 | No lyrics | No embedded lyrics |
 | Lyrics not synced | Plain text only, no timestamps |
 | Lyrics all at 00:00 | "Synced" lyrics whose every line is stamped 00:00 |
-| Lyrics timed for another length | The last line falls well past the end of the file, or stops before 40% of it — timed for a radio edit or another track |
+| Lyrics timed for another length | The last line falls well past the end of the file, or stops before 40% of it — timed for a radio edit or another track. Also more than 40% of the lines on one timestamp, or a first line after half of the file |
 | Lyrics in another script | Mostly Chinese, Japanese, Korean, Cyrillic or Thai on a song whose tags are not (a common wrong match) |
 
 The **Needs fixing** filter shows only the files with at least one flag, whatever their match. The lyrics fetch applies the same timing checks: synced lyrics timed for another recording are turned down and the next lyrics provider is asked.

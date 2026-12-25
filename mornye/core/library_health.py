@@ -13,13 +13,14 @@ already embedded, with no network:
   for a different length than the file, or mostly in another script than
   the tags (Chinese lyrics on an English song, a common wrong match).
 
-``lyrics_fit_duration`` is also what the lyrics fetch uses to turn down a
-synced answer timed for another recording (core/lyrics.py).
+``lyrics_fit_duration`` and ``stamps_collapsed`` are also what the lyrics
+fetch uses to turn down a broken synced answer (core/lyrics.py).
 """
 
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Iterable
 
 #: Values that stand for "no artist / no title" rather than a real one.
@@ -122,6 +123,18 @@ def zero_stamped(text: str | None) -> bool:
     return len(stamps) >= 3 and sum(1 for s in stamps if s > 0) < 2
 
 
+def stamps_collapsed(text: str | None) -> bool:
+    """Broken timing: most lines piled onto one timestamp.
+
+    Three lines at least: a bilingual LRC puts two on every stamp.
+    """
+    stamps = stamp_seconds(text)
+    if len(stamps) < 4:
+        return False
+    most = Counter(round(s, 1) for s in stamps).most_common(1)[0][1]
+    return most >= 3 and most > 0.4 * len(stamps)
+
+
 def lyrics_issue(
     text: str | None,
     duration_s: float = 0,
@@ -137,7 +150,11 @@ def lyrics_issue(
         return "lyrics_unsynced"
     if zero_stamped(body):
         return "lyrics_zero_stamps"
-    if not lyrics_fit_duration(body, duration_s):
+    if not lyrics_fit_duration(body, duration_s) or stamps_collapsed(body):
+        return "lyrics_timing"
+    # Intros are long sometimes, not half the song. Not part of
+    # lyrics_fit_duration: the fetch must not turn an answer down for this.
+    if duration_s and duration_s > 0 and min(stamp_seconds(body)) > duration_s / 2:
         return "lyrics_timing"
     return None
 
