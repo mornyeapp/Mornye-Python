@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import hmac
 import json
 import ssl
 from pathlib import Path
@@ -14,8 +13,10 @@ from pathlib import Path
 import httpx
 import pytest
 
-from mornye.core import link
+from mornye.core import link, link_exchange
 from mornye.link_server import FEATURES, LinkServer
+
+from tests.link_phone import ask_without_pin, pair_with_pin
 
 
 def _client() -> httpx.Client:
@@ -43,27 +44,17 @@ def _pair(srv: LinkServer, pin: str, device_id: str = "phone-1") -> httpx.Respon
     base = f"https://127.0.0.1:{srv.port}"
     with _client() as http:
         info = http.get(f"{base}/mornye/v1/info").json()
-        proof = link.pairing_proof(pin, info["fingerprint"], device_id)
-        return http.post(
-            f"{base}/mornye/v1/pair",
-            json={
-                "deviceId": device_id,
-                "name": "Pixel",
-                "platform": "android",
-                "proof": proof,
-            },
+        return pair_with_pin(
+            lambda path, body: http.post(f"{base}/mornye/v1/{path}", json=body),
+            pin,
+            info["serverId"],
+            _observed_fingerprint(srv.port),
+            device_id,
         )
 
 
 def _wrong(pin: str) -> str:
     return "000000" if pin != "000000" else "111111"
-
-
-def test_proof_matches_the_reference_hmac():
-    expected = hmac.new(
-        b"123456", b"mornye-link-pair-v1:ab:dev", hashlib.sha256
-    ).hexdigest()
-    assert link.pairing_proof("123456", "ab", "dev") == expected
 
 
 def test_identity_is_created_once(tmp_path: Path):
@@ -156,28 +147,99 @@ def test_five_bad_proofs_close_the_window_and_next_attempt_is_rate_limited(
     assert server.pairing.last_ended == link.ATTEMPTS
 
 
+def _start(window: link.PairingWindow, pin: str, peer: str = "p"):
+    context = link_exchange.Context("d", "srv", "fp")
+    phone = link_exchange.Phone(context, pin)
+    started = window.start(peer, context, phone.message)
+    return started["session"], phone.finish(started["message"])
+
+
 def test_rate_limits_one_address():
     window = link.PairingWindow(ttl_s=60, interval_s=60)
-    window.begin()
-    with pytest.raises(link.PairError) as first:
-        window.attempt("1.2.3.4", "fp", "d", "bad", lambda: None)
-    assert first.value.code == "bad_proof"
+    pin = window.begin()["pin"]
+    _start(window, pin, "1.2.3.4")
     with pytest.raises(link.PairError) as second:
-        window.attempt("1.2.3.4", "fp", "d", "bad", lambda: None)
+        _start(window, pin, "1.2.3.4")
     assert second.value.code == "rate_limited"
 
 
 def test_a_failed_save_keeps_the_window_open():
     window = link.PairingWindow(ttl_s=60, interval_s=0)
-    pin = window.begin()["pin"]
+    session, confirmations = _start(window, window.begin()["pin"])
 
-    def fail() -> None:
+    def fail(device_id: str) -> None:
         raise OSError("disk full")
 
     with pytest.raises(link.PairError) as error:
-        window.attempt("p", "fp", "d", link.pairing_proof(pin, "fp", "d"), fail)
+        window.finish("p", session, confirmations.phone, fail)
     assert error.value.code == "internal"
     assert window.is_open()
+
+
+def test_a_session_works_once_and_from_its_address_only():
+    window = link.PairingWindow(ttl_s=60, interval_s=0)
+    pin = window.begin()["pin"]
+    session, confirmations = _start(window, pin)
+    for peer in ("elsewhere", "p"):  # refused there, then used up
+        with pytest.raises(link.PairError) as error:
+            window.finish(peer, session, confirmations.phone, lambda d: d)
+        assert error.value.code == "session_expired"
+    session, confirmations = _start(window, pin)
+    assert window.finish("p", session, confirmations.phone, lambda d: d) == (
+        "d",
+        confirmations.computer,
+    )
+
+
+def test_a_message_that_is_none_is_refused():
+    window = link.PairingWindow(ttl_s=60, interval_s=0)
+    window.begin()
+    context = link_exchange.Context("d", "srv", "fp")
+    good = link_exchange.Phone(context, "123456").message
+    computers = link_exchange.answer(context, "123456", good)[0]
+    for message in (None, 7, "", "QQ", "not base64!", good + "=", computers):
+        with pytest.raises(link.PairError) as error:
+            window.start("p", context, message)
+        assert error.value.code == "invalid", message
+
+
+def test_someone_in_between_fails_even_with_the_right_pin():
+    seen = link_exchange.Context("d", "srv", "the relay's certificate")
+    own = link_exchange.Context("d", "srv", "the computer's certificate")
+    phone = link_exchange.Phone(seen, "123456")
+    message, expected = link_exchange.answer(own, "123456", phone.message)
+    confirmations = phone.finish(message)
+    assert not expected.is_phone(confirmations.phone)
+    assert not confirmations.is_computer(expected.computer)
+
+
+def test_the_comparison_matches_the_apps_known_values():
+    """crates/link/src/compare.rs, `known_values`."""
+    fingerprint = "ab" * 32
+    phone, computer = bytes(range(32)), bytes(range(32, 64))
+    made = link_exchange.commitment("phone-1", fingerprint, phone)
+    assert made.hex() == (
+        "6f2d0df701e56ac811e9ac60e4f88eafd0ef94c8332828d5e6eb589339095f93"
+    )
+    code = link_exchange.compare_code("phone-1", fingerprint, phone, computer)
+    assert code == "189987"
+
+
+@pytest.mark.parametrize(
+    ("platform", "status"), [("android", 200), ("ios", 200), ("macos", 403)]
+)
+def test_the_old_way_of_pairing_only_asks_for_an_update(
+    server: LinkServer, platform: str, status: int
+):
+    server.begin_pairing()
+    with _client() as http:
+        answer = http.post(
+            f"https://127.0.0.1:{server.port}/mornye/v1/pair",
+            json={"deviceId": "phone-1", "proof": "00", "platform": platform},
+        )
+    assert answer.status_code == status
+    assert answer.json()["error"] == "update_required"
+    assert server.store.devices() == []
 
 
 def test_websocket_hello_welcome(server: LinkServer):
@@ -274,14 +336,17 @@ def test_connect_over_link_upload_and_state_frame(server: LinkServer):
     reset_connect_hubs()
 
 
-# ── pairing without a PIN (pair/request, pair/wait) ───────────────────────
+# ── pairing without a PIN (pair/request, pair/reveal, pair/wait) ───────────────────────
 
 
-def _ask(srv: LinkServer, device_id: str = "phone-9") -> httpx.Response:
+def _ask(srv: LinkServer, device_id: str = "phone-9") -> tuple[httpx.Response, str]:
     with _client() as http:
-        return http.post(
-            f"https://127.0.0.1:{srv.port}/mornye/v1/pair/request",
-            json={"deviceId": device_id, "name": "Pixel", "platform": "android"},
+        return ask_without_pin(
+            lambda path, body: http.post(
+                f"https://127.0.0.1:{srv.port}/mornye/v1/{path}", json=body
+            ),
+            _observed_fingerprint(srv.port),
+            device_id,
         )
 
 
@@ -295,12 +360,17 @@ def _wait(srv: LinkServer, request_id: str, device_id: str = "phone-9") -> dict:
 
 def test_a_trusted_network_pairs_at_once(server: LinkServer):
     server.set_trust_network(True)
-    answer = _ask(server)
+    answer, _ = _ask(server)
     assert answer.status_code == 200
     body = answer.json()
+    assert body["compared"] is False
     assert body["status"] == "approved" and body["serverId"] == server.store.server_id
     assert server.store.by_key(body["apiKey"]).deviceId == "phone-9"
     assert link.LinkStore(server.dir).trust_network is True  # kept on disk
+    # Paired already: its key is replaced only when a person allows it.
+    again, _ = _ask(server)
+    assert again.status_code == 202
+    assert server.store.by_key(body["apiKey"]) is not None
 
 
 def test_a_request_waits_for_a_click_and_is_shown(server: LinkServer):
@@ -309,8 +379,9 @@ def test_a_request_waits_for_a_click_and_is_shown(server: LinkServer):
     reset_connect_hubs()
     shown: list[tuple[str, dict]] = []
     get_connect_hub(None).set_broadcast(lambda fn, p: shown.append((fn, p)))
-    answer = _ask(server)
+    answer, code = _ask(server)
     assert answer.status_code == 202
+    assert len(code) == 6
     request_id = answer.json()["requestId"]
     assert shown == [
         (
@@ -321,24 +392,30 @@ def test_a_request_waits_for_a_click_and_is_shown(server: LinkServer):
                 "name": "Pixel",
                 "platform": "android",
                 "address": "127.0.0.1",
+                "code": code,
             },
         )
     ]
     assert [r["id"] for r in server.status()["requests"]] == [request_id]
-    # Asking again is the same request; another address would wait its turn.
-    assert _ask(server).json()["requestId"] == request_id
+    # Asking again replaces the request: the phone shows another code.
+    answer, code = _ask(server)
+    assert server.answer_request(request_id, True)["answered"] is False
+    request_id = answer.json()["requestId"]
+    assert [(r["id"], r["code"]) for r in server.status()["requests"]] == [
+        (request_id, code)
+    ]
     import threading
 
     threading.Timer(0.3, server.answer_request, (request_id, True)).start()
     body = _wait(server, request_id)
-    assert body["status"] == "approved"
+    assert body["status"] == "approved" and body["compared"] is True
     assert server.store.by_key(body["apiKey"]).name == "Pixel"
     assert server.status()["requests"] == []
     reset_connect_hubs()
 
 
 def test_a_denied_request_gets_no_key(server: LinkServer):
-    request_id = _ask(server).json()["requestId"]
+    request_id = _ask(server)[0].json()["requestId"]
     server.answer_request(request_id, False)
     assert _wait(server, request_id) == {"status": "denied"}
     assert [d.deviceId for d in server.store.devices()] == []
@@ -358,6 +435,53 @@ def test_requests_expire_and_are_limited_per_address():
     assert requests.wait(first.id, "a", 1.0).status == "expired"
     assert requests.pending() == []
     assert not requests.answer(first.id, True, lambda r: None)
+
+
+def test_a_reveal_must_fit_its_commitment():
+    requests = link.PairRequests()
+    value = link_exchange.new_value()
+    made = link_exchange.commitment("a", "fp", value)
+    sent = link_exchange.encode(value)
+
+    def refused(*args) -> str:
+        with pytest.raises(link.PairError) as error:
+            requests.reveal(*args)
+        return error.value.code
+
+    # Another value, or a commitment made for another certificate.
+    other = link_exchange.encode(link_exchange.new_value())
+    request_id, _ = requests.start("a", made, "10.0.0.2")
+    assert refused(request_id, "a", "10.0.0.2", "fp", other) == "bad_reveal"
+    assert refused(request_id, "a", "10.0.0.2", "fp", sent) == "not_found"
+    request_id, _ = requests.start("a", made, "10.0.0.2")
+    assert refused(request_id, "a", "10.0.0.2", "other", sent) == "bad_reveal"
+    request_id, _ = requests.start("a", made, "10.0.0.2")
+    assert refused(request_id, "a", "10.0.0.3", "fp", sent) == "not_found"
+    request_id, theirs = requests.start("a", made, "10.0.0.2")
+    assert requests.reveal(
+        request_id, "a", "10.0.0.2", "fp", sent
+    ) == link_exchange.compare_code("a", "fp", value, theirs)
+
+
+def test_starts_without_a_pin_are_limited():
+    requests = link.PairRequests()
+    for _ in range(link.MAX_STARTS_PER_ADDRESS):
+        requests.start("a", bytes(32), "10.0.0.2")
+    with pytest.raises(link.PairError):
+        requests.start("a", bytes(32), "10.0.0.2")
+    for _ in range(link.MAX_STARTS - link.MAX_STARTS_PER_ADDRESS):
+        requests.start("a", bytes(32), "10.0.0.3")
+    with pytest.raises(link.PairError):
+        requests.start("a", bytes(32), "10.0.0.4")
+
+
+def test_a_trusted_network_does_not_let_everyone_in_at_once():
+    requests = link.PairRequests()
+    assert requests.take_automatic("10.0.0.1")
+    assert not requests.take_automatic("10.0.0.1")
+    for n in range(2, link.AUTOMATIC_MAX + 1):
+        assert requests.take_automatic(f"10.0.0.{n}")
+    assert not requests.take_automatic("10.0.0.99")
 
 
 def test_wait_rechecks_after_an_early_timeout(monkeypatch):

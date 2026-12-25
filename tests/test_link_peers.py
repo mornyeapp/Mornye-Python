@@ -304,11 +304,66 @@ def test_connecting_without_a_pin_waits_for_a_click_there(pair_of):
     assert _until(lambda: b.status()["requests"])
     ((waiting,),) = [env["a"].status()]
     assert waiting["state"] == "waiting"
-    b.answer_request(b.status()["requests"][0]["id"], True)
+    (asked,) = b.status()["requests"]
+    # Both screens show the same code; both people have to agree.
+    assert _until(lambda: env["a"].status()[0]["code"] == asked["code"])
+    b.answer_request(asked["id"], True)
+    assert _until(lambda: env["a"].status()[0]["state"] == "confirm")
+    assert not (env["a"].dir / PEERS_FILE).exists()
+    assert env["a"].agree(waiting["serverId"])
     server_id = b.store.server_id
     assert _until(lambda: env["hub_a"].device(peer_device_id(server_id)) is not None)
     (paired,) = env["a"].status()
     assert paired["serverId"] == server_id and paired["state"] == "connected"
+
+
+def test_agreeing_first_pairs_once_it_is_allowed_there(pair_of):
+    env = pair_of
+    b = env["b"]
+    env["a"].ask("127.0.0.1", b.port, b.fingerprint, "Computer B")
+    assert _until(lambda: env["a"].status()[0]["code"])
+    assert env["a"].agree(env["a"].status()[0]["serverId"])
+    assert env["a"].status()[0]["state"] == "waiting"
+    b.answer_request(b.status()["requests"][0]["id"], True)
+    assert _until(lambda: env["a"].status()[0]["state"] == "connected")
+
+
+def test_a_wrong_pin_pairs_nothing(pair_of):
+    env = pair_of
+    b = env["b"]
+    pin = b.begin_pairing()["pairing"]["pin"]
+    wrong = "000000" if pin != "000000" else "111111"
+    with pytest.raises(PeerError, match="Wrong PIN"):
+        env["a"].pair("127.0.0.1", b.port, wrong, b.fingerprint)
+    assert env["a"].status() == [] and b.store.devices() == []
+
+
+def test_a_computer_without_the_new_pairing_is_not_paired_the_old_way(
+    pair_of, monkeypatch
+):
+    env = pair_of
+    b = env["b"]
+    monkeypatch.setattr(link_server, "FEATURES", ("pair.request",))
+    pin = b.begin_pairing()["pairing"]["pin"]
+    with pytest.raises(PeerError, match="Update Mornye"):
+        env["a"].pair("127.0.0.1", b.port, pin, b.fingerprint)
+    env["a"].ask("127.0.0.1", b.port, b.fingerprint)
+    assert _until(lambda: env["a"].status()[0]["state"] == "failed")
+    assert "Update Mornye" in env["a"].status()[0]["message"]
+
+
+def test_an_answer_that_does_not_prove_the_pin_is_not_kept(pair_of, monkeypatch):
+    """Anyone can answer 200 with a key (as 5.6.0 does to the old way)."""
+    env = pair_of
+    b = env["b"]
+    pin = b.begin_pairing()["pairing"]["pin"]
+    finish = b.pairing.finish
+    monkeypatch.setattr(
+        b.pairing, "finish", lambda *args: (finish(*args)[0], "update_required")
+    )
+    with pytest.raises(PeerError, match="did not prove"):
+        env["a"].pair("127.0.0.1", b.port, pin, b.fingerprint)
+    assert env["a"].status() == []
 
 
 def test_a_refusal_there_is_shown_and_can_be_dismissed(pair_of):
@@ -327,6 +382,11 @@ def test_a_trusting_computer_lets_it_in_at_once(pair_of):
     b = env["b"]
     b.set_trust_network(True)
     env["a"].ask("127.0.0.1", b.port, b.fingerprint)
+    # No code was compared: the person here decides.
+    assert _until(lambda: env["a"].status()[0]["state"] == "confirm")
+    (asking,) = env["a"].status()
+    assert asking["code"] == "" and asking["agreed"] is False
+    assert env["a"].agree(asking["serverId"])
     assert _until(
         lambda: env["a"].status() and env["a"].status()[0]["state"] == "connected"
     )

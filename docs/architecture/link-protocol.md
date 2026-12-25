@@ -13,7 +13,8 @@ that uses it checks `features` first.
 | --- | --- |
 | `connect.devices` | The account's devices; "Play on" from the phone |
 | `playlists` | The Player's playlists, read and edited from the phone |
-| `pair.request` | Pairing without a PIN: allowed with a click, or trusted network |
+| `pair.pake` | Pairing with the PIN through a key exchange |
+| `pair.compare` | Pairing without a PIN: a code compared on both screens, or trusted network |
 | `downloads`, `open` | Queue downloads on the host and open an HTTP(S) link in its browser |
 | `downloads.jobs` | The download queue as whole jobs with their progress; pause, resume, cancel, retry |
 
@@ -71,46 +72,69 @@ the requesting sync id; peer changes keep their original `origin` and
 tables so writes from the web UI, Subsonic, or restore paths enter the same
 journal.
 
-## `pair.request`: pairing without a PIN
+## `pair.pake`: pairing with the PIN
 
-The PIN pairing (`POST pair`) stays. This is a second way, for the person who
-does not want to type a code: the phone asks, and the computer either lets
-it in at once (when "Trust this network" is on in its settings and the phone
-is on the local network) or shows "Allow Pixel?" with Allow / Deny.
+As the app's own server does since 5.6.0 (`crates/link/src/pake.rs`;
+`mornye/core/link_exchange.py` here). Both endpoints are unauthenticated.
+Pin the certificate fingerprint from `info` (or mDNS `fp`) before sending
+anything.
 
-Both endpoints are unauthenticated, like `pair`. As with `pair`, pin the
-certificate fingerprint from `info` (or mDNS `fp`) before sending anything;
-there is no PIN proof here, so show the computer's short fingerprint
-(first 8 hex digits, as "8f73 4345") so the person can compare it with the
-one under Settings → Mornye Link if they want to.
+1. `POST pair/start` `{"deviceId", "method": "pin", "message"}` →
+   `{"session", "message"}`. The messages are SPAKE2 over Ed25519, unpadded
+   base64url. The identities are `mornye-link-pair-v2:phone:<deviceId>` and
+   `mornye-link-pair-v2:computer:<serverId>:<fingerprint>`, the password
+   `pin:<PIN>`; each side uses the fingerprint it sees itself.
+2. `POST pair/finish` `{"session", "name", "platform", "confirm"}` →
+   `{"confirm", "apiKey", "serverId", "name", "fingerprint"}`. Each
+   `confirm` is an HMAC-SHA256 under a key derived (HKDF-SHA256) from the
+   exchange. The device keeps nothing until the computer's one is right.
+
+Refusals: 400 `invalid`, 403 `pairing_closed`, `session_expired` (30 s
+between the two) or `bad_proof` (five close the window), 429
+`rate_limited`. The method `qr`, for a scanned code, is refused: no code to
+scan is shown here.
+
+`POST pair`, the way before `pair.pake`, let someone in between find the PIN
+offline. It pairs nothing any more and answers `update_required`. Devices
+paired that way keep their keys.
+
+## `pair.compare`: pairing without a PIN
+
+For the person who does not want to type a PIN: the phone asks, both screens
+show the same six digits, and the person allows it here. With "Trust this
+network" on, a new device on the local network is let in at once.
 
 ### `POST pair/request`
 
-```json
-{"deviceId": "3f2a…", "name": "Pixel", "platform": "android"}
-```
+`{"deviceId", "commitment"}` → `{"requestId", "value"}`. The device commits
+to 32 random bytes before it sees the computer's. Nobody is asked yet. 429
+`rate_limited` past 10 starts from one address, or 20 in all, in 10 minutes.
+
+### `POST pair/reveal`
+
+`{"requestId", "deviceId", "name", "platform", "value"}`, within 30 s:
 
 - **200**, paired at once (trusted network):
-  `{"status": "approved", "apiKey": "…", "serverId": "…", "name": "MacBook",
-  "fingerprint": "…"}`: the same fields as `pair`, plus `status`.
+  `{"status": "approved", "compared": false, "apiKey", "serverId", "name",
+  "fingerprint"}`. Only for a device that is not paired yet, once a minute
+  per address and five times in 10 minutes; otherwise a person is asked.
 - **202**, someone must allow it:
-  `{"status": "pending", "requestId": "…", "expiresMs": 1764243720000}`.
-  The request lives two minutes. Asking again with the same `deviceId` from
-  the same address gives back the same request.
-- **429** `rate_limited`: another request from this address is waiting, or
-  five already are.
+  `{"status": "pending", "requestId", "expiresMs"}`. The request lives two
+  minutes. Asking again from the same device replaces it, with a new code.
+- **403** `bad_reveal`: not the value committed to, or another certificate.
+- **404** `not_found`: unknown, used or expired.
+- **429** `rate_limited`: another device waits from this address, or five
+  already do.
 
 ### `POST pair/wait`
 
-```json
-{"requestId": "…", "deviceId": "3f2a…"}
-```
+`{"requestId", "deviceId"}`. Holds the connection up to 25 s for the answer,
+then answers `{"status": "approved", "compared": true, …}`,
+`{"status": "denied"}`, `{"status": "expired"}`, or `{"status": "pending"}`
+(call it again). **404** `not_found` for an unknown request.
 
-Holds the connection up to 25 s for the answer, then answers one of:
-`{"status": "approved", …the pair fields…}`, `{"status": "denied"}`,
-`{"status": "expired"}`, or `{"status": "pending"}` (call it again).
-**404** `not_found` for an unknown request. Show "Allow it on the
-computer…" while it is pending.
+The person on the asking device agrees too before it keeps the key: someone
+in between could have answered "approved".
 
 ## `connect.devices`: choose where it plays
 
@@ -594,12 +618,12 @@ sends the token. A device's API key opens nothing here.
 | `GET status` | The Link page's status object |
 | `POST pair` / `POST pair/end` | Opens / closes the PIN window; the status |
 | `POST revoke {"deviceId"}` | Unpairs; 404 for an unknown id |
-| `POST answer {"requestId","allow"}` | Answers a `pair/request`; 404 when none waits with that id |
+| `POST answer {"requestId","allow"}` | Answers a device waiting to connect; 404 when none waits with that id |
 
 ## Another computer as a Link client (no flag)
 
 A computer running Mornye can pair with another one exactly as the phone
-does (PIN, `POST pair`, then the socket); see
+does (`pair.pake` or `pair.compare`, then the socket); see
 `mornye/core/connect/link_peers.py`. Its `hello` carries
 `"kind": "mornye"`, so the computer it connects to lists it in `devices`
 with kind `mornye` (a computer), not `phone`. Nothing changes for the app,

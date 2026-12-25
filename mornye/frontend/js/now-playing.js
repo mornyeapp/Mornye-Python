@@ -1172,6 +1172,11 @@ const LINK_ENDED = {
   attempts: 'Too many wrong PINs: show a new one.',
 };
 
+// The six digits both devices show when one connects without a PIN.
+function linkCode(code) {
+  return String(code || '').replace(/^(\d{3})(\d{3})$/, '$1\u00a0$2');
+}
+
 function renderLink(s) {
   const on = !!s.enabled;
   $('link-enabled').checked = on;
@@ -1225,7 +1230,7 @@ function renderLink(s) {
   $('link-requests').innerHTML = requests.map(r => `
     <div class="link-device">
       <span class="link-device-dot on" aria-hidden="true"></span>
-      <span class="link-device-name">${escHtml(r.name)} wants to connect<small>${escHtml(r.platform)} · ${escHtml(r.address)}</small></span>
+      <span class="link-device-name">${escHtml(r.name)} wants to connect<small>${escHtml(r.platform)} · ${escHtml(r.address)} · code ${escHtml(linkCode(r.code))}</small></span>
       <span class="link-device-actions">
         <button class="act-btn secondary" type="button" data-request="${escHtml(r.id)}" data-onclick="answerLinkRequest(this, false)">Deny</button>
         <button class="act-btn" type="button" data-request="${escHtml(r.id)}" data-onclick="answerLinkRequest(this, true)">Allow</button>
@@ -1313,13 +1318,15 @@ window.app_link_pair_request = (req) => {
   linkAsked.add(req.id);
   linkAsking = linkAsking.then(async () => {
     const ok = await askConfirm(
-      `${req.name} (${req.platform}, ${req.address}) asks to connect to this computer. It will browse and play this library, and control what plays here. Allow it only if it is yours.`,
+      `${req.name} (${req.platform}, ${req.address}) asks to connect to this computer. Allow it only if it is yours and shows the same code: ${linkCode(req.code)}. It will browse and play this library, and control what plays here.`,
       { title: `Allow ${req.name}?`, ok: 'Allow', cancel: 'Deny' });
     // Another question took the dialog: still waiting, in Settings → Mornye Link.
     if (ok === null) return;
     const status = await linkCall('link_answer_pair_request', req.id, !!ok);
     if (status && $('link-section') && !$('link-section').classList.contains('hidden')) renderLink(status);
-    if (ok) toastMgr.success(`${req.name} is connected.`);
+    if (!ok || !status) return;
+    if (status.answered) toastMgr.success(`${req.name} is allowed. Finish on that device.`);
+    else toastMgr.error(`That request from ${req.name} is over. If it asked again, answer the newer one.`);
   });
 };
 
@@ -1330,7 +1337,7 @@ async function answerLinkRequest(btn, allow) {
 
 async function toggleLinkTrust(on) {
   if (on) {
-    const ok = await askConfirm('Every phone and computer on this network will connect without a PIN and without asking you. Anyone on it could then browse, download and play this library.',
+    const ok = await askConfirm('New phones and computers on this network will connect without a PIN and without asking you. Anyone on it could then browse, download and play this library.',
       { title: 'Trust this network?', ok: 'Trust it', danger: true });
     if (!ok) { $('link-trust').checked = false; return; }
   }
@@ -1468,6 +1475,7 @@ const LINK_COMPUTER_STATE = {
   offline: 'not reachable now',
   unauthorized: 'unpaired there: pair again',
   waiting: 'waiting for someone to allow it there…',
+  confirm: 'allowed there',
   refused: 'refused there',
   failed: 'could not connect',
 };
@@ -1482,11 +1490,22 @@ function renderLinkComputers(list) {
   const box = $('link-computers');
   if (!box) return;
   box.classList.toggle('hidden', !list.length);
+  // Without a PIN: the person here agrees too, having compared the code.
+  const agree = c => !c.agreed && (c.code || c.state === 'confirm');
+  const said = c => {
+    if (c.state === 'failed' && c.message) return c.message;
+    const state = LINK_COMPUTER_STATE[c.state] || c.state;
+    if (!agree(c)) return state;
+    return c.code
+      ? `${state} · compare the code shown there: ${linkCode(c.code)}`
+      : 'it trusts its network and showed no code. Pair only if this is your computer';
+  };
   box.innerHTML = list.map(c => `
     <div class="link-device">
       <span class="link-device-dot${c.state === 'connected' ? ' on' : ''}" aria-hidden="true"></span>
-      <span class="link-device-name">${escHtml(c.name)}<small>${escHtml(c.address)} · ${escHtml(c.state === 'failed' && c.message ? c.message : (LINK_COMPUTER_STATE[c.state] || c.state))}</small></span>
-      <button class="act-btn secondary" type="button" data-server="${escHtml(c.serverId)}" data-name="${escHtml(c.name)}" data-asking="${c.serverId.startsWith('request:') ? '1' : ''}" data-onclick="removeLinkComputer(this)">${c.state === 'waiting' ? 'Cancel' : c.serverId.startsWith('request:') ? 'Dismiss' : 'Remove'}</button>
+      <span class="link-device-name">${escHtml(c.name)}<small>${escHtml(c.address)} · ${escHtml(said(c))}</small></span>
+      ${agree(c) ? `<button class="act-btn" type="button" data-server="${escHtml(c.serverId)}" data-onclick="agreeLinkComputer(this)">${c.code ? 'Codes match' : 'Pair'}</button>` : ''}
+      <button class="act-btn secondary" type="button" data-server="${escHtml(c.serverId)}" data-name="${escHtml(c.name)}" data-asking="${c.serverId.startsWith('request:') ? '1' : ''}" data-onclick="removeLinkComputer(this)">${c.state === 'waiting' || c.state === 'confirm' ? 'Cancel' : c.serverId.startsWith('request:') ? 'Dismiss' : 'Remove'}</button>
     </div>`).join('');
 }
 
@@ -1542,7 +1561,7 @@ async function connectLinkComputer(btn) {
     btn.dataset.fp || '', btn.dataset.name || '');
   if (!res?.ok) { toastMgr.error(res?.message || 'Could not connect.'); return; }
   $('link-found').classList.add('hidden');
-  toastMgr.info(`Asked ${btn.dataset.name || 'the computer'}: allow this computer there.`);
+  toastMgr.info(`Asked ${btn.dataset.name || 'the computer'}: compare the code on both, then allow this computer there.`);
   renderLinkComputers(res.computers || []);
 }
 
@@ -1572,6 +1591,11 @@ async function pairLinkComputer() {
     btn.disabled = false;
     btn.textContent = 'Pair';
   }
+}
+
+async function agreeLinkComputer(btn) {
+  const res = await linkCall('link_agree_computer', btn.dataset.server);
+  if (res) renderLinkComputers(res.computers || []);
 }
 
 async function removeLinkComputer(btn) {

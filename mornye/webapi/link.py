@@ -18,7 +18,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
-from ..core import link
+from ..core import link, link_exchange
 from ..core import subsonic as sub
 from .body import BodyTooLarge, read_body
 from .subsonic import build_subsonic_router
@@ -266,8 +266,71 @@ def build_link_app(server: LinkServer) -> FastAPI:
     async def info() -> JSONResponse:
         return JSONResponse(server.info())
 
+    def _pair_refused(exc: link.PairError) -> JSONResponse:
+        if exc.code == "rate_limited":
+            wait = max(1, int(server.pairing.interval_s))
+            return JSONResponse(
+                {"error": exc.code}, status_code=429, headers={"Retry-After": str(wait)}
+            )
+        if exc.code == "internal":
+            # Unexpected: the detail goes to the log, not to the client.
+            logger.warning("[link] pairing failed: %s", exc)
+            return _error(500, exc.code, "Pairing failed on this computer")
+        if exc.code == "invalid":
+            return _error(400, exc.code, "The message is not a pairing message")
+        return _error(404 if exc.code == "not_found" else 403, exc.code)
+
+    def _device_id(body: dict[str, Any]) -> str | None:
+        """The id as sent (it goes into the exchange), or None."""
+        value = body.get("deviceId")
+        if not isinstance(value, str) or not value.strip():
+            return None
+        try:
+            size = len(value.encode("utf-8"))
+        except UnicodeEncodeError:  # a lone surrogate
+            return None
+        return value if size <= link.MAX_DEVICE_ID else None
+
+    def _introduction(body: dict[str, Any], device_id: str) -> tuple[str, str]:
+        """The name and platform a pairing device gives itself, shortened."""
+
+        def text(key: str, limit: int) -> str:
+            value = body.get(key)
+            value = value.strip() if isinstance(value, str) else ""
+            return value.encode("utf-8", "ignore").decode("utf-8")[:limit]
+
+        return text("name", 80) or device_id, text("platform", 40) or "unknown"
+
     @app.post("/mornye/v1/pair")
     async def pair(request: Request) -> JSONResponse:
+        """How versions before pair.pake pair: their proof lets anyone in
+        between find the PIN, so nothing checks it any more."""
+        try:
+            body = json.loads(await read_body(request, MAX_PAIR_BODY) or b"null")
+        except BodyTooLarge:
+            return _error(413, "too_large")
+        except ValueError:
+            body = None
+        message = "Pairing needs the current version of Mornye"
+        platform = body.get("platform") if isinstance(body, dict) else None
+        if platform in ("macos", "windows", "linux"):
+            # Mornye Python up to 2.3.7 takes any 200 for a paired computer.
+            return _error(403, "update_required", message)
+        # A phone says "Update Mornye on both devices" only for a reply that
+        # names another server; every error reads as "Pairing failed".
+        return JSONResponse(
+            {
+                "error": "update_required",
+                "message": message,
+                "apiKey": "update_required",
+                "serverId": "update_required",
+            }
+        )
+
+    @app.post("/mornye/v1/pair/start")
+    async def pair_start(request: Request) -> JSONResponse:
+        """The first half of pairing with the PIN: swaps the two messages
+        of the key exchange (core/link_exchange.py)."""
         client = _peer(request)
         retry_after = server.pin_rate_limit(client)
         if retry_after is not None:
@@ -276,57 +339,56 @@ def build_link_app(server: LinkServer) -> FastAPI:
                 status_code=429,
                 headers={"Retry-After": str(retry_after)},
             )
+        body = await _json_body(request)
+        if body is None:
+            return _error(400, "invalid", "The body must be a JSON object")
+        device_id = _device_id(body)
+        if device_id is None:
+            return _error(400, "invalid", "deviceId is required")
+        if body.get("method") != link_exchange.METHOD_PIN:
+            return _error(400, "invalid", "Unknown method")
+        context = link_exchange.Context(
+            device_id, server.store.server_id, server.fingerprint
+        )
         try:
-            body = json.loads(await read_body(request, MAX_PAIR_BODY) or b"null")
-        except BodyTooLarge:
-            return _error(413, "too_large")
-        except ValueError:
-            body = None
-        if not isinstance(body, dict):
+            started = await run_in_threadpool(
+                server.pairing.start, client, context, body.get("message")
+            )
+        except link.PairError as exc:
+            return _pair_refused(exc)
+        return JSONResponse(started)
+
+    @app.post("/mornye/v1/pair/finish")
+    async def pair_finish(request: Request) -> JSONResponse:
+        """Checks the phone's confirmation, stores the device and answers
+        this computer's own confirmation with the key."""
+        client = _peer(request)
+        body = await _json_body(request)
+        if body is None:
             return _error(400, "invalid", "The body must be a JSON object")
 
-        def text(key: str) -> str:
-            value = body.get(key)
-            return value.strip() if isinstance(value, str) else ""
+        def store(device_id: str) -> link.Device:
+            return server.store.upsert(device_id, *_introduction(body, device_id))
 
-        device_id, proof = text("deviceId"), text("proof")
-        if not device_id or not proof:
-            return _error(400, "invalid", "deviceId and proof are required")
-        if len(device_id) > link.MAX_DEVICE_ID:
-            return _error(400, "invalid", "deviceId is too long")
-        name = text("name") or device_id
-        platform = text("platform") or "unknown"
         try:
-            record = server.pairing.attempt(
+            record, confirm = await run_in_threadpool(
+                server.pairing.finish,
                 client,
-                server.fingerprint,
-                device_id,
-                proof,
-                lambda: server.store.upsert(device_id, name, platform),
+                str(body.get("session") or ""),
+                body.get("confirm"),
+                store,
             )
         except link.PairError as exc:
             if exc.code == "bad_proof":
                 server.record_pin_failure(client)
                 logger.warning("[link] incorrect pairing PIN from %s", client)
-            status = {"rate_limited": 429, "pairing_closed": 403, "bad_proof": 403}.get(
-                exc.code, 500
-            )
-            if status == 500:
-                # Unexpected: the detail goes to the log, not to the client.
-                logger.warning("[link] pairing failed: %s", exc)
-                return _error(500, exc.code, "Pairing failed on this computer")
-            if exc.code == "rate_limited":
-                return JSONResponse(
-                    {"error": exc.code},
-                    status_code=status,
-                    headers={
-                        "Retry-After": str(max(1, int(server.pairing.interval_s)))
-                    },
-                )
-            return _error(status, exc.code)
-        logger.info("[link] paired %s (%s) from %s", name, platform, client)
+            return _pair_refused(exc)
+        logger.info(
+            "[link] paired %s (%s) from %s", record.name, record.platform, client
+        )
         return JSONResponse(
             {
+                "confirm": confirm,
                 "apiKey": record.apiKey,
                 "serverId": server.store.server_id,
                 "name": server.name,
@@ -346,43 +408,82 @@ def build_link_app(server: LinkServer) -> FastAPI:
     #: ``pair/wait`` requests being held open (one event loop: no lock).
     waits = {"open": 0}
 
-    def _paired(record: link.Device) -> dict[str, Any]:
+    def _paired(record: link.Device, compared: bool) -> dict[str, Any]:
+        """``compared``: a person here was shown the code and allowed it."""
         return {
             "status": "approved",
+            "compared": compared,
             "apiKey": record.apiKey,
             "serverId": server.store.server_id,
             "name": server.name,
             "fingerprint": server.fingerprint,
         }
 
+    def _address(request: Request) -> str:
+        return _peer(request).removeprefix("::ffff:")
+
     @app.post("/mornye/v1/pair/request")
     async def pair_request(request: Request) -> JSONResponse:
-        """Pairing without a PIN: answered at once from the local network
-        when this computer trusts it, else a person allows it here."""
+        """The start of pairing without a PIN: takes the device's commitment
+        and answers this computer's random value. Nobody is asked yet."""
         body = await _json_body(request)
         if body is None:
             return _error(400, "invalid", "The body must be a JSON object")
-
-        def text(key: str) -> str:
-            value = body.get(key)
-            return value.strip() if isinstance(value, str) else ""
-
-        device_id = text("deviceId")
-        if not device_id or len(device_id) > link.MAX_DEVICE_ID:
+        device_id = _device_id(body)
+        if device_id is None:
             return _error(400, "invalid", "deviceId is required")
-        name = text("name")[:80] or device_id
-        platform = text("platform")[:40] or "unknown"
-        address = _peer(request).removeprefix("::ffff:")
-        if server.network_trusted() and link.is_local_address(address):
-            record = await run_in_threadpool(
-                server.store.upsert, device_id, name, platform
-            )
-            logger.info("[link] paired %s (%s): trusted network", name, platform)
-            return JSONResponse(_paired(record))
+        commitment = link_exchange.decode_block(body.get("commitment"))
+        if commitment is None:
+            return _error(400, "invalid", "commitment is required")
         try:
-            req = server.pair_requests.open(device_id, name, platform, address)
+            request_id, value = server.pair_requests.start(
+                device_id, commitment, _address(request)
+            )
         except link.PairError as exc:
-            return _error(429, exc.code)
+            return _pair_refused(exc)
+        return JSONResponse(
+            {"requestId": request_id, "value": link_exchange.encode(value)}
+        )
+
+    @app.post("/mornye/v1/pair/reveal")
+    async def pair_reveal(request: Request) -> JSONResponse:
+        """The value the device committed to. A new device on a network this
+        computer trusts is paired at once; else a person who compares the
+        code allows it here."""
+        body = await _json_body(request)
+        if body is None:
+            return _error(400, "invalid", "The body must be a JSON object")
+        device_id = _device_id(body)
+        if device_id is None:
+            return _error(400, "invalid", "deviceId is required")
+        address = _address(request)
+        request_id = str(body.get("requestId") or "")
+        name, platform = _introduction(body, device_id)
+        try:
+            code = server.pair_requests.reveal(
+                request_id, device_id, address, server.fingerprint, body.get("value")
+            )
+            # A device already paired is always asked about: pairing it again
+            # replaces its key.
+            if (
+                server.network_trusted()
+                and link.is_local_address(address)
+                and not server.store.contains(device_id)
+                and server.pair_requests.take_automatic(address)
+            ):
+                record = await run_in_threadpool(
+                    server.store.insert_new, device_id, name, platform
+                )
+                if record is not None:
+                    logger.info(
+                        "[link] paired %s (%s): trusted network", name, platform
+                    )
+                    return JSONResponse(_paired(record, False))
+            req = server.pair_requests.open(
+                device_id, name, platform, address, request_id=request_id, code=code
+            )
+        except link.PairError as exc:
+            return _pair_refused(exc)
         await run_in_threadpool(server.request_received, req)
         return JSONResponse(
             {
@@ -396,7 +497,7 @@ def build_link_app(server: LinkServer) -> FastAPI:
 
     @app.post("/mornye/v1/pair/wait")
     async def pair_wait(request: Request) -> JSONResponse:
-        """Waits up to 25 s for the answer to a ``pair/request``."""
+        """Waits up to 25 s for the answer to a ``pair/reveal``."""
         body = await _json_body(request)
         if body is None:
             return _error(400, "invalid", "The body must be a JSON object")
@@ -416,7 +517,7 @@ def build_link_app(server: LinkServer) -> FastAPI:
         finally:
             waits["open"] -= 1
         if req.status == "approved" and req.record is not None:
-            return JSONResponse(_paired(req.record))
+            return JSONResponse(_paired(req.record, True))
         return JSONResponse({"status": req.status})
 
     @app.websocket("/mornye/v1/ws")

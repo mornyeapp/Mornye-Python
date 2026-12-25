@@ -40,6 +40,9 @@ dependencies = [
     "Pillow>=13.0.0",
     "pydantic>=2.7.0",
     "cryptography>=50.0.0",
+    # Mornye Link pairing (core/link_exchange.py): the exchange the phone app
+    # runs with its Rust crate of the same name. Pure Python.
+    "spake2>=0.9",
     "pycryptodome>=3.20.0",
     "packaging>=23.0",
     "yt-dlp>=2026.7.4",

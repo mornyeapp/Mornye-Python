@@ -12,9 +12,12 @@ from pathlib import Path
 import httpx
 import pytest
 
+from mornye.core import link_exchange
 from mornye.link_server import LinkServer
 from mornye.webapi import link as link_api
 from mornye.webapi import subsonic as subsonic_api
+
+from tests.link_phone import ask_without_pin
 
 
 def _start(tmp_path: Path, **kwargs) -> LinkServer:
@@ -84,14 +87,37 @@ def test_a_chunked_pair_request_past_the_limit_is_refused(server: LinkServer):
 
 
 def test_a_small_chunked_pair_request_still_works(server: LinkServer):
+    commitment = link_exchange.encode(bytes(32)).encode()
     answer = _post(
         server,
         "/mornye/v1/pair/request",
-        content=iter([b'{"deviceId": "phone-9",', b' "name": "Pixel"}']),
+        content=iter(
+            [b'{"deviceId": "phone-9",', b' "commitment": "' + commitment + b'"}']
+        ),
         headers={"Content-Type": "application/json"},
     )
-    assert answer.status_code == 202
-    assert answer.json()["status"] == "pending"
+    assert answer.status_code == 200
+    assert answer.json()["requestId"]
+
+
+@pytest.mark.parametrize("path", ["pair/start", "pair/finish", "pair/reveal"])
+@pytest.mark.parametrize(
+    "body", [b"[]", b"{}", b'{"deviceId": "\\ud800", "session": 1, "value": []}']
+)
+def test_a_pairing_body_that_says_nothing_is_refused(
+    server: LinkServer, path: str, body: bytes
+):
+    server.begin_pairing()
+    answer = _post(server, f"/mornye/v1/{path}", content=body)
+    assert answer.status_code in (400, 403)
+    assert server.store.devices() == []
+
+
+def _ask(srv: LinkServer) -> httpx.Response:
+    return ask_without_pin(
+        lambda path, body: _post(srv, f"/mornye/v1/{path}", json=body),
+        srv.fingerprint,
+    )[0]
 
 
 def test_a_chunked_subsonic_form_past_the_limit_is_refused(
@@ -126,7 +152,7 @@ def test_pair_waits_held_open_at_once_are_limited(
 ):
     monkeypatch.setattr(link_api, "MAX_PAIR_WAITS", 1)
     monkeypatch.setattr(link_api, "PAIR_WAIT_S", 2.0)
-    asked = _post(server, "/mornye/v1/pair/request", json={"deviceId": "phone-9"})
+    asked = _ask(server)
     request_id = asked.json()["requestId"]
     wait = {"requestId": request_id, "deviceId": "phone-9"}
 
@@ -163,7 +189,7 @@ def test_a_public_address_turns_trust_this_network_off(tmp_path: Path):
         assert status["trustNetworkIgnored"] is True
         assert srv.network_trusted() is False
         # Loopback is "local", yet the request waits for a click.
-        answer = _post(srv, "/mornye/v1/pair/request", json={"deviceId": "phone-9"})
+        answer = _ask(srv)
         assert answer.status_code == 202
         assert answer.json()["status"] == "pending"
         assert srv.store.devices() == []
