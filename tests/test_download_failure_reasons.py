@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
+from collections import namedtuple
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
@@ -14,7 +16,7 @@ import pytest
 from mornye.application import download_engine as DE
 from mornye.application.download_service import DownloadService
 from mornye.application.legacy_download_adapter import LegacyDownloadAdapter
-from mornye.core import provider_circuit
+from mornye.core import disk_space, error_hints, provider_circuit
 from mornye.core.config import DownloadReport, DownloadRequest, MornyeConfig
 from mornye.core.errors import (
     ErrorKind,
@@ -27,9 +29,12 @@ from mornye.core.http import AsyncHttpClient
 from mornye.core.models import (
     DownloadResult,
     TrackMetadata,
+    build_filename,
     provider_failure,
 )
 from mornye.extensions.provider import _answer_kind
+
+_Usage = namedtuple("_Usage", "total used free")
 
 
 @pytest.fixture(autouse=True)
@@ -78,6 +83,14 @@ def _down() -> _Provider:
 def _missing() -> _Provider:
     return _Provider(
         "ext:qobuz", "Track not available: no match", ErrorKind.TRACK_NOT_FOUND
+    )
+
+
+def _free(monkeypatch: pytest.MonkeyPatch, megabytes: int) -> None:
+    monkeypatch.setattr(
+        disk_space.shutil,
+        "disk_usage",
+        lambda path: _Usage(10**12, 0, megabytes * 1024 * 1024),
     )
 
 
@@ -156,6 +169,63 @@ def test_unstated_cause_stays_unknown(tmp_path):
     assert result.provider_failures[0].retryable is False
 
 
+def test_low_space_fails_at_once_without_blaming_a_provider(tmp_path, monkeypatch):
+    _free(monkeypatch, 120)
+    executor = _Executor(tmp_path, [_down(), _missing()])
+
+    (failure,) = _report(executor).failed
+
+    assert failure.reason == f"Not enough disk space in {tmp_path}: 120 MB free"
+    assert (failure.error_kind, failure.provider) == ("FILE_IO", "none")
+    assert failure.provider_failures == []
+    assert executor.asked == ["tidal"]
+    assert [p.calls for p in executor.providers.values()] == [0, 0]
+    assert provider_circuit.status() == {}
+
+
+@pytest.mark.parametrize("fmt", ["{title} - {artist}", "{title} [{id}]"])
+def test_low_space_still_lets_an_existing_file_be_skipped(tmp_path, monkeypatch, fmt):
+    _free(monkeypatch, 1)
+    name = build_filename(_track(), fmt=fmt, native_id="42", extension=".m4a")
+    (tmp_path / name).write_bytes(b"audio")
+    provider = _down()
+    opts = DE.DownloadOptions(output_dir=str(tmp_path), filename_format=fmt)
+
+    asyncio.run(
+        DE.download_one_async(_track(), str(tmp_path), cast(Any, [provider]), opts)
+    )
+
+    assert provider.calls > 0
+
+
+def test_unknown_free_space_never_blocks(tmp_path, monkeypatch):
+    def broken(path: Any) -> Any:
+        raise OSError("stale mount")
+
+    monkeypatch.setattr(disk_space.shutil, "disk_usage", broken)
+    provider = _down()
+
+    assert disk_space.free_bytes(tmp_path) is None
+    _engine(tmp_path, [provider])
+    assert provider.calls == 1
+
+
+def test_a_mount_that_reports_no_size_is_unknown_space(tmp_path, monkeypatch):
+    monkeypatch.setattr(disk_space.shutil, "disk_usage", lambda path: _Usage(0, 0, 0))
+
+    assert disk_space.free_bytes(tmp_path) is None
+
+
+def test_free_space_is_read_from_the_nearest_existing_folder(tmp_path):
+    assert disk_space.free_bytes(tmp_path / "not" / "yet") is not None
+
+
+def test_enospc_is_recognised():
+    error = OSError(errno.ENOSPC, "No space left on device")
+    assert error_kind_of(error) is ErrorKind.FILE_IO
+    assert "disk is full" in error_hints.explain(str(error), "Download")
+
+
 def test_a_404_is_its_own_kind_and_reads_as_before():
     response = httpx.Response(404, request=httpx.Request("GET", "https://relay/x"))
     with pytest.raises(TrackNotFoundError) as caught:
@@ -174,3 +244,44 @@ def test_an_extension_answer_has_a_kind_only_when_it_states_one():
     assert _answer_kind({"reason": "not found"}) is None
     assert _answer_kind({"error_type": "download_error"}) is None
     assert provider_failure("a", "x", None, True).retryable is True
+
+
+@pytest.mark.parametrize("low_space", [False, True])
+def test_the_default_flow_reports_every_provider(tmp_path, monkeypatch, low_space):
+    providers = {"tidal": _down(), "qobuz": _missing()}
+    monkeypatch.setattr(
+        DE,
+        "_build_providers_for_name",
+        lambda name, opts: [providers[name.removeprefix("ext:").removesuffix("-web")]],
+    )
+    if low_space:
+        _free(monkeypatch, 5)
+    config = MornyeConfig()
+    config.download.services = ["tidal", "qobuz"]
+    config.output.directory = tmp_path
+    source = "spotify:track:t1"
+    adapter = LegacyDownloadAdapter.from_options(
+        LegacyDownloadAdapter.options_for(
+            DownloadRequest(sources=[source], config=config)
+        ),
+        prefetched={source: _track()},
+    )
+
+    report = asyncio.run(
+        DownloadService(provider_executor=adapter).download(
+            DownloadRequest(
+                sources=[source], config=config, prefetched={source: _track()}
+            )
+        )
+    )
+
+    (failure,) = report.failed
+    listed = [(f.provider, f.error_kind) for f in failure.provider_failures]
+    if low_space:
+        assert (failure.error_kind, listed) == ("FILE_IO", [])
+        assert [p.calls for p in providers.values()] == [0, 0]
+    else:
+        assert list(dict.fromkeys(listed)) == [
+            ("ext:tidal", "NETWORK_ERROR"),
+            ("ext:qobuz", "TRACK_NOT_FOUND"),
+        ]

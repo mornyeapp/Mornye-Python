@@ -82,9 +82,11 @@
 - `TRACK_NOT_FOUND`: the provider answered that it does not have the track.
 - `HTTP_NOT_FOUND`: a plain HTTP 404, which can also mean a dead URL or relay.
 - `NETWORK_ERROR`, `UNAVAILABLE`, `RATE_LIMITED`: the service could not be asked or did not answer.
-- `AUTH_FAILED`, `PARSE_ERROR`, `FILE_IO`: the other causes.
+- `AUTH_FAILED`, `PARSE_ERROR`, `FILE_IO`: the other causes. `FILE_IO` includes too little disk space.
 
 A collection link is one source: its failure describes the first track of the list.
+
+A track is not downloaded when its folder has less than 200 MB free; it fails with `FILE_IO`. Tracks already downloaded are still reported as skipped.
 
 ### Filename Format Placeholders & Custom Formatting
 

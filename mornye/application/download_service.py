@@ -40,6 +40,7 @@ from mornye.core.config import (
     DownloadSkip,
 )
 from mornye.core import provider_circuit
+from mornye.core.disk_space import is_low_space_message
 from mornye.core.errors import ErrorKind, error_kind_of
 from mornye.core.models import (
     DownloadResult,
@@ -432,6 +433,7 @@ class DownloadService:
             # already downloaded into a failed album.
             partial: tuple[str, DownloadResult] | None = None
             provider_failures: list[ProviderFailure] = []
+            disk_full = False
             for attempt_index, (candidate, tier, permissive) in enumerate(attempts):
                 provider = candidate.name
                 if tier is not None:
@@ -569,6 +571,12 @@ class DownloadService:
                         continue
                     partial = None
                     break
+                if isinstance(last_error, ProviderResultError) and is_low_space_message(
+                    last_error.result.error
+                ):
+                    # No other provider would have more room, and none failed.
+                    disk_full = True
+                    break
                 provider_failures.extend(
                     failure
                     for failure in _attempt_failures(provider, last_error, policy)
@@ -595,14 +603,17 @@ class DownloadService:
                     if isinstance(last_error, ProviderResultError)
                     else None
                 )
-                await self._event_bus.publish(
-                    "provider.failed",
-                    {
-                        "source": source,
-                        "provider": provider,
-                        "attempts": policy.attempts,
-                    },
-                )
+                if disk_full:
+                    provider = "none"
+                else:
+                    await self._event_bus.publish(
+                        "provider.failed",
+                        {
+                            "source": source,
+                            "provider": provider,
+                            "attempts": policy.attempts,
+                        },
+                    )
                 await self._event_bus.publish(
                     "download.failed",
                     {
@@ -621,12 +632,18 @@ class DownloadService:
                         ),
                         provider=(
                             result_error.provider
-                            if result_error is not None and result_error.provider
+                            if result_error is not None
+                            and result_error.provider
+                            and not disk_full
                             else provider
                         ),
                         attempts=policy.attempts,
                         retryable=ProviderExecutor.is_retryable(last_error, policy),
-                        error_kind=common_error_kind(provider_failures),
+                        error_kind=(
+                            ErrorKind.FILE_IO.name
+                            if disk_full
+                            else common_error_kind(provider_failures)
+                        ),
                         provider_failures=provider_failures,
                     )
                 )

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import glob
 import inspect
 import logging
 import math
@@ -43,6 +44,7 @@ from ..core.animated_artwork import (
     artwork_api_url,
     animated_artworks_enabled_by_default,
 )
+from ..core.disk_space import low_space_message
 from ..core.errors import (
     NOT_FOUND_KINDS,
     ErrorKind,
@@ -2682,6 +2684,47 @@ def _honour_source_extension(
     return providers, opts
 
 
+def _low_space_reason(
+    metadata: TrackMetadata,
+    output_dir: str,
+    providers: list[BaseProvider],
+    opts: DownloadOptions,
+    position: int,
+) -> str | None:
+    """Why this track must not be downloaded for lack of space, or None.
+
+    None too when its file seems to be there already, so that the providers
+    can report it as skipped, and when a tier pass left a file to reuse.
+    """
+    folder = os.path.dirname(opts.output_path) if opts.output_path else output_dir
+    reason = low_space_message(folder or ".")
+    if reason is None or _hold_key(metadata, output_dir) in _HELD:
+        return None
+
+    any_id = "mornyeanyid"
+    for provider in providers:
+        if opts.output_path:
+            target = Path(opts.output_path)
+        else:
+            platform = provider.name.lower().removeprefix("ext:")
+            target = Path(output_dir) / build_filename(
+                metadata,
+                fmt=opts.filename_format,
+                position=position,
+                include_track_number=opts.use_track_numbers,
+                use_album_track_number=opts.use_album_track_numbers,
+                first_artist_only=opts.first_artist_only,
+                platform=platform.removesuffix("-web").removesuffix("-py"),
+                native_id=any_id,
+            )
+        # The provider's own id is not known yet: any one matches.
+        stem = glob.escape(target.stem).replace(any_id, "*")
+        for suffix in _PROVIDER_AUDIO_SUFFIXES:
+            if any(p.stat().st_size for p in target.parent.glob(stem + suffix)):
+                return None
+    return reason
+
+
 async def download_one_async(
     metadata: TrackMetadata,
     output_dir: str,
@@ -2700,6 +2743,14 @@ async def download_one_async(
     the file the user actually ends up with.
     """
     providers, opts = _honour_source_extension(metadata, providers, opts)
+
+    low_space = await asyncio.to_thread(
+        _low_space_reason, metadata, output_dir, providers, opts, position
+    )
+    if low_space:
+        safe_tqdm_write(f"  ✗  [#{position}] {low_space}")
+        logger.warning("[downloader] %s", low_space)
+        return DownloadResult.fail("none", low_space, ErrorKind.FILE_IO)
 
     # Taken before any provider runs, so the replacement pass can be given
     # the request rather than the rejected download's version of it.
