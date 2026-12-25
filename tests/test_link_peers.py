@@ -44,6 +44,11 @@ def _until(check, timeout=10.0):
     return False
 
 
+#: Long enough for a second try at connecting: one that stalls takes 10 s to
+#: give up, then the other computer is looked for and a pause follows.
+CONNECT_S = 30.0
+
+
 @pytest.fixture
 def pair_of(tmp_path: Path):
     reset_connect_hubs()
@@ -100,11 +105,11 @@ def _pair(env) -> str:
     server_id = b.store.server_id
     assert _until(
         lambda: env["hub_a"].device(peer_device_id(server_id)) is not None,
-        timeout=30.0,
+        timeout=CONNECT_S,
     )
     assert _until(
         lambda: env["hub_b"].device(phone_device_id(A_ID)) is not None,
-        timeout=30.0,
+        timeout=CONNECT_S,
     )
     return server_id
 
@@ -312,7 +317,10 @@ def test_connecting_without_a_pin_waits_for_a_click_there(pair_of):
     assert not (env["a"].dir / PEERS_FILE).exists()
     assert env["a"].agree(waiting["serverId"])
     server_id = b.store.server_id
-    assert _until(lambda: env["hub_a"].device(peer_device_id(server_id)) is not None)
+    assert _until(
+        lambda: env["hub_a"].device(peer_device_id(server_id)) is not None,
+        timeout=CONNECT_S,
+    )
     (paired,) = env["a"].status()
     assert paired["serverId"] == server_id and paired["state"] == "connected"
 
@@ -325,7 +333,9 @@ def test_agreeing_first_pairs_once_it_is_allowed_there(pair_of):
     assert env["a"].agree(env["a"].status()[0]["serverId"])
     assert env["a"].status()[0]["state"] == "waiting"
     b.answer_request(b.status()["requests"][0]["id"], True)
-    assert _until(lambda: env["a"].status()[0]["state"] == "connected")
+    assert _until(
+        lambda: env["a"].status()[0]["state"] == "connected", timeout=CONNECT_S
+    )
 
 
 def test_a_wrong_pin_pairs_nothing(pair_of):
