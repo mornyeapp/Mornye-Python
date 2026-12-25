@@ -401,7 +401,29 @@ function playerEnded() {
     playerBecause('Repeat One');
     audio.currentTime = 0; audio.play(); return;
   }
+  if (playerRepeat === 'off' && playerPos + 1 >= playerOrder.length) return playerPlaySimilar();
   playerNext(true);
+}
+// The queue ran out: songs like the last one join it and the music goes on
+// (Settings › Playback). Library songs only, never spoken word or radio, and
+// not while this page remotes another device.
+async function playerPlaySimilar() {
+  const seed = playerQueue[playerIndex];
+  if (!playerAutoplaySimilar || playerEngine.kind === 'remote' || !seed?.path || seed.stream || npSpokenMode(seed)) return;
+  const queue = playerQueue, length = playerOrder.length, token = playerToken;
+  const res = await apiSafe(window.pywebview?.api?.get_similar_songs?.(seed.path, queue.map(q => q.path).filter(Boolean)));
+  // Something else was started, queued or resumed meanwhile: drop the answer.
+  if (token !== playerToken || queue !== playerQueue || length !== playerOrder.length
+    || playerRepeat !== 'off' || !playerAutoplaySimilar || playerEngine.kind === 'remote' || !playerEngine.paused) return;
+  const items = libQueueItems(res?.songs || []);
+  if (!items.length) return;
+  const start = queue.length;
+  queue.push(...items);
+  playerOrder.push(...items.map((_, i) => start + i));
+  playerBecause('similar songs after the queue');
+  loadPlayerTrack(playerOrder[playerPos + 1]);
+  connectSchedule(true);
+  if (!$('np-queue').classList.contains('hidden')) npRenderQueue();
 }
 function playerPrev() {
   const audio = playerEngine;

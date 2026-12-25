@@ -38,6 +38,16 @@ try {
   if (['off', 'all', 'one'].includes(saved.repeat)) playerRepeat = saved.repeat;
 } catch (e) { /* a per-browser convenience only */ }
 
+// Settings › Playback: play similar songs when the queue is over.
+let playerAutoplaySimilar = true;
+try { playerAutoplaySimilar = localStorage.getItem('mornye-autoplay-similar') !== '0'; } catch (e) {}
+{ const box = document.getElementById('player-autoplay-similar'); if (box) box.checked = playerAutoplaySimilar; }
+
+function playerSetAutoplaySimilar() {
+  playerAutoplaySimilar = document.getElementById('player-autoplay-similar').checked;
+  try { localStorage.setItem('mornye-autoplay-similar', playerAutoplaySimilar ? '1' : '0'); } catch (e) {}
+}
+
 function fmtTime(sec) {
   if (!Number.isFinite(sec) || sec < 0) return '0:00';
   return `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;

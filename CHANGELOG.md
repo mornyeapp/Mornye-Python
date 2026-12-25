@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Keep playing similar songs**: when the Player's queue is over, songs from your library like the last one follow — same or shared artist, album, genre and years, leaning to favorites and what you play. Turn it off in Settings › Playback; it is not used for radio, podcasts or audiobooks. Subsonic apps get the same ranking from `getSimilarSongs` and `getSimilarSongs2`, which used to answer with nothing. Ranking ported from [MusicHoarder](https://github.com/Jeffreyyvdb/MusicHoarder) (MIT).
 - **Web pages out of Play on**: in `--web`, an admin can turn off Settings › Mornye Connect › **Web pages can play** (or set `MORNYE_CONNECT_WEB_PLAYERS=0`) so a server nobody listens at, such as a NAS, no longer shows its open web pages as somewhere for phones to play. The pages still play and steer other devices.
 - **Mornye Link remote access**: advertise a public TCP passthrough address and configure a trusted TLS-terminating proxy with client-IP forwarding, PIN attempt limits, and optional experimental public-TLS metadata. The current phone app still requires TLS passthrough; public-TLS client support is proposed upstream.
 - **Link collections sync**: paired phones exchange loved songs, wishlists, playlists, playlist tracks and favorite artists, with offline paging, deletion tombstones and deterministic conflict resolution. Player favorites, Player playlists and the paired Subsonic stars and playlists share the collection store; tracks missing from the library are retained for other devices.

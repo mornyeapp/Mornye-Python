@@ -190,7 +190,7 @@
     'get_signed_sessions', 'clear_signed_session', 'prune_signed_sessions',
     'get_stats',
     // Listening record, personal Home and profile (api_mixins/personal.py).
-    'record_listening', 'clear_listening_record', 'get_personal_home', 'get_home_recommendations', 'find_missing_album_songs', 'save_home_layout', 'reset_home_layout', 'pin_to_home', 'unpin_from_home', 'move_home_pin', 'get_home_pin_songs', 'get_listener_profile',
+    'record_listening', 'clear_listening_record', 'get_personal_home', 'get_home_recommendations', 'find_missing_album_songs', 'save_home_layout', 'reset_home_layout', 'pin_to_home', 'unpin_from_home', 'move_home_pin', 'get_home_pin_songs', 'get_listener_profile', 'get_similar_songs',
     'scan_smb_library',
     'get_failed_tracks', 'retry_failed_tracks', 'clear_failed_tracks',
     'list_network_destinations', 'save_network_destination',
