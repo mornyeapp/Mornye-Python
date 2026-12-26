@@ -83,6 +83,8 @@ def test_port_is_kept_when_the_window_was_just_closed(monkeypatch) -> None:
     """A connection the server closed leaves the port in TIME_WAIT: reopening
     Mornye within a minute must still get the same origin."""
     with socket.socket() as server:
+        # As Mornye's own server does: Linux wants it on the old socket too.
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         server.bind(("127.0.0.1", 0))
         server.listen()
         port = server.getsockname()[1]
