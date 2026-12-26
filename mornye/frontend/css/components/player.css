@@ -129,7 +129,7 @@ html:root .np-mode.on::after {
    stays whole, while the line above it is hidden instead of sliced. */
 html:root .np-line {
   transform-origin: left center;
-  transition: filter .42s cubic-bezier(.65, 0, .35, 1), opacity .42s cubic-bezier(.65, 0, .35, 1), scale .42s cubic-bezier(.33, 1, .68, 1);
+  transition: opacity .42s cubic-bezier(.65, 0, .35, 1), scale .42s cubic-bezier(.33, 1, .68, 1);
 }
 html:root .np-line.v2 { transform-origin: right center; }
 html:root .np-lyrics:not(.plain) .np-line:not(.active) { opacity: .48; scale: .96; }
