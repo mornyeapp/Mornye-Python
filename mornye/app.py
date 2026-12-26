@@ -672,14 +672,21 @@ class MornyeAPI(
         would take a new process for Mornye closing, and lose track of it.
         """
         from .core import self_update
+        from .extensions import flacora
 
         with contextlib.suppress(Exception):
             self._close_native_player()
+        # With the same PID, kill_leftovers() would not take them for leftovers.
+        with contextlib.suppress(Exception):
+            flacora.kill_running()
         try:
             os.execv(command[0], command)
         except OSError:
-            with contextlib.suppress(OSError):
+            try:
                 self_update.spawn_detached(command)
+            except OSError as exc:
+                self.log(f"Could not restart Mornye: {exc}", "error")
+                return
             self.Quit()
 
     def _check_ffmpeg_startup(self) -> None:

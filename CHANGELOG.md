@@ -97,7 +97,7 @@
 
 ### Fixed
 
-- **Restart after an update keeps the same process on Linux**: *Restart now* started a second Mornye and closed the first, so a kiosk session or service that had launched it took it for closed; opening Mornye again then left two running, one of them hidden.
+- **Restart after an update keeps the same process on Linux** (pip, pipx and uv installs): *Restart now* started a second Mornye and closed the first, so a kiosk session or service that had launched it took it for closed; opening Mornye again then left two running, one of them hidden.
 - **A library on a disk or share that is not mounted is reported** (macOS): Settings › Mornye Link says which one is missing, and a phone or Subsonic app that plays a song on it is answered "The library folder … is not reachable" instead of "Song not found".
 - **A download refused as the wrong recording is not fetched again**: it was retried, downloaded once more at lower quality, and counted against the service as if it were broken.
 - **File names with `{isrc}` keep the real ISRC with a Python Qobuz extension**: the file was named after the extension's lookup key (`qobuz_1234567`) instead.
