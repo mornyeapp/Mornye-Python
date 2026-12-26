@@ -1037,7 +1037,13 @@ def _media(name: str, params: dict[str, list[str]]) -> Response:
     if name in ("stream", "download"):
         song_id = _required(params, "id").removeprefix("l:")
         song = idx.songs.get(song_id)
-        if song is None or not Path(song.path).is_file():
+        if song is None:
+            raise _Fail(70, "Song not found")
+        if not Path(song.path).is_file():
+            if missing := sub.missing_volumes([song.path]):
+                logger.warning("[subsonic] %s is not mounted", missing[0])
+                # Not 70: the song is still in the library.
+                raise _Fail(0, f"The library folder {missing[0]} is not reachable")
             raise _Fail(70, "Song not found")
         attachment = name == "download"
         return FileResponse(

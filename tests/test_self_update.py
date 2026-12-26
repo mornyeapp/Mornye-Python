@@ -210,6 +210,73 @@ def test_update_methods_are_reachable_from_the_web_page():
     assert "restart_after_update" not in ALLOWED_METHODS
 
 
+def _restart(monkeypatch, platform_name, execv, spawn_error=None):
+    """Runs restart_after_update() with its timer firing at once."""
+    from mornye import app
+    from mornye.extensions import flacora
+
+    calls = []
+    monkeypatch.setattr(sys, "platform", platform_name)
+    monkeypatch.setattr(sys, "argv", ["mornye", "--gui"])
+    monkeypatch.setattr(app.os, "execv", execv(calls))
+    monkeypatch.setattr(flacora, "kill_running", lambda: calls.append(("flacora",)))
+
+    def spawn(cmd):
+        if spawn_error:
+            raise spawn_error
+        calls.append(("spawn", cmd))
+
+    monkeypatch.setattr(self_update, "spawn_detached", spawn)
+    monkeypatch.setattr(
+        app.threading,
+        "Timer",
+        lambda _delay, fn, args=(): SimpleNamespace(start=lambda: fn(*args)),
+    )
+    api = SimpleNamespace(
+        _window=object(),
+        _close_native_player=lambda: calls.append(("player",)),
+        Quit=lambda: calls.append(("quit",)),
+        log=lambda _message, level: calls.append(("log", level)),
+    )
+    api._restart_in_place = lambda cmd: app.MornyeAPI._restart_in_place(api, cmd)
+    assert app.MornyeAPI.restart_after_update(api) == {"status": "ok"}
+    return calls
+
+
+COMMAND = [sys.executable, "-m", "mornye", "--gui"]
+
+
+def _execv_works(calls):
+    return lambda path, cmd: calls.append(("exec", path, cmd))
+
+
+def _execv_fails(calls):
+    def execv(path, cmd):
+        raise OSError("no such file")
+
+    return execv
+
+
+def test_restart_on_linux_keeps_the_process(monkeypatch):
+    calls = _restart(monkeypatch, "linux", _execv_works)
+    assert calls == [("player",), ("flacora",), ("exec", COMMAND[0], COMMAND)]
+
+
+def test_restart_on_linux_falls_back_to_a_new_process(monkeypatch):
+    calls = _restart(monkeypatch, "linux", _execv_fails)
+    assert calls == [("player",), ("flacora",), ("spawn", COMMAND), ("quit",)]
+
+
+def test_restart_on_linux_stays_open_when_nothing_starts(monkeypatch):
+    calls = _restart(monkeypatch, "linux", _execv_fails, OSError("no such file"))
+    assert calls == [("player",), ("flacora",), ("log", "error")]
+
+
+def test_restart_elsewhere_starts_a_new_process(monkeypatch):
+    calls = _restart(monkeypatch, "darwin", _execv_works)
+    assert calls == [("spawn", COMMAND), ("quit",)]
+
+
 def test_a_multi_user_account_cannot_update_the_server(monkeypatch):
     from mornye.app import MornyeAPI
 

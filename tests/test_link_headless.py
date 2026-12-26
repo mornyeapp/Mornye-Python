@@ -397,3 +397,11 @@ def test_launcher_routes_mornye_link(monkeypatch, tmp_path):
 def test_a_bound_address_is_the_only_one_shown(server):
     # Bound to loopback (MORNYE_LINK_BIND), the LAN addresses would not answer.
     assert server.status()["addresses"] == [f"127.0.0.1:{server.port}"]
+
+
+def test_status_names_the_share_that_is_not_mounted(server, monkeypatch):
+    from mornye.core import subsonic
+
+    assert server.status()["missingVolumes"] == []
+    monkeypatch.setattr(subsonic, "missing_volumes", lambda _paths: ["/Volumes/nas"])
+    assert server.status()["missingVolumes"] == ["/Volumes/nas"]

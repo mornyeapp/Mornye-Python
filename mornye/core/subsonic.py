@@ -25,11 +25,13 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
+import os
 import re
 import secrets
+import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -306,6 +308,28 @@ def index() -> Index:
             _cache["index"] = build_index(player_library.all_rows())
             _cache["version"] = current
         return _cache["index"]
+
+
+#: Where macOS mounts disks and network shares.
+_VOLUMES = "/Volumes"
+
+
+def missing_volumes(paths: Iterable[str]) -> list[str]:
+    """The disks and shares under /Volumes that hold `paths` but are not
+    mounted now (macOS; [] elsewhere). The stored library still lists their
+    songs. Reads only the names in /Volumes: a share that stopped answering
+    would block a look inside it."""
+    if sys.platform != "darwin":
+        return []
+    prefix = _VOLUMES + "/"
+    names = {p[len(prefix) :].split("/", 1)[0] for p in paths if p.startswith(prefix)}
+    if not names:
+        return []
+    try:
+        mounted = set(os.listdir(_VOLUMES))
+    except OSError:
+        return []
+    return sorted(prefix + name for name in names - mounted)
 
 
 # ---------------------------------------------------------------------------

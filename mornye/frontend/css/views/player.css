@@ -132,11 +132,11 @@
 .np-lyrics::-webkit-scrollbar, .np-queue::-webkit-scrollbar { display: none; }
 /* One row of lyrics. Defocus (--b) is set per row by the engine; the sung row
    is sharp, the rest are blurred by their distance from it. --np-lyrics-size
-   is Settings › Player › Lyrics text size (js/now-playing.js). */
+   is Settings › Player › Lyrics text size (js/now-playing.js). The blur
+   changes at once: animating it dropped frames on weak GPUs. */
 .np-line {
   font-size: calc(clamp(26px, 2.4vw, 34px) * var(--np-lyrics-size, 1)); font-weight: 700; line-height: 1.2; padding: 9px 0; cursor: pointer;
   color: var(--media-ink); filter: blur(var(--b, 0px)); will-change: transform, filter;
-  transition: filter .42s cubic-bezier(.65, 0, .35, 1);
 }
 .np-line.gap { display: flex; align-items: center; gap: 8px; height: 24px; padding: 18px 0; cursor: default; }
 .np-line.gap .gd { width: 10px; height: 10px; border-radius: 50%; background: var(--media-ink); opacity: 0; transition: opacity var(--motion) var(--ease); }

@@ -655,12 +655,39 @@ class MornyeAPI(
             command = [sys.executable, *sys.argv[1:]]
         else:
             command = [sys.executable, "-m", "mornye", *sys.argv[1:]]
+        if sys.platform.startswith("linux"):
+            threading.Timer(0.5, self._restart_in_place, (command,)).start()
+            return {"status": "ok"}
         try:
             self_update.spawn_detached(command)
         except OSError as exc:
             return {"status": "error", "error": str(exc)}
         threading.Timer(0.5, self.Quit).start()
         return {"status": "ok"}
+
+    def _restart_in_place(self, command: list[str]) -> None:
+        """Becomes `command`, keeping the PID.
+
+        Whatever started Mornye and waits for it (a kiosk session, systemd)
+        would take a new process for Mornye closing, and lose track of it.
+        """
+        from .core import self_update
+        from .extensions import flacora
+
+        with contextlib.suppress(Exception):
+            self._close_native_player()
+        # With the same PID, kill_leftovers() would not take them for leftovers.
+        with contextlib.suppress(Exception):
+            flacora.kill_running()
+        try:
+            os.execv(command[0], command)
+        except OSError:
+            try:
+                self_update.spawn_detached(command)
+            except OSError as exc:
+                self.log(f"Could not restart Mornye: {exc}", "error")
+                return
+            self.Quit()
 
     def _check_ffmpeg_startup(self) -> None:
         try:
@@ -3551,6 +3578,11 @@ def _pick_gui_port() -> int | None:
 
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            # As the server itself does: without it, a port left in TIME_WAIT
+            # by a window closed under a minute ago looks busy. On Windows the
+            # option would also accept a port another program is using.
+            if sys.platform != "win32":
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             s.bind(("127.0.0.1", GUI_HTTP_PORT))
     except OSError:
         return None

@@ -405,6 +405,14 @@ class LinkServer:
     def running(self) -> bool:
         return bool(self._thread and self._thread.is_alive() and self.port)
 
+    @staticmethod
+    def _missing_volumes() -> list[str]:
+        from .core import subsonic
+
+        return subsonic.missing_volumes(
+            song.path for song in subsonic.index().songs.values()
+        )
+
     def status(self) -> dict[str, Any]:
         with self._clients_lock:
             connected = set(self.clients)
@@ -414,6 +422,7 @@ class LinkServer:
             "enabled": self.store.enabled,
             "running": running,
             "error": self.error,
+            "missingVolumes": self._missing_volumes() if running else [],
             "name": self.name,
             "port": self.port,
             "addresses": (

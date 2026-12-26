@@ -1208,7 +1208,12 @@ function renderLink(s) {
   $('link-devices').classList.toggle('hidden', !(s.devices || []).length);
 
   const err = $('link-error');
-  const message = on && !s.running ? (s.error || 'Starting…') : '';
+  const missing = (s.missingVolumes || []).join(', ');
+  const message = on && !s.running
+    ? (s.error || 'Starting…')
+    : missing
+      ? `${missing} is not mounted, so phones cannot play the songs on it. In Finder use Go ▸ Connect to Server (⌘K).`
+      : '';
   err.textContent = message;
   err.classList.toggle('hidden', !message);
 

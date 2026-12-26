@@ -279,6 +279,45 @@ def test_stream_sends_the_file_and_honours_ranges(client, library):
     assert part.status_code == 206 and part.content == b"fLaC"
 
 
+def _on_volume(monkeypatch, tmp_path: Path, name: str) -> str:
+    """Stores a song of the share `name`; tmp_path/Volumes is /Volumes."""
+    volumes = tmp_path / "Volumes"
+    volumes.mkdir()
+    monkeypatch.setattr(sub.sys, "platform", "darwin")
+    monkeypatch.setattr(sub, "_VOLUMES", str(volumes))
+    path = f"{volumes}/{name}/Music/gone.m4a"
+    row = {"path": path, "title": "Gone", "artist": "A", "album": "B"}
+    player_library.store([(path, 1, 10, row)])
+    return f"{volumes}/{name}"
+
+
+@pytest.mark.parametrize("method", ["stream", "download"])
+def test_a_song_on_an_unmounted_share_says_so(client, monkeypatch, tmp_path, method):
+    share = _on_volume(monkeypatch, tmp_path, "nas")
+    sid = _song_id(client, "Gone")
+
+    def error() -> dict:
+        body = client.get(f"/rest/{method}", params=_auth(id=sid)).json()
+        return body["subsonic-response"]["error"]
+
+    assert error() == {
+        "code": 0,
+        "message": f"The library folder {share} is not reachable",
+    }
+    # Mounted again, without that file: the song itself is gone.
+    Path(share).mkdir()
+    assert error() == {"code": 70, "message": "Song not found"}
+
+
+def test_missing_volumes_only_names_unmounted_ones(monkeypatch, tmp_path):
+    share = _on_volume(monkeypatch, tmp_path, "nas")
+    (tmp_path / "Volumes" / "usb").mkdir()
+    paths = [f"{share}/a.m4a", f"{tmp_path}/Volumes/usb/b.m4a", "/Users/me/c.m4a"]
+    assert sub.missing_volumes(paths) == [share]
+    monkeypatch.setattr(sub.sys, "platform", "linux")
+    assert sub.missing_volumes(paths) == []
+
+
 def test_link_library_song_id_streams_through_subsonic(client, library):
     sid = _song_id(client, "Woman")
     response = client.get("/rest/stream", params=_auth(id=f"l:{sid}"))
