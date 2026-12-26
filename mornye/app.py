@@ -655,12 +655,32 @@ class MornyeAPI(
             command = [sys.executable, *sys.argv[1:]]
         else:
             command = [sys.executable, "-m", "mornye", *sys.argv[1:]]
+        if sys.platform.startswith("linux"):
+            threading.Timer(0.5, self._restart_in_place, (command,)).start()
+            return {"status": "ok"}
         try:
             self_update.spawn_detached(command)
         except OSError as exc:
             return {"status": "error", "error": str(exc)}
         threading.Timer(0.5, self.Quit).start()
         return {"status": "ok"}
+
+    def _restart_in_place(self, command: list[str]) -> None:
+        """Becomes `command`, keeping the PID.
+
+        Whatever started Mornye and waits for it (a kiosk session, systemd)
+        would take a new process for Mornye closing, and lose track of it.
+        """
+        from .core import self_update
+
+        with contextlib.suppress(Exception):
+            self._close_native_player()
+        try:
+            os.execv(command[0], command)
+        except OSError:
+            with contextlib.suppress(OSError):
+                self_update.spawn_detached(command)
+            self.Quit()
 
     def _check_ffmpeg_startup(self) -> None:
         try:
