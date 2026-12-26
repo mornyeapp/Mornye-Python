@@ -4,12 +4,15 @@ frontend, and a cache from an older frontend is dropped (mornye/gui_http.py)."""
 from __future__ import annotations
 
 import socket
+import sys
 import time
 import urllib.request
 from pathlib import Path
 
+import pytest
 from webview import http as webview_http
 
+from mornye import app
 from mornye.gui_http import NoStoreBottleServer, clear_stale_webview_cache
 
 
@@ -73,3 +76,31 @@ def test_cache_dropped_only_when_the_frontend_changes(tmp_path: Path) -> None:
     # A new version clears it again.
     assert clear_stale_webview_cache(str(storage), str(html), "2.3.1")
     assert not cache.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows frees the port at once")
+def test_port_is_kept_when_the_window_was_just_closed(monkeypatch) -> None:
+    """A connection the server closed leaves the port in TIME_WAIT: reopening
+    Mornye within a minute must still get the same origin."""
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        port = server.getsockname()[1]
+        with socket.create_connection(("127.0.0.1", port)) as client:
+            served, _ = server.accept()
+            served.close()
+            assert client.recv(1) == b""
+    monkeypatch.setattr(app, "GUI_HTTP_PORT", port)
+
+    assert app._pick_gui_port() == port
+
+
+def test_port_in_use_by_another_program_is_not_picked(monkeypatch) -> None:
+    with socket.socket() as other:
+        if sys.platform != "win32":
+            other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        monkeypatch.setattr(app, "GUI_HTTP_PORT", other.getsockname()[1])
+
+        assert app._pick_gui_port() is None

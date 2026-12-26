@@ -3578,6 +3578,11 @@ def _pick_gui_port() -> int | None:
 
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            # As the server itself does: without it, a port left in TIME_WAIT
+            # by a window closed under a minute ago looks busy. On Windows the
+            # option would also accept a port another program is using.
+            if sys.platform != "win32":
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             s.bind(("127.0.0.1", GUI_HTTP_PORT))
     except OSError:
         return None

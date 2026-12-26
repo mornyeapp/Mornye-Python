@@ -97,6 +97,7 @@
 
 ### Fixed
 
+- **Reopening the window right away keeps its settings** (Linux and macOS): within about a minute of closing it, Mornye opened on another local port, with a separate copy of the style, accent colour, lyrics blur, recent plays and searches.
 - **Smoother lyrics on weak graphics chips**: moving to the next line in Now Playing dropped frames on a PC with older integrated graphics. The blur of the other lines now changes at once instead of being animated.
 - **Restart after an update keeps the same process on Linux** (pip, pipx and uv installs): *Restart now* started a second Mornye and closed the first, so a kiosk session or service that had launched it took it for closed; opening Mornye again then left two running, one of them hidden.
 - **A library on a disk or share that is not mounted is reported** (macOS): Settings › Mornye Link says which one is missing, and a phone or Subsonic app that plays a song on it is answered "The library folder … is not reachable" instead of "Song not found".
