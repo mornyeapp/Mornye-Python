@@ -97,6 +97,7 @@
 
 ### Fixed
 
+- **A library on a disk or share that is not mounted is reported** (macOS): Settings › Mornye Link says which one is missing, and a phone or Subsonic app that plays a song on it is answered "The library folder … is not reachable" instead of "Song not found".
 - **A download refused as the wrong recording is not fetched again**: it was retried, downloaded once more at lower quality, and counted against the service as if it were broken.
 - **File names with `{isrc}` keep the real ISRC with a Python Qobuz extension**: the file was named after the extension's lookup key (`qobuz_1234567`) instead.
 - **A computer being connected no longer drops out of the list for a moment**: between the request being accepted and the pairing being saved, Mornye Connect could briefly list neither.
