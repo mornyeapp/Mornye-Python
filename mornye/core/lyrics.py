@@ -8,14 +8,16 @@ import logging
 import re
 import unicodedata
 import urllib.parse
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .cross_loop_lock import CrossLoopLock
 from .env import env_value
 from .http import NetworkManager
-from .library_health import lyrics_fit_duration, zero_stamped
+from .library_health import lyrics_fit_duration, stamps_collapsed, zero_stamped
 from .lyrics_direct import fetch_genius_async, fetch_kugou_async, fetch_qq_async
+from .lyrics_uncensor import count_masks, is_clean_edition, restore
 from .response_cache import get as get_cached_response
 from .response_cache import put as put_cached_response
 
@@ -1302,21 +1304,119 @@ _PROVIDER_MAP = {
 }
 
 
-async def fetch_lyrics_async(
+#: Longest each of the two steps of putting censored words back may wait.
+_UNCENSOR_WAIT_S = 6.0
+
+
+async def _answers(tasks: list[asyncio.Task]) -> list[tuple[str, str]]:
+    """(lyrics, provider) of the tasks that have something within the wait."""
+    if not tasks:
+        return []
+    done, _ = await asyncio.wait(tasks, timeout=_UNCENSOR_WAIT_S)
+    return [t.result() for t in tasks if t in done and t.result()[0]]
+
+
+async def _uncensor(
+    texts: list[str],
+    listed: list[asyncio.Task],
+    tasks: list[asyncio.Task],
+    providers: list[str],
+    run_provider: Callable[[str], Coroutine[Any, Any, tuple[str, str]]],
+) -> list[str]:
+    """`texts` with censored words put back from other providers' answers:
+    the `listed` tasks first, then the built-in providers not listed. Tasks
+    started here join `tasks`, which the caller cancels."""
+    try:
+        masked = sum(map(count_masks, texts))
+        if not masked:
+            return texts
+        # The same text twice from one provider is one source.
+        sources = list(dict.fromkeys(await _answers(listed)))
+        used: set[int] = set()
+        results = [restore(t, [s for s, _ in sources], used) for t in texts]
+        if any(left for _, left in results):
+            extra = [
+                asyncio.create_task(run_provider(name))
+                for name in DEFAULT_LYRICS_PROVIDERS
+                if name not in providers
+            ]
+            tasks.extend(extra)
+            more = await _answers(extra)
+            if more:
+                sources = list(dict.fromkeys(sources + more))
+                used = set()
+                results = [restore(t, [s for s, _ in sources], used) for t in texts]
+        logger.debug(
+            "[lyrics] Restored %d of %d censored words from %s",
+            masked - sum(left for _, left in results),
+            masked,
+            ", ".join(sources[i][1] for i in sorted(used)) or "no provider",
+        )
+        return [text for text, _ in results]
+    except Exception as exc:
+        logger.debug("[lyrics] Censored words left as they were: %s", exc)
+        return texts
+
+
+async def restore_censored_async(
+    texts: list[str],
     track_name: str,
     artist_name: str,
     album_name: str = "",
     duration_s: int = 0,
-    track_id: str = "",
     isrc: str = "",
     providers: list[str] | None = None,
     apple_word_by_word: bool = True,
     file_path: str = "",
-) -> tuple[str, str]:
-
+) -> tuple[list[str], bool]:
+    """(`texts`, saved lyrics of one song, with censored words put back,
+    whether the providers could be asked). The second is False when lyrics
+    are off, or nothing answered and a provider failed or was too slow: the
+    same search may do better later."""
     if providers is None:
         providers = DEFAULT_LYRICS_PROVIDERS
+    if not providers:
+        return texts, False
+    if not any(map(count_masks, texts)):
+        return texts, True
+    errors: list[str] = []
+    run_provider = _provider_runner(
+        track_name,
+        artist_name,
+        album_name,
+        duration_s,
+        "",
+        isrc,
+        apple_word_by_word,
+        file_path,
+        errors,
+    )
+    tasks = [asyncio.create_task(run_provider(name)) for name in providers]
+    try:
+        restored = await _uncensor(texts, list(tasks), tasks, providers, run_provider)
+        searched = any(t.done() and t.result()[0] for t in tasks) or (
+            not errors and all(t.done() for t in tasks)
+        )
+        return restored, searched
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
+
+def _provider_runner(
+    track_name: str,
+    artist_name: str,
+    album_name: str,
+    duration_s: int,
+    track_id: str,
+    isrc: str,
+    apple_word_by_word: bool,
+    file_path: str,
+    errors: list[str] | None = None,
+) -> Callable[[str], Coroutine[Any, Any, tuple[str, str]]]:
+    """One track's "ask this provider": (lyrics, provider), or ("", "").
+    Cached and bounded by a timeout; a failure is added to `errors`."""
     # Cached per provider, not per lookup. The cache used to hold the
     # finished *decision* — "these providers, for this track, gave you
     # lrclib's text" — under a key that included the provider list. That
@@ -1433,6 +1533,8 @@ async def fetch_lyrics_async(
                 return result, provider_name
 
         except Exception as exc:
+            if errors is not None:
+                errors.append(provider_name)
             # Not cached: a timeout or a network error says nothing about
             # whether this provider has the lyrics.
             logger.debug(
@@ -1442,6 +1544,35 @@ async def fetch_lyrics_async(
             )
 
         return "", ""
+
+    return run_provider
+
+
+async def fetch_lyrics_async(
+    track_name: str,
+    artist_name: str,
+    album_name: str = "",
+    duration_s: int = 0,
+    track_id: str = "",
+    isrc: str = "",
+    providers: list[str] | None = None,
+    apple_word_by_word: bool = True,
+    file_path: str = "",
+) -> tuple[str, str]:
+
+    if providers is None:
+        providers = DEFAULT_LYRICS_PROVIDERS
+
+    run_provider = _provider_runner(
+        track_name,
+        artist_name,
+        album_name,
+        duration_s,
+        track_id,
+        isrc,
+        apple_word_by_word,
+        file_path,
+    )
 
     # Every provider is asked at once, but they are *read* in the order the
     # caller listed them. as_completed() used to be the reader, which made
@@ -1477,7 +1608,8 @@ async def fetch_lyrics_async(
             provider,
         )
 
-    fallback: tuple[str, str] | None = None
+    chosen: tuple[str, str, asyncio.Task] | None = None
+    fallback: tuple[str, str, asyncio.Task] | None = None
     try:
         for task in tasks:
             lyrics, provider = await task
@@ -1487,26 +1619,40 @@ async def fetch_lyrics_async(
 
             lyrics_text = collapse_line_only_word_tags(lyrics.strip())
             # Synced lyrics timed for another recording (a radio edit, a
-            # different song with the same title) or "synced" with every
-            # line at 00:00 are worse than the next provider's answer.
-            if duration_s and (
-                not lyrics_fit_duration(lyrics_text, duration_s, require_coverage=False)
-                or zero_stamped(lyrics_text)
+            # different song with the same title), "synced" with every line
+            # at 00:00 or piled onto one timestamp are worse than the next
+            # provider's answer.
+            if stamps_collapsed(lyrics_text) or (
+                duration_s
+                and (
+                    not lyrics_fit_duration(
+                        lyrics_text, duration_s, require_coverage=False
+                    )
+                    or zero_stamped(lyrics_text)
+                )
             ):
                 logger.debug(
-                    "[lyrics/%s] timed for another length than %ss: skipped",
+                    "[lyrics/%s] broken timing for a %ss track: skipped",
                     provider,
                     duration_s,
                 )
                 continue
             if not apple_word_by_word or has_word_timing(lyrics_text):
-                return _finish(lyrics_text, provider)
+                chosen = (lyrics_text, provider, task)
+                break
             if fallback is None:
-                fallback = (lyrics_text, provider)
+                fallback = (lyrics_text, provider, task)
 
-        if fallback is not None:
-            return _finish(*fallback)
-        return "", ""
+        chosen = chosen or fallback
+        if chosen is None:
+            return "", ""
+        lyrics_text, provider, winner = chosen
+        if not is_clean_edition(track_name, album_name):
+            others = [t for t in tasks if t is not winner]
+            [lyrics_text] = await _uncensor(
+                [lyrics_text], others, tasks, providers, run_provider
+            )
+        return _finish(lyrics_text, provider)
     finally:
         for task in tasks:
             if not task.done():

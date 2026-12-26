@@ -85,6 +85,7 @@ SETTINGS: dict[str, str] = {
     "transcode_dither": "str",
     "verify_hires": "bool",
     "redownload_fake_hires": "bool",
+    "check_clean_edits": "bool",
 }
 
 #: Where the GUI's saved settings spell a setting differently.

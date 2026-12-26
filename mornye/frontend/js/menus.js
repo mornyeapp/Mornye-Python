@@ -684,6 +684,7 @@ function updateLocalSelection() {
     $('btn-apply-local').disabled = checked === 0;
     const convertBtn = $('btn-convert-local');
     if (convertBtn) convertBtn.disabled = checked === 0;
+    updateCensoredButton();
 }
 
 function applyLocalTags() {

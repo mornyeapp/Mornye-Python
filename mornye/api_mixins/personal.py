@@ -50,6 +50,57 @@ class PersonalMixin:
         listening.clear(self._personal_owner())
         return {"status": "ok"}
 
+    # ── Similar songs ───────────────────────────────────────────────────────
+
+    def get_similar_songs(
+        self, path: str, exclude: list | None = None, limit: int = 20
+    ) -> dict:
+        """Library songs to play after `path` (core/song_radio.py), without
+        the ones in `exclude`. None for a file outside the Library."""
+        from datetime import datetime
+
+        from ..core import listening, personal_home, player_favorites, song_radio
+
+        if not isinstance(path, str) or not path:
+            return {"status": "error", "error": "No song given.", "songs": []}
+        try:
+            limit = max(1, min(100, int(limit)))
+        except (TypeError, ValueError, OverflowError):
+            limit = 20
+        skip = {
+            p
+            for p in (exclude[:50_000] if isinstance(exclude, list) else [])
+            if isinstance(p, str)
+        }
+        owner = self._personal_owner()
+        try:
+            library = personal_home.library_songs()
+            seed = next((r for r in library if r["path"] == path), None)
+            if seed is None:
+                return {"status": "ok", "songs": []}
+            plays: dict[str, tuple[float, float]] = {}
+            for r in listening.rows(owner):
+                count, last = plays.get(r["track_key"], (0, 0.0))
+                day = datetime.fromisoformat(r["day"]).timestamp()
+                plays[r["track_key"]] = (count + (r["plays"] or 0), max(last, day))
+            # The day says nothing of the hour: the sessions do.
+            for s in listening.sessions(owner):
+                count, last = plays.get(s["track_key"], (0, 0.0))
+                plays[s["track_key"]] = (count, max(last, float(s["at"])))
+            songs = song_radio.rank(
+                seed,
+                library,
+                skip,
+                limit,
+                datetime.now(),
+                favorites={f["path"] for f in player_favorites.list_favorites(owner)},
+                plays=plays,
+            )
+            return {"status": "ok", "songs": [personal_home.song(r) for r in songs]}
+        except Exception as e:
+            self.log(f"[player] could not find similar songs: {e}", "error")
+            return {"status": "error", "error": str(e), "songs": []}
+
     # ── Home ────────────────────────────────────────────────────────────────
 
     def get_personal_home(self, session: str = "", recommend: bool = False) -> dict:

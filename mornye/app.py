@@ -2977,6 +2977,7 @@ class MornyeAPI(
             # anything else, missing included, leaves it off.
             redownload_fake_hires = config.get("redownload_fake_hires") is True
             verify_hires = config.get("verify_hires") is True or redownload_fake_hires
+            check_clean_edits = config.get("check_clean_edits") is True
             track_max_retries = int(config.get("track_max_retries", 0))
             # The GUI had no equivalent of --max-concurrent, so every
             # download ran at client.Mornye's default of 2 no matter what
@@ -3255,6 +3256,7 @@ class MornyeAPI(
                 max_concurrent_downloads=max_concurrent,
                 verify_hires=verify_hires,
                 redownload_fake_hires=redownload_fake_hires,
+                check_clean_edits=check_clean_edits,
                 timeout_s=timeout_s,
                 stop_event=stop_event,
                 finish_event=finish_event,
@@ -3420,11 +3422,9 @@ class MornyeAPI(
                 )
 
         except Exception as e:
-            from .core.errors import ErrorKind, MornyeError
+            from .core.errors import NOT_FOUND_KINDS, MornyeError
 
-            not_found = (
-                isinstance(e, MornyeError) and e.kind is ErrorKind.TRACK_NOT_FOUND
-            )
+            not_found = isinstance(e, MornyeError) and e.kind in NOT_FOUND_KINDS
             self.log(f"Download error: {e!s}", "warn" if not_found else "error")
             if staging_dir is not None and staging_dir.exists():
                 self.log(

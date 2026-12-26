@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import ssl
 from typing import Any
 
 import httpx
+
+from mornye.core import link_exchange
 
 
 class FakeLinkClient:
@@ -41,22 +41,34 @@ class FakeLinkClient:
 
     def pair(self, pin: str) -> dict[str, Any]:
         info = self.http.get(f"{self.origin}/mornye/v1/info").json()
-        proof = hmac.new(
-            pin.encode(),
-            f"mornye-link-pair-v1:{info['fingerprint']}:{self.device_id}".encode(),
-            hashlib.sha256,
-        ).hexdigest()
-        response = self.http.post(
-            f"{self.origin}/mornye/v1/pair",
+        exchange = link_exchange.Phone(
+            link_exchange.Context(
+                self.device_id, info["serverId"], info["fingerprint"]
+            ),
+            pin,
+        )
+        started = self.http.post(
+            f"{self.origin}/mornye/v1/pair/start",
             json={
                 "deviceId": self.device_id,
+                "method": "pin",
+                "message": exchange.message,
+            },
+        )
+        started.raise_for_status()
+        confirmations = exchange.finish(started.json()["message"])
+        response = self.http.post(
+            f"{self.origin}/mornye/v1/pair/finish",
+            json={
+                "session": started.json()["session"],
                 "name": self.name,
                 "platform": self.platform,
-                "proof": proof,
+                "confirm": confirmations.phone,
             },
         )
         response.raise_for_status()
         result = response.json()
+        assert confirmations.is_computer(result["confirm"])
         self.api_key = str(result["apiKey"])
         return result
 

@@ -6,10 +6,13 @@ The phone app's Link protocol (version 1), as the Rust desktop serves it
 - one TLS port on every interface — the persisted one, else the first free
   one of 47710..47729, else any — with the pinned certificate from
   core/link.py;
-- ``GET /mornye/v1/info`` and ``POST /mornye/v1/pair``, unauthenticated;
-  ``POST pair/request`` and ``pair/wait`` too: pairing without a PIN, allowed
-  with a click here, or at once from the local network when "trust this
-  network" is on (feature ``pair.request``);
+- ``GET /mornye/v1/info``, ``POST pair/start`` and ``pair/finish``,
+  unauthenticated: pairing with the PIN (feature ``pair.pake``); ``POST
+  pair``, how older versions pair, only tells them to update;
+- ``POST pair/request``, ``pair/reveal`` and ``pair/wait``, unauthenticated
+  too: pairing without a PIN, allowed with a click here after comparing a
+  code, or at once for a new device on the local network when "trust this
+  network" is on (feature ``pair.compare``);
 - ``GET /mornye/v1/ws``, the push socket: ``hello`` → ``welcome``;
 - ``/rest/*``, the OpenSubsonic API of webapi/subsonic.py, opened by the
   paired devices' keys instead of MORNYE_SUBSONIC_*;
@@ -76,7 +79,12 @@ CLOSE_FEATURES_CHANGED = 1012
 
 #: What this server answers beyond Link protocol 1, in ``info`` and
 #: ``welcome``. docs/architecture/link-protocol.md describes each one.
-FEATURES: tuple[str, ...] = ("connect.devices", "playlists", "pair.request")
+FEATURES: tuple[str, ...] = (
+    "connect.devices",
+    "playlists",
+    "pair.pake",
+    "pair.compare",
+)
 
 #: How `mornye link ...` reaches the running server (tools/link_cli.py):
 #: the port, the certificate's fingerprint and a token that changes on every
@@ -228,7 +236,8 @@ class LinkServer:
         self.dir = directory or link.link_dir()
         self.store = link.LinkStore(self.dir)
         self.pairing = link.PairingWindow(ttl_s, pair_interval_s)
-        #: Devices asking to connect without a PIN (``POST pair/request``).
+        #: Devices asking to connect without a PIN (``POST pair/request``,
+        #: ``pair/reveal``).
         self.pair_requests = link.PairRequests()
         self.roots: Callable[[], list[str]] = roots or (lambda: [])
         self.bind = bind
@@ -655,10 +664,12 @@ class LinkServer:
         from .core.connect.hub import get_connect_hub
 
         logger.info(
-            "[link] %s (%s) at %s asks to connect: mornye link allow %s",
+            "[link] %s (%s) at %s asks to connect. If it shows the code %s: "
+            "mornye link allow %s",
             req.name,
             req.platform,
             req.address,
+            req.code,
             req.id,
         )
         try:
@@ -669,12 +680,15 @@ class LinkServer:
             logger.debug("Link: could not show the request", exc_info=True)
 
     def answer_request(self, request_id: str, allow: bool) -> dict[str, Any]:
+        """The status, with ``answered``: false when the request was over."""
+
         def store(req: link.PairRequest) -> link.Device:
             return self.store.upsert(req.deviceId, req.name, req.platform)
 
-        if self.pair_requests.answer(str(request_id or ""), bool(allow), store):
+        answered = self.pair_requests.answer(str(request_id or ""), bool(allow), store)
+        if answered:
             logger.info("[link] request %s", "allowed" if allow else "denied")
-        return self.status()
+        return {**self.status(), "answered": answered}
 
     def set_trust_network(self, on: bool) -> dict[str, Any]:
         self.store.set_trust_network(bool(on))

@@ -203,6 +203,22 @@ def _apply_embedded_tags(embedded: EmbeddedTags, info: LocalFileInfo) -> None:
         info.old_cover_base64 = f"data:{mime};base64,{b64}"
 
 
+def is_clean_advisory(path: Path, tags: dict) -> bool:
+    """A file tagged as the clean version: iTunes advisory 2, in the
+    ITUNESADVISORY tag or in an MP4's own ``rtng`` atom."""
+    if str(tags.get("ITUNESADVISORY", "")).strip() == "2":
+        return True
+    if path.suffix.lower() not in (".m4a", ".mp4", ".m4b", ".m4r", ".aac"):
+        return False
+    try:
+        from mutagen.mp4 import MP4
+
+        atoms = MP4(path).tags
+        return atoms is not None and "rtng" in atoms and atoms["rtng"] == [2]
+    except Exception:
+        return False
+
+
 def scan_file(path: str | Path) -> LocalFileInfo:
     """Reads one audio file. Never raises — a file that can't be read comes
     back with `.error` set and everything else empty, so a batch scan can't
@@ -231,7 +247,14 @@ def scan_file(path: str | Path) -> LocalFileInfo:
     info.old_duration_ms = _read_duration_ms(p)
     if not info.error:
         from .library_health import file_issues
+        from .lyric_tags import sidecar_files
 
+        sidecars = []
+        for sidecar in sidecar_files(p):
+            try:
+                sidecars.append(sidecar.read_text("utf-8-sig", errors="replace"))
+            except OSError:
+                continue
         info.issues = file_issues(
             title=info.old_title,
             artist=info.old_artist,
@@ -239,6 +262,8 @@ def scan_file(path: str | Path) -> LocalFileInfo:
             has_cover=bool(info.old_cover_base64),
             lyrics=getattr(embedded, "lyrics", None),
             duration_ms=info.old_duration_ms,
+            sidecar_lyrics=sidecars,
+            clean_advisory=is_clean_advisory(p, getattr(embedded, "tags", {})),
         )
 
     if not info.has_tags:

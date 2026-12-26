@@ -691,6 +691,7 @@ const LOCAL_ISSUE_LABELS = {
   lyrics_zero_stamps: 'Lyrics all at 00:00',
   lyrics_timing: 'Lyrics timed for another length',
   lyrics_wrong_script: 'Lyrics in another script',
+  lyrics_censored: 'Censored words in lyrics',
 };
 
 function localIssueBadgesHtml(issues) {
@@ -699,6 +700,72 @@ function localIssueBadgesHtml(issues) {
   return `<div class="local-issues">${list.map(code =>
     `<span class="local-issue" data-issue="${escHtml(code)}">${escHtml(LOCAL_ISSUE_LABELS[code] || code)}</span>`).join('')}</div>`;
 }
+
+// What "Restore censored words" works on: among the listed files that have
+// them, the ones the user ticked, else all. A file with no match cannot be
+// ticked and a sure one is ticked from the start, so only a tick the user
+// made counts.
+function localCensoredPaths(items, view, picked) {
+  const listed = view.map(i => items[i])
+    .filter(item => item?.issues?.includes('lyrics_censored'))
+    .map(item => item.file_path);
+  const chosen = listed.filter(path => picked.get(path) === true);
+  return chosen.length ? chosen : listed;
+}
+
+// True while the backend is restoring.
+let localRestoringCensored = false;
+
+function updateCensoredButton() {
+  const btn = $('btn-uncensor-local');
+  if (!btn || localRestoringCensored) return;
+  const n = localCensoredPaths(localScanData, localList.view, localList.picked).length;
+  btn.classList.toggle('hidden', !n || !window.pywebview?.api?.restore_censored_lyrics);
+  btn.disabled = false;
+  btn.textContent = `Restore censored words (${n})`;
+}
+
+async function restoreCensoredLyrics() {
+  const paths = localCensoredPaths(localScanData, localList.view, localList.picked);
+  if (!paths.length) return;
+  const btn = $('btn-uncensor-local');
+  localRestoringCensored = true;
+  btn.disabled = true;
+  btn.textContent = `Restoring 0/${paths.length}…`;
+  const res = await apiSafe(window.pywebview?.api?.restore_censored_lyrics?.(paths));
+  if (res?.status !== 'started') window.app_local_censored_error(res?.error || 'Could not start.');
+}
+
+window.app_local_censored_progress = function(p) {
+  localRestoringCensored = true;
+  const btn = $('btn-uncensor-local');
+  if (btn) { btn.disabled = true; btn.textContent = `Restoring ${p.done}/${p.total}…`; }
+};
+
+window.app_local_censored_finished = function(p) {
+  localRestoringCensored = false;
+  // A file with no censored word left loses its flag.
+  const clean = new Set((p.results || [])
+    .filter(r => r.status === 'restored' && !r.left).map(r => r.file_path));
+  localScanData = localScanData.map(item => clean.has(item.file_path)
+    ? { ...item, issues: (item.issues || []).filter(code => code !== 'lyrics_censored') }
+    : item);
+  // One toast whatever the number of files; each reason is in the Logs.
+  const text = `Censored words: ${p.restored} restored, ${p.nothing} with nothing found, ${p.failed} failed.`;
+  const first = (p.results || []).find(r => r.status === 'failed');
+  if (first) {
+    const name = String(first.file_path || '').split(/[\\/]/).pop();
+    toastMgr.warning(`${text} ${name}: ${first.error}${p.failed > 1 ? ' (all reasons in Logs)' : ''}`);
+  } else toastMgr.success(text);
+  if (localScanData.length) renderLocalTracks(true);
+  updateLocalSelection();
+};
+
+window.app_local_censored_error = function(err) {
+  localRestoringCensored = false;
+  updateCensoredButton();
+  toastMgr.error(`Could not restore censored words: ${err}`);
+};
 
 // 'issues' is a filter of its own, across the match states: a file can be
 // "Ready" to retag and still have no lyrics.
@@ -725,6 +792,7 @@ let localFilter = '';
 // filter and the selection count doing the same) is what made a large
 // folder grind as it filled up.
 function renderLocalSummary() {
+    updateCensoredButton();
     const box = $('local-summary');
     if (!box) return;
     const counts = { matched: 0, review: 0, none: 0, error: 0, issues: 0 };

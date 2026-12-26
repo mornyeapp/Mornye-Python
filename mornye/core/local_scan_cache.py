@@ -34,6 +34,10 @@ logger = logging.getLogger(__name__)
 #: A stored result older than this is worked out again (30 days).
 MAX_AGE_S = 30 * 24 * 3600
 
+#: Raised when core/library_health.py learns to find something new, so that
+#: stored results are worked out again once.
+CHECKS_VERSION = 2
+
 #: Longest side of the cover the list shows, in pixels (it is drawn at 40).
 COVER_PX = 96
 
@@ -52,9 +56,7 @@ class Stored:
             self.mtime_ns == mtime_ns
             and self.size == size
             and age < MAX_AGE_S
-            # Stored before the scan checked files for what needs fixing
-            # (core/library_health.py): worked out again once.
-            and "issues" in self.entry
+            and self.entry.get("checks") == CHECKS_VERSION
         )
 
 

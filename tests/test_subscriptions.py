@@ -332,7 +332,8 @@ def test_playlist_check_returns_only_the_added_tracks_with_metadata():
 
     assert [r.id for r in result.new] == ["t2"]
     assert [t.id for t in result.new_tracks] == ["t2"]
-    assert [t.id for t in result.playlist_tracks] == ["t1", "t2"]
+    # The full listing keeps the repeat: the playlist's M3U is written from it.
+    assert [t.id for t in result.playlist_tracks] == ["t1", "t2", "t2"]
     assert result.new[0].url == "https://open.spotify.com/track/t2"
     assert result.new[0].title == "New one — Artist"
     assert result.to_dict()["kind"] == "playlist"

@@ -157,6 +157,7 @@ class AsyncMornye:
         redownload_fake_hires: bool = False,
         save_animated_artwork: bool | None = None,
         animated_artwork_api_url: str | None = None,
+        check_clean_edits: bool = False,
     ) -> None:
         self._logger = _setup_logger(log_level)
         self._sync_extensions_on_enter = sync_extensions
@@ -216,6 +217,7 @@ class AsyncMornye:
             max_concurrent_downloads=max_concurrent_downloads,
             verify_hires=verify_hires,
             redownload_fake_hires=redownload_fake_hires,
+            check_clean_edits=check_clean_edits,
         )
 
         adapter = LegacyDownloadAdapter.from_options(self._opts)
@@ -472,6 +474,7 @@ def Mornye(
     prefetched_tracks: dict[str, TrackMetadata] | None = None,
     save_animated_artwork: bool | None = None,
     animated_artwork_api_url: str | None = None,
+    check_clean_edits: bool = False,
 ) -> None:
     """Backwards-compatible SYNCHRONOUS wrapper.
 
@@ -543,6 +546,7 @@ def Mornye(
             registries=registries,
             verify_hires=verify_hires,
             redownload_fake_hires=redownload_fake_hires,
+            check_clean_edits=check_clean_edits,
         ) as client:
             urls = [url] if isinstance(url, str) else list(url)
             if batch_tracks:

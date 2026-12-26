@@ -715,7 +715,7 @@
         <!-- Auto-fix (core/local_autofix.py): sure matches only. -->
         <div class="s-section local-autofix" id="local-autofix">
           <div class="s-row">
-            <span class="s-label">Fix sure matches automatically<small>After a scan, files with a sure match (Ready) that need fixing are retagged on their own. Check matches are never touched, and each file keeps a backup until its tags are written.</small></span>
+            <span class="s-label">Fix sure matches automatically<small>After a scan, files with a sure match (Ready) that need fixing are retagged on their own. Check matches are never touched, and each file keeps a backup until its tags are written. Censored words in saved lyrics are restored in any file that has them; nothing else in it changes.</small></span>
             <label class="toggle"><input type="checkbox" id="local-autofix-enabled" aria-label="Fix sure matches automatically" data-onchange="saveLocalAutofix()"><span class="toggle-sl"></span></label>
           </div>
           <div class="s-row" id="local-autofix-schedule-row">
@@ -832,6 +832,9 @@
           <button class="act-btn secondary" type="button" data-onclick="openReorganizeDialog()" title="Move the scanned files into folders built from their tags">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
             Organize…
+          </button>
+          <button class="act-btn secondary hidden" type="button" data-onclick="restoreCensoredLyrics()" id="btn-uncensor-local" title="Look up the censored words of the saved lyrics and write back only those words">
+            Restore censored words
           </button>
         <button class="act-btn primary" data-onclick="applyLocalTags()" id="btn-apply-local">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
@@ -1190,6 +1193,13 @@
           </div>
           <div id="np-engine-note" class="s-section np-engine-note hidden" role="status"></div>
           <div class="s-section">
+            <div class="s-title">Queue</div>
+            <div class="s-row">
+              <span class="s-label">Keep playing similar songs<small>When the queue is over, songs from your library like the last one follow. This device only.</small></span>
+              <label class="toggle"><input type="checkbox" id="player-autoplay-similar" checked data-onchange="playerSetAutoplaySimilar()"><span class="toggle-sl"></span></label>
+            </div>
+          </div>
+          <div class="s-section">
             <div class="s-title">Audio engine</div>
             <div class="s-row">
               <span class="s-label">Engine<small>Native plays the files itself through libmpv: bitstream, device choice, exclusive mode, gapless, ReplayGain and the equalizer. The window's own engine always decodes to PCM for the system mixer.</small></span>
@@ -1438,6 +1448,13 @@
               <span class="s-label">Replace fake Hi-Res<small>Off = a finding is only reported. On = the flagged file is set aside, the track is re-downloaded as LOSSLESS, and the flagged file is deleted only once the replacement is on disk</small></span>
               <label class="toggle">
                 <input type="checkbox" id="config-redownload-fake-hires">
+                <span class="toggle-sl"></span>
+              </label>
+            </div>
+            <div class="s-row">
+              <span class="s-label">Reject censored versions of explicit songs<small>Compares the download with short iTunes/Deezer previews. Needs ffmpeg and adds some seconds per explicit track. If every service only has the censored version, the track fails and no file is kept</small></span>
+              <label class="toggle">
+                <input type="checkbox" id="config-check-clean-edits">
                 <span class="toggle-sl"></span>
               </label>
             </div>

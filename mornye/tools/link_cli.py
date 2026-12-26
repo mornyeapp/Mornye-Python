@@ -179,7 +179,8 @@ def _print_requests(status: dict[str, Any]) -> None:
     for req in status.get("requests") or []:
         print(
             f"Waiting: {req['name']} ({req['platform']}) at {req['address']}"
-            f" — mornye link allow {req['id']}"
+            f", code {req.get('code') or '-'} — if it shows the same code: "
+            f"mornye link allow {req['id']}"
         )
 
 

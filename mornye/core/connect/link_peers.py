@@ -32,7 +32,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from .. import link
+from .. import link, link_exchange
 from . import link_send_format
 from .model import CommandError, PlayerState, TrackRef, now_ms, state_changed
 
@@ -207,6 +207,72 @@ def find_peer(
     return [(str(host), port) for host in entry.get("addresses") or []]
 
 
+def _read_info(http: Any, base: str, device_id: str, fingerprint: str) -> dict:
+    """That computer's ``info``, once it proved to be the one it claims."""
+    info = _body(http.get(f"{base}/info"))
+    if info.get("serverId") == device_id:
+        raise PeerError("That is this computer.")
+    if info.get("fingerprint") != fingerprint or not info.get("serverId"):
+        raise PeerError("That computer presented another certificate.")
+    return info
+
+
+def _body(answer: Any) -> dict[str, Any]:
+    try:
+        body = answer.json()
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def _checked(answer: Any) -> dict[str, Any]:
+    """The body of a pairing request that went well."""
+    body = _body(answer)
+    if answer.status_code in (200, 202):
+        return body
+    code = str(body.get("error") or "")
+    raise PeerError(
+        {
+            "pairing_closed": "Show a PIN on the other computer first.",
+            "bad_proof": "Wrong PIN.",
+            "bad_reveal": "That computer presented another certificate.",
+            "session_expired": "Pairing took too long: try again.",
+            "rate_limited": "Too many tries: wait a moment.",
+        }.get(code, f"Pairing failed ({code or answer.status_code}).")
+    )
+
+
+def _new_peer(
+    body: dict[str, Any],
+    info: dict[str, Any],
+    host: str,
+    port: int,
+    fingerprint: str,
+    pem: str,
+) -> Peer:
+    """The computer an approved answer pairs with. It must be the one whose
+    ``info`` was read, and give a key."""
+    key = body.get("apiKey")
+    if (
+        not isinstance(key, str)
+        or not key
+        or body.get("serverId") != info["serverId"]
+        or body.get("fingerprint", fingerprint) != fingerprint
+    ):
+        raise PeerError("Pairing failed: that computer gave no valid answer.")
+    return Peer(
+        serverId=str(info["serverId"]),
+        name=str(body.get("name") or info.get("name") or host),
+        host=host,
+        port=int(port),
+        fingerprint=fingerprint,
+        apiKey=key,
+        cert=pem,
+        platform=str(info.get("platform") or ""),
+        pairedMs=now_ms(),
+    )
+
+
 def pair(
     host: str,
     port: int,
@@ -217,7 +283,8 @@ def pair(
     platform: str,
     expected_fingerprint: str = "",
 ) -> Peer:
-    """Pairs with the computer at ``host:port`` showing ``pin``."""
+    """Pairs with the computer at ``host:port`` showing ``pin``, through a
+    key exchange: that computer proves it knows the PIN too."""
     import httpx
 
     pin = "".join(c for c in str(pin or "") if c.isdigit())
@@ -229,46 +296,45 @@ def pair(
     base = f"https://{_url_host(host)}:{port}/mornye/v1"
     try:
         with httpx.Client(verify=pinned_context(pem), timeout=15) as http:
-            info = http.get(f"{base}/info").json()
-            if info.get("serverId") == device_id:
-                raise PeerError("That is this computer.")
-            if info.get("fingerprint") != fingerprint:
-                raise PeerError("That computer presented another certificate.")
-            answer = http.post(
-                f"{base}/pair",
-                json={
-                    "deviceId": device_id,
-                    "name": name,
-                    "platform": platform,
-                    "proof": link.pairing_proof(pin, fingerprint, device_id),
-                },
+            info = _read_info(http, base, device_id, fingerprint)
+            # No falling back to the old way: it gives the PIN away.
+            if "pair.pake" not in (info.get("features") or []):
+                raise PeerError("Update Mornye on that computer to pair with it.")
+            exchange = link_exchange.Phone(
+                link_exchange.Context(device_id, str(info["serverId"]), fingerprint),
+                pin,
+            )
+            started = _checked(
+                http.post(
+                    f"{base}/pair/start",
+                    json={
+                        "deviceId": device_id,
+                        "method": link_exchange.METHOD_PIN,
+                        "message": exchange.message,
+                    },
+                )
+            )
+            try:
+                confirmations = exchange.finish(started.get("message"))
+            except link_exchange.ExchangeError as exc:
+                raise PeerError("Pairing failed: no valid answer.") from exc
+            body = _checked(
+                http.post(
+                    f"{base}/pair/finish",
+                    json={
+                        "session": started.get("session"),
+                        "name": name,
+                        "platform": platform,
+                        "confirm": confirmations.phone,
+                    },
+                )
             )
     except httpx.HTTPError as exc:
         raise PeerError(f"Could not reach {host}:{port}") from exc
-    if answer.status_code != 200:
-        try:
-            code = str(answer.json().get("error") or "")
-        except ValueError:
-            code = ""
-        raise PeerError(
-            {
-                "pairing_closed": "Show a PIN on the other computer first.",
-                "bad_proof": "Wrong PIN.",
-                "rate_limited": "Too many tries: wait a moment.",
-            }.get(code, f"Pairing failed ({code or answer.status_code}).")
-        )
-    body = answer.json()
-    return Peer(
-        serverId=str(body["serverId"]),
-        name=str(body.get("name") or info.get("name") or host),
-        host=host,
-        port=int(port),
-        fingerprint=fingerprint,
-        apiKey=str(body["apiKey"]),
-        cert=pem,
-        platform=str(info.get("platform") or ""),
-        pairedMs=now_ms(),
-    )
+    # Nothing in the answer counts before this: anyone can answer 200.
+    if not confirmations.is_computer(body.get("confirm")):
+        raise PeerError("That computer did not prove it knows the PIN.")
+    return _new_peer(body, info, host, port, fingerprint, pem)
 
 
 def request_pair(
@@ -281,39 +347,76 @@ def request_pair(
     expected_fingerprint: str = "",
     give_up: threading.Event | None = None,
     deadline_s: float = 150.0,
+    on_code: Callable[[str], None] | None = None,
 ) -> Peer:
-    """Pairs without a PIN (``pair/request``): at once when that computer
-    trusts this network, else once someone allows it there. Blocks until
-    then (at most ``deadline_s``, or until ``give_up`` is set)."""
+    """Pairs without a PIN: at once when that computer trusts this network,
+    else once someone allows it there. Blocks until then (at most
+    ``deadline_s``, or until ``give_up`` is set).
+
+    ``on_code`` gets the six digits both screens show. The result is only
+    what that computer says: the person here has to agree too before it is
+    kept, or someone in between could have answered."""
     import httpx
 
     pem, fingerprint = _fetch_certificate(host, port)
     if expected_fingerprint and expected_fingerprint.lower() != fingerprint:
         raise PeerError("That computer presented another certificate.")
     base = f"https://{_url_host(host)}:{port}/mornye/v1"
-    hello = {"deviceId": device_id, "name": name, "platform": platform}
     end = time.monotonic() + deadline_s
+    own = link_exchange.new_value()
+    commitment = link_exchange.commitment(device_id, fingerprint, own)
     try:
         with httpx.Client(verify=pinned_context(pem), timeout=40) as http:
-            info = http.get(f"{base}/info").json()
-            if info.get("serverId") == device_id:
-                raise PeerError("That is this computer.")
-            if info.get("fingerprint") != fingerprint:
-                raise PeerError("That computer presented another certificate.")
-            if "pair.request" not in (info.get("features") or []):
-                raise PeerError("That computer needs a PIN: update Mornye there.")
-            answer = http.post(f"{base}/pair/request", json=hello)
-            if answer.status_code == 429:
-                raise PeerError("That computer has too many requests waiting.")
-            body = answer.json()
-            request_id = str(body.get("requestId") or "")
+            info = _read_info(http, base, device_id, fingerprint)
+            features = info.get("features") or []
+            if "pair.compare" not in features:
+                raise PeerError(
+                    "That computer needs a PIN."
+                    if "pair.pake" in features
+                    else "Update Mornye on that computer to pair with it."
+                )
+            started = _checked(
+                http.post(
+                    f"{base}/pair/request",
+                    json={
+                        "deviceId": device_id,
+                        "commitment": link_exchange.encode(commitment),
+                    },
+                )
+            )
+            request_id = str(started.get("requestId") or "")
+            theirs = link_exchange.decode_block(started.get("value"))
+            if not request_id or theirs is None:
+                raise PeerError("Pairing failed: no valid answer.")
+            code = link_exchange.compare_code(device_id, fingerprint, own, theirs)
+            body = _checked(
+                http.post(
+                    f"{base}/pair/reveal",
+                    json={
+                        "requestId": request_id,
+                        "deviceId": device_id,
+                        "name": name,
+                        "platform": platform,
+                        "value": link_exchange.encode(own),
+                    },
+                )
+            )
+            if body.get("status") == "pending" and on_code is not None:
+                on_code(code)
             while body.get("status") == "pending":
                 if time.monotonic() > end or (give_up and give_up.is_set()):
                     raise PeerError("No answer there.")
-                body = http.post(
+                asked = time.monotonic()
+                answer = http.post(
                     f"{base}/pair/wait",
                     json={"requestId": request_id, "deviceId": device_id},
-                ).json()
+                )
+                if answer.status_code != 429:  # 429: too many wait there now
+                    body = _body(answer)
+                # A computer may answer "pending" at once instead of holding
+                # the request.
+                if body.get("status") == "pending":
+                    time.sleep(max(0.0, 1.0 - (time.monotonic() - asked)))
     except httpx.HTTPError as exc:
         raise PeerError(f"Could not reach {host}:{port}") from exc
     status = body.get("status")
@@ -321,17 +424,7 @@ def request_pair(
         raise PeerError("Refused there.")
     if status != "approved":
         raise PeerError("No answer there.")
-    return Peer(
-        serverId=str(body["serverId"]),
-        name=str(body.get("name") or info.get("name") or host),
-        host=host,
-        port=int(port),
-        fingerprint=fingerprint,
-        apiKey=str(body["apiKey"]),
-        cert=pem,
-        platform=str(info.get("platform") or ""),
-        pairedMs=now_ms(),
-    )
+    return _new_peer(body, info, host, port, fingerprint, pem)
 
 
 # ── one connected computer ───────────────────────────────────────────────
@@ -827,6 +920,8 @@ class LinkPeers:
                         "shortFingerprint": "",
                         "state": asking["state"],
                         "message": asking.get("message", ""),
+                        "code": asking.get("code", ""),
+                        "agreed": bool(asking.get("agreed")),
                     }
                 )
         return sorted(out, key=lambda p: p["name"].casefold())
@@ -835,19 +930,26 @@ class LinkPeers:
         self, host: str, port: int, fingerprint: str = "", name: str = ""
     ) -> dict[str, Any]:
         """Asks the computer at ``host:port`` to connect without a PIN, in
-        the background: ``status()`` lists it as ``waiting`` until someone
-        answers there, then it is paired (or ``refused``/``failed``)."""
+        the background: ``status()`` lists it as ``waiting``, with the code
+        to compare, until someone answers there (or ``refused``/``failed``).
+        It is paired once the person here agreed too (``agree``); allowed
+        there but not agreed to yet, it is ``confirm``."""
         key = f"request:{_url_host(host)}:{port}"
         give_up = threading.Event()
         with self._lock:
             current = self._asking.get(key)
             if current is not None and current["state"] == "waiting":
-                return dict(current)
-            self._asking[key] = {
+                return {"name": current["name"], "state": "waiting"}
+            asking: dict[str, Any] = {
                 "name": name or host,
                 "state": "waiting",
                 "give_up": give_up,
             }
+            self._asking[key] = asking
+
+        def show_code(code: str) -> None:
+            with self._lock:
+                asking["code"] = code
 
         def run() -> None:
             local = self._local()
@@ -860,27 +962,55 @@ class LinkPeers:
                     platform=local.platform,
                     expected_fingerprint=fingerprint,
                     give_up=give_up,
+                    on_code=show_code,
                 )
             except PeerError as exc:
                 self._asked(
-                    key, "refused" if "Refused" in str(exc) else "failed", str(exc)
+                    key,
+                    asking,
+                    "refused" if "Refused" in str(exc) else "failed",
+                    str(exc),
                 )
                 return
             except Exception as exc:
                 logger.warning("[link] asking %s failed: %s", host, exc)
-                self._asked(key, "failed", "Connecting failed.")
+                self._asked(key, asking, "failed", "Connecting failed.")
                 return
             with self._lock:
-                self._asking.pop(key, None)
-            self._paired(peer)
+                if self._asking.get(key) is not asking:
+                    return  # cancelled here meanwhile
+                if not asking.get("agreed"):
+                    asking.update(state="confirm", peer=peer)
+                    return
+                del self._asking[key]
+                old = self._keep(peer)
+            self._reconnect(peer, old)
 
         threading.Thread(target=run, name="mornye-peer-ask", daemon=True).start()
         return {"name": name or host, "state": "waiting"}
 
-    def _asked(self, key: str, state: str, message: str) -> None:
+    def _asked(
+        self, key: str, asking: dict[str, Any], state: str, message: str
+    ) -> None:
         with self._lock:
-            if key in self._asking:
-                self._asking[key].update(state=state, message=message)
+            if self._asking.get(key) is asking:
+                asking.update(state=state, message=message, code="")
+
+    def agree(self, key: str) -> bool:
+        """The person here saw the same code there, or, without one, wants
+        this computer anyway. Pairs now when it was already allowed there."""
+        with self._lock:
+            asking = self._asking.get(key)
+            if asking is None or not (asking.get("code") or asking.get("peer")):
+                return False
+            asking["agreed"] = True
+            peer = asking.get("peer")
+            if peer is None:
+                return True
+            del self._asking[key]
+            old = self._keep(peer)
+        self._reconnect(peer, old)
+        return True
 
     def discover(self) -> list[dict[str, Any]]:
         own = self._local().device_id
@@ -909,10 +1039,21 @@ class LinkPeers:
 
     def _paired(self, peer: Peer) -> None:
         with self._lock:
-            old = self._links.pop(peer.serverId, None)
-            self._peers[peer.serverId] = peer
-            self._unauthorized.discard(peer.serverId)
-            self._save()
+            old = self._keep(peer)
+        self._reconnect(peer, old)
+
+    def _keep(self, peer: Peer) -> PeerLink | None:
+        """Saves a paired computer and returns the link it replaces.
+
+        Call it with the lock held: a request is dropped in the same step, so
+        that ``status()`` always lists the computer, as one or the other."""
+        old = self._links.pop(peer.serverId, None)
+        self._peers[peer.serverId] = peer
+        self._unauthorized.discard(peer.serverId)
+        self._save()
+        return old
+
+    def _reconnect(self, peer: Peer, old: PeerLink | None) -> None:
         if old is not None:
             old.stop()
         self._connect(peer)

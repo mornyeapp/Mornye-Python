@@ -398,3 +398,22 @@ def test_a_folder_nobody_opened_the_player_on_is_synced(client, tmp_path, monkey
     assert player_library.sync([str(fresh)]) == {"files": 1, "read": 1, "removed": 0}
     found = _get(client, "search3", query="found")["searchResult3"]["song"]
     assert [s["title"] for s in found] == ["Found"]
+
+
+def test_similar_songs_of_a_song_an_album_and_an_artist(client, library):
+    songs = {
+        s["title"]: s
+        for s in _get(client, "search3", query="")["searchResult3"]["song"]
+    }
+    seed = songs["In Da Club"]
+
+    found = _get(client, "getSimilarSongs", id=seed["id"])["similarSongs"]["song"]
+    assert found[0]["title"] == "Candy Shop"
+    assert "In Da Club" not in [s["title"] for s in found]
+
+    for item in (seed["albumId"], seed["artistId"]):
+        similar = _get(client, "getSimilarSongs2", id=item, count=1)
+        assert [s["title"] for s in similar["similarSongs2"]["song"]] == ["Candy Shop"]
+
+    body = client.get("/rest/getSimilarSongs", params=_auth(id="nope")).json()
+    assert body["subsonic-response"]["error"]["code"] == 70

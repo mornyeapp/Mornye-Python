@@ -176,12 +176,14 @@ computer. Switch it on, click **Show PIN**, and pick the computer in the
 app and type the PIN; check that the code under it matches. The phone finds
 the computer on the same Wi-Fi, or by the address Settings shows. Each
 paired phone gets its own key, which opens the library through the
-Subsonic API, and can be removed from the list.
+Subsonic API, and can be removed from the list. Pairing needs the phone app
+5.6.0 or newer; phones paired before stay paired.
 
 A device can also ask to connect without a PIN: every page of the account
 shows "Allow …?" (with the device's name) with Allow and Deny, and the request waits in
-Settings › Mornye Link too. **Trust this network** (off by default) pairs
-devices on the local network at once — only on a network where you trust
+Settings › Mornye Link too. Both screens show the same six digits: allow it
+only if they match. **Trust this network** (off by default) pairs
+new devices on the local network at once — only on a network where you trust
 every device, since anyone on it could then browse, download and play the
 library. It is ignored while a public address is set
 (`MORNYE_LINK_PUBLIC_URL`): a port forward, Docker's port proxy, Tailscale
@@ -189,7 +191,8 @@ Funnel or a tunnel can make a connection from the internet look local.
 
 **Other computers** (Settings › Mornye Link) finds the computers running
 Mornye on the network, or takes an address. **Connect** asks there to allow
-this computer (a PIN works too); one pairing works both ways, and each
+this computer: compare the code on both, allow it there and choose **Codes
+match** here (a PIN works too). One pairing works both ways, and each
 computer becomes a Connect device of the other.
 
 ### Mornye Link on a server with no screen
@@ -223,7 +226,7 @@ The other commands:
 | `mornye link pair --cancel` | Closes pairing |
 | `mornye link devices` | The paired devices (from the saved list when Link is off) |
 | `mornye link revoke <id or name>` | Unpairs a device; its key stops working at once |
-| `mornye link allow <id>` / `deny <id>` | Answers a device that asked to connect without a PIN; the log prints the command with the id |
+| `mornye link allow <id>` / `deny <id>` | Answers a device that asked to connect without a PIN; the log prints the command with the id and the code to compare |
 
 For container networking, multiple library folders and backups, see [Mornye Link on a server](link-server.md).
 

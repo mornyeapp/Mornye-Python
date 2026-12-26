@@ -23,6 +23,12 @@ from mornye.api_mixins.search import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _built_in_client_only(monkeypatch):
+    """Keeps an installed spotify-web extension from adding real results."""
+    monkeypatch.setenv("MORNYE_METADATA_MERGE", "0")
+
+
 class _Track:
     id = "t1"
     title = "So What"
@@ -127,7 +133,7 @@ def test_search_provider_returns_the_shaped_results(monkeypatch) -> None:
     import mornye.core.spotify_metadata as metadata_module
 
     class _Client:
-        def search(self, query, limit=50):
+        async def search_async(self, query, limit=50):
             return _results()
 
     monkeypatch.setattr(metadata_module, "SpotifyMetadataClient", _Client)
@@ -140,7 +146,7 @@ def test_search_provider_reports_a_failure_instead_of_raising(monkeypatch) -> No
     import mornye.core.spotify_metadata as metadata_module
 
     class _Angry:
-        def search(self, query, limit=50):
+        async def search_async(self, query, limit=50):
             msg = "spotify said no"
             raise RuntimeError(msg)
 
@@ -159,7 +165,7 @@ def test_the_thread_pushes_results_to_the_window(monkeypatch) -> None:
     import mornye.core.spotify_metadata as metadata_module
 
     class _Client:
-        def search(self, query, limit=50):
+        async def search_async(self, query, limit=50):
             return _results()
 
     monkeypatch.setattr(metadata_module, "SpotifyMetadataClient", _Client)
@@ -175,7 +181,7 @@ def test_the_thread_pushes_an_error_instead_of_dying(monkeypatch) -> None:
     import mornye.core.spotify_metadata as metadata_module
 
     class _Angry:
-        def search(self, query, limit=50):
+        async def search_async(self, query, limit=50):
             msg = "spotify said no"
             raise RuntimeError(msg)
 
@@ -191,7 +197,7 @@ def test_a_window_that_has_gone_away_does_not_crash_the_search(monkeypatch) -> N
     import mornye.core.spotify_metadata as metadata_module
 
     class _Client:
-        def search(self, query, limit=50):
+        async def search_async(self, query, limit=50):
             return _results()
 
     monkeypatch.setattr(metadata_module, "SpotifyMetadataClient", _Client)
@@ -209,7 +215,7 @@ def test_a_search_id_comes_back_with_its_answer(monkeypatch) -> None:
     import mornye.core.spotify_metadata as metadata_module
 
     class _Client:
-        def search(self, query, limit=50):
+        async def search_async(self, query, limit=50):
             return _results()
 
     monkeypatch.setattr(metadata_module, "SpotifyMetadataClient", _Client)
@@ -220,7 +226,7 @@ def test_a_search_id_comes_back_with_its_answer(monkeypatch) -> None:
     assert payload["request_id"] == 7
 
     class _Broken:
-        def search(self, query, limit=50):
+        async def search_async(self, query, limit=50):
             raise RuntimeError("down")
 
     monkeypatch.setattr(metadata_module, "SpotifyMetadataClient", _Broken)

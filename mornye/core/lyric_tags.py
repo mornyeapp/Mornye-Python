@@ -206,6 +206,22 @@ def build_mlrc(original: str, translation: str) -> str:
     return "\n".join(out) + "\n"
 
 
+def sidecar_files(audio: str | Path) -> list[Path]:
+    """The ``.mlrc`` and ``.lrc`` next to `audio` that hold something."""
+    out = []
+    for suffix in (MLRC_EXTENSION, ".lrc"):
+        candidate = Path(audio).with_suffix(suffix)
+        try:
+            if (
+                candidate.is_file()
+                and 0 < candidate.stat().st_size <= MAX_SIDECAR_BYTES
+            ):
+                out.append(candidate)
+        except OSError:
+            continue
+    return out
+
+
 def sidecar_lyrics(audio: str | Path) -> str:
     """The lyrics in the sidecar next to `audio`: the ``.mlrc`` when there
     is one (it holds the translations too), else the ``.lrc``; "" if none."""

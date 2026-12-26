@@ -26,6 +26,7 @@ from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
+from ..core import listening, personal_home, song_radio
 from ..core import stream_transcode as st
 from ..core import subsonic as sub
 from ..core.media_server import parse_range
@@ -530,7 +531,7 @@ def _browse(name: str, params: dict[str, list[str]], view: _View) -> Any:
         return {"albumInfo": {"notes": ""}}
     if name in ("getSimilarSongs", "getSimilarSongs2"):
         key = "similarSongs2" if name.endswith("2") else "similarSongs"
-        return {key: {"song": []}}
+        return {key: {"song": _similar_songs(params, view)}}
     if name == "getTopSongs":
         wanted = _one(params, "artist").lower()
         songs = [
@@ -555,6 +556,60 @@ def _browse(name: str, params: dict[str, list[str]], view: _View) -> Any:
             }
         }
     return None
+
+
+def _similar_songs(params: dict[str, list[str]], view: _View) -> list[dict[str, Any]]:
+    """getSimilarSongs(2): the Player's ranking (core/song_radio.py) from
+    this user's stars and plays. An album or artist id starts from their
+    most played song."""
+    item = _required(params, "id").removeprefix("l:")
+    if is_remote(item):
+        return []
+    idx = view.idx
+    if item in idx.songs:
+        seeds = [idx.songs[item]]
+    elif item in idx.albums:
+        seeds = idx.albums[item].songs
+    elif item in idx.artists:
+        artist = idx.artists[item]
+        name = artist.name.lower()
+        seeds = [
+            s
+            for album in artist.albums
+            for s in album.songs
+            if name in (n.lower() for n in (*s.artists, *s.album_artists))
+        ]
+    else:
+        raise _Fail(70, "Song not found")
+    if not seeds:
+        return []
+    seed = max(seeds, key=lambda s: view.plays.get(s.id, (0, 0.0))[0])
+
+    rows = {r["path"]: r for r in personal_home.library_songs()}
+    by_path = {s.path: s for s in idx.songs.values()}
+    favorites: set[str] = set()
+    plays: dict[str, tuple[float, float]] = {}
+    for s in idx.songs.values():
+        if s.id in view.stars:
+            favorites.add(s.path)
+        if s.id in view.plays and s.path in rows:
+            row = rows[s.path]
+            key = listening.track_key(row.get("title"), row.get("artist"))
+            count, last = plays.get(key, (0, 0.0))
+            more, when = view.plays[s.id]
+            plays[key] = (count + more, max(last, when))
+    if seed.path not in rows:
+        return []
+    found = song_radio.rank(
+        rows[seed.path],
+        rows.values(),
+        (),
+        _int(params, "count", 50),
+        datetime.now(),
+        favorites=favorites,
+        plays=plays,
+    )
+    return [view.song(by_path[r["path"]]) for r in found if r["path"] in by_path]
 
 
 def _album_list(params: dict[str, list[str]], view: _View) -> list[sub.Album]:

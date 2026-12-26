@@ -254,7 +254,8 @@ class LinkMixin:
         self, host: str, port: int, fingerprint: str = "", name: str = ""
     ) -> dict[str, Any]:
         """Asks another computer to connect without a PIN: someone allows it
-        there (or it trusts this network). The list shows it waiting."""
+        there (or it trusts this network) and here. The list shows it waiting,
+        with the code to compare."""
         try:
             port = int(port)
         except (TypeError, ValueError):
@@ -264,6 +265,11 @@ class LinkMixin:
             return {"ok": False, "message": "Type the address shown there."}
         self._link_peers().ask(host, port, str(fingerprint or ""), str(name or ""))
         return {"ok": True, **self.link_computers()}
+
+    def link_agree_computer(self, key: str) -> dict[str, Any]:
+        """The code matches the one the other computer shows: pair with it."""
+        self._link_peers().agree(str(key or ""))
+        return self.link_computers()
 
     def link_remove_computer(self, server_id: str) -> dict[str, Any]:
         """Forgets a paired computer (it may still list this one: unpair it

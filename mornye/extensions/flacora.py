@@ -52,6 +52,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from mornye.core.base import BaseProvider
+from mornye.core.errors import error_kind_of
 from mornye.core.models import DownloadResult, TrackMetadata
 from mornye.core.paths import data_path
 
@@ -2124,7 +2125,9 @@ class FlacoraExtensionProvider(BaseProvider):
         try:
             url = await self._source_url(metadata)
         except Exception as exc:  # resolver outage: let the next provider try
-            return DownloadResult.fail(self.name, f"could not find a link: {exc}")
+            return DownloadResult.fail(
+                self.name, f"could not find a link: {exc}", error_kind_of(exc)
+            )
         if not url:
             where = ", ".join(self.manifest.services) or ", ".join(self.manifest.hosts)
             return DownloadResult.fail(self.name, f"Track not available on {where}")

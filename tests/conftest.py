@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 
 import pytest
 
@@ -65,6 +66,32 @@ def pytest_collection_modifyitems(config, items):
     for item in list(items):
         if item.fspath and item.fspath.basename in _OPTIONAL_UTILITIES_TESTS:
             item.add_marker(skip)
+
+
+@pytest.fixture(autouse=True)
+def _real_utility_modules(request, monkeypatch):
+    """Points a test file's utility imports at the real modules.
+
+    `from mornye.core import solver` at the top of a file binds the lazy proxy
+    in `mornye.core`, not the module it loads. A stub set on the proxy is
+    never seen by the module's own functions, so a test that stubbed the
+    solver launched a real Chromium instead.
+
+    Without MORNYE_TEST_REAL_EXT_DIR=1 nothing is loaded here, but importing
+    `mornye.app` during collection, before the extension folder is isolated,
+    already loads the modules of an extension installed on this machine.
+    """
+    from mornye.core import _UtilityModuleProxy
+    from mornye.extensions.utilities import load_module
+
+    load = os.environ.get("MORNYE_TEST_REAL_EXT_DIR") == "1"
+    for name, value in list(vars(request.module).items()):
+        if isinstance(value, _UtilityModuleProxy):
+            if load:
+                real = load_module(value.__name__.rsplit(".", 1)[-1])
+            else:
+                real = sys.modules.get(value.__name__, value)
+            monkeypatch.setattr(request.module, name, real)
 
 
 _SPOTIFY_URL = re.compile(

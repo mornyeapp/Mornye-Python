@@ -49,6 +49,7 @@ The following contracts are public and re-exported from `Mornye`:
 - `DownloadFailure`
 - `DownloadSkip`
 - `DownloadResult`
+- `ProviderFailure`
 - `TrackMetadata`
 
 `DownloadReport` is the common result contract for the application download

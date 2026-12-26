@@ -16,6 +16,7 @@ _MISSING = (
     re.compile(r"requires '([\w-]+)\.", re.I),
 )
 _NO_EXTENSIONS = re.compile(r"no (provider|extension)s? (is |are )?installed", re.I)
+_DISK_FULL = re.compile(r"ENOSPC|\[Errno 28\]|no space left on device", re.I)
 _NETWORK = re.compile(
     r"timed? ?out|network|connection|ENOTFOUND|getaddrinfo|unreachable", re.I
 )
@@ -43,6 +44,8 @@ def missing_extension(message: str) -> str:
 def explain(message: str, what: str = "This") -> str:
     """One line: what happened and what to do about it."""
     text = str(message or "").strip()
+    if _DISK_FULL.search(text):
+        return f"{what} failed: the disk is full. Free some space, then try again."
     k = kind(text)
     if k == "setup":
         name = missing_extension(text)

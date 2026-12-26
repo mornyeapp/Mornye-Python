@@ -264,7 +264,8 @@ def test_refresh_signs_the_bytes_it_actually_sends(tmp_path) -> None:
     sent = http.calls[0]
     assert "json" not in sent
     body = sent["content"]
-    assert sent["headers"]["X-Sig-Body-Sha256"] == hashlib.sha256(body).hexdigest()
+    signed_hash = sent["headers"][f"{client.header_prefix}Body-Sha256"]
+    assert signed_hash == hashlib.sha256(body).hexdigest()
     assert client.expires_at == new_expiry
 
 

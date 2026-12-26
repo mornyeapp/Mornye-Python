@@ -7,6 +7,10 @@ match *and* something to fix — are retagged without a click. "Check"
 matches never are: a live take or a remix matched to the studio version is
 exactly the mistake nobody would notice afterwards.
 
+Censored words in lyrics are put back for every file that has them, sure
+match or not (core/local_uncensor.py): nothing else in the file changes, so
+they alone are no reason to retag it.
+
 A file is fixed once. Its size and modification time after the retag are
 remembered, and it is left alone until it changes again: a track no
 service has lyrics for still "needs fixing" after the retag, and would
@@ -31,6 +35,8 @@ LAST_RUN_KEY = "local_autofix_last_run"
 INTERVALS_HOURS = (0, 6, 24, 168)
 
 _NAMESPACE = "local-autofix"
+_CENSORED_NAMESPACE = "local-censored"
+_CENSORED = "lyrics_censored"
 #: How long a fix is remembered. Long: forgetting only costs one more retag.
 _REMEMBER_S = 365 * 24 * 3600
 
@@ -57,6 +63,34 @@ def mark_fixed(path: str) -> None:
         response_cache.put(_NAMESPACE, path, stamp)
 
 
+def censored_tried(path: str) -> bool:
+    """Whether `path`'s censored words were looked up and it has not changed."""
+    stamp = _stamp(path)
+    return stamp is not None and (
+        response_cache.get(_CENSORED_NAMESPACE, path, _REMEMBER_S) == stamp
+    )
+
+
+def mark_censored_tried(path: str) -> None:
+    stamp = _stamp(path)
+    if stamp is not None:
+        response_cache.put(_CENSORED_NAMESPACE, path, stamp)
+
+
+def pick_censored(
+    entries: Iterable[dict[str, Any]],
+    *,
+    skip: Callable[[str], bool] = censored_tried,
+) -> list[str]:
+    """The scanned files whose censored words are worth looking up."""
+    paths = (
+        str(e.get("file_path") or "")
+        for e in entries
+        if isinstance(e, dict) and _CENSORED in (e.get("issues") or ())
+    )
+    return [p for p in dict.fromkeys(paths) if p and not skip(p)]
+
+
 def pick(
     entries: Iterable[dict[str, Any]],
     *,
@@ -75,7 +109,8 @@ def pick(
             continue
         path = str(entry.get("file_path") or "")
         candidates = entry.get("candidates") or []
-        if not path or path in seen or not candidates or not entry.get("issues"):
+        issues = set(entry.get("issues") or ()) - {_CENSORED}
+        if not path or path in seen or not candidates or not issues:
             continue
         best = candidates[0]
         if not isinstance(best, dict) or not best.get("is_safe"):

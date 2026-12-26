@@ -224,6 +224,7 @@ class ConfigState:
     # makes `to_cfg()` a complete answer rather than a partial one.
     verify_hires: bool = False
     redownload_fake_hires: bool = False
+    check_clean_edits: bool = False
     m3u_format: str = "m3u8"
 
     # ── Scheduling ──────────────────────────────────────────────────────
@@ -516,6 +517,7 @@ class ConfigState:
             "extension_quality": dict(state.extension_quality or {}),
             "verify_hires": state.verify_hires,
             "redownload_fake_hires": state.redownload_fake_hires,
+            "check_clean_edits": state.check_clean_edits,
             "m3u_format": state.m3u_format,
             "loop": state.loop,
             "watch": state.watch,

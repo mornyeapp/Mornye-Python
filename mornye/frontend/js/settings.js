@@ -184,6 +184,7 @@ const DEFAULT_SETTINGS = {
   dolby_ac3_keep_original: true,
   verify_hires: false,
   redownload_fake_hires: false,
+  check_clean_edits: false,
   // Per-service quality id from each extension's manifest qualityOptions,
   // e.g. { amazon: 'ac4' }. Missing = use the global tier.
   extension_quality: {},

@@ -37,7 +37,7 @@ from typing import Any, cast
 from typing import Self
 
 from mornye.core.base import BaseProvider
-from mornye.core.errors import ErrorKind, MornyeError
+from mornye.core.errors import ErrorKind, MornyeError, error_kind_of
 from mornye.core.models import DownloadResult, TrackMetadata
 from mornye.core.output_lock import output_path_lock
 from mornye.core.quality import normalize_quality
@@ -1055,10 +1055,12 @@ class JSExtensionProvider(BaseProvider):
                 transcode_to=transcode_to,
             )
         except MornyeError as e:
-            return DownloadResult.fail(self.name, str(e))
+            return DownloadResult.fail(self.name, str(e), e.kind)
         except Exception as e:
             logger.exception("[%s] Unexpected error", self.name)
-            return DownloadResult.fail(self.name, f"Unexpected error: {e}")
+            return DownloadResult.fail(
+                self.name, f"Unexpected error: {e}", error_kind_of(e)
+            )
 
     async def _do_download_async(
         self,
@@ -1111,7 +1113,9 @@ class JSExtensionProvider(BaseProvider):
 
         if not avail.get("available"):
             reason = avail.get("reason", "not found")
-            return DownloadResult.fail(self.name, f"Track not available: {reason}")
+            return DownloadResult.fail(
+                self.name, f"Track not available: {reason}", _answer_kind(avail)
+            )
 
         track_id = avail.get("track_id", "")
         if not track_id:
@@ -1325,7 +1329,7 @@ class JSExtensionProvider(BaseProvider):
                     # delete, so the provider is not asked again on retry
                     # (_definitive_failure): each attempt can cost quota.
                     err = f"Quality below requested: {err}"
-                return DownloadResult.fail(self.name, err)
+                return DownloadResult.fail(self.name, err, _answer_kind(dl_result))
 
             # ── Reassemble any segments (e.g., Tidal DASH via extension) ──
             actual_path = await self._finalize_segments_async(dl_result, output_path)
@@ -1928,6 +1932,24 @@ async def _resolve_atmos_target(
     if file_exists(output_path.with_suffix(".m4a")):
         return output_path.with_name(names[1] + ".m4a"), None
     return output_path.with_suffix(".m4a"), None
+
+
+#: What an extension may put in ``error_type`` on a refusal.
+_ANSWER_KINDS = {
+    "not_found": ErrorKind.TRACK_NOT_FOUND,
+    "track_not_found": ErrorKind.TRACK_NOT_FOUND,
+    "rate_limited": ErrorKind.RATE_LIMITED,
+    "network_error": ErrorKind.NETWORK_ERROR,
+    "unavailable": ErrorKind.UNAVAILABLE,
+    "auth_failed": ErrorKind.AUTH_FAILED,
+}
+
+
+def _answer_kind(answer: Any) -> ErrorKind | None:
+    """The kind an extension's answer states; its free text is not read."""
+    if not isinstance(answer, dict):
+        return None
+    return _ANSWER_KINDS.get(str(answer.get("error_type") or "").strip().lower())
 
 
 def _quality_to_ext(quality: str) -> str:

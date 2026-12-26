@@ -114,3 +114,16 @@ def test_the_frontend_round_trips_both_keys() -> None:
         "$('config-redownload-fake-hires').checked = !!cfg.redownload_fake_hires" in js
     )
     assert "function onVerifyHiresChange()" in js
+
+
+def test_the_clean_edit_check_is_off_unless_the_panel_says_true(
+    download_kwargs,
+) -> None:
+    assert download_kwargs()["check_clean_edits"] is False
+    assert download_kwargs({"check_clean_edits": "false"})["check_clean_edits"] is False
+    assert download_kwargs({"check_clean_edits": True})["check_clean_edits"] is True
+    html = (FRONTEND / "index.html").read_text(encoding="utf-8")
+    assert 'id="config-check-clean-edits"' in html
+    js = app_source()
+    assert "check_clean_edits:      $('config-check-clean-edits')" in js
+    assert "checked = !!cfg.check_clean_edits" in js

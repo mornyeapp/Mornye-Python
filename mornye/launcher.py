@@ -1198,6 +1198,15 @@ def parse_args(profile_defaults: dict | None = None) -> argparse.Namespace:
         "fails, the original is put back. Implies --verify-hires, and only "
         "applies when a Hi-Res quality was requested.",
     )
+    verify_grp.add_argument(
+        "--check-clean-edits",
+        action="store_true",
+        dest="check_clean_edits",
+        default=pd.get("check_clean_edits", False),
+        help="For explicit tracks, compare the download with short iTunes/Deezer "
+        "previews and refuse a censored version (the next extension is tried). "
+        "Needs ffmpeg and adds some seconds per explicit track.",
+    )
 
     # ── Retry ────────────────────────────────────────────────────────────────
     library_grp = parser.add_argument_group("Music library")
@@ -1701,6 +1710,7 @@ def _subscription_downloader(profile_defaults: dict, output_dir_override: str | 
             auto_rate_limit_cooldown=pd.get("auto_rate_limit_cooldown", True),
             verify_hires=pd.get("verify_hires", False),
             redownload_fake_hires=pd.get("redownload_fake_hires", False),
+            check_clean_edits=pd.get("check_clean_edits", False),
         )
 
     return _download
@@ -1987,6 +1997,7 @@ async def _run_download_async(
     extension_quality: dict[str, str] | None = None,
     verify_hires: bool = False,
     redownload_fake_hires: bool = False,
+    check_clean_edits: bool = False,
     save_lrc: bool = False,
     lrc_library_dir: str | None = None,
     save_canvas: bool = False,
@@ -2150,6 +2161,7 @@ async def _run_download_async(
         auto_rate_limit_cooldown=auto_rate_limit_cooldown,
         verify_hires=verify_hires,
         redownload_fake_hires=redownload_fake_hires,
+        check_clean_edits=check_clean_edits,
         save_lrc=save_lrc,
         lrc_library_dir=lrc_library_dir,
         save_canvas=save_canvas,
@@ -2418,6 +2430,7 @@ async def run_download_from_cfg(
             extension_quality=dict(cfg.get("extension_quality") or {}),
             verify_hires=cfg.get("verify_hires", False),
             redownload_fake_hires=cfg.get("redownload_fake_hires", False),
+            check_clean_edits=cfg.get("check_clean_edits", False),
         )
         request = DownloadRequest(
             sources=_as_source_list(cfg["url"]),
@@ -3714,6 +3727,7 @@ async def amain() -> None:
             extension_quality=extension_quality,
             verify_hires=args.verify_hires,
             redownload_fake_hires=args.redownload_fake_hires,
+            check_clean_edits=args.check_clean_edits,
             # Each --notify* flag falls back to its MORNYE_NOTIFY* variable,
             # so a container is configured the same way as a command line.
             notify=resolve_notify_kind(args.notify) or None,
@@ -3779,6 +3793,7 @@ async def amain() -> None:
                 "auto_rate_limit_cooldown": args.auto_rate_limit_cooldown,
                 "verify_hires": args.verify_hires,
                 "redownload_fake_hires": args.redownload_fake_hires,
+                "check_clean_edits": args.check_clean_edits,
                 "save_lrc": args.save_lrc,
                 "lrc_library_dir": args.lrc_library_dir,
                 "save_canvas": args.save_canvas,

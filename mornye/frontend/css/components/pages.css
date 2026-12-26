@@ -265,6 +265,7 @@ html:root #view-local #local-footer {
   margin: 0 var(--page-x) 18px; padding: 10px 12px;
   border: 1px solid var(--rule); border-radius: 10px; background: var(--m-fill);
 }
+html:root #view-local :is(#local-footer, #local-footer > div) { flex-wrap: wrap; row-gap: 8px; }
 html:root #view-local .local-search { height: var(--control-md); border: 1px solid var(--rule); border-radius: var(--radius-2); background: var(--m-fill); }
 html:root #local-track-rows { gap: 0 !important; }
 html:root #local-track-rows > .local-row { border: 0; border-radius: 6px; padding: 8px 12px; background: transparent; }

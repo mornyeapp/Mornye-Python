@@ -1,8 +1,11 @@
 import asyncio
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from mornye.core.models import TrackMetadata
+from mornye.core.base import BaseProvider
+from mornye.core.models import DownloadResult, TrackMetadata
 from mornye.extensions import python_provider
 
 
@@ -58,3 +61,64 @@ def test_python_hint_adapts_tidal_id_without_editing_extension(
 
     assert adapted.id == "tidal_123"
     assert adapted.external_url == _metadata().external_url
+
+
+@pytest.mark.parametrize(
+    ("isrc", "filename_format", "expected"),
+    [
+        ("USQX92405794", "{isrc} - {title}", "USQX92405794 - Example.flac"),
+        ("USQX92405794", "{isrc}", "USQX92405794.flac"),
+        ("USQX92405794", "{album}/{isrc}", "Album/USQX92405794.flac"),
+        ("USQX92405794", lambda metadata, **_: metadata.isrc, "USQX92405794.flac"),
+        # No ISRC to use: the key at least keeps the names apart.
+        ("", "{isrc}", "qobuz_1234567.flac"),
+    ],
+)
+def test_qobuz_lookup_key_stays_out_of_the_file_name(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, isrc, filename_format, expected
+) -> None:
+    """The extension looks the track up by `qobuz_<id>` but names it by its ISRC."""
+    seen: list[str] = []
+
+    class QobuzProvider(BaseProvider):
+        name = "qobuz"
+
+        async def download_track_async(self, metadata, output_dir, **kwargs):
+            seen.append(metadata.isrc)
+            path = self._build_output_path(
+                metadata, output_dir, kwargs["filename_format"], 1, False, False, False
+            )
+            return DownloadResult.ok(self.name, str(path))
+
+    class FakeManager:
+        def __init__(self, **_kwargs) -> None: ...
+
+        def preload_python_modules(self) -> None: ...
+
+        def find_python_extension(self, name: str) -> str:
+            return name
+
+        def get_installed(self, name: str) -> SimpleNamespace:
+            return SimpleNamespace(name=name)
+
+    class FakeResolver:
+        async def resolve_provider_url_async(self, _url: str, _provider: str) -> str:
+            return "https://open.qobuz.com/track/1234567"
+
+    monkeypatch.setattr(python_provider, "ExtensionManager", FakeManager)
+    monkeypatch.setattr(python_provider, "LinkResolver", FakeResolver)
+    monkeypatch.setattr(
+        python_provider, "_load", lambda _ext: SimpleNamespace(provider=QobuzProvider)
+    )
+
+    provider = python_provider.PythonExtensionProvider("qobuz")
+    result = asyncio.run(
+        provider.download_track_async(
+            _metadata().model_copy(update={"isrc": isrc}),
+            str(tmp_path),
+            filename_format=filename_format,
+        )
+    )
+
+    assert seen == ["qobuz_1234567"]
+    assert Path(result.file_path) == (tmp_path / expected).resolve()

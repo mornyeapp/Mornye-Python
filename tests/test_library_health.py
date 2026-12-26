@@ -75,3 +75,26 @@ def test_a_short_fragment_is_not_called_badly_timed() -> None:
     assert not H.lyrics_fit_duration("[05:00.00]a", 278)
     # The fetch only turns down what runs past the end.
     assert H.lyrics_fit_duration(SYNCED, 600, require_coverage=False)
+
+
+def test_lines_piled_on_one_timestamp_are_bad_timing() -> None:
+    piled = "[00:10.00]a\n[00:40.00]b\n[00:40.02]c\n[00:40.00]d\n[01:40.00]e"
+    assert H.lyrics_issue(piled, 120) == "lyrics_timing"
+    assert H.lyrics_issue(piled) == "lyrics_timing"  # no length needed
+
+
+def test_a_bilingual_lrc_is_not_piled() -> None:
+    for pairs in (2, 3):
+        both = "\n".join(
+            f"[00:{10 * i:02d}.00]line\n[00:{10 * i:02d}.00]riga"
+            for i in range(1, pairs + 1)
+        )
+        assert H.lyrics_issue(both, 20 * pairs) is None
+
+
+def test_a_first_line_past_half_the_file_is_bad_timing() -> None:
+    late = "[01:40.00]a\n[02:00.00]b"
+    assert H.lyrics_issue(late, 180) == "lyrics_timing"
+    assert H.lyrics_issue(late, 240) is None
+    # The fetch does not turn an answer down for a long intro.
+    assert H.lyrics_fit_duration(late, 180, require_coverage=False)

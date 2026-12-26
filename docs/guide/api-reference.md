@@ -59,6 +59,7 @@
 | `animated_artwork_api_url` | `str` | `None` | API root for animated artwork; `None` uses `MORNYE_ANIMATED_ARTWORKS_API_URL`, or `https://artwork.m8tec.top`. |
 | `verify_hires` | `bool` | `False` | Runs a spectral-analysis QA check after each successful lossless download, flagging files that declare a high sample rate but lack real content above standard-definition frequencies (possible upsampling), and files whose declared bit depth is padding (24-bit carrying a 16-bit master). Nothing extra to install. Never fails or delays a download — see [Hi-Res Verification](configuration.md#hi-res-verification). |
 | `redownload_fake_hires` | `bool` | `False` | Acts on a `verify_hires` finding instead of only logging it: the flagged file is set aside, the track is downloaded again at `LOSSLESS`, and the flagged file is deleted only once the replacement is on disk (if every extension fails, the original is restored). Implies `verify_hires=True`, and only applies when a Hi-Res quality was requested — see [Hi-Res Verification](configuration.md#hi-res-verification). |
+| `check_clean_edits` | `bool` | `False` | For explicit tracks, compares the download with short iTunes/Deezer previews and rejects a censored version, then tries the next extension; if every service only has the censored version, the track fails and no file is kept. Needs `ffmpeg` — see [Rejecting censored versions](configuration.md#rejecting-censored-versions-of-explicit-songs). |
 | `post_download_action` | `str` | `"none"` | Action after all downloads finish: `"none"`, `"open_folder"`, `"notify"`, `"command"`. |
 | `post_download_command` | `str` | `""` | Shell command to run when `post_download_action="command"`. Supports `{folder}`, `{succeeded}`, `{skipped}`, `{failed}` placeholders; quote `{folder}` in your template (e.g. `'{folder}'`) since the substituted path may contain spaces. |
 | `resume` | `bool` | `True` | Continues an interrupted transfer from its `.part` file. `False` is the CLI's `--no-resume` — see [Resuming interrupted downloads](automation.md#resuming-interrupted-downloads). |
@@ -66,6 +67,27 @@
 | `sync_extensions` | `bool` | `True` | Starts the extension manager on entry, installing the extensions configured for download. `False` skips that step. |
 | `batch_tracks` | `bool` | `False` | `Mornye()` only. Treats a list `url` as individual tracks downloaded in one run, instead of one collection per URL, so `max_concurrent_downloads` applies across them. |
 | `prefetched_tracks` | `dict` | `None` | `Mornye()` only, with `batch_tracks`: link → `TrackMetadata` already in hand, so those tracks are not looked up again. |
+
+### Why a download failed
+
+`await client.download_request(request)` returns a `DownloadReport`. Each entry of `report.failed` says why without parsing `reason`:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `DownloadFailure.error_kind` | `str \| None` | The kind **every** provider failure shares. `None` when they differ or one is unknown, so a provider that was down is never read as a missing track. |
+| `DownloadFailure.provider_failures` | `list[ProviderFailure]` | What each provider answered, in the order tried: `provider`, `reason`, `error_kind`, `retryable`. A provider can appear once per quality tier. One that was skipped because it is failing or paused is listed as `UNAVAILABLE`. |
+| `DownloadResult.error_kind`, `DownloadResult.provider_failures` | as above | The same, on the result of a single track. |
+
+`error_kind` is the name of a `mornye.core.ErrorKind`, or `None` when the cause is not known. An extension's refusal has a kind only when its answer states one in `error_type` (`not_found`, `track_not_found`, `rate_limited`, `network_error`, `unavailable`, `auth_failed`) or the call itself failed. The names to expect:
+
+- `TRACK_NOT_FOUND`: the provider answered that it does not have the track.
+- `HTTP_NOT_FOUND`: a plain HTTP 404, which can also mean a dead URL or relay.
+- `NETWORK_ERROR`, `UNAVAILABLE`, `RATE_LIMITED`: the service could not be asked or did not answer.
+- `AUTH_FAILED`, `PARSE_ERROR`, `FILE_IO`: the other causes. `FILE_IO` includes too little disk space.
+
+A collection link is one source: its failure describes the first track of the list.
+
+A track is not downloaded when its folder has less than 200 MB free; it fails with `FILE_IO`. Tracks already downloaded are still reported as skipped.
 
 ### Filename Format Placeholders & Custom Formatting
 
@@ -203,6 +225,7 @@ Mornye(
 | `--dolby-ac3-replace` | | off | With `--dolby-ac3`, replace the E-AC-3 original with the AC-3 copy instead of keeping both. |
 | `--verify-hires` | | `False` | Runs a spectral-analysis QA check after each successful lossless download, flagging files that declare a high sample rate but lack real content above standard-definition frequencies (possible upsampling), and files whose declared bit depth is padding (24-bit carrying a 16-bit master). Nothing extra to install. Never fails or delays a download — see [Hi-Res Verification](configuration.md#hi-res-verification). |
 | `--redownload-fake-hires` | | `False` | Acts on a `certain` or `likely` `--verify-hires` finding instead of only logging it (a `suspect`, which may be a genuine filtered master, is only reported): the flagged file is set aside, the track is downloaded again at `LOSSLESS`, and the flagged file is deleted only once the replacement is on disk (if every extension fails, the original is restored). Implies `--verify-hires`, and only applies when a Hi-Res quality was requested — see [Hi-Res Verification](configuration.md#hi-res-verification). |
+| `--check-clean-edits` | | `False` | For explicit tracks, compares the download with short iTunes/Deezer previews and rejects a censored version, then tries the next extension; if every service only has the censored version, the track fails and no file is kept. Needs `ffmpeg` — see [Rejecting censored versions](configuration.md#rejecting-censored-versions-of-explicit-songs). |
 | `--verbose` | `-v` | `False` | Enable debug logging. |
 | `--log-level` | | `INFO` | Console log level: `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` (aliases like `WARN` and numeric values are accepted). The default reports the milestones of a run — provider tried, ticket, audio fetch, transcode. Third-party libraries (httpx, httpcore, hpack, urllib3) are held at `WARNING` unless the level is `DEBUG`, so `INFO` stays readable. Overrides `--verbose`, which is a shorthand for `DEBUG`. A level stored in a profile ranks below `--verbose`. |
 | `--no-lyrics` | | `False` | Disable lyrics embedding (lyrics are embedded by default). |

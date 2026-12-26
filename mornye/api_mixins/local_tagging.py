@@ -9,12 +9,15 @@ metadata, and applying the chosen match with an automatic backup.
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import time
 from typing import TYPE_CHECKING, Any
 
 from ..core.loop_runner import run_sync
+
+logger = logging.getLogger(__name__)
 
 
 class _ScanCancelled(Exception):
@@ -74,6 +77,7 @@ class LocalTaggingMixin:
             "guessed_artist": info.guessed_artist,
             "error": info.error,
             "issues": list(getattr(info, "issues", None) or []),
+            "checks": local_scan_cache.CHECKS_VERSION,
             "candidates": candidates,
         }
 
@@ -293,12 +297,22 @@ class LocalTaggingMixin:
         ).start()
         return {"status": "started", "scan": scan_id}
 
+    def _is_path_safe(self, candidate_path: str) -> bool:
+        """Path traversal protection for the files Fix Local Files writes:
+        inside the download folder or the home folder."""
+        from pathlib import Path
+
+        try:
+            resolved = Path(candidate_path).resolve()
+            roots = (Path(self.download_dir).resolve(), Path.home().resolve())
+            return any(resolved.is_relative_to(root) for root in roots)
+        except Exception:
+            return False
+
     def _apply_local_tags_thread(self, items, remember: bool = False) -> None:
         """Retags `items`. `remember` (auto-fix) records each file fixed, so
         a scheduled run leaves it alone until it changes (core/local_autofix)."""
         try:
-            from pathlib import Path
-
             from ..core import edit_history
             from ..core.local_processor import (
                 default_embed_options,
@@ -312,32 +326,13 @@ class LocalTaggingMixin:
             results = []
             total = len(items)
 
-            # Approved roots for path traversal protection
-            approved_roots = [
-                Path(self.download_dir).resolve(),
-                Path.home().resolve(),
-            ]
-
-            def _is_path_safe(candidate_path: str) -> bool:
-                try:
-                    resolved = Path(candidate_path).resolve()
-                    for root in approved_roots:
-                        try:
-                            resolved.relative_to(root)
-                            return True
-                        except ValueError:
-                            continue
-                    return False
-                except Exception:
-                    return False
-
             for idx, item in enumerate(items, start=1):
                 file_path = item.get("file_path", "")
                 metadata_dict = item.get("metadata") or {}
                 backup = item.get("backup", True)
 
                 # Path traversal protection
-                if not _is_path_safe(file_path):
+                if not self._is_path_safe(file_path):
                     results.append(
                         {
                             "file_path": file_path,
@@ -392,6 +387,113 @@ class LocalTaggingMixin:
             self.log(f"[local-tagger] apply failed: {e}", "error")
             self._push("app_local_apply_error", str(e))
 
+    # ── Censored words in saved lyrics (core/local_uncensor.py) ──────────
+
+    #: Files looked up and written at the same time.
+    _censored_workers = 3
+
+    def _restore_one(self, path: str, remember: bool):
+        """The outcome for one file."""
+        from ..core import local_autofix as af
+        from ..core.local_uncensor import Outcome, restore_file_async
+
+        if not self._is_path_safe(path):
+            error = "Access denied: path is outside approved directories"
+            return Outcome(path, "failed", error=error, skipped=True)
+        try:
+            settings = self.load_settings()
+            was_fixed = af.already_fixed(path)
+            outcome = run_sync(
+                restore_file_async(
+                    path,
+                    providers=settings.get("lyrics_providers"),
+                    apple_word_by_word=settings.get("apple_lyrics_word_by_word", True),
+                )
+            )
+            # Still the file auto-fix retagged: not to be retagged again.
+            if outcome.written and was_fixed:
+                af.mark_fixed(path)
+            if remember and outcome.searched and outcome.status != "failed":
+                af.mark_censored_tried(path)
+        except Exception as e:
+            return Outcome(path, "failed", error=str(e))
+        return outcome
+
+    def _restore_censored_thread(self, paths: list, remember: bool = False) -> None:
+        """Puts censored words back in `paths`. `remember` (auto-fix) records
+        each file looked up, so it is not asked again until it changes, and
+        leaves files it cannot work on out without a word."""
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        from ..core import edit_history
+        from ..core import local_scan_cache as cache
+
+        try:
+            paths = list(dict.fromkeys(paths))
+            results: list[dict] = []
+            done = 0
+            with ThreadPoolExecutor(self._censored_workers) as pool:
+                jobs = [pool.submit(self._restore_one, p, remember) for p in paths]
+                for job in as_completed(jobs):
+                    outcome = job.result()
+                    done += 1
+                    if remember and outcome.skipped:
+                        logger.debug(
+                            "[local-tagger] %s: %s", outcome.file_path, outcome.error
+                        )
+                        continue
+                    if outcome.written:
+                        if outcome.before:
+                            edit_history.record_lyrics(
+                                getattr(self, "owner", "") or "",
+                                outcome.file_path,
+                                "Auto-fix" if remember else "Fix Local Files",
+                                outcome.before,
+                                outcome.after,
+                            )
+                        # A sidecar alone changing leaves the audio file's
+                        # stamp as it was: the stored scan result must go.
+                        cache.forget([outcome.file_path])
+                    if outcome.status == "failed":
+                        self.log(
+                            f"[local-tagger] {outcome.file_path}: {outcome.error}",
+                            "warn",
+                        )
+                    results.append(outcome.as_dict())
+                    self._push(
+                        "app_local_censored_progress",
+                        {"done": done, "total": len(paths), "last": results[-1]},
+                    )
+            if not results:
+                return
+            count = {
+                status: sum(r["status"] == status for r in results)
+                for status in ("restored", "nothing", "failed")
+            }
+            self.log(
+                "[local-tagger] Censored words: {restored} file(s) restored, "
+                "{nothing} with nothing found, {failed} failed.".format(**count),
+                "info",
+            )
+            self._push("app_local_censored_finished", {"results": results, **count})
+        except Exception as e:
+            self.log(f"[local-tagger] restoring censored words failed: {e}", "error")
+            self._push("app_local_censored_error", str(e))
+
+    def restore_censored_lyrics(self, paths: list) -> dict:
+        """Puts censored words back in the saved lyrics (embedded and .lrc /
+        .mlrc) of `paths`, in a background thread. Only words another lyrics
+        source has are written, and only the lyrics change. Progress arrives
+        via 'app_local_censored_progress', the summary via
+        'app_local_censored_finished'."""
+        paths = [str(p) for p in paths or [] if p]
+        if not paths:
+            return {"status": "error", "error": "Nothing to restore"}
+        threading.Thread(
+            target=self._restore_censored_thread, args=(paths,), daemon=True
+        ).start()
+        return {"status": "started", "count": len(paths)}
+
     # ── Auto-fix (core/local_autofix.py) ─────────────────────────────────
 
     def get_local_autofix(self) -> dict:
@@ -429,19 +531,24 @@ class LocalTaggingMixin:
         if not self.load_settings().get(af.ENABLED_KEY):
             return 0
         items = af.pick(results)
-        if not items:
+        censored = af.pick_censored(results)
+        if not items and not censored:
             return 0
-        self.log(
-            f"[local-tagger] Auto-fix: retagging {len(items)} sure match(es).",
-            "info",
-        )
-        self._push("app_local_autofix_started", {"count": len(items)})
-        threading.Thread(
-            target=self._apply_local_tags_thread,
-            args=(items,),
-            kwargs={"remember": True},
-            daemon=True,
-        ).start()
+        if items:
+            self.log(
+                f"[local-tagger] Auto-fix: retagging {len(items)} sure match(es).",
+                "info",
+            )
+            self._push("app_local_autofix_started", {"count": len(items)})
+
+        def run() -> None:
+            # One after the other: both write the same files.
+            if items:
+                self._apply_local_tags_thread(items, remember=True)
+            if censored:
+                self._restore_censored_thread(censored, remember=True)
+
+        threading.Thread(target=run, daemon=True).start()
         return len(items)
 
     def _autofix_scheduled_run(self) -> int:
@@ -501,6 +608,9 @@ class LocalTaggingMixin:
                     "info",
                 )
                 self._apply_local_tags_thread(items, remember=True)
+            censored = af.pick_censored(results)
+            if censored:
+                self._restore_censored_thread(censored, remember=True)
             return len(items)
         except Exception as e:
             self.log(f"[local-tagger] Scheduled check failed: {e}", "warn")
@@ -559,8 +669,6 @@ class LocalTaggingMixin:
 
     def _convert_local_files_thread(self, paths: list, options: dict) -> None:
         try:
-            from pathlib import Path
-
             from ..core.transcode import (
                 ensure_ffmpeg_available,
                 is_lossless,
@@ -578,25 +686,13 @@ class LocalTaggingMixin:
             dither = normalize_dither(options.get("dither"))
             lossless_target = is_lossless(fmt)
 
-            approved_roots = [
-                Path(self.download_dir).resolve(),
-                Path.home().resolve(),
-            ]
-
-            def _is_path_safe(candidate: str) -> bool:
-                try:
-                    resolved = Path(candidate).resolve()
-                except Exception:
-                    return False
-                return any(resolved.is_relative_to(root) for root in approved_roots)
-
             ensure_ffmpeg_available(fmt)
 
             results = []
             total = len(paths)
             for idx, file_path in enumerate(paths, start=1):
                 result: dict = {"file_path": file_path, "success": False}
-                if not _is_path_safe(file_path):
+                if not self._is_path_safe(file_path):
                     result["error"] = (
                         "Access denied: path is outside approved directories"
                     )

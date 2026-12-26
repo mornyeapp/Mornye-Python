@@ -19,6 +19,7 @@ from mornye.core import link
 from mornye.core.link_env import LinkEnv, link_env
 from mornye.link_server import CONTROL_FILE, LinkServer, bind_listener
 from mornye.tools import link_cli
+from tests.link_phone import pair_with_pin
 
 
 @pytest.fixture()
@@ -279,10 +280,11 @@ def test_cli_pair_prints_a_pin_that_pairs(server, capsys):
 
     with httpx.Client(verify=False, timeout=10) as http:
         base = f"https://127.0.0.1:{server.port}"
-        proof = link.pairing_proof(pin, server.fingerprint, "phone-1")
-        answer = http.post(
-            f"{base}/mornye/v1/pair",
-            json={"deviceId": "phone-1", "name": "Pixel", "proof": proof},
+        answer = pair_with_pin(
+            lambda path, body: http.post(f"{base}/mornye/v1/{path}", json=body),
+            pin,
+            server.store.server_id,
+            server.fingerprint,
         )
     assert answer.status_code == 200
 
@@ -325,8 +327,11 @@ def test_cli_revoke_refuses_an_ambiguous_name(server, capsys):
 
 
 def test_cli_allows_a_device_that_asked(server, capsys):
-    req = server.pair_requests.open("phone-9", "Tablet", "android", "192.168.1.20")
+    req = server.pair_requests.open(
+        "phone-9", "Tablet", "android", "192.168.1.20", code="123456"
+    )
     code, out, _ = _cli(server, capsys, "status")
+    assert "123456" in out
     assert f"mornye link allow {req.id}" in out
     code, out, _ = _cli(server, capsys, "allow", req.id)
     assert code == 0 and "Allowed" in out

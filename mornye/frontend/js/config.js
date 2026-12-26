@@ -47,6 +47,7 @@ function buildConfig() {
     dolby_ac3_keep_original: $('config-dolby-ac3-keep') ? $('config-dolby-ac3-keep').checked : true,
     verify_hires:           $('config-verify-hires')?.checked || false,
     redownload_fake_hires:  $('config-redownload-fake-hires')?.checked || false,
+    check_clean_edits:      $('config-check-clean-edits')?.checked || false,
     track_max_retries:      parseInt($('config-retries').value) || 0,
     post_download_action:   $('config-post-action').value,
     post_download_command:  $('config-post-cmd')?.value?.trim() || '',

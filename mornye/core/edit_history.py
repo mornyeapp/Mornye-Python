@@ -12,6 +12,10 @@ undone yet, and the file has not changed since (another program, a new
 download): undoing then would throw away what came after. Undoing edits
 one after the other walks a file back through its history.
 
+An edit of the lyrics alone (censored words put back, core/local_uncensor.py)
+is kept as such and undone in place: rewriting every tag, as the other undos
+do, would lose what Mornye's writers do not carry.
+
 Covers are kept once each, by their hash, in ``edit-history/`` beside the
 database. The history keeps the last :data:`MAX_ENTRIES` edits per account.
 """
@@ -197,6 +201,31 @@ def record(
     if not rows:
         return None
     summary = ", ".join(dict.fromkeys(r["field"] for r in rows))
+    return _insert(owner, path, source, summary, _stored(before), _stored(after))
+
+
+def record_lyrics(
+    owner: str, path: str | Path, source: str, before: list[str], after: list[str]
+) -> int | None:
+    """Keeps a change to the embedded lyrics values of `path` and nothing
+    else, undone the same way."""
+
+    def stored(values: list[str]) -> str:
+        return json.dumps(
+            {
+                "tags": {},
+                "lyrics": "\n".join(values),
+                "cover": "",
+                "lyrics_only": values,
+            }
+        )
+
+    return _insert(owner, path, source, "Lyrics", stored(before), stored(after))
+
+
+def _insert(
+    owner: str, path: str | Path, source: str, summary: str, before: str, after: str
+) -> int | None:
     mtime_ns, size = _stat(path)
     try:
         with db.transaction() as conn:
@@ -210,8 +239,8 @@ def record(
                     time.time(),
                     source,
                     summary,
-                    _stored(before),
-                    _stored(after),
+                    before,
+                    after,
                     mtime_ns,
                     size,
                 ),
@@ -319,6 +348,18 @@ def entries(owner: str = "", path: str = "", limit: int = 200) -> list[dict[str,
     return out
 
 
+def _undo_lyrics(path: str, values: list[str]) -> None:
+    from . import local_autofix as af
+    from .local_uncensor import write_lyrics
+
+    was_fixed = af.already_fixed(path)
+    write_lyrics(path, values)
+    # Or auto-fix would put straight back what was just undone.
+    af.mark_censored_tried(path)
+    if was_fixed:
+        af.mark_fixed(path)
+
+
 def undo(owner: str, edit_id: int, run: Runner = asyncio.run) -> dict[str, Any]:
     """Puts back what the file had before edit `edit_id`. Raises UndoError
     with the reason when it cannot be undone. `run` runs the write (the
@@ -338,9 +379,17 @@ def undo(owner: str, edit_id: int, run: Runner = asyncio.run) -> dict[str, Any]:
     blocker = _blocker(row, _latest_open(owner))
     if blocker:
         raise UndoError(blocker)
-    before = _loaded(row["before"])
-    cover = _load_cover(before["cover"])
-    run(restore_file_tags_async(row["path"], before["tags"], before["lyrics"], cover))
+    lyrics_only = json.loads(row["before"]).get("lyrics_only")
+    if lyrics_only is not None:
+        _undo_lyrics(row["path"], lyrics_only)
+    else:
+        before = _loaded(row["before"])
+        cover = _load_cover(before["cover"])
+        run(
+            restore_file_tags_async(
+                row["path"], before["tags"], before["lyrics"], cover
+            )
+        )
     mtime_ns, size = _stat(row["path"])
     with db.transaction() as conn:
         conn.execute("UPDATE library_edits SET undone = 1 WHERE id = ?", (row["id"],))

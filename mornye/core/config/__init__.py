@@ -10,7 +10,7 @@ from mornye.core.animated_artwork import (
     artwork_api_url,
     animated_artworks_enabled_by_default,
 )
-from mornye.core.models import DownloadResult, TrackMetadata
+from mornye.core.models import DownloadResult, ProviderFailure, TrackMetadata
 
 
 @dataclass
@@ -255,6 +255,10 @@ class DownloadFailure:
     provider: str | None = None
     attempts: int = 0
     retryable: bool = False
+    #: An ErrorKind name shared by every provider failure, else None.
+    error_kind: str | None = None
+    #: Every provider's answer, in the order tried.
+    provider_failures: list[ProviderFailure] = field(default_factory=list)
 
 
 @dataclass
@@ -284,6 +288,7 @@ __all__ = [
     "LyricsConfig",
     "MetadataConfig",
     "OutputConfig",
+    "ProviderFailure",
     "QueueConfig",
     "SecurityConfig",
     "MornyeConfig",
