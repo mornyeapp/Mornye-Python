@@ -178,20 +178,26 @@ function rememberPage(name) {
 function switchView(name, then) {
   if (name === 'explore') { switchView('home', then); return; }
   if (name === 'radio' && typeof radioOff === 'function' && radioOff()) return;
-  // History is the "Done" section of Downloads.
+  // History is the "Done" tab of Downloads.
   if (name === 'history') {
-    switchView('queue', () => { dlScrollPending = true; then?.(); });
+    setDlTab('done');
+    switchView('queue', then);
     return;
+  }
+  // Leaving Downloads makes the removals still waiting for Undo.
+  if (name !== 'queue' && $('view-queue')?.classList.contains('active')) {
+    dlSelected.clear();
+    dlCommitRemovals();
   }
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   $('view-' + name)?.classList.add('active');
+  rememberPage(name);
   syncSectionNav(name);
   if (name === 'local') { loadNetworkShares(); loadLocalAutofix(); }
   if (name === 'queue') window.dismissDownloadToast?.();
   if (name === 'settings') { loadSettingsGroup(currentSettingsGroup()); reloadStoredSettings(); }
   else stopLinkPolling();
   // The signed sessions' countdown only runs while their page is on screen.
-  rememberPage(name);
   if (name !== 'extensions' && typeof signedSessionsTimer !== 'undefined') clearInterval(signedSessionsTimer);
   // Here, not only on the sidebar buttons: every other way in (the command
   // palette, the mobile nav) left these pages on "Loading…".
@@ -209,7 +215,6 @@ function switchView(name, then) {
   renderQueue(); // the dock is hidden on Downloads
   syncLibraryNav();
   then?.();
-  // After `then`: it may have asked for the "Done" section.
   if (name === 'queue') loadDownloadsPage();
 }
 

@@ -16,8 +16,9 @@
   padding: 36px var(--space-3);
 }
 .queue-item {
-  display: flex; flex-direction: column; gap: var(--space-2);
+  display: flex; align-items: center; gap: var(--space-3);
 }
+.queue-item .qi-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .queue-item .qi-title { font-size: 14px; font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queue-item .qi-artist { font-size: var(--text-md); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queue-item .qi-top {
@@ -110,6 +111,38 @@
 .dl-error { margin-top: 3px; font-size: 13px; color: var(--error); overflow-wrap: anywhere; }
 .dl-tries { color: var(--text-muted); white-space: nowrap; }
 #queue-list .queue-item { padding: var(--space-3); border-top: 1px solid var(--rule); }
+
+/* Status tabs: one line that scrolls sideways on a phone, with no scrollbar. */
+.dl-filters { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.dl-tabs { display: flex; gap: var(--space-5); overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--rule); }
+.dl-tabs::-webkit-scrollbar { display: none; }
+.dl-filters:not(:has(> :not(.hidden))) { display: none; }
+.dl-tab {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: 44px; min-width: 44px; padding: 0 2px; cursor: pointer; white-space: nowrap;
+  background: none; border: 0; border-bottom: 3px solid transparent;
+  font-family: var(--font); font-size: 15px; font-weight: 600; color: var(--text-2);
+}
+.dl-tab[aria-pressed="true"] { color: var(--text); border-bottom-color: var(--signal); }
+.dl-tab:focus-visible { outline: 2px solid var(--signal-strong); outline-offset: -2px; }
+.dl-count { font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.dl-count.failed { color: var(--error); }
+
+/* Picking rows. The toolbar keeps one height, filters or actions. */
+.dl-page .page-toolbar { flex-wrap: nowrap; min-height: 40px; }
+.dl-tools { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+#dl-picked { margin-right: auto; font-size: 15px; color: var(--text); font-variant-numeric: tabular-nums; }
+.dl-ck { flex: none; display: grid; place-items: center; width: 28px; min-height: 28px; cursor: pointer; }
+.dl-ck input { width: 18px; height: 18px; margin: 0; accent-color: var(--signal); cursor: pointer; }
+.dl-ck input:disabled { visibility: hidden; }
+:is(.dl-row, .queue-item, .page-row):has(.dl-sel:checked) { background: var(--selected); }
+/* The history's columns, with the checkbox's in front. */
+html:root #view-queue #hist-list .page-row:not(.clickable) {
+  grid-template-columns: 28px 48px minmax(0, 1.4fr) minmax(0, 1fr) 70px 70px 80px auto;
+}
+@media (max-width: 1100px) {
+  html:root #view-queue #hist-list .page-row:not(.clickable) { grid-template-columns: 28px 48px minmax(0, 1fr) 70px 80px auto; }
+}
 .dl-note { margin: 0; padding: var(--space-2) var(--space-3); font-size: 13px; color: var(--text-2); }
 .dl-show-more { display: block; margin: var(--space-3) auto 0; }
 #dl-skipped { display: flex; align-items: center; gap: var(--space-3); }
@@ -128,11 +161,17 @@
   html:root #view-queue :is(.act-btn, .seg-tab, .row-btn, .tb-field) { min-height: 44px; }
   html:root #view-queue .row-btn { min-width: 44px; }
   html:root #view-queue .seg-tabs .seg-tab { height: 44px; }
+  html:root #view-queue .dl-ck { width: 44px; min-height: 44px; }
+  .dl-row > .pr-main { flex-basis: 120px; }
+  /* Two lines, filters or actions: ticking a row moves nothing under the finger. */
+  .dl-tools { min-height: 96px; align-content: center; }
+  html:root #view-queue #dl-fields .tb-search { flex-basis: 100%; }
   html:root #view-queue #hist-list .page-row:not(.clickable) {
-    grid-template-columns: 48px auto auto minmax(0, 1fr) 44px;
-    grid-template-areas: "cover main main main actions" "cover format size when actions";
-    row-gap: 2px;
+    grid-template-columns: 44px 48px auto auto minmax(0, 1fr) 44px;
+    grid-template-areas: "check cover main main main actions" "check cover format size when actions";
+    row-gap: 2px; column-gap: var(--space-2);
   }
+  #hist-list .page-row:not(.clickable) > .dl-ck { grid-area: check; }
   #hist-list .page-row:not(.clickable) > .pr-cover { grid-area: cover; }
   #hist-list .page-row:not(.clickable) > .pr-main { grid-area: main; }
   #hist-list .page-row:not(.clickable) > .m-h-q { grid-area: format; }

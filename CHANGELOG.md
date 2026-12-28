@@ -4,7 +4,13 @@
 
 ### Added
 
+- **Status tabs on Downloads**: **All**, **Downloading**, **Waiting**, **Failed** and **Done**, each with its count of songs (#331).
+- **Select several rows on Downloads**, or all of a tab, then **Retry**, **Start** or **Remove** them together. Removing a row, singly or in a group, can be undone for a few seconds (#331).
 - **Open Mornye on** (Settings › App): **Home**, **Downloads** or **Last page** (#331).
+- **Pause and resume downloads** from Downloads: the songs downloading finish and no more start, until **Resume**. A download you ask for meanwhile is held as paused too, and Mornye says so (#331).
+- **Remove songs from a download under way**: the ones that have not started can be taken out, with the same Undo; those that had already started stay. **Remove everything queued**, under **More**, takes them too, and can be undone (#331).
+- **Move to top** puts waiting downloads and queued items first. Picking a song moves its whole download (#331).
+- **The desktop window** has pause and resume, removing songs from a download and **Move to top** too (#331). None of the three is offered to accounts in multi-user `--web`.
 
 ### Changed
 
@@ -12,7 +18,7 @@
 - **A new window layout** (desktop and `--web`): four destinations, **Home** (with Radio and Stats), **Library**, **Downloads** (with Following) and **Upkeep** (Overview and Fix Local Files), with the pages of each as tabs above the page. Settings, with Extensions, Logs and Report a Bug, is at the foot of the sidebar (#331). On a phone the same four are the bottom bar and Settings is behind the gear.
 - **One field for links and searches**, in a top bar on every page: a link (`http(s)://` or `spotify:`) is fetched, anything else is searched, so the Link / Search switch is gone. **Import a list** and Back / Forward sit beside it.
 - **The player is docked** across the bottom of the window instead of floating over the page.
-- **One Downloads page** instead of Queue and History. Its title says what is going on ("5 songs downloading", "3 ready to start"), and one search field covers everything on it. **Needs a decision** lists what failed, with **Retry** and **Skip**; **Now and next** shows the tracks downloading and waiting, then the queued items; **Done** is the download history by day, with the links you opened one switch away. Exporting failures, clearing finished or queued items and clearing the history are under **More**. **Stop all** and **Finish current** are there while anything runs, and an item is only shown as downloading once it is.
+- **One Downloads page** instead of Queue and History. Its title says what is going on ("5 songs downloading", "3 ready to start"), and one search field covers everything on it. **Needs a decision** lists what failed, with **Retry** and **Skip**; **Now and next** shows the tracks downloading and waiting, then the queued items; **Done** is the download history by day, with the links you opened one switch away. Exporting failures, clearing finished or queued items and clearing the history are under **More**. **Stop all** is there while anything runs or is paused and **Finish current** while anything runs, and an item or a song is only shown as downloading once it is.
 - **Extensions have their own page**, next to Settings: what is installed, what each one does and how it is doing, with its settings inside its row. Registries are under **Add extensions**; self-hosted servers, Flacora packages, signed sessions and signing keys are under **Advanced**.
 - **One equalizer section** in Settings › Sound, with a curve of what will be applied, the value of each band and a reset. On the desktop, **Equalizer…** is also in Now Playing › More.
 - **Now Playing has a new layout**: the cover beside the lyrics, or alone when a song has none, and labelled **Lyrics**, **Queue**, **Info**, **Output** and **More** buttons. A phone held sideways gives lyrics and queue more room.

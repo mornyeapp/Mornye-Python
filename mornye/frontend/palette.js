@@ -57,6 +57,7 @@
     ['Download all tracks of the open card', 'Action', () => window.downloadAll(), null, cardOpen],
     ['Open Downloads', 'Action', () => window.toggleQueueDrawer()],
     ['Start the queue', 'Action', () => { window.switchView('queue'); window.startStaged(false); }],
+    ['Pause or resume downloads', 'Action', () => window.toggleDlPause(), null, () => !!window.dlPauseState()],
     ['Stop all downloads', 'Action', () => window.stopAllDownloads()],
     ['Finish current tracks, then stop', 'Action', () => window.finishCurrentDownloads()],
     ['Retry failed tracks', 'Action', () => window.retryFailedTracks()],

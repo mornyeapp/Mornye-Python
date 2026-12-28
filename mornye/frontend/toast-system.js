@@ -69,7 +69,8 @@ class ToastManager {
     const toasts = Array.from(container.querySelectorAll('.toast'));
     // Never evict a loading toast: it is tracking work still in flight and
     // its owner dismisses it by id when that work ends.
-    const evictable = toasts.filter(t => !t.classList.contains('loading'));
+    // Nor one with a button (Undo): what it offers would go with it.
+    const evictable = toasts.filter(t => !t.classList.contains('loading') && !t.querySelector('.toast-action'));
     const over = toasts.length - MAX_VISIBLE_TOASTS;
     for (let i = 0; i < over && i < evictable.length; i++) {
       this.dismiss(evictable[i].id);
@@ -167,7 +168,7 @@ class ToastManager {
     // adding another one. Loading toasts are exempt: callers hold their id
     // to update and dismiss them individually.
     let dedupeKey = null;
-    if (opts.type !== 'loading') {
+    if (opts.type !== 'loading' && !opts.action) {
       const merged = this.coalesce(message, opts);
       if (merged.id) return merged.id;
       dedupeKey = merged.key;
@@ -196,6 +197,7 @@ class ToastManager {
     // render as plain text, never as HTML.
     let titleHtml = opts.title ? `<div class="toast-title">${escapeHtml(opts.title)}</div>` : '';
     let dismissHtml = opts.dismissible ? `<button class="toast-close" data-onclick="toastMgr.dismiss('${id}')">×</button>` : '';
+    const actionHtml = opts.action ? `<button type="button" class="act-btn secondary toast-action">${escapeHtml(opts.action.label)}</button>` : '';
     let progressHtml = opts.duration > 0 ? `<div class="toast-progress" style="animation-duration: ${opts.duration}ms;"></div>` : '';
 
     toast.innerHTML = `
@@ -204,9 +206,11 @@ class ToastManager {
         ${titleHtml}
         <div class="toast-message">${escapeHtml(message)}</div>
       </div>
+      ${actionHtml}
       ${dismissHtml}
       ${progressHtml}
     `;
+    if (opts.action) toast.querySelector('.toast-action').addEventListener('click', opts.action.onClick);
 
     container.appendChild(toast);
     if (dedupeKey) {

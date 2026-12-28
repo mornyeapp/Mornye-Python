@@ -2161,7 +2161,7 @@
 
     <!-- ── Downloads ── what needs a decision, what is downloading and what
          is next, and what is done (js/queue.js). switchView('history') opens
-         it at "Done". -->
+         its Done tab. -->
     <div class="view" id="view-extensions">
       <div class="s-header">
         <h1 id="ext-page-title">Extensions</h1>
@@ -2312,21 +2312,42 @@
           <div class="dl-actions">
             <button class="act-btn primary hidden" type="button" id="sq-start-all" data-onclick="startStaged(false)">Start queue</button>
             <button class="act-btn secondary hidden" type="button" id="dl-finish" data-onclick="finishCurrentDownloads()" title="Let the tracks downloading now finish, then stop — nothing else starts">Finish current</button>
+            <button class="act-btn secondary hidden" type="button" id="dl-pause" data-onclick="toggleDlPause()">Pause</button>
             <button class="act-btn secondary hidden" type="button" id="dl-stop" data-onclick="stopAllDownloads()">Stop all</button>
             <button class="act-btn secondary hidden" type="button" id="dl-more" data-onclick="openDownloadsMenu(this)" aria-haspopup="menu" aria-expanded="false">More</button>
           </div>
         </header>
 
-        <div class="page-toolbar hidden" id="dl-toolbar">
-          <label class="tb-field tb-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="search" id="dl-search" placeholder="Search downloads…" data-oninput="onDownloadsSearch(this.value)" aria-label="Search downloads"></label>
-          <label class="tb-field tb-select"><select id="dl-type" data-onchange="setStagedKind(this.value)" aria-label="Type">
-            <option value="">All</option>
-            <option value="track">Songs</option>
-            <option value="album">Albums</option>
-            <option value="playlist">Playlists</option>
-            <option value="artist">Artists</option>
-          </select></label>
-          <button class="act-btn secondary hidden" type="button" id="dl-start-shown" data-onclick="startStaged(true)" title="Start the waiting items shown here">Start shown</button>
+        <div class="dl-filters">
+          <div class="dl-tabs hidden" id="dl-tabs" role="group" aria-label="Show">
+            <button type="button" class="dl-tab" data-status="all" data-onclick="setDlTab('all')" aria-pressed="true">All <span class="dl-count" id="dl-count-all">0</span></button>
+            <button type="button" class="dl-tab" data-status="downloading" data-onclick="setDlTab('downloading')" aria-pressed="false">Downloading <span class="dl-count" id="dl-count-downloading">0</span></button>
+            <button type="button" class="dl-tab" data-status="waiting" data-onclick="setDlTab('waiting')" aria-pressed="false">Waiting <span class="dl-count" id="dl-count-waiting">0</span></button>
+            <button type="button" class="dl-tab" data-status="failed" data-onclick="setDlTab('failed')" aria-pressed="false">Failed <span class="dl-count" id="dl-count-failed">0</span></button>
+            <button type="button" class="dl-tab" data-status="done" data-onclick="setDlTab('done')" aria-pressed="false">Done <span class="dl-count" id="dl-count-done">0</span></button>
+          </div>
+          <div class="page-toolbar hidden" id="dl-toolbar">
+            <label class="dl-ck" title="Select all"><input type="checkbox" id="dl-select-all" data-onchange="toggleDlSelectAll(this.checked)" aria-label="Select all"></label>
+            <div class="dl-tools" id="dl-fields">
+              <label class="tb-field tb-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="search" id="dl-search" placeholder="Search downloads…" data-oninput="onDownloadsSearch(this.value)" aria-label="Search downloads"></label>
+              <label class="tb-field tb-select"><select id="dl-type" data-onchange="setStagedKind(this.value)" aria-label="Type">
+                <option value="">All</option>
+                <option value="track">Songs</option>
+                <option value="album">Albums</option>
+                <option value="playlist">Playlists</option>
+                <option value="artist">Artists</option>
+              </select></label>
+              <button class="act-btn secondary hidden" type="button" id="dl-start-shown" data-onclick="startStaged(true)" title="Start the waiting items shown here">Start shown</button>
+            </div>
+            <div class="dl-tools hidden" id="dl-selection">
+              <strong id="dl-picked" role="status"></strong>
+              <button type="button" class="act-btn primary hidden" id="dl-sel-retry" data-onclick="retrySelected()">Retry</button>
+              <button type="button" class="act-btn secondary hidden" id="dl-sel-start" data-onclick="startSelected()">Start</button>
+              <button type="button" class="act-btn secondary hidden" id="dl-sel-top" data-onclick="moveSelected()" title="Move to the top of the queue. A song takes its whole download with it.">Move to top</button>
+              <button type="button" class="act-btn secondary" id="dl-sel-remove" data-onclick="removeSelected()">Remove</button>
+              <button type="button" class="act-btn secondary" data-onclick="clearDlSelection()">Cancel</button>
+            </div>
+          </div>
         </div>
 
         <section id="dl-decide" class="dl-section hidden" aria-labelledby="dl-decide-title">
