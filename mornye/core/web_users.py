@@ -348,6 +348,10 @@ def delete_user(username: str) -> bool:
     remaining = [u for u in users if u.username != username]
     if len(remaining) == len(users):
         return False
+    from .account_files import set_aside
+
+    # Before the account goes: if this fails, removing it can be tried again.
+    set_aside(username)
     _save(remaining)
     return True
 

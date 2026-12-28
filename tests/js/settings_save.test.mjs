@@ -102,3 +102,45 @@ test('a setting fixed by the server is never sent', async () => {
   await p.tick();
   assert.deepEqual(p.calls, []);
 });
+
+test('a setting only the admin changes says so', async () => {
+  const p = page();
+  p.run('var notes = {}; settingNote = (el, text) => { notes[el.id] = text; };');
+  p.run("window.pywebview.api.get_locked_settings = async () => ({ locked: ['max_concurrent_downloads', 'quality'], admin_only: ['max_concurrent_downloads'] })");
+  p.run("$ = ((get) => (id) => (id === 'config-concurrent' || id === 'config-quality' ? { id, closest: () => null } : get(id)))($)");
+  await p.run('loadLockedSettings()');
+  assert.equal(p.run("notes['config-quality']"), 'Set by the server (MORNYE_QUALITY)');
+  assert.equal(p.run("notes['config-concurrent']"), 'Set by the server\u2019s admin');
+});
+
+const BROWSER_COPIES = ['mornye-settings', 'mornye-theme-mode', 'mornye-accent',
+  'mornye-density', 'mornye-sound-enabled'];
+
+test('signing in drops the browser copies of the last account\'s settings', async () => {
+  const stored = new Map([...BROWSER_COPIES, 'mornye-explore-source'].map((k) => [k, 'x']));
+  const listeners = {};
+  const made = [];
+  let reloaded = 0;
+  const element = (tag) => {
+    const el = { tag, style: {}, setAttribute() {}, append() {}, appendChild() {}, focus() {},
+      addEventListener(type, fn) { this[`on${type}`] = fn; } };
+    made.push(el);
+    return el;
+  };
+  const ctx = vm.createContext({
+    localStorage: { removeItem: (k) => stored.delete(k) },
+    document: { createElement: element, body: element('body'),
+      addEventListener: (type, fn) => { listeners[type] = fn; } },
+    fetch: async (url) => ({ ok: true,
+      json: async () => (url === '/api/auth/status' ? { multiuser: true, logged_in: false } : {}) }),
+    location: { reload: () => { reloaded += 1; } },
+  });
+  ctx.window = ctx;
+  ctx.window.location = ctx.location;
+  vm.runInContext(source('web-shim.js'), ctx);
+  await listeners.DOMContentLoaded();
+  assert.equal(stored.size, BROWSER_COPIES.length + 1, 'kept until someone signs in');
+  await made.find((el) => el.tag === 'form').onsubmit({ preventDefault() {} });
+  assert.deepEqual([...stored.keys()], ['mornye-explore-source']);
+  assert.equal(reloaded, 1);
+});

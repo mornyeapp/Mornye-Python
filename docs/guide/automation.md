@@ -292,7 +292,8 @@ rather than shown to whoever logs in first.
 ### Multi-user
 
 `--web-multiuser` gives each account its own search results, its own
-download folder under the shared root, and its own event stream. Sign in
+download folder under the shared root, its own settings, download profiles
+and recent links, and its own event stream. Sign in
 through the browser — the login form appears automatically when the server
 says one is needed.
 

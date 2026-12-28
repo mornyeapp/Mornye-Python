@@ -29,6 +29,7 @@ class LocalTaggingMixin:
     if TYPE_CHECKING:
         download_dir: str
         load_settings: Any
+        _server_settings: Any
         _update_settings: Any
         log: Any
         _push: Any
@@ -93,6 +94,10 @@ class LocalTaggingMixin:
         # shared one for identifying files the tags could not resolve —
         # see core/acoustid_lookup.py for why that matters.
         try:
+            # An account's own view hides the server's key from non-admins.
+            if getattr(self, "owner", ""):
+                server = self._server_settings()
+                return str(server.get("acoustid_api_key") or "")
             return str(self.load_settings().get("acoustid_api_key") or "")
         except Exception:
             return ""

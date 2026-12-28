@@ -500,8 +500,8 @@ CONNECT_ADMIN_METHODS = {
     "connect_web_players_set",
 }
 
-#: A backup carries Settings, which every account shares, and restoring one
-#: rewrites them: the admin's call in multi-user mode.
+#: A backup carries the server's settings along with the caller's own, and
+#: restoring one rewrites them: the admin's call in multi-user mode.
 BACKUP_ADMIN_METHODS = {
     "export_backup",
     "preview_backup",
@@ -712,10 +712,12 @@ class ApiRegistry:
     notion of "multi-user" that webapp.py's own docstring warned people off
     using it for anyone they wouldn't hand a shell to.
 
-    Each account now gets its own instance, its own search results and its
-    own download folder underneath the shared root. What is still shared is
+    Each account now gets its own instance, its own search results, its own
+    download folder underneath the shared root and its own settings, profiles
+    and recent links (core/account_files.py). What is still shared is
     everything that is genuinely machine-wide: installed extensions, the
-    registry configuration, the trust store, the HTTP connection pool.
+    registry configuration, the trust store, the HTTP connection pool and
+    the server's settings.
     """
 
     def __init__(self, manager: ConnectionManager, base_download_dir: str) -> None:
@@ -1819,7 +1821,11 @@ def create_app(token: str | None = None, multiuser: bool = False) -> FastAPI:
                     sources=[payload["url"]],
                     config=config,
                 )
-                asyncio.run(application_download_service.download(request))
+                from .core.progress import batch_tag
+
+                # So the link lands in this account's own history.
+                with batch_tag(payload.get("owner") or "", None, None):
+                    asyncio.run(application_download_service.download(request))
             return {"status": "dispatched"}
 
         job_queue = JobQueue(
@@ -1998,13 +2004,13 @@ def create_app(token: str | None = None, multiuser: bool = False) -> FastAPI:
         multiuser=multiuser,
         job_queue=job_queue,
     )
-    _register_subsonic(app, api)
+    _register_subsonic(app, api, multiuser=multiuser)
     _register_frontend(app)
 
     return app
 
 
-def _register_subsonic(app: FastAPI, api: MornyeAPI) -> None:
+def _register_subsonic(app: FastAPI, api: MornyeAPI, multiuser: bool) -> None:
     """The Subsonic API under /rest (webapi/subsonic.py). Answers only once
     MORNYE_SUBSONIC_PASSWORD or MORNYE_SUBSONIC_API_KEY is set; a scan syncs
     the download folder and the existing library folders."""
@@ -2018,12 +2024,11 @@ def _register_subsonic(app: FastAPI, api: MornyeAPI) -> None:
 
     # Registered before the frontend: its StaticFiles mount at "/" would
     # otherwise answer /rest/... with a 404.
-    app.include_router(
-        build_subsonic_router(roots, on_demand=_subsonic_on_demand(app, api, roots))
-    )
+    on_demand = _subsonic_on_demand(app, api, roots, multiuser)
+    app.include_router(build_subsonic_router(roots, on_demand=on_demand))
 
 
-def _subsonic_on_demand(app: FastAPI, api: MornyeAPI, roots):
+def _subsonic_on_demand(app: FastAPI, api: MornyeAPI, roots, multiuser: bool):
     """Spotify tracks in Subsonic searches, downloaded when played
     (webapi/subsonic_on_demand.py). None unless MORNYE_SUBSONIC_ON_DEMAND
     is on."""
@@ -2040,7 +2045,14 @@ def _subsonic_on_demand(app: FastAPI, api: MornyeAPI, roots):
         # The download a POST /api/v1/downloads of the track's link runs:
         # into the download folder, with the saved folder layout and
         # filename format, through the installed extensions.
-        config = queued_url_config({}, api.download_dir, api.load_settings())
+        # Subsonic has no accounts of its own: the first admin's settings.
+        owner = link_connect_owner(None, set()) if multiuser else None
+        account = app.state.api_registry.get(owner) if owner else api
+        config = queued_url_config(
+            {},
+            api.download_dir,
+            account.account_config(account.load_settings()),
+        )
         request = DownloadRequest(
             sources=[f"https://open.spotify.com/track/{spotify_id}"],
             config=config,

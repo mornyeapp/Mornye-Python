@@ -78,7 +78,8 @@ const SETTING_STORAGE_KEYS = { theme: 'mornye-theme-mode', accent: 'mornye-accen
 let storedSettings = {};           // what gui-settings.json holds, as the page spells it
 const pendingSettings = new Map(); // key -> {value, seq} on its way to the file
 const rejectedSettings = new Set(); // shown on screen, but not stored
-let lockedSettings = [];           // fixed by a MORNYE_* variable
+let lockedSettings = [];           // fixed by a MORNYE_* variable or the admin
+let adminOnlySettings = [];        // those of them the server's admin sets
 let settingsSaveQueue = Promise.resolve();
 let settingsSaveSeq = 0;
 let settingsSaveError = '';
@@ -516,6 +517,11 @@ function lockedSettingName(key) {
   return `MORNYE_${key === 'lyrics' ? 'EMBED_LYRICS' : key.toUpperCase()}`;
 }
 
+function lockedNote(key) {
+  return adminOnlySettings.includes(key)
+    ? 'Set by the server\u2019s admin' : `Set by the server (${lockedSettingName(key)})`;
+}
+
 // The key that keeps a control from being changed, if one does.
 function lockedKeyOf(id) {
   // "Replace fake Hi-Res" forced on forces the check it needs.
@@ -533,7 +539,7 @@ function applyLockedSettings() {
     if (!el || !key) continue;
     el.querySelectorAll('input, button, select').forEach((c) => { c.disabled = true; });
     el.querySelectorAll('.sort-item').forEach((c) => c.setAttribute('draggable', 'false'));
-    settingNote(el, `Set by the server (${lockedSettingName(key)})`, 'locked');
+    settingNote(el, lockedNote(key), 'locked');
   }
   for (const id of Object.keys(SETTING_CONTROLS)) {
     const el = $(id);
@@ -542,15 +548,18 @@ function applyLockedSettings() {
     el.disabled = true;
     if (id === 'config-verify-hires' && key === 'redownload_fake_hires') el.checked = true;
     if (el.type === 'hidden') el.parentElement.querySelectorAll('button').forEach((b) => { b.disabled = true; });
-    settingNote(el, `Set by the server (${lockedSettingName(key)})`, 'locked');
+    settingNote(el, lockedNote(key), 'locked');
   }
 }
 
 async function loadLockedSettings() {
   const api = window.pywebview?.api;
   if (typeof api?.get_locked_settings !== 'function') return;
-  try { lockedSettings = (await api.get_locked_settings())?.locked || []; }
-  catch (e) { return; }
+  try {
+    const answer = await api.get_locked_settings();
+    lockedSettings = answer?.locked || [];
+    adminOnlySettings = answer?.admin_only || [];
+  } catch (e) { return; }
   applyLockedSettings();
 }
 

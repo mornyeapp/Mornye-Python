@@ -16,6 +16,7 @@ import time
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from .account_files import account_file
 from .animated_artwork import (
     artwork_api_url,
     animated_artworks_enabled_by_default,
@@ -147,21 +148,30 @@ class ProfileConfig(BaseModel):
 
 
 # Synchronous I/O helpers to be executed in a thread
-def _read_file_sync() -> str | None:
-    if _PROFILES_FILE.exists():
-        return _PROFILES_FILE.read_text(encoding="utf-8")
+def _file(owner: str, *, prepare: bool = True):
+    """A `--web-multiuser` account's own file; the shared one for no owner."""
+    if not owner:
+        return _PROFILES_FILE
+    return account_file(owner, "profiles.json", prepare=prepare)
+
+
+def _read_file_sync(owner: str = "") -> str | None:
+    path = _file(owner)
+    if path.exists():
+        return path.read_text(encoding="utf-8")
     return None
 
 
-def _write_file_sync(data_str: str) -> None:
-    _PROFILES_FILE.parent.mkdir(parents=True, exist_ok=True)
-    _PROFILES_FILE.write_text(data_str, encoding="utf-8")
+def _write_file_sync(data_str: str, owner: str = "") -> None:
+    path = _file(owner, prepare=False)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(data_str, encoding="utf-8")
 
 
-async def _load_async() -> dict:
+async def _load_async(owner: str = "") -> dict:
     async with _io_lock:
         try:
-            raw_data = await asyncio.to_thread(_read_file_sync)
+            raw_data = await asyncio.to_thread(_read_file_sync, owner)
             if raw_data:
                 raw = json.loads(raw_data)
                 if isinstance(raw, dict):
@@ -189,52 +199,52 @@ async def _load_async() -> dict:
     return {}
 
 
-async def _write_async(profiles: dict) -> None:
+async def _write_async(profiles: dict, owner: str = "") -> None:
     async with _io_lock:
         try:
             data_str = json.dumps(profiles, indent=2)
-            await asyncio.to_thread(_write_file_sync, data_str)
+            await asyncio.to_thread(_write_file_sync, data_str, owner)
         except Exception as exc:
             logger.debug("[profile] Write error: %s", exc)
 
 
-async def list_profiles_async() -> list[str]:
+async def list_profiles_async(*, owner: str = "") -> list[str]:
     """Returns the names of all saved profiles, in alphabetical order."""
-    profiles = await _load_async()
+    profiles = await _load_async(owner)
     return sorted(profiles.keys())
 
 
-async def get_profile_async(name: str) -> dict | None:
+async def get_profile_async(name: str, *, owner: str = "") -> dict | None:
     """Carica un profilo per nome.
     Returns None se il profilo non esiste.
     """
-    profiles = await _load_async()
+    profiles = await _load_async(owner)
     return profiles.get(name)
 
 
-async def save_profile_async(name: str, cfg: dict) -> None:
+async def save_profile_async(name: str, cfg: dict, *, owner: str = "") -> None:
     """Saves the entire configuration as a named profile, excluding runtime data.
     Overwrites any pre-existing profile with the same name.
     """
-    profiles = await _load_async()
+    profiles = await _load_async(owner)
     validated = ProfileConfig.model_validate(cfg)
     profile_data = validated.model_dump(exclude_none=True)
     for runtime_key in ("url", "output_path", "qobuz_token"):
         profile_data.pop(runtime_key, None)
     profile_data["_saved_at"] = int(time.time())
     profiles[name] = profile_data
-    await _write_async(profiles)
+    await _write_async(profiles, owner)
 
 
-async def delete_profile_async(name: str) -> bool:
+async def delete_profile_async(name: str, *, owner: str = "") -> bool:
     """Deletes a profile by name.
     Returns True if the profile existed, False otherwise.
     """
-    profiles = await _load_async()
+    profiles = await _load_async(owner)
     if name not in profiles:
         return False
     del profiles[name]
-    await _write_async(profiles)
+    await _write_async(profiles, owner)
     return True
 
 
