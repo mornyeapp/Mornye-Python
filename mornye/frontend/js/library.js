@@ -2284,6 +2284,17 @@ const libIO = typeof IntersectionObserver === 'function' ? new IntersectionObser
   });
 }, { rootMargin: '300px' }) : null;
 
+// The observer's margin does not reach past the box the list scrolls in, so
+// a fast scroll ran into a false end at every page of rows: the next page is
+// added while its place is still well below the screen.
+const LIB_AHEAD = 6000;
+function libLoadAhead() {
+  const s = $('player-sentinel') || $('player-grid-sentinel');
+  if (!s?.offsetParent || s.getBoundingClientRect().top > innerHeight + LIB_AHEAD) return;
+  if (s.id === 'player-sentinel') libAppendRows(); else libAppendCards();
+}
+document.addEventListener('scroll', libLoadAhead, { capture: true, passive: true });
+
 function libObserve(root) {
   const targets = root.querySelectorAll('.pl-row:not([data-th]), .pl-cover:not([data-th])');
   if (!libIO) { targets.forEach(libLoadThumb); return; }
