@@ -28,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -35,15 +36,15 @@ ROOT = HERE.parents[1]
 
 VIEWS: tuple[str, ...] = (
     "home",
-    "explore",
-    "player",
-    "queue",
-    "history",
-    "local",
     "following",
     "stats",
-    "logs",
+    "player",
+    "queue",
+    "upkeep",
+    "local",
     "settings",
+    "extensions",
+    "logs",
 )
 #: js/scenes.js: the page in a fixed, made-up state (``/?scene=<name>``),
 #: photographed as ``scene-<name>_<width>_<theme>.png``.
@@ -98,6 +99,15 @@ def _wait_for(port: int, proc: subprocess.Popen, timeout: float = 60.0) -> None:
     raise SystemExit("mornye --web did not start in time")
 
 
+def _finish_setup(port: int) -> None:
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}/api/finish_setup",
+        data=b"[]",
+        headers={"Content-Type": "application/json"},
+    )
+    urllib.request.urlopen(request, timeout=10).close()  # noqa: S310
+
+
 @contextlib.contextmanager
 def _server(home: Path):
     port = _free_port()
@@ -119,6 +129,7 @@ def _server(home: Path):
     )
     try:
         _wait_for(port, proc)
+        _finish_setup(port)  # a new data folder would show the first-run page
         yield f"http://127.0.0.1:{port}/"
     finally:
         proc.terminate()
