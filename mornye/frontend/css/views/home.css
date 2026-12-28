@@ -1,4 +1,4 @@
-/* frontend/css/views/home.css — Home, the base both interface styles build on (redesign voce 11):
+/* frontend/css/views/home.css — Home, the base the look builds on (redesign voce 11):
    hero, link/search bar, album card, track table, recent fetches.
 
    The structure comes first (moved out of styles.css in voce 22); the
@@ -97,11 +97,6 @@
   position: relative;
 }
 .search-container > * { position: relative; z-index: 1; }
-.mode-wrap {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-}
 .mode-btn {
   font-size: 14px;
   font-weight: 500;
@@ -128,16 +123,6 @@
   max-width: 120px;
   cursor: pointer;
 }
-/* Fetch mode shows the chain, Search mode the magnifier. The button
-   already gets .active in search mode, so the swap needs no JS — and
-   because these are `stroke: currentColor` SVGs they invert with the
-   button when .mode-btn.active turns it yellow, which an emoji could
-   not do. */
-.mode-btn-icon .icon-search,
-.mode-btn.active .mode-btn-icon .icon-link { display: none; }
-.mode-btn.active .mode-btn-icon .icon-search { display: block; }
-#searchModeText { display: none; }
-
 .url-wrap { 
   flex: 1; /* Takes up exactly all the remaining space up to 820px */
   position: relative; 
@@ -1168,7 +1153,6 @@
     height: auto;
   }
   .url-wrap { order: 1; flex: 1 1 100%; width: 100%; }
-  .mode-wrap { order: 2; flex: 0 0 auto; }
   #fetchBtn { order: 3; flex: 1 1 auto; }
 }
 
@@ -1290,7 +1274,6 @@
   border-radius: 0;
   box-shadow: none;
 }
-.mode-wrap { gap: var(--space-2); }
 .mode-btn, .search-source {
   width: var(--row);
   height: var(--row);
@@ -1674,7 +1657,7 @@ body:has(#album-card:not(.hidden)) #fetchBtn {
 .ta-btn.dl:hover:not(:disabled) { background: var(--signal); border-color: var(--signal); color: var(--signal-ink); }
 
 /* The structure above has a rebrand layer that names these more specifically
-   (.search-container .mode-btn, #csvBtn:hover…); answered here in kind. */
+   (.search-container .mode-btn…); answered here in kind. */
 #search-bar { padding: var(--space-4) var(--space-5); }
 #urlInput,
 .search-container .mode-btn,
@@ -1686,8 +1669,6 @@ body:has(#album-card:not(.hidden)) #fetchBtn {
   border-color: var(--control-border);
   color: var(--text-2);
 }
-#searchModeToggle:hover,
-#csvBtn:hover,
 #pasteBtn:hover { background: var(--raised); border-color: var(--text-2); color: var(--text); }
 #recent-wrap { padding-top: var(--space-5); }
 

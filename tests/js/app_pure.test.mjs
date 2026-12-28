@@ -32,6 +32,9 @@ test('Amazon feed links are submitted to metadata fetching', async () => {
     setStatus() {},
     logMessage() {},
     showSkeletonTracks() {},
+    withScheme: (t) => t.trim(), syncInputMode() {},
+    onHomePage: () => true,
+    clearSearchUI() {},
   });
 
   await app.onFetch();

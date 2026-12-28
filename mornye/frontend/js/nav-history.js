@@ -1,7 +1,7 @@
 // js/nav-history.js — Back and Forward between the pages you visited.
 // Part of the app script: see the note at the top of app.js.
 //
-// The arrows in the sidebar's brand row (and ⌘[ / ⌘], Alt+← / Alt+→, the
+// The arrows in the top bar (and ⌘[ / ⌘], Alt+← / Alt+→, the
 // mouse's own back and forward buttons) walk a history of places, as a
 // browser or a desktop music app does. A place is a view and, on the
 // Player, the Library page it shows: a tab, an album, an artist or a
@@ -108,12 +108,9 @@ function navGo(step) {
 function navBack() { return navGo(-1); }
 function navForward() { return navGo(1); }
 
-// The sidebar's pair (#nav-back, #nav-forward) and the rail bar's
-// (.mo-bar-back, .mo-bar-forward in #titlebar) show the same state.
 function navMarkButtons() {
-  const atStart = nav.at <= 0, atEnd = nav.at >= nav.stack.length - 1;
-  document.querySelectorAll('#nav-back, .mo-bar-back').forEach((b) => { b.disabled = atStart; });
-  document.querySelectorAll('#nav-forward, .mo-bar-forward').forEach((b) => { b.disabled = atEnd; });
+  $('nav-back').disabled = nav.at <= 0;
+  $('nav-forward').disabled = nav.at >= nav.stack.length - 1;
 }
 
 (function initNavHistory() {

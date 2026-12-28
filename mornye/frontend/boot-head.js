@@ -11,7 +11,7 @@
 document.write('<link rel="stylesheet" href="css/tokens.css?_=' + Date.now() + '">');
 // css/accents.css: the Appearance accents, each a set of --signal values.
 document.write('<link rel="stylesheet" href="css/accents.css?_=' + Date.now() + '">');
-// css/layout.css: reset, fonts and the shell (titlebar, rail, dock, player
+// css/layout.css: reset, fonts and the shell (titlebar, sidebar, dock, player
 // bar, the phone bottom bar).
 document.write('<link rel="stylesheet" href="css/layout.css?_=' + Date.now() + '">');
 // Old shared controls, then one stylesheet per rebuilt view.
@@ -28,20 +28,17 @@ document.write('<link rel="stylesheet" href="css/views/player.css?_=' + Date.now
 document.write('<link rel="stylesheet" href="css/views/logs.css?_=' + Date.now() + '">');
 // css/utilities.css: the u-* classes and the status tones, last so they win.
 document.write('<link rel="stylesheet" href="css/utilities.css?_=' + Date.now() + '">');
-// The interface styles (Settings → General → Interface Style): each a
-// preset of token values (css/presets/, docs/design-system-plan.md) and a
-// shell (css/shell.css). Last, so they win the ties.
+// The look: its token values (css/presets/music.css) and, last, the shell
+// (css/shell.css), so they win the ties.
 document.write('<link rel="stylesheet" href="css/presets/music.css?_=' + Date.now() + '">');
-// The shared components (docs/design-system-plan.md, Fase 2): one set of
-// rules for both styles, reading the preset's tokens.
+// The shared components, reading the preset's tokens.
 document.write('<link rel="stylesheet" href="css/components/controls.css?_=' + Date.now() + '">');
 document.write('<link rel="stylesheet" href="css/components/tracklist.css?_=' + Date.now() + '">');
 document.write('<link rel="stylesheet" href="css/components/pages.css?_=' + Date.now() + '">');
 document.write('<link rel="stylesheet" href="css/components/feedback.css?_=' + Date.now() + '">');
 document.write('<link rel="stylesheet" href="css/components/player.css?_=' + Date.now() + '">');
 document.write('<link rel="stylesheet" href="css/components/home.css?_=' + Date.now() + '">');
-document.write('<link rel="stylesheet" href="css/presets/modern.css?_=' + Date.now() + '">');
-// The two shells, the one part that differs between the styles.
+// The shell: sidebar or phone bar, top bar and section tabs.
 document.write('<link rel="stylesheet" href="css/shell.css?_=' + Date.now() + '">');
 // Theme, applied before the first paint. app.js used to do this only from
 // its 'pywebviewready' handler, which meant the window painted light and
@@ -86,11 +83,9 @@ document.write('<link rel="stylesheet" href="css/shell.css?_=' + Date.now() + '"
     if ((accent === 'teal' || accent === 'green') && localStorage.getItem('mornye-brand') !== '3') accent = 'amber';
     if (accent && accent !== 'amber') document.documentElement.setAttribute('data-accent', accent);
   } catch (e) {}
-  try {
-    var _st = localStorage.getItem('mornye-style');
-    document.documentElement.setAttribute('data-style', _st === 'modern' ? 'modern' : 'music');
-    document.documentElement.setAttribute('data-shell', _st === 'modern' ? 'rail' : 'sidebar');
-  } catch (e) {}
+  // Fixed: the sheets are keyed off both.
+  document.documentElement.setAttribute('data-style', 'music');
+  document.documentElement.setAttribute('data-shell', 'sidebar');
   // The zoom (DENSITY_ZOOM in app.js — keep the two in step) as CSS zoom,
   // so the first paint is already the right size; applyDensity() hands it
   // to the window's native zoom once pywebview is ready.

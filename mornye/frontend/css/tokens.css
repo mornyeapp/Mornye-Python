@@ -87,6 +87,7 @@
   --ink: #000000;
   --on-signal: #ffffff;
   --player-main-ink: #0a0a0a;
+  --field-ink: #ffffff;
   --brand-deep: #1f4f4f;
   --dot-close: #ff5f57;
   --dot-min: #febc2e;
@@ -113,6 +114,7 @@
   --signal-ink: var(--amber-ink);
   --ok: var(--green-on-dark);
   --error: var(--red-on-dark);
+  --field: #0f555c;
   --scrim: rgba(10,8,7,.62);
   --overlay: rgba(10,8,7,.72);
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239a8f85' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
@@ -136,6 +138,7 @@ body.light-theme {
   --signal-ink: var(--amber-ink);
   --ok: var(--green-on-light);
   --error: var(--red-on-light);
+  --field: #0d4a50;
   --scrim: rgba(40,30,22,.36);
   --overlay: rgba(20,14,10,.62);
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236f655c' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");

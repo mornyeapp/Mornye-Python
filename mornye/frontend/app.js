@@ -1,6 +1,6 @@
 // app.js — core: helpers ($, escHtml, apiSafe), the toast manager, confirmation
 // dialog, view switching, sidebar, settings search, appearance (ACCENTS),
-// density, interface style and backend-call errors.
+// density and backend-call errors.
 //
 // The app script is split into classic scripts that share one global scope
 // (no modules, no bundler): top-level functions, `let` and `const` of one file
@@ -183,7 +183,9 @@ function askConfirm(question, { title = 'Are you sure?', ok = 'OK', cancel = 'Ca
 })();
 
 // ── View switching ───────────────────────────────────────────────────────────
-function switchView(name) {
+// `then` runs once the window is there: not at all when a page with unsaved
+// edits kept it.
+function switchView(name, then) {
   if (isDirty) {
     // Ask in the app's own dialog; on "Leave" drop the edits and switch.
     askConfirm('You have unsaved changes. Leave this page without saving them?',
@@ -191,14 +193,14 @@ function switchView(name) {
       if (!leave) return;
       isDirty = false; // Force reset when the user chooses to leave
       updateSaveButtonVisual();
-      switchView(name);
+      switchView(name, then);
     });
     return;
   }
+  if (name === 'explore') { switchView('home', then); return; }
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
-  document.querySelectorAll('.nav-btn[id^="nav-"]').forEach(b => b.classList.remove('active'));
   $('view-' + name)?.classList.add('active');
-  $('nav-' + name)?.classList.add('active');
+  syncSectionNav(name);
   if (name === 'local') { loadNetworkShares(); loadLocalAutofix(); }
   if (name === 'queue') { loadStaged(); window.dismissDownloadToast?.(); }
   if (name === 'history') loadHistory();
@@ -207,13 +209,15 @@ function switchView(name) {
   // palette, the mobile nav) left these pages on "Loading…".
   if (name === 'following') { loadWeeklyReleases(false); loadSubscriptions(); }
   if (name === 'stats') loadStats();
-  if (name === 'explore') { switchView('home'); return; }
   if (name === 'player') initPlayerView();
   if (name === 'radio' && typeof initRadioView === 'function') initRadioView();
   if (name === 'home') { ensureHomeFeed(); renderMusicRecentSongs(); }
   if (name === 'home') renderPersonalHome();
+  // Home with nothing in the field lists the recent fetches again.
+  if (name === 'home' && !$('urlInput')?.value.trim()) setSearchModeTo('link');
   placeQueueDock(name === 'home');
   syncLibraryNav();
+  then?.();
 }
 
 // Mounted network shares as one-click picks under the library path field:
@@ -524,104 +528,48 @@ document.addEventListener('keydown', (e) => {
   if (DENSITIES[next] !== currentDensity()) setDensity(DENSITIES[next]);
 });
 
-// ── Interface style ────────────────────────────────────────────────────────
-// Two presets of the same components (css/presets/, docs/design-system-plan.md):
-// 'music', the sidebar look, and 'modern', the compact variant with the icon
-// rail (js/modern.js), keyed off data-style on <html> and <body>. Stored like the density: localStorage for the next
-// first paint (boot-head.js), the settings blob, and gui-settings.json
-// (save_style). Must match MornyeAPI.STYLES in app.py.
-// The console look is no longer offered: its stylesheet is still the base
-// both looks build on, and a stored 'console' falls back to 'music'.
-const STYLES = ['music', 'modern'];
+// Home is also where the recommendations are, the way a music app's Home
+// is: Explore's feed has its place in #recent-wrap (index.html) and Explore
+// has no entry of its own.
+let homeFeedLoaded = false;
 
-function isMusicStyle() {
-  return document.documentElement.getAttribute('data-style') === 'music';
-}
-
-function applyStyle(style) {
-  const val = STYLES.includes(style) ? style : STYLES[0];
-  // The shell (css/shell.css) goes with the style: a labelled sidebar in
-  // Music, an icon rail in Modern.
-  for (const el of [document.documentElement, document.body]) {
-    if (!el) continue;
-    el.setAttribute('data-style', val);
-    el.setAttribute('data-shell', val === 'modern' ? 'rail' : 'sidebar');
-  }
+function mountHomeFeed() {
   // The sidebar no longer folds: the key the old collapse control kept
   // is dropped.
   try { localStorage.removeItem('mornye-sidebar'); } catch (e) {}
-  mountHomeFeed(val === 'music');
-  // History's rows carry the covers only in the music look: redrawn on a
-  // switch either way.
-  if ($('view-history')?.classList.contains('active')) loadHistory();
-}
-
-function changeStyle() {
-  const val = $('config-style')?.value || STYLES[0];
-  applyStyle(val);
-  try {
-    localStorage.setItem('mornye-style', val);
-    const stored = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) || '{}');
-    stored.style = val;
-    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(stored));
-  } catch (e) {}
-  try {
-    window.pywebview?.api?.save_style?.(val);
-  } catch (e) {}
-}
-
-// Home is also where the recommendations are, the way a music app's Home
-// is, in both styles: Explore's feed has its place in #recent-wrap
-// (index.html) and the Explore entry stays out of the navigation. What
-// still depends on the style is the shell: where the version sits.
-let homeFeedLoaded = false;
-
-function mountHomeFeed(music) {
-  $('nav-explore')?.classList.add('hidden');
-  placeVersion(music);
   if ($('view-explore')?.classList.contains('active')) switchView('home');
   const onHome = $('view-home')?.classList.contains('active');
   placeQueueDock(onHome);
   if (onHome) { ensureHomeFeed(); renderMusicRecentSongs(); renderPersonalHome(); }
 }
 
-// The version sits under Settings, at the foot of the sidebar, in the
-// sidebar shell; beside the brand otherwise (the rail hides it).
-let versionHome = null;
-
-function placeVersion(music) {
-  const ver = $('sb-version');
-  const settings = $('nav-settings');
-  if (!ver || !settings) return;
-  if (!versionHome) versionHome = ver.parentElement;
-  if (music) { if (settings.nextElementSibling !== ver) settings.after(ver); }
-  else if (versionHome && ver.parentElement !== versionHome) versionHome.appendChild(ver);
-}
-
-// The sidebar's Search in the music look: Home, in search mode, focused.
+// Search, from anywhere: the top bar's field.
 function musicSearch() {
-  switchView('home');
-  setSearchModeTo('search');
-  $('urlInput')?.focus();
+  const bar = $('urlInput');
+  if (bar && !bar.disabled) { bar.focus(); bar.select(); }
 }
 
-// The Link / Search / CSV control drives the same mode the older toggle
-// does; this only says which one to be in.
+// Whether the field holds a link to fetch or words to search for
+// (syncInputMode in js/shell.js). A search has its source picker and lists
+// the recent searches, and runs as you type; a link has the Fetch button and
+// the recent fetches.
 function setSearchModeTo(mode) {
-  if ($('searchMode') && $('searchMode').value !== mode) toggleSearchMode();
-  syncModeSeg();
-}
-
-function syncModeSeg() {
-  const mode = $('searchMode')?.value || 'link';
-  document.querySelectorAll('.m-seg [data-mode]').forEach((b) => {
-    b.classList.toggle('on', b.dataset.mode === mode);
-    b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
-  });
+  const field = $('searchMode');
+  if (!field || field.value === mode) return;
+  field.value = mode;
+  clearTimeout(_searchDebounceTimer);
+  clearTimeout(_searchSaveTimer);
+  if (mode !== 'search') dropRunningSearch();
+  $('fetchBtn').style.display = mode === 'search' ? 'none' : '';
+  syncSearchSourceVisibility();
+  if (mode === 'search') { renderRecentSearches(); return; }
+  const label = $('recent-wrap')?.querySelector('.recent-label');
+  if (label) label.textContent = 'RECENT FETCHES';
+  window.pywebview?.api?.get_history().then(renderRecent);
 }
 
 // The download dock is a floating pill in the music look, except on Home,
-// where it sits under the fetch bar as the "Downloading …" line. Only the
+// where it sits under the greeting as the "Downloading …" line. Only the
 // node moves: renderQueueNow() keeps filling it by id wherever it is, and
 // it goes back to <body> on every other page, so it never disappears with
 // a view (the reason it lives at body level, see index.html).
@@ -685,11 +633,11 @@ window.addEventListener('unhandledrejection', (event) => {
 
 function placeQueueDock(onMusicHome) {
   const dock = $('queue-dock');
-  const bar = $('search-bar');
-  if (!dock || !bar) return;
+  const head = document.querySelector('#view-home .m-home-head');
+  if (!dock || !head) return;
   if (!queueDockHome) queueDockHome = dock.parentElement;
   if (onMusicHome) {
-    if (dock.previousElementSibling !== bar) bar.after(dock);
+    if (dock.previousElementSibling !== head) head.after(dock);
   } else if (queueDockHome && dock.parentElement !== queueDockHome) {
     queueDockHome.appendChild(dock);
   }

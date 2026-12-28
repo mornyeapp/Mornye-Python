@@ -209,12 +209,6 @@ function renderHomeSections(sections) {
         // Return to the home page
         switchView('home');
         
-        // Switch to Fetch (Link) mode
-        const mode = $('searchMode');
-        if (mode && mode.value === 'search') {
-          toggleSearchMode(); // Simulate click to set it back to "link"
-        }
-        
         // Insert the URI
         const input = $('urlInput');
         if (input) {
@@ -263,7 +257,6 @@ window.addEventListener('pywebviewready', async () => {
   await refreshLyricsExtensions();
   await refreshEnrichExtensions();
   initSettingsTracking();
-  updateSearchMode();
   initPasteButton();
   loadSearchSources();
   // The music look's Home carries the recommendations; now the backend is
@@ -285,13 +278,6 @@ let _searchDebounceTimer = null;
 let _searchSaveTimer = null;
 let _lastSearchQuery = '';
 
-// Enter in search mode keeps the query in the recent searches at once.
-$('urlInput')?.addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter' || $('searchMode')?.value !== 'search') return;
-  clearTimeout(_searchSaveTimer);
-  saveRecentSearch($('urlInput').value);
-});
-
 // Every provider search gets a number, and only the newest one's answer is
 // shown. Searches overlap all the time — a debounced keystroke, a source
 // switch re-running the query — and whichever backend call finished last used
@@ -306,6 +292,19 @@ function nextSearchRequest() {
   return _activeSearchRequest;
 }
 
+// The field holds a link now: a search still out is given up. Its answer is
+// dropped as stale, so what waits for it (the lock on Fetch, the notice, the
+// "Searching…" rows) is taken down here.
+function dropRunningSearch() {
+  nextSearchRequest();
+  _lastSearchQuery = '';
+  if (isFetchingData) setFetchingState('hide');
+  if ($('track-rows')?.querySelector('.fetch-loader')) {
+    $('track-table-wrap')?.classList.add('hidden');
+    if ($('recent-wrap')) $('recent-wrap').style.display = '';
+  }
+}
+
 function isCurrentSearchRequest(payload) {
   const id = payload && typeof payload === 'object' ? payload.request_id : undefined;
   // No id: a backend that does not send one — nothing to compare, keep it.
@@ -313,6 +312,7 @@ function isCurrentSearchRequest(payload) {
 }
 
 $('urlInput').addEventListener('input', function() {
+  syncInputMode();
   const mode = $('searchMode').value;
   if (mode !== 'search') return;
 
@@ -320,13 +320,16 @@ $('urlInput').addEventListener('input', function() {
 
   // Clear results if query is empty
   if (!query) {
+    clearTimeout(_searchDebounceTimer);
+    clearTimeout(_searchSaveTimer);
+    // No search had run: whatever Home shows is not the field's to clear.
+    if (!_lastSearchQuery && !isFetchingData) return;
     clearSearchUI();
     _lastSearchQuery = '';
     nextSearchRequest(); // whatever is still out answers a box that is now empty
     // ...and is dropped as stale, so nothing else would take down a
     // "fetching" notice a Fetch press left up for it.
     if (isFetchingData) setFetchingState('hide');
-    clearTimeout(_searchDebounceTimer);
     const container = $('text-search-results');
     if (container) container.innerHTML = '';
     $('text-search-container')?.classList.add('hidden');
@@ -343,24 +346,19 @@ $('urlInput').addEventListener('input', function() {
     return;
   }
 
+  clearTimeout(_searchDebounceTimer);
+  clearTimeout(_searchSaveTimer);
   // Skip if same query
   if (query === _lastSearchQuery) return;
 
-  clearTimeout(_searchDebounceTimer);
-  clearTimeout(_searchSaveTimer);
+  // Away from Home nothing runs until Enter: typing never moves the window.
+  if (!onHomePage()) return;
   // Kept in the recent searches once typing has settled on it.
   _searchSaveTimer = setTimeout(() => saveRecentSearch(query), 1500);
   _searchDebounceTimer = setTimeout(() => {
+    if (!onHomePage()) return;
     _lastSearchQuery = query;
-
-    // BEGIN CHANGE: Instead of old loading text, show skeletons!
-    // Call the function you just created
-    showSkeletonTracks(6, 'Searching…');
-    
-    // Ensure the table container is visible
-    $('track-table-wrap')?.classList.remove('hidden');
-    $('text-search-container')?.classList.add('hidden');
-    // END CHANGE
+    showSearchSkeletons();
 
     if (window.pywebview?.api) {
       window.pywebview.api.search_provider_async(query, 50, currentSearchSource(), nextSearchRequest()).catch(e => {
@@ -406,8 +404,8 @@ window.showFfmpegWarning = function(result) {
     <button class="ffmpeg-banner-close" data-onclick="this.closest('.ffmpeg-banner').remove()" title="Dismiss">✕</button>
   `;
 
-  // Insert right after the search bar
-  const searchBar = $('search-bar');
+  // Under Home's title row
+  const searchBar = document.querySelector('#view-home .m-home-head');
   if (searchBar && searchBar.parentNode) {
     searchBar.parentNode.insertBefore(banner, searchBar.nextSibling);
   }
@@ -437,7 +435,7 @@ window.showNodeWarning = function(result) {
     <button class="ffmpeg-banner-close" data-onclick="this.closest('.ffmpeg-banner').remove()" title="Dismiss">✕</button>
   `;
 
-  const searchBar = $('search-bar');
+  const searchBar = document.querySelector('#view-home .m-home-head');
   if (searchBar && searchBar.parentNode) {
     searchBar.parentNode.insertBefore(banner, searchBar.nextSibling);
   }

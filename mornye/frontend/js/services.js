@@ -1104,6 +1104,9 @@ async function onCsvFileChosen(input) {
     return;
   }
 
+  // The tracklist shows on Home; a page with unsaved edits may keep the window.
+  await new Promise(done => switchView('home', done));
+
   try {
     const started = await window.pywebview.api.fetch_csv(text, file.name);
     if (started?.status === 'error') {

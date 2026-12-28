@@ -1048,7 +1048,7 @@ function historyDay(seconds) {
 }
 
 // History shows each file's own cover, read from the file
-// (get_track_thumbs, as the Library does), in both styles.
+// (get_track_thumbs, as the Library does).
 // Only the first rows ask, the ones that are on screen.
 async function fillHistoryCovers(list) {
   const api = window.pywebview?.api;
@@ -1637,8 +1637,9 @@ function setFetchingState(state, customMsg = null) {
 async function onFetch() {
   if (isFetchingData) return;
 
+  syncInputMode();
   const mode = $('searchMode').value;
-  const url = $('urlInput').value.trim();
+  const url = withScheme($('urlInput').value);
   // 1. Basic check: input must not be empty in any mode
   if (!url) {
     setFetchingState('error', "Input empty. Please enter a URL or search term.");
@@ -1649,15 +1650,6 @@ async function onFetch() {
      saveRecentSearch(url);
   }
 
-  if (mode === 'link') {
-    const isUrl = url.startsWith('http') || url.startsWith('https') || url.startsWith('spotify:');
-    if (!isUrl) {
-      setFetchingState('error', "Invalid URL. Please enter a valid URL.");
-      return; // Blocca l'esecuzione
-    }
-
-  }
-
   if (mode === 'search') {
     if (url.length < 2) {
       setFetchingState('error', "Search term not valid. Please enter a non-link search term.");
@@ -1665,9 +1657,15 @@ async function onFetch() {
     }
   }
 
+  // Results show on Home. From another page, go there first.
+  if (!onHomePage()) { switchView('home', onFetch); return; }
+
   setFetchingState('start');
 
   if (mode === 'search') {
+    clearTimeout(_searchDebounceTimer);
+    _lastSearchQuery = url;
+    showSearchSkeletons();
     highlightRecentCard(url);
     setStatus(`Searching "${url}"...`, true);
     // -quiet: still a line in the log panel, but setFetchingState('start')
@@ -1696,6 +1694,7 @@ async function onFetch() {
     return;
   }
 
+  clearSearchUI();
   highlightRecentCard(url);
   setStatus('Fetching metadata…', true);
   // -quiet, same reason as the search-mode branch above: setFetchingState('start')

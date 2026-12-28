@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Changed
+
+- **A new window layout** (desktop and `--web`): four destinations, **Listen** (Home, Following and Radio), **Library**, **Downloads** (Queue and History) and **Upkeep** (Fix Local Files and Stats), with the pages of each as tabs above the page. Settings, Logs and Report a Bug are behind the gear. On a phone the same four are the bottom bar.
+- **One field for links and searches**, in a top bar on every page: a link (`http(s)://` or `spotify:`) is fetched, anything else is searched, so the Link / Search switch is gone. **Import a list** and Back / Forward sit beside it.
+- **The player is docked** across the bottom of the window instead of floating over the page.
+
+### Removed
+
+- **The Modern interface style** and the Settings › General › Interface Style choice. Whoever had it selected gets the one remaining look.
+
 ### Added
 
 - **Keep playing similar songs**: when the Player's queue is over, songs from your library like the last one follow — same or shared artist, album, genre and years, leaning to favorites and what you play. Turn it off in Settings › Playback; it is not used for radio, podcasts or audiobooks. Subsonic apps get the same ranking from `getSimilarSongs` and `getSimilarSongs2`, which used to answer with nothing. Ranking ported from [MusicHoarder](https://github.com/Jeffreyyvdb/MusicHoarder) (MIT).

@@ -1,6 +1,6 @@
 // palette.js — command palette and keyboard shortcuts (N1, docs/redesign-plan.md).
 //
-// Ctrl+K / Cmd+K opens a list of everything the rail, Settings and the main
+// Ctrl+K / Cmd+K opens a list of everything the sidebar, Settings and the main
 // actions do, filtered as you type (every word of the query must appear, in
 // any order). ↑/↓ move, Enter runs, Escape closes. Outside a text field
 // `/` focuses the link/search bar — the TUI's `/` — and `?` opens the
@@ -30,11 +30,7 @@
   };
   const cardOpen = () => !$('album-card')?.classList.contains('hidden');
 
-  function focusBar() {
-    window.switchView('home');
-    const bar = $('urlInput');
-    if (bar && !bar.disabled) { bar.focus(); bar.select(); }
-  }
+  function focusBar() { window.musicSearch(); }
 
   // [label, group, run, shortcut?, available?]
   const COMMANDS = [
@@ -58,8 +54,7 @@
     ['Settings → System', 'Settings', settingsTab('system')],
     ['Save settings', 'Settings', () => window.saveSettings()],
     ['Focus the link / search bar', 'Action', focusBar, '/'],
-    ['Fetch the link in the bar', 'Action', () => { window.switchView('home'); window.onFetch(); }],
-    ['Switch between link and search', 'Action', () => { window.switchView('home'); window.toggleSearchMode(); }],
+    ['Fetch the link in the bar', 'Action', () => window.onFetch()],
     ['Copy as CLI command', 'Action', () => window.copyCliCommand(), null, cardOpen],
     ['Download all tracks of the open card', 'Action', () => window.downloadAll(), null, cardOpen],
     ['Open the download queue drawer', 'Action', () => window.toggleQueueDrawer()],

@@ -35,9 +35,10 @@ test('a dragged section lands where it was dropped', () => {
   assert.deepEqual(plain(f.moveLibrarySection(l, 1, 9)), l);
 });
 
-test('every section has its sidebar row', () => {
+test('every section has its tab', () => {
   const html = fs.readFileSync(`${FRONT}/index.html`, 'utf8');
-  for (const s of LIB_SECTIONS) assert.match(html, new RegExp(`id="nav-lib-${s.id}"`));
+  const tabs = /<div class="seg-tabs player-tabs"[\s\S]*?<\/div>/.exec(html)[0];
+  for (const s of LIB_SECTIONS) assert.match(tabs, new RegExp(`data-tab="${s.id}"`));
 });
 
 

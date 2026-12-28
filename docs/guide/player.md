@@ -119,8 +119,7 @@ While a song plays, the Player records how long it was actually heard
 played through (to the end or past half) or skipped. The record stays on
 the computer. From it:
 
-- **Home** (in the music look, Settings › General › Interface Style ›
-  Music) shows songs recommended for you outside the library (once a day,
+- **Home** (under Listen) shows songs recommended for you outside the library (once a day,
   Deezer is asked for songs related to a few you played or added), mixes of
   library songs, Quick Play, what you pinned, "Finish your collection" and
   "On repeat". *Edit Home* reorders and hides the sections.

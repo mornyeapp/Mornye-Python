@@ -1120,26 +1120,6 @@ class MornyeAPI(
             self.log(f"Failed to save density: {e}", "error")
             return {"ok": False, "error": str(e)}
 
-    #: The look of the GUI: two presets of the same components
-    #: (frontend/css/presets/, docs/design-system-plan.md), keyed off
-    #: data-style on <html> and <body>: "music" the sidebar look, "modern"
-    #: Mornye's compact variant with the icon rail.
-    #: The console look is no longer offered; a stored "console" falls
-    #: back to the first style when the GUI loads.
-    STYLES = ("music", "modern")
-
-    def save_style(self, style: str) -> dict:
-        """Persists the interface style, same reasoning as save_theme()."""
-        style = str(style or self.STYLES[0])
-        if style not in self.STYLES:
-            return {"ok": False, "error": f"unknown style: {style}"}
-        try:
-            self._update_settings({"style": style})
-            return {"ok": True, "style": style}
-        except Exception as e:
-            self.log(f"Failed to save style: {e}", "error")
-            return {"ok": False, "error": str(e)}
-
     def load_settings(self) -> dict:
         try:
             with _SETTINGS_LOCK:

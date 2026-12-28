@@ -86,16 +86,6 @@ html:root .toggle-sl::before {
 }
 html:root .toggle input:checked + .toggle-sl { background: var(--signal); border-color: transparent; }
 html:root .toggle input:checked + .toggle-sl::before { transform: translateX(16px) translateY(-50%); background: var(--m-glass-ink); }
-html:root .m-seg {
-  display: inline-flex; align-items: center; height: var(--control-lg); padding: 3px; gap: 0;
-  border-radius: var(--radius-2); background: var(--m-fill); flex: none;
-}
-html:root .m-seg button {
-  height: 100%; padding: 0 14px; border: 0; border-radius: 7px;
-  background: transparent; color: var(--text-2); font: 500 13px var(--font); cursor: pointer;
-}
-html:root .m-seg button:hover { color: var(--text); }
-html:root .m-seg button.on { background: var(--m-fill-2); color: var(--text); box-shadow: 0 1px 3px rgba(var(--shade-rgb), .25); }
 /* The tabs are a segmented control: the seg-tabs' sm height and type. */
 html:root #view-settings > .tab-bar .stab {
   width: auto; height: var(--control-sm); min-height: var(--control-sm); padding: 0 var(--space-3);

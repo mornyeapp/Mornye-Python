@@ -81,7 +81,6 @@ function goToUrl(url) {
   const safeUrl = httpUrlOrNull(url);
   if (!safeUrl) return;
   $('urlInput').value = safeUrl;
-  if ($('searchMode').value === 'search') toggleSearchMode();
   onFetch();
 }
 
@@ -561,7 +560,8 @@ function setArtistExpression(d) {
 }
 
 function updateAlbumMeta(trackCount) {
-  const searchMode = $('searchMode')?.value === 'search';
+  // What the card shows, not what the field holds: words may be typed over it.
+  const searchMode = !!currentUrl && !isLinkInput(currentUrl);
   const url = currentUrl.toLowerCase();
   let badgeType = 'ALBUM';
 

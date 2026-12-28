@@ -1,9 +1,9 @@
-/* frontend/css/components/pages.css — what the pages are made of, the
-   same in both interface styles (docs/design-system-plan.md, voce 9):
+/* frontend/css/components/pages.css — what the pages are made of
+   (docs/design-system-plan.md, voce 9):
    page heads, sections and cards, the library bar with its scan bar, and
    the pages built from them (Settings, Queue, History, Library, Fix Local
    Files, Stats, Following, the artist and album pages). Values come from
-   tokens; Modern differs only in them.
+   tokens.
 
    "html:root" opens every selector for the reason given at the top of
    controls.css. */
@@ -655,8 +655,7 @@ html:root .mo-tool-go { width: 16px; height: 16px; color: var(--text-2); flex-sh
   html:root .mo-tools { grid-template-columns: 1fr; margin-inline: 16px; }
 }
 
-/* Settings, the same page in both styles (the user's choice: Modern's).
-   Each tab is two columns split by a hairline, with no panels: a section
+/* Settings. Each tab is two columns split by a hairline, with no panels: a section
    is its title and its rows. A switch sits left of its label; a select,
    a field or the accent picker sits under it. Two columns only where
    each gets 340px, so one on a phone or beside Music's sidebar. */

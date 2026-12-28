@@ -2,8 +2,8 @@
 """Build docs/styleguide.html from real fragments of the GUI's index.html.
 
 The styleguide links the stylesheets boot-head.js writes, in the same order,
-and shows the app's own markup (handlers taken out) in both interface styles,
-dark and light (docs/design-system-plan.md, voce 18). Run it after changing
+and shows the app's own markup (handlers taken out) in the
+dark and light themes (docs/design-system-plan.md, voce 18). Run it after changing
 the markup it copies; tests/test_gui_style.py checks the file is current.
 
 Usage: python tools/build_styleguide.py
@@ -72,7 +72,6 @@ def _page(html: str, sheets: list[str]) -> str:
     seg_tabs = inert(
         outer(r'<div class="seg-tabs" role="tablist" aria-label="Queue by type">')
     )
-    m_seg = inert(outer(r'<div class="m-seg"'))
     modal = inert(outer(r'<div id="login-modal"'))
     player = inert(outer(r'<div id="player-bar"'))
 
@@ -99,9 +98,8 @@ def _page(html: str, sheets: list[str]) -> str:
     page = f"""<!DOCTYPE html>
     <!-- docs/styleguide.html — generated from mornye/frontend/index.html and
          boot-head.js's stylesheet list (docs/design-system-plan.md, voce 18).
-         Open it from disk: the top page shows each component in both interface
-         styles, dark and light, one frame each; ?style=music|modern&theme=dark|light
-         opens one frame alone. The fragments are the app's own markup with the
+         Open it from disk: the top page shows each component in dark and light,
+         one frame each; ?theme=dark|light opens one frame alone. The fragments are the app's own markup with the
          handlers and ids taken out, so a rule that changes in css/ shows here. -->
     <html lang="en">
     <head>
@@ -109,15 +107,14 @@ def _page(html: str, sheets: list[str]) -> str:
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Mornye — styleguide</title>
     <script>
-      // Which frame this is: none (the 2 × 2 overview) or one style and theme.
+      // Which frame this is: none (the overview) or one theme.
       var q = new URLSearchParams(location.search);
-      var frame = q.get('style');
+      var frame = q.get('theme');
       if (frame) {{
-        var st = frame === 'modern' ? 'modern' : 'music';
-        var dark = q.get('theme') !== 'light';
+        var dark = frame !== 'light';
         var h = document.documentElement;
-        h.setAttribute('data-style', st);
-        h.setAttribute('data-shell', st === 'modern' ? 'rail' : 'sidebar');
+        h.setAttribute('data-style', 'music');
+        h.setAttribute('data-shell', 'sidebar');
         h.classList.add(dark ? 'dark-theme' : 'light-theme');
         if (q.get('accent')) h.setAttribute('data-accent', q.get('accent'));
       }}
@@ -154,10 +151,10 @@ def _page(html: str, sheets: list[str]) -> str:
     <script>
       if (!frame) {{
         document.body.classList.add('sg-overview');
-        var frames = [['music', 'dark'], ['music', 'light'], ['modern', 'dark'], ['modern', 'light']];
+        var frames = ['dark', 'light'];
         document.write('<div class="sg-grid">' + frames.map(function (f) {{
-          var src = '?style=' + f[0] + '&theme=' + f[1];
-          return '<div><h2><a href="' + src + '">' + f[0] + ' · ' + f[1] + '</a></h2><iframe title="' + f[0] + ' ' + f[1] + '" src="' + src + '"></iframe></div>';
+          var src = '?theme=' + f;
+          return '<div><h2><a href="' + src + '">' + f + '</a></h2><iframe title="' + f + '" src="' + src + '"></iframe></div>';
         }}).join('') + '</div>');
       }} else {{
         document.body.classList.add(document.documentElement.classList.contains('dark-theme') ? 'dark-theme' : 'light-theme');
@@ -193,7 +190,6 @@ def _page(html: str, sheets: list[str]) -> str:
         <h2 class="sg-h">Segmented controls</h2>
         <div class="sg-row" style="flex-direction: column; align-items: flex-start">
           <div class="view active" style="display:block">{seg_tabs}</div>
-          <div class="view active" style="display:block"><div class="mode-wrap">{m_seg}</div></div>
         </div>
       </section>
       <section>
@@ -222,7 +218,7 @@ def _page(html: str, sheets: list[str]) -> str:
         <div class="sg-dock">{player}</div>
       </section>
       <section>
-        <h2 class="sg-h">Navigation — the sidebar (Music) or the rail (Modern)</h2>
+        <h2 class="sg-h">Navigation — the sidebar</h2>
         <div class="sg-shell">{sidebar}</div>
       </section>
     </main>

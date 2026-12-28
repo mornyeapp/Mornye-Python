@@ -1,5 +1,5 @@
-/* frontend/css/components/tracklist.css — the track lists of both
-   interface styles (docs/design-system-plan.md, voce 8): Songs as a table,
+/* frontend/css/components/tracklist.css — the track lists
+   (docs/design-system-plan.md, voce 8): Songs as a table,
    an album's or a playlist's songs, and the row lists of Queue and History.
 
    Songs has one grid: its columns are declared once, in LIB_SONG_COLS

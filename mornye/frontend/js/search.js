@@ -453,83 +453,6 @@ function setPreviewButtonState(button, active) {
     : `<svg width="${svgSize}" height="${svgSize}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>`;
   }
 
-// ── Effetto Typewriter per il Placeholder ──
-// ── Effetto Typewriter per il Placeholder ──
-const placeholderLinks = [
-  // Spotify
-  "open.spotify.com/track/...",
-  "open.spotify.com/album/...",
-  "open.spotify.com/playlist/...",
-  "open.spotify.com/artist/...",
-  
-  // Tidal
-  "https://listen.tidal.com/track/12345678",
-  "https://listen.tidal.com/album/12345678",
-  "https://listen.tidal.com/playlist/12345678",
-  "https://listen.tidal.com/artist/12345678/discography/albums",
-  
-  // Apple Music
-  "https://music.apple.com/us/song/track-name/12345678",
-  "https://music.apple.com/us/album/album-name/12345678",
-  "https://music.apple.com/us/playlist/playlist-name/pl.123456",
-  "https://music.apple.com/us/artist/artist-name/12345678",
-  
-  // SoundCloud
-  "https://soundcloud.com/artist/track-slug",
-  "https://soundcloud.com/artist/sets/set-slug",
-  "https://on.soundcloud.com/abcd123",
-  
-  // YouTube / YT Music
-  "https://youtube.com/watch?v=dQw4w9WgXcQ",
-  "https://youtu.be/dQw4w9WgXcQ",
-  "https://music.youtube.com/playlist?list=OLAK5uy_...",
-  "https://youtube.com/playlist?list=PL...",
-  
-  // Pandora
-  "https://pandora.com/artist/artist-name/album-name/song-name/TR:12345",
-  "https://pandora.app.link/abcd123"
-];
-
-const searchPlaceholderLinks = [
-  "Drake", "Taylor Swift", "Latest Hits", "Techno", "Summer Vibes", "Lo-fi"
-];
-
-let phIndex = 0;
-let phCharIndex = 0;
-let phIsDeleting = false;
-let phTimeout;
-
-function runTypewriter() {
-  const mode = $('searchMode').value;
-  const input = $('urlInput');
-  
-  // Choose the correct array based on the current mode
-  const links = (mode === 'search') ? searchPlaceholderLinks : placeholderLinks;
-  const currentText = links[phIndex];
-
-  if (phIsDeleting) {
-    input.placeholder = currentText.substring(0, phCharIndex - 1);
-    phCharIndex--;
-  } else {
-    input.placeholder = currentText.substring(0, phCharIndex + 1);
-    phCharIndex++;
-  }
-
-  let typeSpeed = phIsDeleting ? 25 : 60;
-
-  if (!phIsDeleting && phCharIndex === currentText.length) {
-    typeSpeed = 2500;
-    phIsDeleting = true;
-  } else if (phIsDeleting && phCharIndex === 0) {
-    phIsDeleting = false;
-    // Scegli un indice casuale dall'array corrente
-    phIndex = Math.floor(Math.random() * links.length);
-    typeSpeed = 400;
-  }
-
-  phTimeout = setTimeout(runTypewriter, typeSpeed);
-}
-
 // ── Check all ────────────────────────────────────────────────────────────────
 function toggleAll(cb) {
   document.querySelectorAll('.track-cb').forEach(c => c.checked = cb.checked);
@@ -649,70 +572,19 @@ function clearArtistPageParts() {
   setArtistHero(false);
 }
 
-function toggleSearchMode() {
-    clearSearchUI();
-    clearTimeout(_searchDebounceTimer);
-    _searchDebounceTimer = null;
-    
-    // Resetta le variabili del typewriter
-    phIsDeleting = false;
-    phCharIndex = 0;
-    phIndex = 0;
-    clearTimeout(phTimeout);
-
-    const toggle = $('searchModeToggle');
-    const input = $('urlInput');
-    const mode = $('searchMode');
-    const label = $('searchModeText');
-    const fetchBtn = $('fetchBtn');
-
-    if (mode.value === 'link') {
-        mode.value = 'search';
-        syncModeSeg();
-        toggle.classList.add('active');
-        label.textContent = 'Search';
-        toggle.title = 'Switch to Fetch Mode';
-        syncSearchSourceVisibility();
-
-        fetchBtn.style.display = 'none';
-        renderRecentSearches();
-        
-        input.placeholder = searchPlaceholderLinks[0];
-        // A link left in the field is not a search: start from empty.
-        if (/^(https?:|spotify:)/i.test(input.value.trim())) input.value = '';
-        $('track-table-wrap')?.classList.add('hidden');
-        $('track-controls')?.classList.add('hidden');
-        $('album-card')?.classList.add('hidden');
-        clearArtistPageParts();
-    } else {
-        mode.value = 'link';
-        // Search words left in the field are not a link: start from empty.
-        if (input.value.trim() && !/^(https?:|spotify:)/i.test(input.value.trim())) input.value = '';
-        syncModeSeg();
-        toggle.classList.remove('active');
-        label.textContent = 'Fetch';
-        toggle.title = 'Switch to Search Mode';
-        syncSearchSourceVisibility();
-
-        fetchBtn.style.display = 'inline-flex';
-        
-        const rl = $('recent-wrap').querySelector('.recent-label');
-        if (rl) rl.textContent = 'RECENT FETCHES';
-        if (window.pywebview?.api) window.pywebview.api.get_history().then(renderRecent);
-        
-        input.placeholder = placeholderLinks[0];
-    }
-    runTypewriter();
+// Home making way for the results of a text search.
+function showSearchSkeletons() {
+  $('album-card')?.classList.add('hidden');
+  clearArtistPageParts();
+  $('track-controls')?.classList.add('hidden');
+  $('text-search-container')?.classList.add('hidden');
+  showSkeletonTracks(6, 'Searching…');
+  $('track-table-wrap')?.classList.remove('hidden');
 }
 
 // ── Search source (Spotify or a catalogue extension) ─────────────────────────
 function currentSearchSource() {
   return $('searchSource')?.value || 'spotify';
-}
-
-function currentSearchSourceLabel() {
-  const sel = $('searchSource');
-  return sel?.selectedOptions?.[0]?.textContent || 'Spotify';
 }
 
 function syncSearchSourceVisibility() {
@@ -822,47 +694,14 @@ async function loadSearchSources() {
   });
   sel.value = sources.some(s => s.id === saved) ? saved : sources[0].id;
   syncSearchSourceVisibility();
-  if ($('searchMode')?.value === 'search') updateSearchMode();
 }
 
 function onSearchSourceChange() {
   try { localStorage.setItem('searchSource', currentSearchSource()); } catch (e) {}
   if ($('searchMode')?.value !== 'search') return;
-  $('urlInput').placeholder = `Search ${currentSearchSourceLabel()} with keywords, artist or track name…`;
   // Re-run the query already typed, against the new source.
   _lastSearchQuery = '';
   $('urlInput').dispatchEvent(new Event('input'));
-}
-
-function updateSearchMode() {
-  syncModeSeg();
-  const mode = $('searchMode').value;
-  const input = $('urlInput');
-  const toggle = $('searchModeToggle');
-  const label = $('searchModeText');
-  syncSearchSourceVisibility();
-
-  if (mode === 'search') {
-    // Text mode: stop the animation and set the fixed text
-    clearTimeout(phTimeout);
-    input.placeholder = `Search ${currentSearchSourceLabel()} with keywords, artist or track name…`;
-    toggle.classList.add('active');
-    label.textContent = 'Search';
-    toggle.title = 'Switch to Fetch Mode';
-    $('track-table-wrap')?.classList.add('hidden');
-    $('track-controls')?.classList.add('hidden');
-    $('album-card')?.classList.add('hidden');
-  } else {
-    // Link mode: reset and restart the animation
-    toggle.classList.remove('active');
-    label.textContent = 'Fetch';
-    toggle.title = 'Switch to Search Mode';
-    
-    phIsDeleting = false;
-    phCharIndex = 0;
-    clearTimeout(phTimeout);
-    runTypewriter();
-  }
 }
 
 function renderCodeResults(results) {
@@ -1072,12 +911,6 @@ window.app_handle_provider_search_results = function(results) {
 // Click on a search result: switch to link mode, populate URL, fetch
 function onSearchResultClick(url) {
   if (!url) return;
-  // Switch to link mode if still in search mode
-  const hiddenMode = $('searchMode');
-  if (hiddenMode && hiddenMode.value === 'search') {
-    hiddenMode.value = 'link';
-    updateSearchMode();
-  }
   $('urlInput').value = url;
   onFetch();
 }

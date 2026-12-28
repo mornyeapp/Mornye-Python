@@ -1,6 +1,6 @@
 /* frontend/css/components/home.css — Home, the same in both interface
    styles (docs/design-system-plan.md, voce 12): the greeting, the fetch
-   bar, Explore's feed (the user's choice: inside Home in both styles), the
+   bar, Explore's feed (the user's choice: inside Home), the
    personal shelves and Recent fetches. The feed has its own place in the
    markup; nothing is moved at run time.
 
@@ -90,9 +90,7 @@ html:root .m-feed-pick { display: flex; align-items: center; gap: 8px; font-size
 /* The feed's own header (greeting, "Feed" picker) has an inline display,
    hence the !important; its picker already sits beside Home's title. */
 html:root #recent-wrap .explore-head { display: none !important; }
-/* Link / Search / CSV, and a Fetch pill with its word. */
-html:root #searchModeToggle,
-html:root #csvBtn,
+/* A Fetch pill with its word. */
 html:root #fetchBtn > svg { display: none; }
 /* Shelf titles carry the music app's chevron. */
 html:root .explore-section-title::after,
@@ -167,7 +165,6 @@ html:root #recent-wrap #explore-sections > div:first-child .explore-card-subtitl
   display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   white-space: normal;
 }
-html:root .search-container > .mode-wrap { order: 0; flex: none; }
 html:root .search-container > #pasteBtn { order: 0; flex: none; width: var(--control-lg); height: var(--control-lg); border: 0; border-radius: var(--radius-2); background: var(--m-fill); }
 html:root .search-container > #fetchBtn { order: 0; flex: none; }
 @media (max-width: 700px) {

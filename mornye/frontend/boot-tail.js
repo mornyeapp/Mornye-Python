@@ -7,6 +7,7 @@
   // the note at the top of app.js). sw.js and the tests read this list.
   var APP_SCRIPTS = [
     'app.js',
+    'js/shell.js',
     'js/home.js',
     'js/settings.js',
     'js/bridge.js',

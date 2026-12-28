@@ -675,12 +675,7 @@ function applySettings(settings = {}) {
   try { localStorage.setItem('mornye-density', density); } catch (e) {}
   if ($('config-density')) $('config-density').value = density;
   applyDensity(density);
-  let style = cfg.style || STYLES[0];
-  try { style = localStorage.getItem('mornye-style') || style; } catch (e) {}
-  if (!STYLES.includes(style)) style = STYLES[0];
-  try { localStorage.setItem('mornye-style', style); } catch (e) {}
-  if ($('config-style')) $('config-style').value = style;
-  applyStyle(style);
+  mountHomeFeed();
   const soundEnabled = cfg.sound_enabled !== false && cfg.notification_sound !== false;
   if ($('config-sound-enabled')) $('config-sound-enabled').checked = soundEnabled;
   if (window.toastMgr) window.toastMgr.setSoundEnabled(soundEnabled);

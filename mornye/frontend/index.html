@@ -53,14 +53,6 @@
     <div class="dot x" role="button" tabindex="0" data-activate aria-label="Maximize" data-onclick="pyWin('WindowToggleMaximise')" title="Maximize"></div>
   </div>
   
-  <!-- The rail shell's bar (css/shell.css shows it only there): Back,
-       Forward and Reload, and on the right the window's own buttons. -->
-  <div class="mo-bar-nav">
-    <button type="button" class="mo-bar-btn mo-bar-back" data-onclick="navBack()" title="Back (⌘[)" aria-label="Back" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
-    <button type="button" class="mo-bar-btn mo-bar-forward" data-onclick="navForward()" title="Forward (⌘])" aria-label="Forward" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
-    <button type="button" class="mo-bar-btn" data-onclick="location.reload()" title="Reload" aria-label="Reload"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg></button>
-  </div>
-
   <div class="pywebview-drag-region u-flex-1 u-h-100pct u-app-region-drag"></div>
 
   <div id="tb-logo">
@@ -68,134 +60,142 @@
     <span id="tb-version" class="clickable-version" role="link" tabindex="0" data-activate data-onclick="openUpdateDialog()">v...</span>
     <span id="tb-update-badge" class="update-badge hidden" title="Update available" role="link" tabindex="0" data-activate aria-label="Update available" data-onclick="openUpdateDialog()">⬆️</span>
   </div>
-  <div class="mo-bar-win">
-    <button type="button" class="mo-bar-btn mo-win-minimize" data-onclick="pyWin('WindowMinimise')" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-    <button type="button" class="mo-bar-btn mo-win-maximize" data-onclick="pyWin('WindowToggleMaximise')" title="Maximize" aria-label="Maximize"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
-    <button type="button" class="mo-bar-btn mo-win-close" data-onclick="pyWin('Quit')" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
-  </div>
 </div>
 
 <div id="app-body">
 
   <nav id="sidebar" aria-label="Main">
-    <!-- One list of pages for both shells (css/shell.css): with its brand,
-         group headings and labels it is Music's sidebar; as icons only,
-         with the data-label tooltips, Modern's rail (and Music's own at a
-         narrow window). -->
     <div class="sb-brand">
       <img src="assets/icons/logo-transparent.png" alt="" class="sb-logo">
       <span class="sb-name">Mornye</span>
-      <span id="sb-version" class="sb-version clickable-version" role="link" tabindex="0" data-activate data-onclick="openUpdateDialog()" title="Check for updates">v...</span>
-      <!-- Back and Forward through the pages visited (js/nav-history.js). -->
-      <span class="sb-history" role="group" aria-label="History">
-        <button type="button" id="nav-back" class="sb-hist-btn" data-onclick="navBack()" title="Back (⌘[)" aria-label="Back" disabled>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
-        </button>
-        <button type="button" id="nav-forward" class="sb-hist-btn" data-onclick="navForward()" title="Forward (⌘])" aria-label="Forward" disabled>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
-        </button>
-      </span>
     </div>
-    <!-- The sidebar's search field (.m-only: the sidebar shell shows it):
-         a button that opens Home in search mode, see musicSearch(). -->
-    <button class="nav-btn m-only m-search" type="button" data-onclick="musicSearch()" title="Search" data-label="Search">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <span class="nav-label">Search</span>
+    <!-- The four destinations; the pages of each are the tabs above the
+         page (#section-tabs, js/shell.js). -->
+    <button type="button" class="nav-btn sec-btn active" data-section="listen" data-onclick="openSection('listen')" title="Listen" data-label="Listen" aria-current="page">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/></svg>
+      <span class="nav-label">Listen</span>
     </button>
-    <div class="sb-group">Discover</div>
-    <button class="nav-btn active" id="nav-home"     data-onclick="switchView('home')"     title="Home" data-label="Home">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5L12 3l9 6.5V21H15v-5h-6v5H3z"/></svg>
-      <span class="nav-label">Home</span>
+    <button type="button" class="nav-btn sec-btn" data-section="library" data-onclick="openSection('library')" title="Library" data-label="Library">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16M9 4v16"/><path d="m14 5 5 15"/></svg>
+      <span class="nav-label">Library</span>
     </button>
-    <button class="nav-btn" id="nav-explore" data-onclick="switchView('explore')" title="Explore" data-label="Explore">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
-      <span class="nav-label">Explore</span>
-    </button>
-    <button class="nav-btn" id="nav-following" data-onclick="switchView('following')" title="Following" data-label="Following">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/></svg>
-      <span class="nav-label">Following</span>
-    </button>
-    <!-- Live radio, podcasts and audiobooks (js/radio.js): shown once turned on in Settings. -->
-    <button class="nav-btn hidden" id="nav-radio" data-onclick="openRadio()" title="Radio" data-label="Radio">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1a10 10 0 0 1 0-14.2"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4"/><path d="M19.1 4.9a10 10 0 0 1 0 14.2"/></svg>
-      <span class="nav-label">Radio</span>
-    </button>
-    <div class="sb-group sb-lib-group" id="sb-library-group" data-oncontextmenu="event.preventDefault(); openEditLibrary()"><span class="sb-group-label sb-group-static">Library</span><button type="button" class="sb-group-add sb-lib-edit" data-onclick="openEditLibrary()" title="Edit Library" aria-label="Edit Library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button></div>
-    <!-- One row per page of the library, the way a music app lays it out;
-         the phone bar has no room for them and keeps the one Player button
-         (and the tabs at the top of the page). -->
-    <button class="nav-btn" id="nav-player" data-onclick="switchView('player')" title="Play the music in a folder" data-label="Player">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8" fill="currentColor"/></svg>
-      <span class="nav-label">Player</span>
-    </button>
-    <button class="nav-btn nav-lib" id="nav-lib-recent" type="button" data-onclick="openLibrary('recent')" title="Recently Added" data-label="Recently Added">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
-      <span class="nav-label">Recently Added</span>
-    </button>
-    <button class="nav-btn nav-lib" id="nav-lib-artists" type="button" data-onclick="openLibrary('artists')" title="Artists" data-label="Artists">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a4 4 0 0 1 4 4v1a4 4 0 0 1-8 0V7a4 4 0 0 1 4-4z"/><path d="M12 16v5"/><path d="M8 21h8"/><path d="M5 11a7 7 0 0 0 14 0"/></svg>
-      <span class="nav-label">Artists</span>
-    </button>
-    <button class="nav-btn nav-lib" id="nav-lib-albums" type="button" data-onclick="openLibrary('albums')" title="Albums" data-label="Albums">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="14" rx="2"/><path d="M6 4h12"/></svg>
-      <span class="nav-label">Albums</span>
-    </button>
-    <button class="nav-btn nav-lib" id="nav-lib-songs" type="button" data-onclick="openLibrary('songs')" title="Songs" data-label="Songs">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l10-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></svg>
-      <span class="nav-label">Songs</span>
-    </button>
-    <button class="nav-btn nav-lib" id="nav-lib-favorites" type="button" data-onclick="openLibrary('favorites')" title="Favorite Songs" data-label="Favorite Songs">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 14.8 8.8 21 9.6 16.5 14 17.6 20.3 12 17.3 6.4 20.3 7.5 14 3 9.6 9.2 8.8 12 3"/></svg>
-      <span class="nav-label">Favorite Songs</span>
-    </button>
-    <div class="sb-group sb-lib-group"><button type="button" class="sb-group-label" data-onclick="openLibrary('playlists')" title="All Playlists">Playlists</button><button type="button" class="sb-group-add m-only" data-onclick="newLibraryPlaylist()" title="New Playlist" aria-label="New Playlist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>
-    <button class="nav-btn nav-lib" id="nav-lib-playlists" type="button" data-onclick="openLibrary('playlists')" title="All Playlists" data-label="All Playlists">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-      <span class="nav-label">All Playlists</span>
-    </button>
-    <div class="sb-playlists" id="sb-playlists"><div class="sb-playlists-inner" id="sb-playlist-list" role="list" aria-label="Playlists"></div></div>
-    <button class="nav-btn nav-lib sb-pl-new" id="nav-lib-new" type="button" data-onclick="newLibraryPlaylist()" title="New Playlist" data-label="New Playlist">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-      <span class="nav-label">New Playlist</span>
-    </button>
-    <div class="sb-group">Downloads</div>
-    <button class="nav-btn" id="nav-queue" data-onclick="switchView('queue')" title="Queue" data-label="Queue">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg>
-      <span class="nav-label">Queue</span>
+    <button type="button" class="nav-btn sec-btn" data-section="downloads" data-onclick="openSection('downloads')" title="Downloads" data-label="Downloads">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14"/></svg>
+      <span class="nav-label">Downloads</span>
       <svg class="nav-ring hidden" id="nav-queue-ring" viewBox="0 0 20 20" role="img" aria-label="Download progress"><circle cx="10" cy="10" r="7.5"/><circle class="nav-ring-fill" cx="10" cy="10" r="7.5" pathLength="100" stroke-dasharray="0 100"/></svg>
       <span class="nav-badge hidden" id="nav-queue-badge"></span>
     </button>
-    <button class="nav-btn" id="nav-history" data-onclick="switchView('history')" title="History" data-label="History">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
-      <span class="nav-label">History</span>
+    <button type="button" class="nav-btn sec-btn" data-section="upkeep" data-onclick="openSection('upkeep')" title="Upkeep" data-label="Upkeep">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 0-5.2 5.2L4 17v3h3l5.3-5.3a4 4 0 0 0 5.2-5.2L15 12l-3-3z"/></svg>
+      <span class="nav-label">Upkeep</span>
     </button>
-    <div class="sb-group">Tools</div>
-    <button class="nav-btn" id="nav-local" data-onclick="switchView('local')" title="Fix Local Files" data-label="Fix Local Files">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
-      <span class="nav-label">Fix Local Files</span>
-    </button>
-    <button class="nav-btn" id="nav-stats" data-onclick="switchView('stats')" title="Your library in numbers" data-label="Stats">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-      <span class="nav-label">Stats</span>
-    </button>
-    <div class="sb-group">System</div>
-    <button class="nav-btn" id="nav-logs"     data-onclick="switchView('logs')"     title="Logs" data-label="Logs">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-      <span class="nav-label">Logs</span>
-    </button>
-    <button class="nav-btn" id="nav-settings" data-onclick="switchView('settings')" title="Settings" data-label="Settings">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-      <span class="nav-label">Settings</span>
-    </button>
-    <div class="nav-spacer"></div>
-    <button class="nav-btn" title="Report a Bug on GitHub" data-label="Report a Bug"
-      data-onclick="pyWin('open_url', 'https://github.com/mornyeapp/Mornye-Python/issues')">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-      <span class="nav-label">Report a Bug</span>
-    </button>
+    <div class="sb-group sb-lib-group"><button type="button" class="sb-group-label" data-onclick="openLibrary('playlists')" title="All Playlists">Playlists</button><button type="button" class="sb-group-add" data-onclick="newLibraryPlaylist()" title="New Playlist" aria-label="New Playlist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>
+    <div class="sb-playlists" id="sb-playlists"><div class="sb-playlists-inner" id="sb-playlist-list" role="list" aria-label="Playlists"></div></div>
+    <span id="sb-version" class="sb-version clickable-version" role="link" tabindex="0" data-activate data-onclick="openUpdateDialog()" title="Check for updates">v...</span>
   </nav>
 
   <div id="content">
+
+    <!-- The top bar, on every page: Back and Forward (js/nav-history.js),
+         the one field for a link or a search (js/shell.js), a list to
+         import and Settings. -->
+    <header id="topbar">
+      <button type="button" class="top-btn" id="nav-back" data-onclick="navBack()" title="Back (⌘[)" aria-label="Back" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      </button>
+      <button type="button" class="top-btn" id="nav-forward" data-onclick="navForward()" title="Forward (⌘])" aria-label="Forward" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+      </button>
+      <div id="search-bar">
+        <div class="search-container">
+          <!-- Which of the two the field holds; setSearchModeTo() keeps it. -->
+          <input id="searchMode" type="hidden" value="link">
+          <div class="url-wrap">
+            <span class="url-icon">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+            </span>
+            <input id="urlInput" type="text" aria-label="Paste a link or search" placeholder="Paste a link or search"
+              autocomplete="off" autocapitalize="off" spellcheck="false" data-onkeydown="onComposerKey(event)">
+          </div>
+            <!-- Where a search goes. Only shown in search mode, and only when a
+                 catalogue extension (Melon, Bugs, Genie…) is installed — with
+                 Spotify as the only choice there is nothing to choose. -->
+            <select id="searchSource" class="search-source hidden" aria-label="Search source"
+                    title="Search source" data-onchange="onSearchSourceChange()">
+              <option value="spotify">Spotify</option>
+            </select>
+          <!-- The gesture this app is built around is "copy a link in Spotify,
+               come back here, paste, fetch". This does the paste and the fetch
+               in one press. Hidden automatically when the browser gives no
+               clipboard read permission (see initPasteButton in js/albums.js) rather
+               than sitting there doing nothing. -->
+          <button id="pasteBtn" type="button" class="mode-btn hidden" data-onclick="pasteAndFetch()"
+                  title="Paste link from clipboard and fetch" aria-label="Paste and fetch">
+            <span class="mode-btn-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+            </span>
+          </button>
+          <button id="fetchBtn" data-onclick="onFetch()" title="Fetch" aria-label="Fetch">
+            <span class="m-fetch-label">Fetch</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          </button>
+            <input id="csvFileInput" type="file" accept=".csv,.tsv,.txt,.m3u,.m3u8,text/csv,audio/x-mpegurl"
+                   style="display:none;" data-onchange="onCsvFileChosen(this)">
+        </div>
+        <!-- Where set_progress() lands. Every long job in the app has been
+             pushing a line here — reading a CSV, matching its rows, fetching
+             metadata, downloading — at an element that did not exist, so
+             setStatus() wrote to nothing and a 1875-row import was several
+             minutes indistinguishable from a frozen window. aria-live so the
+             counter is announced as it changes, not only when focus lands on
+             it; hidden until there is something to say, so it costs no space
+             at rest. -->
+        <div id="status-bar" class="status-bar hidden" role="status" aria-live="polite">
+          <span id="spinner" class="status-spinner"></span>
+          <span id="status-text"></span>
+        </div>
+      </div>
+      <button type="button" class="top-btn" id="csvBtn" data-onclick="openCsvPicker()" title="Import a list" aria-label="Import a list (CSV, TXT, M3U)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+      </button>
+      <button type="button" class="top-btn" id="nav-settings" data-onclick="switchView('settings')" title="Settings" aria-label="Settings">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+    </header>
+
+    <!-- The pages of the section on screen (syncSectionNav, js/shell.js). -->
+    <nav id="section-tabs" aria-label="Section pages" data-current="listen">
+      <div class="seg-tabs" data-section="listen" role="group" aria-label="Listen">
+        <button type="button" class="seg-tab active" data-view="home" data-onclick="switchView('home')" aria-current="page">Home</button>
+        <button type="button" class="seg-tab" data-view="following" data-onclick="switchView('following')">Following</button>
+        <button type="button" class="seg-tab hidden" data-view="radio" id="nav-radio" data-onclick="openRadio()">Radio</button>
+      </div>
+      <!-- The Library's pages; Edit Library reorders and hides them. -->
+      <div class="tab-row" data-section="library">
+        <div class="seg-tabs player-tabs" role="tablist" aria-label="Browse the library by">
+          <button type="button" class="seg-tab" data-tab="recent" data-onclick="setPlayerTab('recent')" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg><span>Recently Added</span></button>
+          <button type="button" class="seg-tab" data-tab="artists" data-onclick="setPlayerTab('artists')" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span>Artists</span><span class="seg-count" id="ptab-count-artists">0</span></button>
+          <button type="button" class="seg-tab" data-tab="albums" data-onclick="setPlayerTab('albums')" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg><span>Albums</span><span class="seg-count" id="ptab-count-albums">0</span></button>
+          <button type="button" class="seg-tab active" data-tab="songs" data-onclick="setPlayerTab('songs')" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg><span>Songs</span><span class="seg-count" id="ptab-count-songs">0</span></button>
+          <button type="button" class="seg-tab" data-tab="favorites" data-onclick="setPlayerTab('favorites')" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3 14.8 8.8 21 9.6 16.5 14 17.6 20.3 12 17.3 6.4 20.3 7.5 14 3 9.6 9.2 8.8 12 3"/></svg><span>Favorites</span></button>
+          <button type="button" class="seg-tab" data-tab="playlists" data-onclick="setPlayerTab('playlists')" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15V6"/><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/></svg><span>Playlists</span><span class="seg-count" id="ptab-count-playlists">0</span></button>
+        </div>
+        <button type="button" class="tab-edit" data-onclick="openEditLibrary()" title="Edit Library" aria-label="Edit Library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+      </div>
+      <div class="seg-tabs" data-section="downloads" role="group" aria-label="Downloads">
+        <button type="button" class="seg-tab" data-view="queue" data-onclick="switchView('queue')">Queue</button>
+        <button type="button" class="seg-tab" data-view="history" data-onclick="switchView('history')">History</button>
+      </div>
+      <div class="seg-tabs" data-section="upkeep" role="group" aria-label="Upkeep">
+        <button type="button" class="seg-tab" data-view="local" data-onclick="switchView('local')">Fix Local Files</button>
+        <button type="button" class="seg-tab" data-view="stats" data-onclick="switchView('stats')">Stats</button>
+      </div>
+      <div class="seg-tabs" data-section="settings" role="group" aria-label="Settings">
+        <button type="button" class="seg-tab" data-view="settings" data-onclick="switchView('settings')">Settings</button>
+        <button type="button" class="seg-tab" data-view="logs" data-onclick="switchView('logs')">Logs</button>
+        <button type="button" class="seg-tab" data-onclick="pyWin('open_url', 'https://github.com/mornyeapp/Mornye-Python/issues')" title="Report a Bug on GitHub">Report a Bug</button>
+      </div>
+    </nav>
 
     <div class="view active" id="view-home">
       <div id="home-hero">
@@ -231,90 +231,6 @@
           <button type="button" id="m-home-edit" class="m-home-link" data-onclick="openEditHome()" title="Reorder or hide Home's sections">Edit Home</button>
         </div>
       </div>
-      <div id="search-bar">
-        <div class="search-container">
-          <div class="mode-wrap">
-            <!-- The Link / Search / CSV segmented control; the older toggle
-                 and CSV button below stay hidden (css/components/home.css). -->
-            <div class="m-seg" role="group" aria-label="What to fetch">
-              <button type="button" data-mode="link" data-onclick="setSearchModeTo('link')">Link</button>
-              <button type="button" data-mode="search" data-onclick="setSearchModeTo('search')">Search</button>
-              <button type="button" data-onclick="openCsvPicker()">CSV</button>
-            </div>
-            <!-- Both icons ship in the markup and CSS shows the one matching
-                 the current mode, keyed off the .active class the toggle
-                 already carries (see .mode-btn.active in css/views/home.css). That
-                 keeps the swap in one place: this used to be an emoji that
-                 two separate JS functions reassigned, which is why they could
-                 drift, and an emoji renders in the system's own colour and
-                 style rather than following the button like the CSV icon
-                 beside it does. -->
-            <button id="searchModeToggle" type="button" class="mode-btn" data-onclick="toggleSearchMode()" title="Switch to Search Mode">
-              <span class="mode-btn-icon" id="searchModeIcon">
-                <svg class="icon-link" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-                <svg class="icon-search" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
-              </span>
-              <span id="searchModeText">Fetch</span>
-            </button>
-            <input id="searchMode" type="hidden" value="link">
-            <!-- Where a search goes. Only shown in search mode, and only when a
-                 catalogue extension (Melon, Bugs, Genie…) is installed — with
-                 Spotify as the only choice there is nothing to choose. -->
-            <select id="searchSource" class="search-source hidden" aria-label="Search source"
-                    title="Search source" data-onchange="onSearchSourceChange()">
-              <option value="spotify">Spotify</option>
-            </select>
-            <!-- A CSV is the third way in, next to a link and a search: the
-                 file is read in the browser and its text is sent, so nothing
-                 here depends on the server seeing your disk. -->
-            <button id="csvBtn" type="button" class="mode-btn" data-onclick="openCsvPicker()"
-                    title="Import a CSV of tracks (Exportify, Soundiiz, a list of links…)"
-                    aria-label="Import a CSV of tracks">
-              <span class="mode-btn-icon">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
-              </span>
-            </button>
-            <input id="csvFileInput" type="file" accept=".csv,.tsv,.txt,.m3u,.m3u8,text/csv,audio/x-mpegurl"
-                   style="display:none;" data-onchange="onCsvFileChosen(this)">
-          </div>
-          <div class="url-wrap">
-            <span class="url-icon">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
-            </span>
-            <input id="urlInput" type="text"
-              placeholder="Paste Spotify, Tidal, Apple Music, YouTube or Pandora link…"
-              data-onkeydown="if(event.key==='Enter' && $('searchMode').value === 'link') onFetch()">
-          </div>
-          <!-- The gesture this app is built around is "copy a link in Spotify,
-               come back here, paste, fetch". This does the paste and the fetch
-               in one press. Hidden automatically when the browser gives no
-               clipboard read permission (see initPasteButton in js/albums.js) rather
-               than sitting there doing nothing. -->
-          <button id="pasteBtn" type="button" class="mode-btn hidden" data-onclick="pasteAndFetch()"
-                  title="Paste link from clipboard and fetch" aria-label="Paste and fetch">
-            <span class="mode-btn-icon">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
-            </span>
-          </button>
-          <button id="fetchBtn" data-onclick="onFetch()" title="Fetch" aria-label="Fetch">
-            <span class="m-fetch-label">Fetch</span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          </button>
-        </div>
-        <!-- Where set_progress() lands. Every long job in the app has been
-             pushing a line here — reading a CSV, matching its rows, fetching
-             metadata, downloading — at an element that did not exist, so
-             setStatus() wrote to nothing and a 1875-row import was several
-             minutes indistinguishable from a frozen window. aria-live so the
-             counter is announced as it changes, not only when focus lands on
-             it; hidden until there is something to say, so it costs no space
-             at rest. -->
-        <div id="status-bar" class="status-bar hidden" role="status" aria-live="polite">
-          <span id="spinner" class="status-spinner"></span>
-          <span id="status-text"></span>
-        </div>
-      </div>
-
       <!-- Text Search Results Container -->
       <div id="text-search-container" class="hidden">
         <div id="text-search-results"></div>
@@ -453,7 +369,7 @@
     </div>
     <div class="view" id="view-explore">
       <div class="explore-container u-p-20 u-oy-auto u-h-100pct">
-        <!-- Explore lives in Home in both styles: its feed has its own
+        <!-- Explore lives in Home: its feed has its own
              place there (#explore-feed in #recent-wrap). This page stays
              only so an old link to it lands on Home (switchView). -->
       </div>
@@ -538,13 +454,6 @@
           <button class="act-btn secondary player-empty-action" type="button" data-onclick="openMusicFolderSettings()">Choose music folders</button>
         </div>
         <div id="player-toolbar" class="player-toolbar hidden">
-          <div class="seg-tabs player-tabs" role="tablist" aria-label="Browse the library by">
-            <button type="button" class="seg-tab active" data-tab="songs" data-onclick="setPlayerTab('songs')" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg><span>Songs</span><span class="seg-count" id="ptab-count-songs">0</span></button>
-            <button type="button" class="seg-tab" data-tab="albums" data-onclick="setPlayerTab('albums')" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg><span>Albums</span><span class="seg-count" id="ptab-count-albums">0</span></button>
-            <button type="button" class="seg-tab" data-tab="artists" data-onclick="setPlayerTab('artists')" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span>Artists</span><span class="seg-count" id="ptab-count-artists">0</span></button>
-            <button type="button" class="seg-tab" data-tab="favorites" data-onclick="setPlayerTab('favorites')" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3 14.8 8.8 21 9.6 16.5 14 17.6 20.3 12 17.3 6.4 20.3 7.5 14 3 9.6 9.2 8.8 12 3"/></svg><span>Favorites</span></button>
-            <button type="button" class="seg-tab" data-tab="playlists" data-onclick="setPlayerTab('playlists')" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15V6"/><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/></svg><span>Playlists</span><span class="seg-count" id="ptab-count-playlists">0</span></button>
-          </div>
           <div class="pt-row">
             <div class="pt-group" id="player-play-controls" role="group" aria-label="Playback">
               <button class="pt-btn primary" type="button" data-onclick="playAllFromLibrary(false)">
@@ -1081,16 +990,6 @@
                   <option value="cyan">Cyan</option>
                 </select>
               </div>
-            </div>
-            <!-- The music-app look or the modern one: a token preset
-                 (css/presets/) and a shell (css/shell.css). See applyStyle()
-                 in app.js. -->
-            <div class="s-row">
-              <span class="s-label">Interface Style<small>Music is a music-app look with the recommendations on Home</small></span>
-              <select id="config-style" data-onchange="changeStyle()">
-                <option value="music" selected>Music</option>
-                <option value="modern">Modern</option>
-              </select>
             </div>
             <!-- N4: one zoom of the whole interface, 10% apart; Cmd/Ctrl +, − and 0 step through the same levels. -->
             <div class="s-row">

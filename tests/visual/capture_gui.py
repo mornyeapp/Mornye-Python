@@ -1,11 +1,11 @@
-"""Screenshot every GUI view in both interface styles: the visual baseline.
+"""Screenshot every GUI view: the visual baseline.
 
 Fase 0, voce 1 of ``docs/design-system-plan.md`` (first written for
 ``docs/redesign-plan.md``). Starts ``mornye --web`` against an empty,
 throw-away data folder (nothing from this machine reaches a picture), opens
 it in Chrome through Playwright, and saves the ten views in the dark and the
-light theme at three widths (a desktop window, 768 and 375) for each
-interface style, Music and Modern: one folder per style.
+light theme at three widths (a desktop window, 768 and 375), under
+``music/``.
 
 Needs ``pip install playwright`` and Google Chrome (``channel="chrome"``, so
 Playwright downloads no browser of its own). Not part of the test suite:
@@ -14,8 +14,7 @@ reports which files differ — pixels move with fonts and anti-aliasing.
 
     python tests/visual/capture_gui.py                 # → tests/visual/out/gui
     python tests/visual/capture_gui.py --views home settings --widths 375
-    python tests/visual/capture_gui.py --style modern \
-        --compare tests/visual/baseline/gui
+    python tests/visual/capture_gui.py --compare tests/visual/baseline/gui
 """
 
 from __future__ import annotations
@@ -64,9 +63,8 @@ WIDTHS: dict[str, tuple[int, int]] = {
     "375": (375, 812),
 }
 THEMES: tuple[str, ...] = ("dark", "light")
-#: The interface styles (Settings → General → Interface Style), stored as
-#: ``mornye-style`` the way boot-head.js reads it before the first paint.
-STYLES: tuple[str, ...] = ("music", "modern")
+#: The one look, and the folder its pictures go in.
+STYLES: tuple[str, ...] = ("music",)
 
 
 #: What Date.now() says during a capture (local time).
@@ -128,7 +126,7 @@ def _server(home: Path):
             proc.wait(timeout=10)
 
 
-def _page(browser, width_name: str, theme: str, style: str):
+def _page(browser, width_name: str, theme: str):
     width, height = WIDTHS[width_name]
     page = browser.new_page(
         viewport={"width": width, "height": height},
@@ -139,20 +137,10 @@ def _page(browser, width_name: str, theme: str, style: str):
     # greeting, from the server, is pinned by PIN_VOLATILE).
     page.clock.set_fixed_time(FIXED_TIME)
     page.add_init_script(
-        f"try {{ localStorage.setItem('mornye-theme-mode', '{theme}');"
-        f" localStorage.setItem('mornye-style', '{style}'); }}"
+        f"try {{ localStorage.setItem('mornye-theme-mode', '{theme}'); }}"
         " catch (e) {}"
     )
     return page
-
-
-def _freeze_typewriter(page) -> None:
-    # The URL box types its example links out one character at a time;
-    # freeze it, or every Home picture differs.
-    page.evaluate(
-        "() => { clearTimeout(phTimeout); runTypewriter = () => {};"
-        " $('urlInput').placeholder = 'open.spotify.com/track/…'; }"
-    )
 
 
 def launch_browser(pw):
@@ -178,10 +166,9 @@ def _capture(
                 (s, w, t) for s in styles for w in widths for t in themes
             ):
                 (out / style).mkdir(parents=True, exist_ok=True)
-                page = _page(browser, width_name, theme, style)
+                page = _page(browser, width_name, theme)
                 page.goto(url, wait_until="networkidle")
                 page.wait_for_function("typeof switchView === 'function'")
-                _freeze_typewriter(page)
                 for view in views:
                     page.evaluate(
                         "([v, t]) => { switchView(v); applyTheme(t); }",
@@ -202,10 +189,9 @@ def _capture(
                 for t in themes
                 for sc in scenes
             ):
-                page = _page(browser, width_name, theme, style)
+                page = _page(browser, width_name, theme)
                 page.goto(f"{url}?scene={scene}", wait_until="networkidle")
                 page.wait_for_selector("html[data-scene-ready]", state="attached")
-                _freeze_typewriter(page)
                 page.evaluate("t => applyTheme(t)", theme)
                 page.wait_for_timeout(600)
                 page.evaluate(PIN_VOLATILE)
@@ -281,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
         nargs="+",
         choices=STYLES,
         default=list(STYLES),
-        help="interface style(s) to capture (default: both)",
+        help="look(s) to capture",
     )
     parser.add_argument(
         "--scenes",

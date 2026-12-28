@@ -1,5 +1,5 @@
 /* frontend/css/views/player.css — the folder Player and Now Playing, the
-   base both interface styles build on (redesign voce 19).
+   base the look builds on (redesign voce 19).
 
    The Player page: 32px controls, Play all / Shuffle as one square
    segmented control, tracks on rules with a signal bar on the one playing.
@@ -1258,7 +1258,6 @@ body.side-open { --side-w: 340px; }
   border-left: 1px solid var(--rule); background: var(--surface, var(--ground));
 }
 .side-panel.hidden { display: none; }
-body.has-player .side-panel { padding-bottom: 92px; }
 .sp-head { display: flex; align-items: center; gap: 8px; padding: 14px 14px 10px; }
 .sp-tabs { display: flex; flex: 1; gap: 2px; padding: 2px; border-radius: 8px; background: var(--m-fill, var(--raised)); }
 .sp-tab {
@@ -1323,8 +1322,8 @@ body.has-player .side-panel { padding-bottom: 92px; }
 .sp-row-more:hover { color: var(--text); background: var(--m-fill, var(--raised)); }
 /* The bar's Lyrics and Up Next light while their column is open. */
 html:root #player-bar .pl-btn.on { color: var(--signal); }
-/* The floating player and the download bar centre on the page beside it. */
-html:root body.side-open :is(#player-bar, #queue-dock) {
+/* The download bar centres on the page beside it. */
+html:root body.side-open #queue-dock {
   left: calc(var(--rail-w) + (100% - var(--rail-w) - var(--side-w)) / 2);
   width: min(720px, calc(100% - var(--rail-w) - var(--side-w) - 48px));
 }
@@ -1361,7 +1360,6 @@ html:root #np-view.is-paused .np-cover-wrap { box-shadow: 0 14px 30px rgba(var(-
   html { transition: --art-tint .45s ease; }
   #content { transition: --page-tint .45s ease; }
 }
-html.art-tinted #player-bar { background: color-mix(in srgb, var(--art-tint) 14%, var(--surface)); }
 html.art-tinted .side-panel { background: color-mix(in srgb, var(--art-tint) 10%, var(--surface, var(--ground))); }
 #content:has(> #view-player.active.page-tinted) {
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--page-tint) 75%, transparent) 0, transparent 460px);

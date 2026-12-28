@@ -156,8 +156,8 @@ retry what failed.
 
 ## From the interface
 
-**GUI and `--web`** — the file icon next to the link/search toggle on the home
-screen. Pick a file and its tracks fill the ordinary track table, where you
+**GUI and `--web`** — **Import a list** in the top bar, next to the
+link and search field. Pick a file and its tracks fill the ordinary track table, where you
 select and download them like anything else. Rows that could not be matched
 are named in the log.
 
