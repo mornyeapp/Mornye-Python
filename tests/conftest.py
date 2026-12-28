@@ -17,8 +17,17 @@ from __future__ import annotations
 import os
 import re
 import sys
+import tempfile
 
 import pytest
+
+# Before anything of mornye is imported: whatever a test writes without a
+# folder of its own lands here, never in the developer's ~/.mornye. The real
+# utilities extension is read from there, so that opt-in keeps it.
+if os.environ.get("MORNYE_TEST_REAL_EXT_DIR") != "1":
+    _data_dir = tempfile.TemporaryDirectory(prefix="mornye-tests-")
+    os.environ["MORNYE_DATA_DIR"] = _data_dir.name
+    os.environ.pop("MORNYE_CACHE_DIR", None)
 
 _OPTIONAL_UTILITIES_TESTS = {
     "test_app_api_mixins.py",
