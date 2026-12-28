@@ -854,6 +854,10 @@ def test_a_cover_cannot_be_written_into_another_accounts_folder(
         return httpx.Response(200, content=b"img", request=httpx.Request("GET", url))
 
     monkeypatch.setattr(httpx.AsyncClient, "get", get)
+    # The real one comes with the optional utilities extension.
+    monkeypatch.setattr(
+        "mornye.api_mixins.covers_lyrics._maximize_cover_url", lambda url: url
+    )
     app = webapp.create_app(multiuser=True)
     *_, alice_api, bob_api = _two_accounts(app)
     cover = {
