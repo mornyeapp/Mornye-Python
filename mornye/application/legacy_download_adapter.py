@@ -36,6 +36,8 @@ class LegacyDownloadAdapter(ProviderExecutor):
         #: Tracks of the last collection run that were neither downloaded
         #: nor already on disk (see incomplete_tracks).
         self._incomplete_tracks = 0
+        #: Whether the last run had nothing to do: its tracks were dropped.
+        self._all_dropped = False
         self._forward_metadata = forward_metadata
         #: (tier, allow_fallback) for the next provider runs, set by
         #: DownloadService while it walks the quality tiers; None keeps the
@@ -83,6 +85,12 @@ class LegacyDownloadAdapter(ProviderExecutor):
         result already says whether it failed.
         """
         return self._incomplete_tracks
+
+    @property
+    def all_dropped(self) -> bool:
+        """True when the last run left out every track as dropped by the user:
+        it has no result, and the source neither failed nor succeeded."""
+        return self._all_dropped
 
     @property
     def forwards_metadata(self) -> bool:
@@ -216,7 +224,16 @@ class LegacyDownloadAdapter(ProviderExecutor):
     async def execute(self, provider: str, source: str) -> None:
         self._last_result = None
         self._incomplete_tracks = 0
+        self._all_dropped = False
         downloader = self._provider_downloader(provider)
+        before = getattr(downloader, "_dropped", 0)
+
+        def nothing_left() -> bool:
+            self._all_dropped = getattr(
+                downloader, "_dropped", 0
+            ) > before and not getattr(downloader, "_last_results", None)
+            return self._all_dropped
+
         batch_runner = getattr(downloader, "run_tracks_async", None)
         # Only a source that *is* one of the prefetched tracks goes through the
         # track runner. A whole album/playlist link arrives here alongside the
@@ -229,7 +246,7 @@ class LegacyDownloadAdapter(ProviderExecutor):
             result = await batch_runner([source], prefetched=self._prefetched)
             if isinstance(result, DownloadResult):
                 self._last_result = result
-            else:
+            elif not nothing_left():
                 self._last_result = self._result_from_engine(
                     downloader, provider, source
                 )
@@ -243,7 +260,7 @@ class LegacyDownloadAdapter(ProviderExecutor):
                 result = await result
             if isinstance(result, DownloadResult):
                 self._last_result = result
-            else:
+            elif not nothing_left():
                 self._last_result = self._result_from_engine(
                     downloader, provider, source
                 )

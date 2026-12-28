@@ -1,5 +1,5 @@
 """Every page is reachable from the navigation, at the desktop size and on a
-phone: a primary destination or the gear, then the tabs above the page.
+phone: a primary destination or Settings (the gear on a phone), then the tabs above the page.
 
 Opt-in like tests/test_gui_smoke.py (``MORNYE_TEST_BROWSER=1``, Playwright
 and Google Chrome).
@@ -46,7 +46,7 @@ def _reached(url: str, browser, size: tuple[int, int]) -> set[str]:
         "#sidebar [data-section=library]",
         "#sidebar [data-section=downloads]",
         "#sidebar [data-section=upkeep]",
-        "#nav-settings",
+        "#sidebar [data-section=settings]:visible, #nav-settings:visible",
     ):
         page.click(entry)
         found.add(page.evaluate(ACTIVE))

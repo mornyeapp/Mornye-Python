@@ -153,6 +153,7 @@ const DEFAULT_SETTINGS = {
   theme: 'auto',
   accent: 'amber',
   density: 'comfortable',
+  start_page: 'home',
   sound_enabled: true,
   notification_sound: true,
   preview_volume: 100,

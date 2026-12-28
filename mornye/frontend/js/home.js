@@ -669,6 +669,7 @@ function applySettings(settings = {}) {
   try { localStorage.setItem('mornye-density', density); } catch (e) {}
   if ($('config-density')) $('config-density').value = density;
   applyDensity(density);
+  if ($('config-start-page')) $('config-start-page').value = cfg.start_page || 'home';
   mountHomeFeed();
   const soundEnabled = cfg.sound_enabled !== false && cfg.notification_sound !== false;
   if ($('config-sound-enabled')) $('config-sound-enabled').checked = soundEnabled;

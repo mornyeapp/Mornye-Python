@@ -1,6 +1,8 @@
 """api_mixins/queue_history.py — the Queue and History pages.
 
-Queue: the staged queue (core/staged_queue.py). "Add to queue" writes the
+Queue: the staged queue (core/staged_queue.py), and pause, order and dropped
+tracks for downloads already in the download queue (core/job_queue.py).
+The staged queue: "Add to queue" writes the
 selected tracks down in full; Start / Start all hands each item to the same
 self-contained download job a retry or a --web download uses
 (`run_download_job`), one item after another, so two staged albums never
@@ -38,6 +40,7 @@ class QueueHistoryMixin:
         current_url: Any
         _download_queue: Any
         _submit_download_job: Any
+        _follow_download_jobs: Any
         run_download_job: Any
         log: Any
         _push: Any
@@ -45,6 +48,8 @@ class QueueHistoryMixin:
     _staged_runner: threading.Thread | None = None
     _staged_active = False
     _staged_following = False
+    #: The desktop window's queue ends with the process (app.py).
+    _download_queue_in_memory = False
     # One for all accounts, as the staged list's file is.
     _staged_lock = threading.RLock()
 
@@ -129,12 +134,13 @@ class QueueHistoryMixin:
                     continue
                 job = get(job_id) if callable(get) else None
                 status, error = "pending", ""
+                dropped = set(job.payload.get("_dropped") or ()) if job else set()
                 if job is not None:
                     state = job.status.value
                     if state in ("queued", "running", "paused"):
                         continue
                     error = str(job.error or "")
-                    total = item.get("track_count") or 0
+                    total = (item.get("track_count") or 0) - len(dropped)
                     if state == "done":
                         status = "done"
                         if total and job.failed >= total:
@@ -142,6 +148,24 @@ class QueueHistoryMixin:
                     elif state != "cancelled" and error != "Cancelled before starting.":
                         # Stopped before it began: still waiting to be started.
                         status = "failed"
+                if dropped:
+                    # Dropped tracks do not come back with the item.
+                    left = [
+                        t
+                        for t in item.get("tracks") or []
+                        if str(t.get("id") or t.get("external_url")) not in dropped
+                    ]
+                    if not left:
+                        staged_queue.set_status(item["id"], "pending")
+                        staged_queue.remove([item["id"]])
+                        changed = True
+                        continue
+                    if status == "pending":
+                        staged_queue.keep_only(item["id"], left)
+                    else:
+                        # Finished items stay as they are; a retry leaves
+                        # these out (retry_staged_items).
+                        staged_queue.set_dropped(item["id"], dropped)
                 staged_queue.set_status(
                     item["id"], status, error if status == "failed" else ""
                 )
@@ -246,7 +270,17 @@ class QueueHistoryMixin:
 
         for item_id in ids or []:
             item = staged_queue.get(str(item_id), **self._staged_scope())
-            if item and item.get("status") in ("failed", "done"):
+            if not item or item.get("status") not in ("failed", "done"):
+                continue
+            dropped = set(item.get("dropped") or ())
+            if dropped:
+                left = [
+                    t
+                    for t in item.get("tracks") or []
+                    if str(t.get("id") or t.get("external_url")) not in dropped
+                ]
+                staged_queue.keep_only(item["id"], left)
+            else:
                 staged_queue.set_status(item["id"], "pending")
         self._staged_changed()
         return {"ok": True}
@@ -362,7 +396,11 @@ class QueueHistoryMixin:
                     if not jobs:
                         msg = "The download queue did not take it; see the log."
                         raise RuntimeError(msg)
-                    staged_queue.set_job(item["id"], jobs[-1].id)
+                    staged_queue.set_job(
+                        item["id"],
+                        jobs[-1].id,
+                        in_memory=self._download_queue_in_memory,
+                    )
                     self._settle_staged_jobs()
                     return
             else:
@@ -376,6 +414,84 @@ class QueueHistoryMixin:
                 return
             staged_queue.set_status(item["id"], "failed", str(e))
             self.log(f"Queue: '{item.get('title')}' failed: {e}", "error")
+
+    # ── Downloads already in the download queue ────────────────────────
+
+    def pause_downloads(self) -> dict:
+        """Nothing more of this account's downloads starts; the tracks in
+        flight finish."""
+        return self._all_downloads("pause_all")
+
+    def resume_downloads(self) -> dict:
+        return self._all_downloads("resume_all")
+
+    def _all_downloads(self, action: str) -> dict:
+        act = getattr(getattr(self, "_download_queue", None), action, None)
+        if not callable(act):
+            return {"ok": True, "changed": 0}
+        self._follow_download_jobs()
+        return {"ok": True, "changed": act(self._owner())}
+
+    def move_downloads_first(self, job_ids=None, staged_ids=None) -> dict:
+        """The given waiting jobs and pending staged items go ahead of this
+        account's other ones, keeping their order among themselves."""
+        from ..core import staged_queue
+
+        changed = staged_queue.move_first(
+            [str(i) for i in staged_ids or []], **self._staged_scope()
+        )
+        if changed:
+            self._staged_changed()
+        move = getattr(getattr(self, "_download_queue", None), "move_first", None)
+        if callable(move):
+            self._follow_download_jobs()
+            changed += move(self._owner(), {str(i) for i in job_ids or []})
+        return {"ok": True, "changed": changed}
+
+    def drop_download_tracks(self, items, drop: bool = True) -> dict:
+        """Takes single songs out of downloads already sent, or puts them back.
+
+        `items` are `{"batch", "job", "id"}`; `job` or else `batch` names the
+        download, `id` the track (metadata id or external URL). Each one comes
+        back in `changed`, or in `late` when it has already started (or, with
+        `drop=False`, its turn has gone by) or its download is over.
+        """
+        queue: Any = getattr(self, "_download_queue", None)
+        items = [i for i in items or [] if isinstance(i, dict)]
+        if not callable(getattr(queue, "drop_tracks", None)):
+            return {"ok": True, "changed": [], "late": items}
+        self._follow_download_jobs()
+        self._follow_staged_jobs()
+        # Looked up once: there can be thousands of items.
+        ids: set[str] = set()
+        by_batch: dict[tuple[str, str], str] = {}
+        for job in queue.list_for(self._owner()):
+            ids.add(job.id)
+            batch = str((job.payload.get("config") or {}).get("batch_id") or "")
+            if batch:
+                for t in job.payload.get("tracks") or []:
+                    key = str(t.get("id") or t.get("external_url"))
+                    by_batch.setdefault((batch, key), job.id)
+
+        def job_of(item: dict) -> str:
+            if str(item.get("job")) in ids:
+                return str(item["job"])
+            key = (str(item.get("batch") or ""), str(item.get("id") or ""))
+            return by_batch.get(key, "")
+
+        wanted: dict[str, set[str]] = {}
+        owners = [job_of(item) for item in items]
+        for job_id, item in zip(owners, items, strict=True):
+            wanted.setdefault(job_id, set()).add(str(item.get("id") or ""))
+        done = {
+            job_id: queue.drop_tracks(job_id, self._owner(), ids, drop is not False)
+            for job_id, ids in wanted.items()
+        }
+        result: dict[str, Any] = {"ok": True, "changed": [], "late": []}
+        for job_id, item in zip(owners, items, strict=True):
+            ok = str(item.get("id") or "") in done[job_id]
+            result["changed" if ok else "late"].append(item)
+        return result
 
     # ── History ────────────────────────────────────────────────────────
 

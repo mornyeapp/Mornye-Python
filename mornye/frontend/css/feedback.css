@@ -296,6 +296,11 @@
   transition: color var(--motion) var(--ease);
 }
 
+.toast-action { flex-shrink: 0; margin-left: 12px; }
+@media (max-width: 700px) {
+  .toast-action { min-height: 44px; }
+}
+
 /* Compact variant (the live download toast): narrower and tighter so it
    reads as a status chip, not a card over the page. */
 .toast.toast-compact { min-width: 0; width: min(320px, calc(100vw - 32px)); padding: 10px 12px; }

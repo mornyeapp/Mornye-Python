@@ -7,6 +7,7 @@ const SETTING_CONTROLS = {
   'config-theme': ['theme'],
   'config-accent': ['accent'],
   'config-density': ['density'],
+  'config-start-page': ['start_page'],
   'config-sound-enabled': ['sound_enabled', 'notification_sound'],
   'config-preview-volume': ['preview_volume'],
   'config-provider-fallback': ['fallback_services'],
@@ -95,6 +96,7 @@ function readSettings() {
     accent: $('config-accent')?.value,
     density: $('config-density')?.value,
     font: $('config-font')?.value,
+    start_page: $('config-start-page')?.value,
     preview_volume: previewVolume,
   };
 }

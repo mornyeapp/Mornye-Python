@@ -115,10 +115,18 @@ def _job_kind(payload: dict[str, Any], tracks: list[dict[str, Any]]) -> str:
     return "tracks"
 
 
+def _track_key(track: dict[str, Any]) -> str:
+    """The id a dropped track is recorded under (core/job_queue.py)."""
+    return str(track.get("id") or track.get("external_url"))
+
+
 def download_job_json(job: Any) -> dict[str, Any]:
     """One queued download as ``downloads.jobs`` describes it."""
     payload = getattr(job, "payload", None) or {}
     tracks = [t for t in payload.get("tracks") or [] if isinstance(t, dict)]
+    # Songs the user dropped are not part of the job any more; its name is.
+    dropped = set(payload.get("_dropped") or ())
+    wanted = [t for t in tracks if _track_key(t) not in dropped]
     first = tracks[0] if tracks else {}
     kind = _job_kind(payload, tracks)
     title = str(payload.get("playlist_name") or payload.get("collection_name") or "")
@@ -143,18 +151,18 @@ def download_job_json(job: Any) -> dict[str, Any]:
     skipped = int(getattr(job, "skipped", 0) or 0)
     current = ""
     done = completed + failed + skipped
-    if status == "running" and done < len(tracks):
+    if status == "running" and done < len(wanted):
         # Tracks finish in about the order they were queued; the first one
         # not yet counted is the one downloading (one of them, with several
         # in parallel).
-        current = str(tracks[done].get("title") or tracks[done].get("name") or "")
+        current = str(wanted[done].get("title") or wanted[done].get("name") or "")
     return {
         "id": str(getattr(job, "id", "")),
         "title": title,
         "kind": kind,
         "cover": cover,
         "status": _JOB_STATUS.get(status, status),
-        "total": len(tracks),
+        "total": len(wanted),
         "completed": completed,
         "failed": failed,
         "skipped": skipped,
@@ -802,8 +810,9 @@ class LinkConnect:
                 "cancelled": "failed",
             }.get(job.status.value, job.status.value)
             tracks = job.payload.get("tracks") or []
+            dropped = set(job.payload.get("_dropped") or ())
             for index, raw in enumerate(tracks):
-                if not isinstance(raw, dict):
+                if not isinstance(raw, dict) or _track_key(raw) in dropped:
                     continue
                 artists = raw.get("artists") or raw.get("artist") or ""
                 if isinstance(artists, list):

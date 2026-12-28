@@ -71,9 +71,9 @@
     </div>
     <!-- The four destinations; the pages of each are the tabs above the
          page (#section-tabs, js/shell.js). -->
-    <button type="button" class="nav-btn sec-btn active" data-section="listen" data-onclick="openSection('listen')" title="Listen" data-label="Listen" aria-current="page">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/></svg>
-      <span class="nav-label">Listen</span>
+    <button type="button" class="nav-btn sec-btn active" data-section="listen" data-onclick="openSection('listen')" title="Home" data-label="Home" aria-current="page">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v7.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5z"/><path d="M9.5 20v-6h5v6"/></svg>
+      <span class="nav-label">Home</span>
     </button>
     <button type="button" class="nav-btn sec-btn" data-section="library" data-onclick="openSection('library')" title="Library" data-label="Library">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16M9 4v16"/><path d="m14 5 5 15"/></svg>
@@ -91,14 +91,22 @@
     </button>
     <div class="sb-group sb-lib-group"><button type="button" class="sb-group-label" data-onclick="openLibrary('playlists')" title="All Playlists">Playlists</button><button type="button" class="sb-group-add" data-onclick="newLibraryPlaylist()" title="New Playlist" aria-label="New Playlist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>
     <div class="sb-playlists" id="sb-playlists"><div class="sb-playlists-inner" id="sb-playlist-list" role="list" aria-label="Playlists"></div></div>
-    <span id="sb-version" class="sb-version clickable-version" role="link" tabindex="0" data-activate data-onclick="openUpdateDialog()" title="Check for updates">v...</span>
+    <!-- Always in sight, however long the playlists; a phone has the gear in
+         the top bar instead (#nav-settings). -->
+    <div class="sb-foot">
+      <button type="button" class="nav-btn sec-btn" data-section="settings" data-onclick="openSection('settings')" title="Settings" data-label="Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span class="nav-label">Settings</span>
+      </button>
+      <span id="sb-version" class="sb-version clickable-version" role="link" tabindex="0" data-activate data-onclick="openUpdateDialog()" title="Check for updates">v...</span>
+    </div>
   </nav>
 
   <div id="content">
 
     <!-- The top bar, on every page: Back and Forward (js/nav-history.js),
          the one field for a link or a search (js/shell.js), a list to
-         import and Settings. -->
+         import and, on a phone, Settings. -->
     <header id="topbar">
       <button type="button" class="top-btn" id="nav-back" data-onclick="navBack()" title="Back (⌘[)" aria-label="Back" disabled>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
@@ -165,9 +173,8 @@
 
     <!-- The pages of the section on screen (syncSectionNav, js/shell.js). -->
     <nav id="section-tabs" aria-label="Section pages" data-current="listen">
-      <div class="seg-tabs" data-section="listen" role="group" aria-label="Listen">
+      <div class="seg-tabs" data-section="listen" role="group" aria-label="Home">
         <button type="button" class="seg-tab active" data-view="home" data-onclick="switchView('home')" aria-current="page">Home</button>
-        <button type="button" class="seg-tab" data-view="following" data-onclick="switchView('following')">Following</button>
         <button type="button" class="seg-tab hidden" data-view="radio" id="nav-radio" data-onclick="openRadio()">Radio</button>
         <button type="button" class="seg-tab" data-view="stats" data-onclick="switchView('stats')">Stats</button>
       </div>
@@ -182,6 +189,10 @@
           <button type="button" class="seg-tab" data-tab="playlists" data-onclick="setPlayerTab('playlists')" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15V6"/><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/></svg><span>Playlists</span><span class="seg-count" id="ptab-count-playlists">0</span></button>
         </div>
         <button type="button" class="tab-edit" data-onclick="openEditLibrary()" title="Edit Library" aria-label="Edit Library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+      </div>
+      <div class="seg-tabs" data-section="downloads" role="group" aria-label="Downloads">
+        <button type="button" class="seg-tab" data-view="queue" data-onclick="switchView('queue')">Downloads</button>
+        <button type="button" class="seg-tab" data-view="following" data-onclick="switchView('following')">Following</button>
       </div>
       <div class="seg-tabs" data-section="upkeep" role="group" aria-label="Upkeep">
         <button type="button" class="seg-tab" data-view="upkeep" data-onclick="switchView('upkeep')">Overview</button>
@@ -1904,6 +1915,14 @@
                 <option value="extra-large">Extra Large (120%)</option>
               </select>
             </div>
+            <div class="s-row">
+              <span class="s-label">Open Mornye on<small>The page you see first. Choose Downloads if you use Mornye to manage a download server.</small></span>
+              <select id="config-start-page" aria-label="Open Mornye on">
+                <option value="home" selected>Home</option>
+                <option value="downloads">Downloads</option>
+                <option value="last">Last page</option>
+              </select>
+            </div>
             <!-- One typeface now (redesign §2); kept hidden so app.js's reads of
             #config-font keep working. -->
             <div class="s-row hidden" aria-hidden="true">
@@ -2142,7 +2161,7 @@
 
     <!-- ── Downloads ── what needs a decision, what is downloading and what
          is next, and what is done (js/queue.js). switchView('history') opens
-         it at "Done". -->
+         its Done tab. -->
     <div class="view" id="view-extensions">
       <div class="s-header">
         <h1 id="ext-page-title">Extensions</h1>
@@ -2293,21 +2312,42 @@
           <div class="dl-actions">
             <button class="act-btn primary hidden" type="button" id="sq-start-all" data-onclick="startStaged(false)">Start queue</button>
             <button class="act-btn secondary hidden" type="button" id="dl-finish" data-onclick="finishCurrentDownloads()" title="Let the tracks downloading now finish, then stop — nothing else starts">Finish current</button>
+            <button class="act-btn secondary hidden" type="button" id="dl-pause" data-onclick="toggleDlPause()">Pause</button>
             <button class="act-btn secondary hidden" type="button" id="dl-stop" data-onclick="stopAllDownloads()">Stop all</button>
             <button class="act-btn secondary hidden" type="button" id="dl-more" data-onclick="openDownloadsMenu(this)" aria-haspopup="menu" aria-expanded="false">More</button>
           </div>
         </header>
 
-        <div class="page-toolbar hidden" id="dl-toolbar">
-          <label class="tb-field tb-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="search" id="dl-search" placeholder="Search downloads…" data-oninput="onDownloadsSearch(this.value)" aria-label="Search downloads"></label>
-          <label class="tb-field tb-select"><select id="dl-type" data-onchange="setStagedKind(this.value)" aria-label="Type">
-            <option value="">All</option>
-            <option value="track">Songs</option>
-            <option value="album">Albums</option>
-            <option value="playlist">Playlists</option>
-            <option value="artist">Artists</option>
-          </select></label>
-          <button class="act-btn secondary hidden" type="button" id="dl-start-shown" data-onclick="startStaged(true)" title="Start the waiting items shown here">Start shown</button>
+        <div class="dl-filters">
+          <div class="dl-tabs hidden" id="dl-tabs" role="group" aria-label="Show">
+            <button type="button" class="dl-tab" data-status="all" data-onclick="setDlTab('all')" aria-pressed="true">All <span class="dl-count" id="dl-count-all">0</span></button>
+            <button type="button" class="dl-tab" data-status="downloading" data-onclick="setDlTab('downloading')" aria-pressed="false">Downloading <span class="dl-count" id="dl-count-downloading">0</span></button>
+            <button type="button" class="dl-tab" data-status="waiting" data-onclick="setDlTab('waiting')" aria-pressed="false">Waiting <span class="dl-count" id="dl-count-waiting">0</span></button>
+            <button type="button" class="dl-tab" data-status="failed" data-onclick="setDlTab('failed')" aria-pressed="false">Failed <span class="dl-count" id="dl-count-failed">0</span></button>
+            <button type="button" class="dl-tab" data-status="done" data-onclick="setDlTab('done')" aria-pressed="false">Done <span class="dl-count" id="dl-count-done">0</span></button>
+          </div>
+          <div class="page-toolbar hidden" id="dl-toolbar">
+            <label class="dl-ck" title="Select all"><input type="checkbox" id="dl-select-all" data-onchange="toggleDlSelectAll(this.checked)" aria-label="Select all"></label>
+            <div class="dl-tools" id="dl-fields">
+              <label class="tb-field tb-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="search" id="dl-search" placeholder="Search downloads…" data-oninput="onDownloadsSearch(this.value)" aria-label="Search downloads"></label>
+              <label class="tb-field tb-select"><select id="dl-type" data-onchange="setStagedKind(this.value)" aria-label="Type">
+                <option value="">All</option>
+                <option value="track">Songs</option>
+                <option value="album">Albums</option>
+                <option value="playlist">Playlists</option>
+                <option value="artist">Artists</option>
+              </select></label>
+              <button class="act-btn secondary hidden" type="button" id="dl-start-shown" data-onclick="startStaged(true)" title="Start the waiting items shown here">Start shown</button>
+            </div>
+            <div class="dl-tools hidden" id="dl-selection">
+              <strong id="dl-picked" role="status"></strong>
+              <button type="button" class="act-btn primary hidden" id="dl-sel-retry" data-onclick="retrySelected()">Retry</button>
+              <button type="button" class="act-btn secondary hidden" id="dl-sel-start" data-onclick="startSelected()">Start</button>
+              <button type="button" class="act-btn secondary hidden" id="dl-sel-top" data-onclick="moveSelected()" title="Move to the top of the queue. A song takes its whole download with it.">Move to top</button>
+              <button type="button" class="act-btn secondary" id="dl-sel-remove" data-onclick="removeSelected()">Remove</button>
+              <button type="button" class="act-btn secondary" data-onclick="clearDlSelection()">Cancel</button>
+            </div>
+          </div>
         </div>
 
         <section id="dl-decide" class="dl-section hidden" aria-labelledby="dl-decide-title">

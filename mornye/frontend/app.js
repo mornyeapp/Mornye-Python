@@ -165,17 +165,33 @@ function askConfirm(question, { title = 'Are you sure?', ok = 'OK', cancel = 'Ca
 })();
 
 // ── View switching ───────────────────────────────────────────────────────────
+// Kept per browser for "Open Mornye on: Last page". Read before anything moves.
+const LAST_PAGE_KEY = 'mornye-last-page';
+let lastPage = null;
+try { lastPage = localStorage.getItem(LAST_PAGE_KEY); } catch (e) { /* private mode */ }
+
+function rememberPage(name) {
+  try { localStorage.setItem(LAST_PAGE_KEY, name); } catch (e) { /* private mode */ }
+}
+
 // `then` runs once the window is there.
 function switchView(name, then) {
   if (name === 'explore') { switchView('home', then); return; }
   if (name === 'radio' && typeof radioOff === 'function' && radioOff()) return;
-  // History is the "Done" section of Downloads.
+  // History is the "Done" tab of Downloads.
   if (name === 'history') {
-    switchView('queue', () => { dlScrollPending = true; then?.(); });
+    setDlTab('done');
+    switchView('queue', then);
     return;
+  }
+  // Leaving Downloads makes the removals still waiting for Undo.
+  if (name !== 'queue' && $('view-queue')?.classList.contains('active')) {
+    dlSelected.clear();
+    dlCommitRemovals();
   }
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   $('view-' + name)?.classList.add('active');
+  rememberPage(name);
   syncSectionNav(name);
   if (name === 'local') { loadNetworkShares(); loadLocalAutofix(); }
   if (name === 'queue') window.dismissDownloadToast?.();
@@ -199,7 +215,6 @@ function switchView(name, then) {
   renderQueue(); // the dock is hidden on Downloads
   syncLibraryNav();
   then?.();
-  // After `then`: it may have asked for the "Done" section.
   if (name === 'queue') loadDownloadsPage();
 }
 

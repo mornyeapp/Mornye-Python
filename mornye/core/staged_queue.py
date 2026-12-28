@@ -81,7 +81,7 @@ def recover_at_startup() -> None:
 def recover_interrupted() -> None:
     """An item left "running" by a process that died goes back to pending.
 
-    Not one with a job in the persisted queue (set_job): that job is restored
+    Not one with a job in a persisted queue (set_job): that job is restored
     and runs, and whoever follows it settles the item.
     """
     with _lock:
@@ -90,10 +90,11 @@ def recover_interrupted() -> None:
         for item in items:
             if (
                 item.get("status") == "running"
-                and not item.get("job_id")
+                and (not item.get("job_id") or item.get("job_in_memory"))
                 and item["id"] not in _running_here
             ):
                 item["status"] = "pending"
+                _forget_job(item)
                 changed = True
         if changed:
             _write(items)
@@ -101,7 +102,7 @@ def recover_interrupted() -> None:
 
 def public(item: dict) -> dict:
     """The item without its full tracklist (the page needs the count only)."""
-    hidden = ("tracks", "listing", "owner")
+    hidden = ("tracks", "listing", "owner", "dropped")
     out = {k: v for k, v in item.items() if k not in hidden}
     out["preview"] = [str(t.get("title") or "") for t in (item.get("tracks") or [])[:3]]
     return out
@@ -238,7 +239,7 @@ def set_status(item_id: str, status: str, error: str = "") -> dict | None:
                 item["error"] = error
                 # Kept once finished: the page matches the job's rows by it.
                 if status == "pending":
-                    item.pop("job_id", None)
+                    _forget_job(item)
                 now = time.time()
                 if status == "running":
                     item["started_at"] = now
@@ -247,6 +248,17 @@ def set_status(item_id: str, status: str, error: str = "") -> dict | None:
                 _write(items)
                 return item
     return None
+
+
+def set_dropped(item_id: str, track_ids: set[str]) -> None:
+    """The songs the user dropped from a finished item's download."""
+    with _lock:
+        items = _read()
+        for item in items:
+            if item["id"] == item_id:
+                item["dropped"] = sorted(track_ids)
+                _write(items)
+                return
 
 
 def keep_only(item_id: str, tracks: list[dict]) -> None:
@@ -271,20 +283,30 @@ def keep_only(item_id: str, tracks: list[dict]) -> None:
                 item["whole"] = False
             item["tracks"] = tracks
             item["track_count"] = len(tracks)
+            item.pop("dropped", None)
             item["status"] = "pending"
             item["error"] = ""
-            item.pop("job_id", None)
+            _forget_job(item)
             _write(items)
             return
 
 
-def set_job(item_id: str, job_id: str) -> None:
-    """Record which queued download is running an item."""
+def _forget_job(item: dict) -> None:
+    item.pop("job_id", None)
+    item.pop("job_in_memory", None)
+
+
+def set_job(item_id: str, job_id: str, *, in_memory: bool = False) -> None:
+    """Record which queued download is running an item. `in_memory`: the job
+    ends with the process, so recovery takes the item back."""
     with _lock:
         items = _read()
         for item in items:
             if item["id"] == item_id:
+                _forget_job(item)
                 item["job_id"] = job_id
+                if in_memory:
+                    item["job_in_memory"] = True
                 _write(items)
                 return
 
@@ -305,6 +327,30 @@ def remove(
         ]
         _write(kept)
         return len(items) - len(kept)
+
+
+def move_first(
+    item_ids: list[str], owner: str | None = None, *, unowned: bool = False
+) -> int:
+    """The given pending items before the caller's other pending ones, only the
+    caller's places changing hands. Returns how many items moved."""
+    wanted = set(item_ids or [])
+    with _lock:
+        items = _read()
+        places = [
+            n
+            for n, i in enumerate(items)
+            if i.get("status") == "pending" and _visible(i, owner, unowned)
+        ]
+        ordered = sorted(
+            (items[n] for n in places), key=lambda i: i["id"] not in wanted
+        )
+        moved = sum(items[n] is not i for n, i in zip(places, ordered, strict=True))
+        if moved:
+            for n, item in zip(places, ordered, strict=True):
+                items[n] = item
+            _write(items)
+        return moved
 
 
 #: What clear() drops, by scope.

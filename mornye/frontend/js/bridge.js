@@ -144,7 +144,7 @@ window.openDownloadFolderBrowser = () => openFolderBrowser('download');
         }
         if (onQueuePage && currentDownloadToastId) dismissDownloadToast();
         if (isDownloading && !onQueuePage && !downloadToastMuted) {
-          const activeItem = queue.find(q => q.status === 'active');
+          const activeItem = queue.find(q => q.status === 'active' && !q.held);
           if (activeItem) {
             // Plain text, not an HTML fragment: toastMgr's rendering path
             // escapes the message (see toast-system.js escapeHtml), so
@@ -196,6 +196,7 @@ window.openDownloadFolderBrowser = () => openFolderBrowser('download');
             }
             if (!item) return;
             if (stat.status === 'downloading') item.status = 'active';
+            if (stat.status && stat.status !== 'queued') delete item.held;
             if (stat.total_size > 0) {
               item.progress = Math.min(100, Math.round((stat.progress / stat.total_size) * 100));
             } else if (stat.status === 'completed') {
@@ -238,7 +239,13 @@ window.app_download_batch_ended = ({
       if (!(batch && item.batch === batch) && !(job && item.job === job)) continue;
       mine.add(item.spotify_id);
       const result = results[item.spotify_id];
-      if (result) {
+      if (result === 'dropped') {
+        // Taken out of the download: neither downloaded nor failed.
+        gone.add(item);
+      } else if (result === 'skipped' && item.status === 'done') {
+        // Run again and found on disk: it was downloaded all the same.
+        continue;
+      } else if (result) {
         item.status = result === 'failed' ? 'error' : result;
         if (result !== 'failed') item.progress = 100;
       } else if (item.status === 'done' || item.status === 'skipped' || rest === 'running') {
@@ -253,12 +260,26 @@ window.app_download_batch_ended = ({
       }
     }
     if (gone.size) queue = queue.filter(q => !gone.has(q));
+    // A song being removed may have finished all the same: Undo, or "had
+    // already started", brings it back as it ended.
+    for (const item of dlAway) {
+      if (!(batch && item.batch === batch) && !(job && item.job === job)) continue;
+      const result = results[item.spotify_id];
+      if (result && result !== 'dropped' && !(result === 'skipped' && item.status === 'done')) item.status = result === 'failed' ? 'error' : result;
+    }
     // Only this batch's own retries: another may be waiting its turn.
     for (const key of [...dlRetrying.keys()]) {
       const id = key.split('|')[0].replace(/^id:/, '');
       if (results[id] || (rest === 'dropped' && (retry_keys.includes(key) || mine.has(id)))) {
         dlRetrying.delete(key);
       }
+    }
+    // Over: run again (a retry from the phone), it is listed from the server.
+    if (rest !== 'running' && rest !== 'paused') dlSentBatches.delete(batch);
+    // Sent as paused and running after all: the lists held behind it go.
+    if (dlPausedBatches.has(batch) && (rest === 'running' || rest === 'failed')) {
+      dlPausedBatches.delete(batch);
+      dlReleaseUnsent();
     }
     if (rest === 'running') {
       if (Object.values(results).includes('failed')) loadFailedTracks();
@@ -275,8 +296,10 @@ window.app_download_batch_ended = ({
       const failed = Object.values(results).includes('failed') || (rest === 'failed' && !Object.keys(results).length);
       setStatus(rest === 'dropped' || rest === 'paused' ? '' : failed ? 'Error during download.' : 'Download complete! ✓');
     }
-    // Lists waiting their turn. Not after a Stop: it removes them.
-    if (!dlStopping && !stopped && queue.some(q => q.status === 'waiting' && !q.job)) {
+    // Lists waiting their turn. Not after a Stop: it removes them. Nor after a
+    // Pause: Resume starts them.
+    if (!dlStopping && !stopped && !(dlControls && rest === 'paused')
+      && queue.some(q => q.status === 'waiting' && !q.job && !q.paused)) {
       startDownloadQueue();
     }
   };
