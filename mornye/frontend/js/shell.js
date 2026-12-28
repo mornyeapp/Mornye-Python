@@ -1,5 +1,5 @@
-// js/shell.js — the window's shell: the four sections of the navigation (and
-// Settings, behind the gear) and what the top bar's one field holds.
+// js/shell.js — the window's shell: the sections of the navigation (Settings
+// is at the sidebar's foot, or behind the gear on a phone) and what the top bar's one field holds.
 // Part of the app script: see the note at the top of app.js.
 //
 // A section is a set of views (#view-<name>). Its sidebar button (the bottom
@@ -8,9 +8,9 @@
 // one view with its own pages, whose tabs are the Player's (.player-tabs).
 
 const SECTIONS = {
-  listen: ['home', 'following', 'radio', 'stats'],
+  listen: ['home', 'radio', 'stats'],
   library: ['player'],
-  downloads: ['queue'],
+  downloads: ['queue', 'following'],
   upkeep: ['upkeep', 'local'],
   settings: ['settings', 'extensions', 'logs'],
 };

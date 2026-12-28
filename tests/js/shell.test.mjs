@@ -36,7 +36,7 @@ test('every page of a section has its tab, and every section its way in', () => 
     for (const page of pages) assert.match(group[0], new RegExp(`data-view="${page}"`), page);
   }
   const primary = [...html.matchAll(/<button[^>]*\bsec-btn\b[^>]*data-section="(\w+)"/g)].map((m) => m[1]);
-  assert.deepEqual(primary, ['listen', 'library', 'downloads', 'upkeep']);
+  assert.deepEqual(primary, ['listen', 'library', 'downloads', 'upkeep', 'settings']);
   assert.match(html, /id="nav-settings"[^>]*switchView\('settings'\)/);
 });
 
@@ -44,7 +44,7 @@ test('a section opens the page seen last, while it is still offered', () => {
   const target = (section, last, offered = true) =>
     run(`sectionTarget('${section}', ${JSON.stringify(last)}, () => ${offered})`);
   assert.equal(target('listen', undefined), 'home');
-  assert.equal(target('listen', 'following'), 'following');
+  assert.equal(target('downloads', 'following'), 'following');
   assert.equal(target('listen', 'radio', false), 'home');
   assert.equal(target('upkeep', 'queue'), 'upkeep');
 });

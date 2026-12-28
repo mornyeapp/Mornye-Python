@@ -124,7 +124,7 @@ the computer. From it:
 - **Continue listening** on Home offers the last song from your library where
   you left it, also after a restart. It never starts by itself, and it does not
   keep radio, casts or another device's playback.
-- **Home** (under Listen) shows songs recommended for you outside the library (once a day,
+- **Home** (the first page) shows songs recommended for you outside the library (once a day,
   Deezer is asked for songs related to a few you played or added), mixes of
   library songs, Quick Play, what you pinned, "Finish your collection" and
   "On repeat". *Edit Home* reorders and hides the sections.
