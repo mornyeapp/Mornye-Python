@@ -386,6 +386,18 @@ def _capable_terminal(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_catalogue_probe(monkeypatch):
+    """A list import asks whether the catalogue can be reached when a search
+    comes back empty (core/csv_source.py): never from a test. A test of the
+    offline case passes its own `online`."""
+
+    async def reachable() -> bool:
+        return True
+
+    monkeypatch.setattr("mornye.core.csv_source._catalogue_reachable", reachable)
+
+
+@pytest.fixture(autouse=True)
 def _no_share_auto_mount(monkeypatch):
     """A share that is not mounted is mounted by Mornye (core/share_mount.py),
     which runs osascript or gio and reads the saved network destinations:

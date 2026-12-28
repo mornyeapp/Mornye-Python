@@ -36,10 +36,16 @@ reads, and `resolve_duplicates()` is a dry run until `dry_run=False`.
 
 from __future__ import annotations
 
+import contextlib
+import errno
+import filecmp
+import json
 import logging
 import os
 import re
+import secrets
 import shutil
+import sys
 import time
 from collections import Counter
 from dataclasses import dataclass, field
@@ -227,13 +233,17 @@ def human_size(num: float) -> str:
 # ─────────────────────────────────────────────────────────────
 
 
-def iter_audio_files(root: str | Path, *, recursive: bool = True) -> list[Path]:
+def iter_audio_files(
+    root: str | Path, *, recursive: bool = True, errors: list[str] | None = None
+) -> list[Path]:
     """Every supported audio file under `root`, dotted directories excluded.
 
     The exclusion is not cosmetic: the quarantine folder this module moves
     duplicates into is dotted, and a second scan that walked into it would
     report every quarantined file as a duplicate of the copy it was split
     from.
+
+    Folders that could not be listed are added to `errors`.
     """
     p = Path(root)
     if p.is_file():
@@ -242,7 +252,12 @@ def iter_audio_files(root: str | Path, *, recursive: bool = True) -> list[Path]:
         return []
 
     found: list[Path] = []
-    for current, dirs, files in os.walk(p):
+
+    def failed(exc: OSError) -> None:
+        if errors is not None:
+            errors.append(str(exc.filename or p))
+
+    for current, dirs, files in os.walk(p, onerror=failed):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
         if not recursive:
             dirs[:] = []
@@ -528,6 +543,8 @@ class DedupReport:
     files: list[LibraryFile] = field(default_factory=list)
     cache_hits: int = 0
     notes: list[str] = field(default_factory=list)
+    #: Folders and files the walk could not read.
+    unreadable_paths: list[str] = field(default_factory=list)
 
     @property
     def duplicate_files(self) -> int:
@@ -877,7 +894,7 @@ def scan_duplicates(
         duration_tolerance_s=duration_tolerance_s,
     )
 
-    files = iter_audio_files(root, recursive=recursive)
+    files = iter_audio_files(root, recursive=recursive, errors=report.unreadable_paths)
     cache = _ScanCache(root) if use_cache else None
     entries: list[LibraryFile] = []
 
@@ -888,6 +905,8 @@ def scan_duplicates(
             except Exception:
                 logger.debug("[dedup] progress callback raised", exc_info=True)
 
+        if not os.access(path, os.R_OK):
+            report.unreadable_paths.append(str(path))
         entry = cache.get(path) if cache else None
         if entry is None:
             entry = read_file(path)
@@ -948,6 +967,7 @@ class ResolutionAction:
     size: int = 0
     destination: str = ""
     error: str = ""
+    note: str = ""  # something still to be done about a planned removal
 
     def to_dict(self) -> dict:
         data = {
@@ -960,6 +980,8 @@ class ResolutionAction:
             data["destination"] = self.destination
         if self.error:
             data["error"] = self.error
+        if self.note:
+            data["note"] = self.note
         return data
 
 
@@ -1059,8 +1081,9 @@ def _resolved_or_none(path: Path) -> Path | None:
         return None
 
 
-def _free_destination(target: Path) -> Path:
-    """`target`, or the first ' (n)' variant of it that does not exist.
+def _free_destination(target: Path, taken: set[Path]) -> Path:
+    """`target`, or the first ' (n)' variant of it that is neither there nor
+    in `taken`.
 
     Two duplicates of one recording routinely share a filename — that is
     often how they became duplicates — and the quarantine folder mirrors
@@ -1068,15 +1091,119 @@ def _free_destination(target: Path) -> Path:
     exceptional. Overwriting on collision would destroy the copy this
     function exists to preserve.
     """
-    if not target.exists():
-        return target
     stem, suffix = target.stem, target.suffix
-    for n in range(2, 10000):
-        candidate = target.with_name(f"{stem} ({n}){suffix}")
-        if not candidate.exists():
+    for n in range(1, 10000):
+        candidate = target if n == 1 else target.with_name(f"{stem} ({n}){suffix}")
+        if candidate not in taken and not os.path.lexists(candidate):
             return candidate
     msg = f"Could not find a free name for {target}"
     raise OSError(msg)
+
+
+def _planned_names(trash: Path) -> set[Path]:
+    """Every name an earlier run's record gives a file in this quarantine.
+    One it never used is still not free: undoing that run would take whatever
+    was put there for its own."""
+    names: set[Path] = set()
+    for manifest in trash.glob("dedup-*.json"):
+        with contextlib.suppress(OSError, ValueError):
+            moves = _load_manifest(manifest)["moves"]
+            names.update(Path(str(move.get("to", ""))) for move in moves)
+    return names
+
+
+#: A copy still being written across devices. Only a complete one gets the
+#: real name, so nothing half written is ever taken for the file.
+PART_SUFFIX = ".mornye-part"
+
+
+def _move(source: Path, target: Path) -> None:
+    """Moves a file without overwriting, the source going only once the
+    destination is complete."""
+    if os.path.lexists(target):
+        raise OSError(f"{target} already exists")
+    try:
+        os.rename(source, target)
+        return
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+    part = target.with_name(target.name + PART_SUFFIX)
+    try:
+        shutil.copy2(source, part, follow_symlinks=False)
+        if not part.is_symlink():
+            with contextlib.suppress(OSError), open(part, "rb+") as handle:
+                os.fsync(handle.fileno())
+        if part.lstat().st_size != source.lstat().st_size:
+            raise OSError(f"the copy of {source} came out incomplete")
+        os.replace(part, target)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
+    source.unlink()
+
+
+def _listings(report: DedupReport, roots: list[str]) -> list[set]:
+    """What each root holds, as relative paths with size and date. Two roots
+    listing the same thing may be one share mounted twice."""
+    prefixes = [os.path.join(str(Path(r).expanduser()), "") for r in roots]
+    listings: list[set] = [set() for _ in prefixes]
+    for entry in report.files:
+        for prefix, listing in zip(prefixes, listings, strict=True):
+            if entry.path.startswith(prefix):
+                listing.add((entry.path[len(prefix) :], entry.size, entry.mtime_ns))
+    return listings
+
+
+def _shows_in(a: Path, b: Path) -> bool:
+    """Whether a file made in `a` turns up in `b`: one folder under two
+    names. True when that cannot be tried."""
+    marker = a / f".mornye-probe-{secrets.token_hex(8)}"
+    try:
+        marker.touch(exist_ok=False)
+    except OSError:
+        return True
+    try:
+        return os.path.lexists(b / marker.name)
+    finally:
+        with contextlib.suppress(OSError):
+            marker.unlink()
+
+
+def _unreadable(entry: LibraryFile) -> str:
+    """ "" if the file can be opened and its first and last block read now,
+    asking the system not to answer from its cache."""
+    try:
+        fd = os.open(entry.path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+        try:
+            with contextlib.suppress(OSError, AttributeError):
+                if sys.platform == "darwin":
+                    import fcntl
+
+                    fcntl.fcntl(fd, getattr(fcntl, "F_NOCACHE", 48), 1)
+                else:
+                    advise = getattr(os, "posix_fadvise")  # noqa: B009
+                    advise(fd, 0, 0, getattr(os, "POSIX_FADV_DONTNEED"))  # noqa: B009
+            size = os.fstat(fd).st_size
+            if entry.size and size != entry.size:
+                return "changed since the scan (size)"
+            for offset in (0, max(0, size - 65536)):
+                os.lseek(fd, offset, os.SEEK_SET)
+                if size and not os.read(fd, 65536):
+                    return "cannot be read"
+        finally:
+            os.close(fd)
+    except OSError as exc:
+        return f"cannot be read: {exc}"
+    return ""
+
+
+class _NoRecord(OSError):
+    """A folder's undo record could not be written."""
+
+    def __init__(self, base: Path, message: str) -> None:
+        super().__init__(message)
+        self.base = base
 
 
 def resolve_duplicates(
@@ -1089,14 +1216,16 @@ def resolve_duplicates(
     keep_paths: set[str] | None = None,
     only_paths: set[str] | None = None,
     limit: int | None = None,
+    roots: list[str] | None = None,
+    on_planned: Callable[[list[dict]], None] | None = None,
 ) -> ResolutionResult:
     """Removes the redundant copies a scan found, keeper always untouched.
 
     `action="trash"` (the default) moves them into a quarantine folder that
     mirrors the library's layout and writes a manifest, so the whole thing
     is one `restore_manifest()` away from never having happened.
-    `action="delete"` unlinks them, which is not undoable and is therefore
-    never the default.
+    `action="delete"` removes them for good, which is not undoable and is
+    therefore never the default.
 
     `dry_run=True` (also the default) walks every check and reports what it
     would do without touching a file — the two flags together are why
@@ -1110,28 +1239,96 @@ def resolve_duplicates(
     `only_paths` narrows the run to the redundant copies it names, leaving
     every other group reported but untouched — what a UI's checkboxes mean.
     Absent, every duplicate in the report is acted on.
+
+    `roots` are the folders of a scan over several: each keeps its own
+    quarantine and manifest, and every manifest names the others.
+
+    A folder whose manifest cannot be written is left alone and reported. Two
+    roots listing the same files are taken for one share mounted twice if a
+    file made in one shows in the other. A dry run makes none, and notes that
+    this is still to be checked.
+
+    The manifests list every planned move and are on disk before the first
+    one; what was actually moved is read from the disk when restoring, so a
+    run stopped at any point can be undone. `on_planned` is told about them
+    ({manifest, root, files}) at that moment. Raises OSError, having moved
+    nothing, when none can be written.
+
+    Each removal is a move aside first: the kept copy is checked again
+    afterwards, and only then is a copy deleted.
     """
     if action not in (ACTION_TRASH, ACTION_DELETE):
         msg = f"Unknown action {action!r}; expected 'trash' or 'delete'"
         raise ValueError(msg)
 
+    several = roots is not None and len(roots) > 1
     root = Path(report.root).expanduser().resolve()
-    trash = (
-        Path(trash_dir).expanduser().resolve() if trash_dir else root / TRASH_DIRNAME
-    )
+    bases = [Path(r).expanduser().resolve() for r in roots or []] if several else [root]
+    trash_of = {
+        base: (
+            Path(trash_dir).expanduser().resolve()
+            if trash_dir and not several
+            else base / TRASH_DIRNAME
+        )
+        for base in bases
+    }
     result = ResolutionResult(
         root=str(root),
         action=action,
         dry_run=dry_run,
-        trash_dir=str(trash) if action == ACTION_TRASH else "",
+        trash_dir=str(trash_of[bases[0]]) if action == ACTION_TRASH else "",
     )
     keep_paths = {str(Path(p)) for p in (keep_paths or set())}
     selected = {str(Path(p)) for p in only_paths} if only_paths is not None else None
-    moves: list[dict] = []
-    removed = 0
+    listings: list[set] = []
+    twins: dict[tuple[int, int], bool] = {}
+    shares: dict[tuple[int, int], bool] = {}
+    unchecked: set[str] = set()
+    names: dict[Path, set[Path]] = {}
+    plan: list[tuple] = []
+
+    def skip(group_key: str, entry: LibraryFile, why: str) -> None:
+        result.actions.append(
+            ResolutionAction(
+                group_key=group_key,
+                path=entry.path,
+                action="skip",
+                size=entry.size,
+                error=why,
+            )
+        )
+
+    def base_of(path: Path) -> Path | None:
+        return next((b for b in bases if _within(path, b)), None)
+
+    def twin_roots(entry: LibraryFile, keeper: LibraryFile) -> tuple | None:
+        """The two roots, when they list the same files and these are one of
+        them: perhaps one share mounted twice."""
+        if not several or (entry.size, entry.mtime_ns) != (
+            keeper.size,
+            keeper.mtime_ns,
+        ):
+            return None
+        mine, theirs = Path(entry.path).resolve(), Path(keeper.path).resolve()
+        a, b = base_of(mine), base_of(theirs)
+        if a is None or b is None or a == b:
+            return None
+        if mine.relative_to(a) != theirs.relative_to(b):
+            return None
+        pair = (bases.index(a), bases.index(b))
+        if pair not in twins:
+            if not listings:
+                listings.extend(_listings(report, roots or []))
+            twins[pair] = listings[pair[0]] == listings[pair[1]]
+        return pair if twins[pair] else None
+
+    def one_share(pair: tuple[int, int]) -> bool:
+        if pair not in shares:
+            shares[pair] = _shows_in(bases[pair[0]], bases[pair[1]])
+        return shares[pair]
 
     for group in report.groups:
-        if limit is not None and removed >= limit:
+        if limit is not None and len(plan) >= limit:
             break
 
         # Whoever the ranking picked can be overridden per group; what may
@@ -1149,26 +1346,22 @@ def resolve_duplicates(
         )
         if keeper_problem:
             for entry in losers:
-                result.actions.append(
-                    ResolutionAction(
-                        group_key=group.key,
-                        path=entry.path,
-                        action="skip",
-                        size=entry.size,
-                        error=f"kept copy {keeper_problem}; group left alone",
-                    )
-                )
+                skip(group.key, entry, f"kept copy {keeper_problem}; group left alone")
             continue
 
         for entry in losers:
-            if limit is not None and removed >= limit:
+            if limit is not None and len(plan) >= limit:
                 break
 
             problem = _unchanged(entry)
             source = Path(entry.path)
-            resolved_source = source.resolve() if not problem else source
+            # `own` is the entry itself: a link is moved, and put back, as one.
+            own = source.parent.resolve() / source.name if not problem else source
+            base = None
+            if not problem and base_of(source.resolve()) is not None:
+                base = base_of(own)
 
-            if not problem and not _within(resolved_source, root):
+            if not problem and base is None:
                 problem = "outside the scanned folder"
             if not problem:
                 # A symlink or hardlink to the copy being kept is not a
@@ -1178,131 +1371,306 @@ def resolve_duplicates(
                     try:
                         if os.path.samefile(entry.path, keeper.path):
                             problem = "same file as the kept copy (link)"
-                            break
+                            continue
+                        pair = twin_roots(entry, keeper)
+                        if pair and dry_run:
+                            unchecked.add(entry.path)
+                        elif pair and one_share(pair):
+                            problem = (
+                                "may be the kept copy itself: the two folders "
+                                "list the same files, like one share mounted twice"
+                            )
                     except OSError:
                         pass
 
-            if problem:
-                result.actions.append(
-                    ResolutionAction(
-                        group_key=group.key,
-                        path=entry.path,
-                        action="skip",
-                        size=entry.size,
-                        error=problem,
-                    )
-                )
+            if problem or base is None:
+                skip(group.key, entry, problem)
                 continue
 
-            destination = ""
-            if action == ACTION_TRASH:
-                relative = resolved_source.relative_to(root)
-                destination = str(trash / relative)
+            trash = trash_of[base]
+            if base not in names:
+                names[base] = _planned_names(trash)
+            target = _free_destination(trash / own.relative_to(base), names[base])
+            names[base].add(target)
+            plan.append((group.key, entry, base, source, target, keepers))
 
-            if not dry_run:
-                try:
-                    if action == ACTION_TRASH:
-                        target = _free_destination(Path(destination))
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.move(str(source), str(target))
-                        destination = str(target)
-                        moves.append(
-                            {
-                                "from": str(source),
-                                "to": destination,
-                                "group": group.key,
-                            }
-                        )
-                    else:
-                        source.unlink()
-                        moves.append(
-                            {"from": str(source), "to": "", "group": group.key}
-                        )
-                except Exception as exc:
-                    result.actions.append(
-                        ResolutionAction(
-                            group_key=group.key,
-                            path=entry.path,
-                            action="skip",
-                            size=entry.size,
-                            error=f"could not {action}: {exc}",
-                        )
-                    )
-                    continue
+    # Links first: one pointing at another copy would be "gone" after it.
+    plan.sort(key=lambda item: not item[3].is_symlink())
 
-            removed += 1
+    if dry_run:
+        for key, entry, _base, _source, target, _keepers in plan:
             result.actions.append(
                 ResolutionAction(
-                    group_key=group.key,
+                    group_key=key,
                     path=entry.path,
                     action=action,
                     size=entry.size,
-                    destination=destination,
+                    destination=str(target) if action == ACTION_TRASH else "",
+                    note=(
+                        "will be checked before removing"
+                        if entry.path in unchecked
+                        else ""
+                    ),
                 )
             )
+        return result
+    if not plan:
+        return result
 
-    if moves and not dry_run:
-        result.manifest_path = str(
-            _write_manifest(
-                manifest_path,
-                trash if action == ACTION_TRASH else root,
+    while True:
+        try:
+            manifests = _write_plan(plan, trash_of, action, manifest_path)
+            break
+        except _NoRecord as exc:
+            for key, entry, base, *_rest in plan:
+                if base == exc.base:
+                    skip(key, entry, str(exc))
+            plan = [item for item in plan if item[2] != exc.base]
+            if not plan:
+                raise
+    if on_planned is not None:
+        on_planned(
+            [
+                {
+                    "manifest": str(path),
+                    "root": str(base),
+                    "files": len(data["moves"]),
+                }
+                for base, (path, data) in manifests.items()
+            ]
+        )
+    # Half copies a stopped run left behind: their files are where they were.
+    for base in manifests:
+        for part in trash_of[base].rglob(f"*{PART_SUFFIX}"):
+            with contextlib.suppress(OSError):
+                part.unlink()
+
+    def lost_copy(keepers: list[LibraryFile]) -> str:
+        for keeper in keepers:
+            why = _unchanged(keeper)
+            if not why and action == ACTION_DELETE:
+                why = _unreadable(keeper)
+            if why:
+                return why
+        return ""
+
+    moved: set[Path] = set()
+    stopped = ""
+    for key, entry, base, source, target, keepers in plan:
+        if stopped:
+            skip(key, entry, stopped)
+            continue
+        problem = _unchanged(entry) or next(
+            (f"kept copy {why}" for k in keepers if (why := _unchanged(k))), ""
+        )
+        if problem:
+            skip(key, entry, problem)
+            continue
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            _move(source, target)
+            lost = lost_copy(keepers)
+            if lost:
+                # What was moved aside was the kept copy under another name.
+                _move(target, source)
+                stopped = f"kept copy {lost} after a removal; nothing more was removed"
+                skip(key, entry, stopped)
+                continue
+            if action == ACTION_DELETE:
+                target.unlink()
+        except Exception as exc:
+            skip(key, entry, f"could not {action}: {exc}")
+            if os.path.lexists(target) and not os.path.lexists(source):
+                moved.add(base)  # set aside, so the record must stay
+            continue
+        moved.add(base)
+        result.actions.append(
+            ResolutionAction(
+                group_key=key,
+                path=entry.path,
                 action=action,
-                root=str(root),
-                moves=moves,
+                size=entry.size,
+                destination=str(target) if action == ACTION_TRASH else "",
             )
         )
+
+    _close_plan(manifests, plan, moved, action, result)
     return result
 
 
-def _write_manifest(
-    manifest_path: str | Path | None,
-    default_dir: Path,
-    *,
+def _write_plan(
+    plan: list[tuple],
+    trash_of: dict[Path, Path],
     action: str,
-    root: str,
-    moves: list[dict],
-) -> Path:
-    """Records what was moved, so it can be moved back.
-
-    Written even for `delete`, where nothing can be moved back: the list of
-    what a command removed from a library is worth having whether or not it
-    can be undone.
-    """
+    manifest_path: str | Path | None,
+) -> dict[Path, tuple[Path, dict]]:
+    """Writes each folder's manifest with all its planned moves, or none."""
     from .atomic_io import write_json_atomic
 
-    path = (
-        Path(manifest_path).expanduser()
-        if manifest_path
-        else default_dir / f"dedup-{time.strftime('%Y%m%d-%H%M%S')}.json"
-    )
-    path.parent.mkdir(parents=True, exist_ok=True)
-    write_json_atomic(
-        path,
-        {
-            "version": 1,
+    name = f"dedup-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(6)}.json"
+    used = [base for base in trash_of if any(item[2] == base for item in plan)]
+    paths = {base: trash_of[base] / name for base in used}
+    if manifest_path and len(used) == 1:
+        paths[used[0]] = Path(manifest_path).expanduser().resolve()
+    written: dict[Path, tuple[Path, dict]] = {}
+    for base in used:
+        data = {
+            "version": 2,
             "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "action": action,
-            "restorable": action == ACTION_TRASH,
-            "root": root,
-            "moves": moves,
-        },
+            # True for a delete too until it is over: a copy is moved aside
+            # first, and one left there by a stopped run can come back.
+            "restorable": True,
+            "root": str(base),
+            "siblings": [str(p) for p in paths.values()],
+            "moves": [
+                {
+                    "from": str(source),
+                    "to": str(target),
+                    "group": key,
+                    "size": entry.size,
+                }
+                for key, entry, owner, source, target, _keepers in plan
+                if owner == base
+            ],
+        }
+        try:
+            paths[base].parent.mkdir(parents=True, exist_ok=True)
+            write_json_atomic(paths[base], data)
+        except OSError as exc:
+            for path, _data in written.values():
+                path.unlink(missing_ok=True)
+            msg = (
+                f"Could not write the undo record in {paths[base].parent}, "
+                f"so nothing was moved there: {exc}"
+            )
+            raise _NoRecord(base, msg) from exc
+        written[base] = (paths[base], data)
+    return written
+
+
+def _close_plan(
+    manifests: dict[Path, tuple[Path, dict]],
+    plan: list[tuple],
+    moved: set[Path],
+    action: str,
+    result: ResolutionResult,
+) -> None:
+    """After the moves: drops the records of a run that moved nothing, and
+    marks a finished delete as not restorable."""
+    from .atomic_io import write_json_atomic
+
+    if not moved:
+        for path, _data in manifests.values():
+            with contextlib.suppress(OSError):
+                path.unlink()
+        return
+    result.manifest_path = str(
+        next(path for base, (path, _d) in manifests.items() if base in moved)
     )
-    return path
+    if action != ACTION_DELETE or any(os.path.lexists(item[4]) for item in plan):
+        return
+    for path, data in manifests.values():
+        try:
+            write_json_atomic(path, {**data, "restorable": False})
+        except OSError:
+            logger.warning("[dedup] could not close %s", path, exc_info=True)
+    _prune_empty_dirs(
+        [item[4].parent for item in plan], stop_at=Path(result.manifest_path).parent
+    )
+
+
+def _load_manifest(path: Path) -> dict:
+    """OSError when the file cannot be read, ValueError when it can and is
+    not a manifest."""
+    text = path.read_bytes()
+    try:
+        data = json.loads(text.decode("utf-8"))
+        if all(isinstance(move, dict) for move in data["moves"]):
+            return data
+    except (ValueError, KeyError, TypeError):
+        pass
+    msg = f"The undo record {path} is damaged or not a clean-up manifest"
+    raise ValueError(msg)
+
+
+def _emptied_by_hand(manifest: Path) -> bool:
+    """A manifest that is gone together with its whole quarantine, in a
+    folder that is otherwise there. Anything less may be a drive that is
+    away, or files still set aside."""
+    quarantine = manifest.parent
+    if quarantine.name != TRASH_DIRNAME or quarantine.exists():
+        return False
+    try:
+        return any(os.scandir(quarantine.parent))
+    except OSError:
+        return False
+
+
+def quarantined(manifest: str | Path) -> int | None:
+    """How many files of a clean-up are still set aside, or None when its
+    folder cannot be looked at."""
+    path = Path(manifest)
+    try:
+        data = _load_manifest(path)
+    except ValueError:
+        return 0  # damaged: nothing an undo could use
+    except OSError:
+        return 0 if _emptied_by_hand(path) else None
+    if not data.get("restorable", False):
+        return 0
+    return sum(os.path.lexists(str(move.get("to", ""))) for move in data["moves"])
 
 
 def restore_manifest(
-    manifest_path: str | Path, *, dry_run: bool = False
+    manifest_path: str | Path,
+    *,
+    dry_run: bool = False,
+    own_folder_only: bool = False,
+    allow: Callable[[str], bool] | None = None,
+    also: list[str] | None = None,
 ) -> ResolutionResult:
-    """Puts back everything a `trash` run moved.
+    """Puts back everything a clean-up moved, in every folder it covered.
 
-    A file whose original path is occupied again is left in the quarantine
-    folder and reported, rather than overwriting whatever now lives there.
+    What was moved is read from the disk: a file in quarantine goes back,
+    whether or not the run that moved it finished. A file whose original path
+    is occupied again is left in the quarantine folder and reported, rather
+    than overwriting whatever now lives there. A folder that is not there, or
+    whose manifest is damaged, is reported and the others are still restored.
+
+    `own_folder_only` refuses a manifest that does not sit in the quarantine
+    of the folder it records; `allow` vets the other folders' manifests.
+    `also` names further manifests of the run, for when the one given cannot
+    be read.
     """
-    import json
-
     path = Path(manifest_path).expanduser()
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if not data.get("restorable", False):
+    data: dict | None = None
+    failures: list[tuple[Path, Exception]] = []
+    try:
+        data = _load_manifest(path)
+    except (OSError, ValueError) as exc:
+        failures.append((path, exc))
+
+    found: list[tuple[Path, dict]] = []
+    queue = [*((data or {}).get("siblings") or []), *(also or [])]
+    seen = {_resolved_or_none(path.parent)}
+    for name in queue:  # grows: a readable manifest names the others
+        other = Path(str(name))
+        folder = _resolved_or_none(other.parent)
+        if folder in seen:
+            continue
+        seen.add(folder)
+        try:
+            if allow is not None and not allow(str(other)):
+                raise OSError("not available")
+            found.append((other, _load_manifest(other)))
+            queue.extend(found[-1][1].get("siblings") or [])
+        except (OSError, ValueError) as exc:
+            failures.append((other, exc))
+
+    if data is None and not found:
+        raise failures[0][1]
+    if data is not None and not data.get("restorable", False) and len(seen) == 1:
         msg = (
             f"{path} records a '{data.get('action')}' run, which removed the "
             "files outright — there is nothing to restore."
@@ -1310,12 +1678,48 @@ def restore_manifest(
         raise ValueError(msg)
 
     result = ResolutionResult(
-        root=str(data.get("root", "")),
+        root=str((data or found[0][1]).get("root", "")),
         action="restore",
         dry_run=dry_run,
         manifest_path=str(path),
     )
-    restored_from: list[Path] = []
+    if data is not None:
+        _restore_one(path, data, result, own_folder_only)
+    for other, record in found:
+        try:
+            _restore_one(other, record, result, own_folder_only)
+        except (OSError, ValueError) as exc:
+            failures.append((other, exc))
+
+    missing: list[ResolutionAction] = []
+    for manifest, failure in failures:
+        if _emptied_by_hand(manifest):
+            continue
+        if isinstance(failure, ValueError):
+            why = f"its files were not put back and are still there ({failure})"
+        else:
+            why = (
+                "folder is not available, its files are still set aside; undo "
+                f"again once it is back ({failure})"
+            )
+        missing.append(
+            ResolutionAction(
+                group_key="",
+                path=str(manifest.parent.parent),
+                action="skip",
+                error=why,
+            )
+        )
+    # The folders first: a page only lists the first few lines.
+    result.actions[:0] = missing
+    return result
+
+
+def _restore_one(
+    path: Path, data: dict, result: ResolutionResult, own_folder_only: bool
+) -> None:
+    if not data.get("restorable", False):
+        return
 
     # A manifest is a list of moves this code will perform without asking, so
     # both ends of every move are checked against where they are supposed to
@@ -1324,21 +1728,29 @@ def restore_manifest(
     # on the machine otherwise.
     quarantine_root = _resolved_or_none(path.parent)
     library_root = _resolved_or_none(Path(str(data.get("root", ""))))
+    if own_folder_only and (
+        quarantine_root is None
+        or quarantine_root.name != TRASH_DIRNAME
+        or library_root != quarantine_root.parent
+    ):
+        raise ValueError(f"{path} does not belong to the folder it names")
 
-    for move in data.get("moves", []):
+    restored_from: list[Path] = []
+    for move in data["moves"]:
         source = Path(str(move.get("to", "")))
         target = Path(str(move.get("from", "")))
         group = str(move.get("group", ""))
         size = 0
-        try:
+        with contextlib.suppress(OSError):
             size = source.stat().st_size
-        except OSError:
-            pass
 
-        resolved_source = _resolved_or_none(source)
-        resolved_target = _resolved_or_none(target)
+        # The entries themselves: a link stays one, wherever it points.
+        resolved_source = _entry_path(source)
+        resolved_target = _entry_path(target)
 
         problem = ""
+        aside = os.path.lexists(source)
+        occupied = os.path.lexists(target)
         if (
             quarantine_root is None
             or resolved_source is None
@@ -1351,54 +1763,69 @@ def restore_manifest(
             or not _within(resolved_target, library_root)
         ):
             problem = "would be restored outside the folder the manifest records"
-        elif not source.exists():
-            problem = "no longer in the quarantine folder"
-        elif target.exists():
-            problem = "something is back at the original path"
+        else:
+            if not result.dry_run:
+                # Half a copy from a run that was stopped while moving.
+                for end in (source, target):
+                    with contextlib.suppress(OSError):
+                        end.with_name(end.name + PART_SUFFIX).unlink()
+            if not aside:
+                if occupied:
+                    continue  # never moved, or already back
+                problem = "no longer in the quarantine folder"
+            elif occupied and not _already_back(source, target):
+                problem = "something is back at the original path"
 
-        if problem:
-            result.actions.append(
-                ResolutionAction(
-                    group_key=group,
-                    path=str(source),
-                    action="skip",
-                    size=size,
-                    error=problem,
-                )
-            )
-            continue
-
-        if not dry_run:
+        if not problem and not result.dry_run:
             try:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(source), str(target))
+                if occupied:
+                    source.unlink()  # copied back, or never taken away
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    _move(source, target)
             except Exception as exc:
-                result.actions.append(
-                    ResolutionAction(
-                        group_key=group,
-                        path=str(source),
-                        action="skip",
-                        size=size,
-                        error=f"could not restore: {exc}",
-                    )
-                )
-                continue
+                problem = f"could not restore: {exc}"
 
         result.actions.append(
             ResolutionAction(
                 group_key=group,
                 path=str(source),
-                action="restore",
+                action="skip" if problem else "restore",
                 size=size,
-                destination=str(target),
+                destination="" if problem else str(target),
+                error=problem,
             )
         )
-        restored_from.append(source.parent)
+        if not problem:
+            restored_from.append(source.parent)
 
-    if not dry_run:
+    if not result.dry_run:
         _prune_empty_dirs(restored_from, stop_at=path.parent)
 
-    return result
+
+def _entry_path(path: Path) -> Path | None:
+    """Where the entry is, its folder resolved and itself not followed."""
+    parent = _resolved_or_none(path.parent)
+    if parent is None or path.name in ("", ".."):
+        return None
+    return parent / path.name
+
+
+def _already_back(aside: Path, original: Path) -> bool:
+    """Whether the original path holds its own copy of the set-aside file, so
+    that dropping the latter loses nothing. A link to it is not a copy."""
+    try:
+        if aside.is_symlink() or original.is_symlink():
+            return (
+                aside.is_symlink()
+                and original.is_symlink()
+                and os.readlink(aside) == os.readlink(original)
+            )
+        return not os.path.samefile(aside, original) and filecmp.cmp(
+            aside, original, shallow=False
+        )
+    except OSError:
+        return False
 
 
 def _prune_empty_dirs(directories: list[Path], *, stop_at: Path) -> None:
