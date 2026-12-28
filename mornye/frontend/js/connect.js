@@ -674,7 +674,7 @@ async function connectFollow(id, state, extra) {
   if (!paths.length && (state.queue || []).length) paths = await connectLocalPaths(state.queue);
   const items = (state.queue || []).map((r, i) => ({
     path: paths[i] || '', title: r.title || '', artist: r.artist || '', album: r.album || '',
-    duration_s: r.durationMs ? r.durationMs / 1000 : 0,
+    duration_s: r.durationMs ? r.durationMs / 1000 : 0, ref: r,
   }));
   const same = !changedDevice && items.length === playerQueue.length
     && items.every((q, i) => q.path === playerQueue[i]?.path && q.title === playerQueue[i]?.title);
@@ -713,7 +713,8 @@ async function connectLocalPaths(queue) {
   return paths;
 }
 
-// A remote song this library has no file for: its name only.
+// A remote song this library has no file for: its name, then what the
+// computer playing it answers about it.
 function connectShowRemoteTrack(item) {
   $('player-bar').classList.remove('hidden');
   document.body.classList.add('has-player');
@@ -722,8 +723,20 @@ function connectShowRemoteTrack(item) {
   $('pl-title').textContent = artist ? `${item.title} — ${artist}` : item.title;
   marqueeFit($('pl-title'));
   $('pl-quality').textContent = '';
+  playerSourceQuality = '';
   setPlayerArtwork('');
   fillNowPlaying(item, {});
+  if (item.ref?.songId) connectShowRemoteInfo(item, artist);
+}
+
+async function connectShowRemoteInfo(item, artist) {
+  let res = null;
+  try { res = await connectApi()?.connect_song_info?.(connect.remoteId, item.ref); } catch (e) { /* its name stays */ }
+  if (res?.status !== 'ok' || playerEngine.kind !== 'remote' || NP.song?.item !== item) return; // another song by now
+  playerSourceQuality = res.quality;
+  playerShowQuality();
+  fillNowPlaying(item, res);
+  playerMediaMetadata(item, res, artist);
 }
 
 async function connectSendRemote(action, args) {

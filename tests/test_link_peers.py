@@ -14,6 +14,7 @@ import threading
 import time
 from pathlib import Path
 
+import httpx
 import pytest
 
 from mornye import link_server
@@ -28,7 +29,7 @@ from mornye.core.connect.link_peers import (
     PeerError,
     peer_device_id,
 )
-from mornye.core.connect.model import now_ms
+from mornye.core.connect.model import CommandError, now_ms
 from mornye.core.connect.resolver import Catalog
 from mornye.link_server import LinkServer
 
@@ -669,3 +670,47 @@ def test_a_new_lan_address_is_announced_again(tmp_path, monkeypatch):
         stop.set()
         watch.join(5)
         server.stop()
+
+
+def test_a_song_of_the_other_computer_brings_its_details(pair_of, monkeypatch):
+    env = pair_of
+    server_id = _pair(env)
+    song = env["song"]
+    index = subsonic.build_index(
+        [
+            (
+                str(song),
+                1_000_000,
+                {"title": "Alpha", "artist": "Ann", "album": "One", "duration_s": 10},
+            )
+        ]
+    )
+    monkeypatch.setattr(subsonic, "index", lambda: index)
+    monkeypatch.setattr("mornye.webapi.subsonic._cover_bytes", lambda path, size: b"J")
+    song.with_suffix(".lrc").write_text(
+        "[00:01.00]<00:01.00>Caffè <00:01.50>nero<00:02.00>\n"
+        "[00:05.00]v2:<00:05.00>Hel<00:05.50> <00:07.00>lo<00:08.00>\n"
+        "[01:05.25]plain\n",
+        encoding="utf-8",
+    )
+    link = env["a"].connection(server_id)
+    info = link.song_info(next(iter(index.songs)))
+    assert (info["title"], info["artist"], info["album"]) == ("Alpha", "Ann", "One")
+    assert info["quality"] == "FLAC 800 kbps"
+    assert info["cover"] == "data:image/jpeg;base64,Sg=="
+    assert info["lyrics"].splitlines() == [
+        "[00:01.000]<00:01.000>Caffè <00:01.500>nero<00:02.000>",
+        "[00:05.000]v2:<00:05.000>Hel <00:05.500><00:07.000>lo<00:08.000>",
+        "[01:05.250]plain",
+    ]
+    assert info["info"] == {"format": "flac", "bitrate": 800_000}
+    with pytest.raises(CommandError):
+        link.song_info("so-unknown")
+
+    # A cover that cannot be read there does not take the rest with it.
+    def no_answer(*args):
+        raise httpx.ReadTimeout("slow disk")
+
+    monkeypatch.setattr(link_peers.base64, "b64encode", no_answer)
+    info = link.song_info(next(iter(index.songs)))
+    assert info["cover"] == "" and info["album"] == "One" and info["lyrics"]

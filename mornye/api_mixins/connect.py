@@ -366,6 +366,31 @@ class ConnectMixin:
         except Exception as exc:
             return _error(exc)
 
+    def connect_song_info(self, device_id: str, track: Any) -> dict:
+        """Tags, cover, quality and lyrics of a song (a TrackRef) another
+        computer plays and this library has no file for, asked of it."""
+        try:
+            from ..core.connect.link_peers import PEER_PREFIX, get_link_peers
+
+            ref = TrackRef.from_json(track)
+            device_id = str(device_id or "")
+            server_id = device_id.removeprefix(PEER_PREFIX)
+            # Only a computer this account sees, and only its own song ids. A
+            # page may register under any id, but never as this kind.
+            device = self._connect_hub().device(device_id)
+            if (
+                ref is None
+                or not ref.songId
+                or ref.serverId != server_id
+                or device is None
+                or device.kind != "mornye"
+                or (link := get_link_peers().connection(server_id)) is None
+            ):
+                raise CommandError("unavailable", "That device has no details for it")
+            return _ok(**link.song_info(ref.songId))
+        except Exception as exc:
+            return _error(exc)
+
     def connect_resolve(self, queue: Any) -> dict:
         """TrackRefs (a ``play_queue``'s queue) as this account's page plays
         them: one entry per ref, ``None`` where the library lacks the song,
