@@ -1732,6 +1732,16 @@ def create_app(token: str | None = None, multiuser: bool = False) -> FastAPI:
     registry = ApiRegistry(manager, api.download_dir)
 
     if multiuser:
+        from .core.web_users import has_admin
+
+        if not has_admin():
+            logger.warning(
+                "No account is an admin: nobody can change the server-wide "
+                "settings, and the settings, profiles and links saved before "
+                "accounts had their own are waiting for one. Make an account "
+                "admin with: mornye --web-user-role USERNAME admin"
+            )
+
         # Mornye Link is one per process, and a paired phone sees the whole
         # library: its Connect devices are MORNYE_LINK_ACCOUNT's, else the
         # first admin's.
@@ -2050,13 +2060,16 @@ def _subsonic_on_demand(app: FastAPI, api: MornyeAPI, roots, multiuser: bool):
         # into the download folder, with the saved folder layout and
         # filename format, through the installed extensions.
         # Subsonic has no accounts of its own: the first admin's settings.
-        owner = link_connect_owner(None, set()) if multiuser else None
-        account = app.state.api_registry.get(owner) if owner else api
-        config = queued_url_config(
-            {},
-            api.download_dir,
-            account.account_config(account.load_settings()),
-        )
+        def saved_config():
+            owner = link_connect_owner(None, set()) if multiuser else None
+            account = app.state.api_registry.get(owner) if owner else api
+            return queued_url_config(
+                {},
+                api.download_dir,
+                account.account_config(account.load_settings()),
+            )
+
+        config = await asyncio.to_thread(saved_config)
         request = DownloadRequest(
             sources=[f"https://open.spotify.com/track/{spotify_id}"],
             config=config,

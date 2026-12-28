@@ -27,7 +27,8 @@ services:
     command: ["--web", "--host", "0.0.0.0", "--port", "8000"]
     # For per-user logins instead of one shared token, use:
     # command: ["--web", "--host", "0.0.0.0", "--port", "8000", "--web-multiuser"]
-    # (create users first: docker exec mornye mornye --web-user-add NAME PASS)
+    # (create users first: docker exec mornye mornye --web-user-add NAME PASS,
+    # with --role admin for the first one)
 
     ports:
       # Host side is 8080, not 8000: on a Portainer host 8000 is taken by

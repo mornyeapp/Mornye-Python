@@ -298,7 +298,7 @@ through the browser — the login form appears automatically when the server
 says one is needed.
 
 ```bash
-mornye --web-user-add alice 'a-good-password'
+mornye --web-user-add alice 'a-good-password' --role admin   # the first account
 mornye --web --host 0.0.0.0 --web-multiuser
 ```
 

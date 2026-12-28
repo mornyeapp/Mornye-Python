@@ -546,6 +546,8 @@ class MornyeAPI(
             # Same layering as a GUI download: what the page sends, then the
             # MORNYE_<SETTING> values over it.
             merged = merge_gui_settings(dict(config or {}))
+            if self._is_limited_account():
+                merged.update((k, "") for k in HIDDEN_SETTINGS & merged.keys())
             command = gui_command(url, merged, str(self.download_dir))
         except Exception as e:
             return {"status": "error", "error": str(e)}

@@ -89,7 +89,7 @@ The container starts as root only long enough to hand the data directory to `PUI
 In this mode `docker exec` runs as root unless told otherwise, and anything it creates in the data directory will be root-owned. Pass the user explicitly:
 
 ```bash
-docker exec -u 1026:100 mornye mornye --web-user-add NAME PASS
+docker exec -u 1026:100 mornye mornye --web-user-add NAME PASS --role admin   # the first account
 ```
 
 **Fully rootless — `user:`.** To have nothing run as root, not even the entrypoint, use `user: "1026:100"` (or `--user 1026:100`) instead of `PUID`/`PGID`. Any UID/GID works, including one with no entry in the container's `/etc/passwd`, but the mounted directories must already be writable by that user, and `PUID`/`PGID` are then ignored: a process that is not root cannot become another user. Don't combine the two.

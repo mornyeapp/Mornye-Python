@@ -55,8 +55,9 @@ Then open `http://your-host:8000/?token=some-long-random-string` once; the brows
 An alternative to (or combined with) `--web-token`: per-account login instead of one shared secret, plus a small per-user download queue and history.
 
 ```bash
-# One-time: create an account
-mornye --web-user-add alice "a real password"
+# One-time: create an account (the first one as admin: only an admin
+# can change the server-wide settings)
+mornye --web-user-add alice "a real password" --role admin
 mornye --web-user-list
 mornye --web-user-remove alice
 

@@ -1615,6 +1615,31 @@ def test_only_an_admin_changes_or_reads_the_servers_settings(stores) -> None:
     assert _call(bob, "load_settings")["max_concurrent_downloads"] == 5
 
 
+def test_the_command_preview_hides_the_servers_command(stores, monkeypatch) -> None:
+    from mornye.core import web_users
+
+    web_users.set_role("alice", "admin")
+    monkeypatch.setenv("MORNYE_POST_DOWNLOAD_ACTION", "command")
+    monkeypatch.setenv("MORNYE_POST_DOWNLOAD_COMMAND", "notify SECRET")
+    app = webapp.create_app(multiuser=True)
+    alice, bob, *_ = _two_accounts(app)
+    link = "https://open.spotify.com/track/abc"
+    theirs = _call(bob, "get_cli_command", link, {})
+    assert theirs["status"] == "ok" and "SECRET" not in theirs["command"]
+    assert "SECRET" in _call(alice, "get_cli_command", link, {})["command"]
+
+
+def test_the_server_says_when_no_account_is_an_admin(stores, caplog) -> None:
+    from mornye.core import web_users
+
+    webapp.create_app(multiuser=True)
+    assert "--web-user-role USERNAME admin" in caplog.text
+    caplog.clear()
+    web_users.set_role("alice", "admin")
+    webapp.create_app(multiuser=True)
+    assert "--web-user-role" not in caplog.text
+
+
 def test_a_download_takes_the_servers_settings_from_the_server(
     stores, monkeypatch
 ) -> None:
