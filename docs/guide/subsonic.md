@@ -69,7 +69,8 @@ mornye --web --host 0.0.0.0
 ```
 
 - Playing one **downloads it into the library** — into the download folder,
-  with the folder layout, filename format and extensions in your Settings,
+  with the folder layout, filename format and extensions in your Settings
+  (the first admin's, with `--web-multiuser`),
   as a download from the web page would — and then streams the file. It
   needs at least one download [extension](extensions.md) installed.
 - The **first play waits for that download**: a few seconds to half a

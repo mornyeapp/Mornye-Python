@@ -83,6 +83,7 @@ FIXED: dict[str, str] = {
     "ink": "#000000",  # a barcode's bars; behind a spectrogram
     "on-signal": "#ffffff",  # the glyph on a coloured status dot
     "player-main-ink": "#0a0a0a",  # the glyph on the player's main button
+    "field-ink": "#ffffff",  # text and controls on the player's field colour
     "brand-deep": BRAND_DEEP,  # behind the logo mark (sidebar, Home hero)
     # The desktop window's own close/minimise/maximise dots: the platform's
     # colours, macOS and then Windows, not the app's.
@@ -309,11 +310,13 @@ _CHEVRON = (
 )
 V2_THEMED: dict[str, dict[str, str]] = {
     "dark": {
+        "field": "#0f555c",
         "scrim": "rgba(10,8,7,.62)",
         "overlay": "rgba(10,8,7,.72)",
         "chevron": _CHEVRON.format("9a8f85"),
     },
     "light": {
+        "field": "#0d4a50",
         "scrim": "rgba(40,30,22,.36)",
         "overlay": "rgba(20,14,10,.62)",
         "chevron": _CHEVRON.format("6f655c"),
@@ -334,9 +337,9 @@ V2_MOTION: dict[str, str] = {
 }
 
 #: Component tokens (docs/design-system-plan.md §3, voce 5): what a
-#: component reads for the choices that differ between the interface styles,
-#: so a style (css/presets/*.css) changes a value and never a rule. The
-#: defaults are Music's, the reference look; colours point at semantic
+#: component reads for the choices the look (css/presets/*.css) may change,
+#: so it changes a value and never a rule. The defaults are Music's, the
+#: reference look; colours point at semantic
 #: tokens, so they follow the theme and keep its contrast.
 V2_COMPONENT: dict[str, str] = {
     # A row of a track list (Songs, an album, a playlist, History) and the
@@ -349,8 +352,7 @@ V2_COMPONENT: dict[str, str] = {
     "card-border": "1px solid var(--rule)",
     # Fields, selects and buttons in a page or a toolbar.
     "control-height": "var(--control-md)",
-    # The navigation: sidebar width (Music) or rail width (Modern), and its
-    # glyphs.
+    # The navigation: sidebar width and its glyphs.
     "nav-width": "260px",
     "nav-icon-size": "20px",
     # D2: one face for the interface; the monospace only for figures, times

@@ -1,5 +1,5 @@
 /* frontend/css/feedback.css — toasts, modals, empty and error states,
-   skeletons and reduced motion, the base both interface styles build on (redesign voce 21).
+   skeletons and reduced motion, the base the look builds on (redesign voce 21).
    Shared by every view (see docs/styleguide.html), on the class names
    app.js and toast-system.js already write.
 
@@ -719,4 +719,24 @@
   .fl-bars i { animation: none; }
   .fl-bars i:nth-child(odd) { transform: scaleY(.55); }
   .fl-bars i:nth-child(even) { transform: scaleY(.9); }
+}
+
+/* ── The web build's folder picker (web-shim.js openFolderBrowser) ───── */
+.folder-picker .api-modal-card { max-height: calc(100dvh - 2 * var(--space-4)); overflow-y: auto; }
+html:root .folder-picker h2.s-title { margin: 0; color: var(--text); font-size: var(--text-xl); }
+.folder-picker-path { margin: var(--space-1) 0 var(--space-3); color: var(--text-muted); font-size: var(--text-sm); font-weight: normal; overflow-wrap: anywhere; }
+.folder-picker .api-modal-body { padding-top: var(--space-3); }
+.folder-picker-up { min-height: 44px; margin-bottom: var(--space-2); }
+.folder-picker-list { height: min(320px, 34dvh); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--rule); border-radius: var(--radius-1); }
+.folder-picker-list button {
+  display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 44px; padding: var(--space-2) var(--space-3);
+  border: 0; border-bottom: 1px solid var(--rule); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.folder-picker-list button:hover { background: var(--selected); }
+.folder-picker-list button:focus-visible { outline-offset: -2px; }
+.folder-picker-list svg { flex: none; width: 18px; height: 18px; color: var(--text-muted); }
+.folder-picker-list span { min-width: 0; overflow-wrap: anywhere; }
+.folder-picker-list p { margin: 0; padding: var(--space-5); text-align: center; color: var(--text-muted); }
+@media (max-width: 700px) {
+  .folder-picker .api-modal-card { max-height: 92dvh; }
 }

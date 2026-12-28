@@ -20,15 +20,18 @@ calls `_run_scheduled_check()` on the owner's instance for the same reason.
 
 from __future__ import annotations
 
+import os
 import threading
 from typing import TYPE_CHECKING, Any
 
 from ..core.loop_runner import run_sync
+from ..core.paths import inside_roots
 
 
 class SubscriptionsMixin:
     if TYPE_CHECKING:
         download_dir: str
+        _follow_dir: Any
         log: Any
         _push: Any
         _start_download_job: Any
@@ -92,6 +95,16 @@ class SubscriptionsMixin:
         interval_minutes: int = 0,
         config: dict | None = None,
     ) -> dict:
+        roots = getattr(self, "account_roots", None)
+        if (
+            output_dir
+            and roots is not None
+            and not inside_roots(os.path.expanduser(output_dir), roots)
+        ):
+            return {
+                "ok": False,
+                "error": "Access denied: path is outside approved directories",
+            }
         try:
             from ..core.subscriptions import add
 
@@ -102,7 +115,7 @@ class SubscriptionsMixin:
                 # Falls back to whatever folder this Api instance downloads
                 # into, which in multi-user mode is the caller's own — a
                 # subscription must not write into someone else's directory.
-                output_dir=output_dir or self.download_dir,
+                output_dir=output_dir or self._follow_dir(),
                 owner=self._subscription_owner(),
                 interval_minutes=interval_minutes,
                 download_config=config,

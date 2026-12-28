@@ -1,0 +1,88 @@
+/* frontend/css/views/upkeep.css — Upkeep's Overview, the import review
+   above an imported list, and what a fetched list says about songs you
+   already have. Semantic tokens only. */
+
+/* ── Overview ── */
+.up-page { display: flex; flex-direction: column; gap: var(--space-6); max-width: 980px; }
+html:root #view-upkeep > .page-body { padding: var(--space-8) var(--page-x) var(--page-x); }
+.up-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-4); }
+.up-head > div { min-width: 0; }
+.up-head h1 { margin: 0; font-family: var(--font-display); font-size: 34px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; color: var(--text); font-variant-numeric: tabular-nums; }
+.up-head p { margin: var(--space-1) 0 0; font-size: 15px; color: var(--text-2); }
+#upkeep-run { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); font-size: 14px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+#upkeep-progress { flex: 1 1 200px; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--rule); appearance: none; -webkit-appearance: none; }
+#upkeep-progress::-webkit-progress-bar { background: var(--rule); }
+#upkeep-progress::-webkit-progress-value { background: var(--text-2); }
+#upkeep-progress::-moz-progress-bar { background: var(--text-2); }
+.up-bar { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; }
+.up-bar > span { flex-basis: 0; min-width: 4px; }
+.up-good { background: var(--ok); }
+.up-work { background: var(--text-2); }
+.up-unchecked { background: var(--rule-strong); }
+.up-unreachable { background: var(--error); }
+.up-legend { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: var(--space-2) 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.up-legend li { display: flex; align-items: center; gap: 6px; }
+.up-legend i { width: 10px; height: 10px; border-radius: 2px; }
+#upkeep-jobs { margin: 0; padding: 0; list-style: none; }
+.up-job { border-top: 1px solid var(--rule); }
+.up-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-4) 0; }
+.up-count { min-width: 64px; font-size: 26px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.up-text { flex: 1 1 220px; min-width: 0; }
+.up-text h2 { margin: 0; font-size: 16px; font-weight: 700; color: var(--text); }
+.up-text p { margin: 2px 0 0; font-size: 13px; color: var(--text-2); }
+.up-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.up-files { padding: 0 0 var(--space-4); }
+.up-files ul { margin: 0; padding: 0; list-style: none; }
+.up-files li { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; border-top: 1px solid var(--rule); }
+.up-song { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.up-song-title, .up-song-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.up-song-title { font-size: 14px; color: var(--text); }
+.up-song-sub { font-size: 12px; color: var(--text-muted); }
+.up-more { margin-top: var(--space-3); }
+#upkeep-fine { margin: 0; font-size: 14px; color: var(--text-muted); }
+#upkeep-fine:empty { display: none; }
+
+/* ── Import review ── */
+#import-review { margin: 0 0 var(--space-4); padding-bottom: var(--space-4); border-bottom: 1px solid var(--rule); }
+/* With no track list under it, Home shrank the split and the feed ran over
+   the panel. */
+#main-split:has(#import-review:not(.hidden)) { flex: none; }
+.ir-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-3); }
+.ir-head h2 { margin: 0; font-size: 22px; font-weight: 700; color: var(--text); }
+.ir-head p { margin: var(--space-1) 0 0; font-size: 14px; color: var(--text-2); }
+.ir-actions, .ir-pages { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.ir-pages { justify-content: center; margin-top: var(--space-3); font-size: 13px; color: var(--text-2); }
+.ir-error { margin: var(--space-2) 0 0; font-size: 13px; color: var(--error); }
+.ir-row { min-width: 0; margin: var(--space-4) 0 0; padding: 0; border: 0; }
+.ir-input { margin: 0; padding: 0; max-width: 100%; font-size: 15px; font-weight: 700; color: var(--text); overflow-wrap: anywhere; }
+.ir-line { font-size: 12px; font-weight: 400; color: var(--text-muted); white-space: nowrap; }
+.ir-why { margin: 2px 0 var(--space-1); font-size: 13px; color: var(--text-2); }
+.ir-gone .ir-input { font-weight: 500; }
+.ir-option { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; padding: var(--space-1) var(--space-2); border-radius: 8px; cursor: pointer; }
+.ir-option:hover { background: var(--m-fill); }
+.ir-option:has(input:checked) { background: var(--m-fill-2); }
+.ir-option input { flex: none; accent-color: var(--text); }
+.ir-cover { flex: none; width: 40px; height: 40px; border-radius: 4px; overflow: hidden; background: var(--m-fill-2); }
+.ir-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ir-song { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ir-title, .ir-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ir-title { font-size: 14px; color: var(--text); }
+.ir-sub { font-size: 12px; color: var(--text-muted); }
+.ir-dur { flex: none; font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.ir-skip { font-size: 14px; color: var(--text-2); }
+
+/* ── Songs you already have ── */
+#lo-note { order: -1; flex-basis: 100%; margin: 0; font-size: 14px; font-weight: 600; color: var(--text); }
+/* The round icon buttons of a playlist's header keep their words here. */
+html:root #album-card #album-actions .act-btn.lo-btn.lo-btn { width: auto; height: 44px; padding: 0 var(--space-5); border-radius: 22px; font-size: 14px; order: 0; }
+.track-row.lo-owned .tr-artist::before { content: 'In library'; margin-right: 6px; font-size: 11px; font-weight: 700; color: var(--text-2); white-space: nowrap; }
+.up-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (max-width: 700px) {
+  .up-head h1 { font-size: 26px; }
+  #import-review { margin-top: var(--space-5); }
+  .up-row .up-actions { flex-basis: 100%; }
+  html:root #view-upkeep > .page-body { padding: 20px 16px 32px; }
+  .ir-actions, .ir-actions > .act-btn, .up-actions > .act-btn { flex: 1 1 100%; }
+  html:root :is(#view-upkeep, #import-review) .act-btn { min-height: 44px; height: 44px; }
+}

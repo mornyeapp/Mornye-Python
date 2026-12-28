@@ -215,6 +215,27 @@ function closeConnectPanel() {
   document.querySelectorAll('.cast-btn').forEach(b => b.setAttribute('aria-expanded', 'false'));
 }
 
+// Now Playing's "Output": this computer's sound devices, the list and the
+// setting of Settings (desktop, libmpv playing), and from there the Connect
+// panel. Anywhere else the panel at once.
+async function npOpenOutput(button) {
+  const api = window.pywebview?.api;
+  let devices = [];
+  if (!window.__mornyeWeb && playerEngine.kind === 'native' && api?.native_player_devices) {
+    devices = (await apiSafe(api.native_player_devices()))?.devices || [];
+  }
+  if (!devices.length) return openCastPicker(button);
+  const current = playerNativeStatus?.options?.audio_device || 'auto';
+  openActionMenu(button, [
+    ...devices.map(d => ({
+      label: `${d.name === current ? '✓ ' : ''}${npDeviceLabel(d, devices)}`,
+      action: () => npOptQueue({ audio_device: d.name }, 0),
+    })),
+    '-',
+    { label: 'Other devices…', action: () => openCastPicker(button) },
+  ], 'Output');
+}
+
 var CONNECT_ICONS = {
   computer: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M1.5 20h21"/>',
   browser: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
@@ -1007,7 +1028,10 @@ function castButtonsShow(on, title) {
   const show = () => buttons.forEach(b => b.classList.toggle('hidden', !(castAvailable() || connectOthers().length)));
   show();
   window.addEventListener('pywebviewready', show);
-  buttons.forEach(btn => btn.addEventListener('click', (e) => { e.stopPropagation(); openCastPicker(btn); }));
+  buttons.forEach(btn => btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (btn.id === 'np-cast-btn') npOpenOutput(btn); else openCastPicker(btn);
+  }));
 })();
 
 // The track that plays after the current one, or -1: what the native

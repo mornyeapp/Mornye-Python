@@ -1,4 +1,4 @@
-/* frontend/css/views/home.css — Home, the base both interface styles build on (redesign voce 11):
+/* frontend/css/views/home.css — Home, the base the look builds on (redesign voce 11):
    hero, link/search bar, album card, track table, recent fetches.
 
    The structure comes first (moved out of styles.css in voce 22); the
@@ -7,7 +7,7 @@
    handlers untouched. Reference: docs/mocks/home.html. */
 
 /* Display face for the few titles that name a place or a record. */
-.hero-title, #album-title {
+.hero-title {
   font-family: var(--font);
   font-optical-sizing: auto;
   font-variation-settings: 'SOFT' 50;
@@ -97,11 +97,6 @@
   position: relative;
 }
 .search-container > * { position: relative; z-index: 1; }
-.mode-wrap {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-}
 .mode-btn {
   font-size: 14px;
   font-weight: 500;
@@ -128,16 +123,6 @@
   max-width: 120px;
   cursor: pointer;
 }
-/* Fetch mode shows the chain, Search mode the magnifier. The button
-   already gets .active in search mode, so the swap needs no JS — and
-   because these are `stroke: currentColor` SVGs they invert with the
-   button when .mode-btn.active turns it yellow, which an emoji could
-   not do. */
-.mode-btn-icon .icon-search,
-.mode-btn.active .mode-btn-icon .icon-link { display: none; }
-.mode-btn.active .mode-btn-icon .icon-search { display: block; }
-#searchModeText { display: none; }
-
 .url-wrap { 
   flex: 1; /* Takes up exactly all the remaining space up to 820px */
   position: relative; 
@@ -174,98 +159,7 @@
 
 /* Result panel */
 #result-panel { flex: 1; display: flex; flex-direction: column; overflow: visible; min-width: 0; }
-
-/* Album card */
-#album-card {
-  width: 100%;
-  display: flex; align-items: flex-start;
-  flex-shrink: 0; position: relative; overflow: hidden;
-}
-#album-card.hidden { display: none; }
-/* Artwork-derived glow: app.js samples the cover's average colour once
-   it loads and sets --album-glow on this element; unset (no JS support,
-   CORS-blocked canvas read, or no cover) it falls back to transparent —
-   the card is exactly the flat --surface it was before. Sits behind
-   #album-card's own content (z-index:0 vs the >* rule below) and is
-   capped low-alpha so it reads as ambient light, not a tinted panel. */
-#album-card::before {
-  content: '';
-  position: absolute; inset: -20%;
-  background: radial-gradient(ellipse at 0% 0%, var(--album-glow, transparent) 0%, transparent 65%);
-  opacity: .5;
-  pointer-events: none;
-  z-index: 0;
-}
-#album-card > * { position: relative; z-index: 1; }
-/* The card is a cover plus a text column whose every line is short, so
-   the right third of it was always empty. #album-tech fills that with
-   the facts a download actually carries — label, the ℗ line, ISRC/UPC,
-   runtime — in a column of its own, divided off with a hairline. It
-   hides itself when there is nothing to show (artist pages), and it
-   drops below the text column on a narrow window (see the media query)
-   rather than crushing either side. */
-#album-tech {
-  flex-shrink: 0;
-  align-self: stretch;
-  display: flex; flex-direction: column;
-}
-#album-tech.hidden { display: none; }
-#album-tech .tech-row { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-#album-tech .tech-k {
-  text-transform: uppercase;
-}
-#album-tech .tech-v {
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-  /* A copyright line runs long; four lines is plenty of it, the rest is
-     on the title attribute. */
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4;
-  overflow: hidden;
-  /* body sets user-select: none window-wide; an ISRC or a catalogue
-     number is here specifically to be copied out. */
-  user-select: text; -webkit-user-select: text;
-}
-#album-tech .tech-barcode {
-  display: flex; flex-direction: column; align-items: center; gap: 5px;
-  width: 100%; padding: 10px 10px 7px; border: 0;
-  background: var(--paper); color: var(--ink); cursor: pointer; font: inherit;
-}
-#album-tech .tech-barcode-svg { width: 100%; height: 56px; display: block; fill: var(--ink); }
-#album-tech .tech-barcode-num {
-  font-family: var(--font); font-size: 11.5px; font-weight: 600;
-  letter-spacing: .18em; color: var(--ink);
-}
-#album-tech .tech-barcode:hover { filter: brightness(.94); }
-#album-cover {
-  flex-shrink: 0;
-  border: 1px solid var(--rule);
-  display: flex; align-items: center; justify-content: center;
-  font-size: 42px; overflow: hidden; position: relative;
-}
-#album-cover img {
-  width: 100%; height: 100%; object-fit: cover;
-  filter: blur(0); opacity: 1;
-  transition: filter var(--motion) var(--ease), opacity var(--motion) var(--ease);
-}
-/* Blur-up: app.js sets this class the instant the <img> is inserted and
-   clears it once decode() resolves — on a cached/local image that's one
-   frame (no visible flicker), on a slow remote cover it's the difference
-   between an empty tile and something recognisable while the real
-   pixels arrive. */
-#album-cover img.cover-loading {
-  filter: blur(14px);
-  opacity: .65;
-  transform: scale(1.04); /* hides the blur's soft edge against the tile's border */
-}
-#album-cover:hover .cover-download-btn, .cover-download-btn:focus-visible { opacity: 1; }
-/* A soft scrim over the artwork while the pointer is on it, so the button
-   reads on a light cover as well as a dark one. */
-#album-cover::after {
-  content: ''; position: absolute; inset: 0; pointer-events: none;
-  background: radial-gradient(circle at center, rgba(var(--shade-rgb), .38), rgba(var(--shade-rgb), .12) 70%);
-  opacity: 0; transition: opacity var(--motion) var(--ease);
-}
-#album-cover:hover::after { opacity: 1; }
+.cover-download-btn:focus-visible { opacity: 1; }
 /* The button sits on artwork of any colour, so it carries its own contrast:
    white ink on a dark, blurred disc, never the theme's text colour (dark in
    the light theme, which made it vanish on dark or busy covers). It is
@@ -286,52 +180,6 @@
 .cover-download-btn.error { background: var(--error); opacity: 1; }
 .cover-download-btn.success:hover, .cover-download-btn.error:hover { cursor: default; transform: translate(-50%, -50%) !important; }
 @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-/* The cover is the tallest thing in the card, so the text column is
-   always shorter — the question is only where its leftover height goes.
-   Top-aligned put all of it under the buttons (a card that stopped
-   halfway down); bottom-aligned put all of it above them (a hole
-   between the artist and the actions). Centred, it splits in two and
-   reads as margin on both sides of a block set against the artwork,
-   which is what it actually is. */
-#album-info {
-  flex: 1; min-width: 0;
-  align-self: stretch;
-  display: flex; flex-direction: column; justify-content: center;
-}
-#album-type-badge {
-  display: inline-block;
-  /* #album-info is a flex column now, and a flex item stretches to the
-     column's width by default — which turned this pill into a full-width
-     bar. It sizes to its own text again. */
-  align-self: flex-start;
-  margin-bottom: 10px;
-}
-#album-type-badge:empty { display: none; }
-/* The album name is the subject of the card and sits beside ~270px of
-   artwork; at --fs-600 it read as a caption next to a poster. --fs-700
-   gives the text column enough mass to hold its own half of the card,
-   which is also what stops the space between it and the buttons from
-   reading as a gap rather than as breathing room. Clamped at two lines
-   so a long title cannot push the layout around. */
-#album-title {
-  margin-bottom: var(--space-1); overflow: hidden; text-overflow: ellipsis;
-  display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical;
-}
-#album-subtitle {
-  font-size: var(--text-lg); color: var(--text-2); margin-bottom: 12px;
-  line-height: 1.5;
-}
-/* Not display:none by default — app.js's updateAlbumMeta() already
-   toggles this per fetch (hidden for an album, where the artist is
-   folded into #album-subtitle instead; shown for a track/single, where
-   #album-subtitle is hidden and this span is the only place the artist
-   name appears at all). A hardcoded display:none here silently beat
-   that toggle every time, since JS setting style.display='' just falls
-   back to this rule instead of overriding it — a single track fetch
-   showed a title with no artist under it, no matter what the JS did. */
-#album-artist {
-  display: inline;
-}
 /* Clickable artist name — app.js's artistNameHtml() only ever wraps a
    name in this span when a real artist_url resolved, so the cursor/
    hover treatment never shows on a name that goes nowhere. */
@@ -340,28 +188,6 @@
   transition: color var(--motion) var(--ease);
 }
 .artist-link:hover { color: var(--signal-text); text-decoration: underline; }
-/* "Drake · 2026-05-15 · 18 tracks" was one flat grey line in which the
-   only clickable thing looked exactly like the two facts either side of
-   it. The artist steps forward (it is the name of the thing, and the
-   one part that does something when clicked); the date and the count
-   step back to a supporting weight. */
-#album-subtitle .artist-link {
-  color: var(--text);
-  font-weight: var(--weight-medium);
-}
-#album-meta {
-  margin-bottom: 12px;
-  display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
-}
-#album-meta.no-artist .dot-sep { display: none; }
-#album-meta-details {
-  font-size: var(--text-md); color: var(--text-2); margin-bottom: 12px;
-  display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
-}
-/* "90 tracks" and "7,987,393 followers" are one unit each: the row may wrap
-   between fields, never inside one. */
-#album-owner-row { flex-wrap: wrap; row-gap: var(--space-1); }
-#album-owner-row > span { white-space: nowrap; }
 .owner-avatar {
   width: 32px; height: 32px; border-radius: 50%;
   background: var(--raised); display: inline-grid; place-items: center;
@@ -373,20 +199,6 @@
   background-repeat: no-repeat;
 }
 .owner-avatar.hidden { display: none; }
-#album-description {
-  font-size: var(--text-lg); color: var(--text-2); line-height: 1.55;
-  margin-bottom: 12px; display: none; max-height: 4.65em;
-  overflow: hidden; text-overflow: ellipsis;
-  -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical;
-}
-#album-description.visible {
-  display: -webkit-box;
-  display: block;
-}
-/* margin-top, not auto: an auto margin here would eat all the free
-   height and defeat #album-info's centring. A fixed step just sets the
-   buttons apart from the text above them. */
-#album-actions { display: flex; flex-wrap: wrap; }
 /* Single-track view only (app.js's showSingleTrackCard) — quality +
    duration chips under the action row, filling what was otherwise dead
    space below the buttons on a short left column next to the taller
@@ -926,16 +738,6 @@
     background: Highlight; color: HighlightText; border-color: HighlightText;
   }
 }
-
-  /* ── SINGLE TRACK CARD ENHANCEMENTS ── */
-#album-cover .cover-duration {
-  position: absolute; bottom: 6px; right: 6px;
-  background: var(--overlay); color: var(--text);
-  font-family: var(--font);
-  font-size: var(--text-xs); font-weight: 700;
-  padding: 3px 7px; border-radius: 4px;
-  pointer-events: none; z-index: 2;
-}
 .track-explicit-title {
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--error); color: var(--text);
@@ -1000,25 +802,6 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 2px;
 }
 .aac-meta { font-size: var(--text-xs); color: var(--text-muted); }
-/* ── ARTIST TABS ── */
-.artist-tabs-bar {
-  max-width: min(100%, 950px); margin: 14px auto 0;
-  padding: 0 14px;
-  display: flex; gap: 2px;
-  border-bottom: 2px solid var(--rule);
-}
-.artist-tab {
-  padding: var(--space-2) 18px;
-  font-size: 12.5px; font-weight: 600;
-  color: var(--text-muted); background: none; border: none;
-  border-bottom: 2px solid transparent; margin-bottom: -2px;
-  cursor: pointer; font-family: var(--font);
-  transition: color var(--motion) var(--ease), border-color var(--motion) var(--ease);
-  white-space: nowrap;
-}
-.artist-tab:hover { color: var(--text-2); }
-.artist-tab.active { color: var(--text); border-bottom-color: var(--signal); }
-
 /* Gallery */
 .artist-gallery-grid {
   max-width: min(100%, 950px); margin: 12px auto;
@@ -1044,60 +827,9 @@
   display: inline-flex; align-items: center; justify-content: center;
   vertical-align: middle; margin-left: 7px; flex-shrink: 0;
 }
-#album-subtitle.artist-bio {
-  font-size: 12.5px; color: var(--text-2); line-height: 1.6;
-  display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical;
-  overflow: hidden; margin-bottom: 8px;
-  /* body is user-select: none; let the bio be selected and copied */
-  user-select: text; -webkit-user-select: text; cursor: text;
-}
-#album-subtitle.artist-bio.expanded {
-  display: block; -webkit-line-clamp: unset; line-clamp: unset; overflow: visible;
-}
-.artist-bio-toggle {
-  background: none; border: 0; padding: 0; margin: -4px 0 8px;
-  color: var(--signal); font: inherit; font-size: 12.5px; font-weight: 600;
-  cursor: pointer; align-self: flex-start;
-}
-.artist-bio-toggle:hover { text-decoration: underline; }
-.artist-bio-toggle[hidden] { display: none; }
-
-/* =========================================
-   RESPONSIVITY ADJUSTMENTS
-   ========================================= */
-@media (max-width: 900px) {
-  /* The technical sheet can't hold a 216px column next to the cover and the
-     text at this width — it moves under the text as a wrapping row. */
-  #album-card { flex-wrap: wrap; }
-  #album-tech {
-    align-self: auto;
-    flex-direction: row; flex-wrap: wrap;
-    margin-top: 4px; padding: 14px 0 0;
-    border-top: 1px solid var(--rule);
-  }
-  #album-tech .tech-row { flex: 0 1 auto; }
-}
 
 @media (max-width: 600px) {
   #main-split { flex-direction: column; }
-}
-
-/* Track table column collapse — was @media, now keyed off #track-table-wrap's
-   own inline size (container-type set where #track-table-wrap is defined).
-   Same two breakpoints, same nth-child hides, same !important grid override
-   — only what they measure changed, not what they do. */
-/* Thresholds are 900/600 minus 102px, not 900/600 — a container query
-   measures #track-table-wrap's own box, which sits inside the 58px sidebar
-   + the surrounding containers' padding chain, so it's consistently 102px
-   narrower than the viewport at the widths that matter here (measured live:
-   innerWidth 900/700/600 -> wrap 798/598/498, offset exactly 102px each
-   time, no dependency on #track-table-wrap's own 950px cap since that
-   never engages this low). Using literal 900/600 here would collapse the
-   table ~102px too early compared to the old @media behaviour. */
-@container tracktable (max-width: 798px) {
-  .track-table-header > div:nth-child(5), .track-row > div:nth-child(5) {
-    display: none !important;
-  }
 }
 
 /* Phone layout: see the note in layout.css. */
@@ -1121,19 +853,6 @@
      Touch sizing only; the two-row arrangement itself is in the 900px block
      further down, which is where the stacking it replaces already lived. */
   .status-bar { padding: 0 var(--space-3); }
-
-  /* ── Album card ──
-     The 900px rule already drops the tech column below the text. Below
-     700px the cover has to go above the text as well: clamp(200px, 22vw,
-     240px) resolves to its 200px floor on a phone, which left ~110px for a
-     title, an artist list and four metadata lines. */
-  #album-card {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  #album-cover {
-    align-self: center;
-  }
   .artist-gallery-grid {
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
     gap: var(--space-2);
@@ -1168,34 +887,7 @@
     height: auto;
   }
   .url-wrap { order: 1; flex: 1 1 100%; width: 100%; }
-  .mode-wrap { order: 2; flex: 0 0 auto; }
   #fetchBtn { order: 3; flex: 1 1 auto; }
-}
-
-/* ── Track row action column ──────────────────────────────────────────────
-   A container query, not a media query, because that is what the two column
-   collapses above already use — #track-table-wrap's own box, not the
-   viewport (see their comment for the 102px offset).
-
-   At 498px the grid gives the actions column 130px. A row renders five
-   .ta-btn at 30px with a 3px gap: 162px. On a desktop that overflow is
-   invisible because four of the five are opacity:0 — but they still occupy
-   their width, and @media (hover:none) makes them opaque again on exactly
-   the devices where the column is narrowest.
-
-   The fix is to stop asking one line to hold both. Checkbox and title keep
-   the first line, the action cluster drops to a second, right-aligned,
-   where there is room to give each button a 38px target instead of shaving
-   pixels off five of them. The header's "Actions" label has nothing left to
-   sit over and goes. */
-@container tracktable (max-width: 498px) {
-  .track-table-header > div:nth-child(6) { display: none; }
-  .tr-actions {
-    grid-column: 1 / -1;
-    margin-left: 0;
-    justify-content: flex-end;
-    gap: var(--space-1);
-  }
 }
 
 .hero-icon {
@@ -1290,7 +982,6 @@
   border-radius: 0;
   box-shadow: none;
 }
-.mode-wrap { gap: var(--space-2); }
 .mode-btn, .search-source {
   width: var(--row);
   height: var(--row);
@@ -1344,62 +1035,8 @@ body:has(#album-card:not(.hidden)) #fetchBtn {
   color: var(--text-muted);
   font-size: var(--text-sm);
 }
-
-/* ── Album card: the panel of the mock ───────────────────────────────── */
-#album-card {
-  margin: var(--space-5) 0 0;
-  padding: var(--space-4);
-  gap: var(--space-5);
-  background: var(--surface);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-1);
-  box-shadow: none;
-}
-#album-card::before { display: none; }
-#album-cover,
-#album-cover img {
-  border-radius: 0;
-  box-shadow: none;
-}
-#album-cover { width: 168px; height: 168px; background: var(--raised); }
-@media (min-width: 1440px) { #album-cover { width: 200px; height: 200px; } }
-#album-info { gap: var(--space-2); }
-#album-type-badge {
-  padding: 0;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-}
-#album-title {
-  font-family: var(--font);
-  font-size: var(--text-2xl);
-  line-height: 1.2;
-  font-weight: var(--weight-bold);
-  letter-spacing: -.01em;
-}
-#album-meta, #album-artist { color: var(--text-2); font-size: var(--text-md); }
-.album-meta-details, .album-subtitle, .album-description { color: var(--text-muted); font-size: var(--text-sm); }
+.album-meta-details, .album-description { color: var(--text-muted); font-size: var(--text-sm); }
 .dot-sep { color: var(--rule-strong); }
-#album-actions { gap: var(--space-2); margin-top: var(--space-2); }
-/* The single-track action row can wrap. Keep a tooltip above its second row
-   inside the gap instead of over the labels in the first row. */
-#album-actions:has(+ #track-quality-row:not(.hidden)) { row-gap: 34px; }
-
-/* The facts column: label + value pairs, a readout panel. */
-#album-tech { width: 200px; padding-left: var(--space-4); border-left: 1px solid var(--rule); gap: var(--space-3); }
-#album-tech .tech-k {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-  letter-spacing: var(--tracking-label);
-}
-#album-tech .tech-v { color: var(--text); font-family: var(--font); font-size: var(--text-sm); }
-#album-tech .tech-barcode { border-radius: 0; }
 
 /* ── Track controls ───────────────────────────────────────────────────── */
 
@@ -1505,8 +1142,6 @@ body:has(#album-card:not(.hidden)) #fetchBtn {
   padding-left: 0;
   padding-right: 0;
 }
-/* The margin:0 above glued the search bar to the card's bottom border. */
-#album-card:not(.hidden) ~ #track-controls { margin-top: var(--space-4); }
 
 /* ── Track list: Spotify-style ────────────────────────────────────────────
    Rows without rules between them, larger rounded covers, a quiet
@@ -1535,42 +1170,6 @@ body:has(#album-card:not(.hidden)) #fetchBtn {
 .tr-num { text-align: center; padding: 0; color: var(--text-muted); font-size: var(--text-md); }
 .tr-playcount { color: var(--text-muted); }
 
-@container tracktable (min-width: 799px) {
-  .track-table-header, .track-row {
-    grid-template-columns: 40px minmax(0, 1.7fr) minmax(0, 1fr) 72px 180px;
-  }
-  .track-table-header > :nth-child(1), .track-row > .tr-check,
-  .track-table-header > :nth-child(2), .track-row > .tr-num { grid-column: 1; grid-row: 1; justify-self: center; }
-  /* The number shares the checkbox's cell and comes after it, so even at
-     opacity 0 it sat on top and swallowed the click on "select all". */
-  .track-table-header > :nth-child(2), .track-row > .tr-num { pointer-events: none; }
-  .track-table-header > :nth-child(3), .track-row > .tr-title-cell { grid-column: 2; }
-  .track-table-header > div:nth-child(4), .track-row > .tr-playcount { grid-column: 3; text-align: left; padding-left: 0; }
-  .track-table-header > :nth-child(5), .track-row > .tr-dur { grid-column: 4; }
-  .track-table-header > :nth-child(6), .track-row > .tr-actions { grid-column: 5; }
-  /* Block, not the centred flex box of the base rule: a long album name
-     was clipped on both sides instead of trailing off on the right. */
-  .track-row > .tr-playcount {
-    display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    padding-right: var(--space-3);
-  }
-
-  .track-row > .tr-check, .track-table-header > :nth-child(1) { opacity: 0; }
-  .track-row:hover > .tr-check,
-  .track-row:focus-within > .tr-check,
-  .track-row:has(.track-cb:not(:checked)) > .tr-check,
-  .track-table-header:hover > :nth-child(1),
-  .track-table-header:focus-within > :nth-child(1),
-  .track-table-header:has(#check-all:not(:checked)) > :nth-child(1) { opacity: 1; }
-  .track-row:hover > .tr-num,
-  .track-row:focus-within > .tr-num,
-  .track-row:has(.track-cb:not(:checked)) > .tr-num,
-  .track-table-header:hover > :nth-child(2),
-  .track-table-header:focus-within > :nth-child(2),
-  .track-table-header:has(#check-all:not(:checked)) > :nth-child(2) { opacity: 0; }
-  .tr-check input, .track-table-header input { width: 15px; height: 15px; }
-}
-
 #track-controls { justify-content: flex-end; gap: var(--space-3); }
 #track-search-wrap { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; }
 #track-search-wrap .ts-icon {
@@ -1594,87 +1193,12 @@ body:has(#album-card:not(.hidden)) #fetchBtn {
 #track-controls #sort-select:hover, #track-controls #sort-select:focus-visible { color: var(--text); background-color: var(--raised); }
 @media (prefers-reduced-motion: reduce) { #track-search-wrap #trackSearch { transition: none; } }
 
-/* ── Album card: compact layout ─────────────────────────────────────────
-   The facts column was a 200px single file of six label/value pairs, so it
-   ran ~300px tall, wrapped every label and copyright line, and set the card
-   height; the text column, centred in that height, floated with a hole above
-   and below it. The facts now sit in two columns (copyright across both) so
-   the card is about as tall as the cover, and the text column starts at the
-   top, level with the artwork. */
-#album-card { align-items: flex-start; }
-#album-info { justify-content: flex-start; align-self: flex-start; padding-top: var(--space-1); }
-#album-tech {
-  width: clamp(300px, 34%, 440px);
-  align-self: flex-start;
-  display: grid;
-  /* Left column as wide as its longest value (the release date line),
-     the rest to the right one — two equal halves wrapped both. Capped at
-     60%: a track's Album value is its whole title, and as max-content a
-     long one ("… (feat. A, B, C & D)") made the column wider than the
-     sheet, pushing the right column out of the card, where overflow:hidden
-     cut it off with Released, ISRC and the UPC in it. */
-  grid-template-columns: fit-content(60%) minmax(0, 1fr);
-  column-gap: var(--space-4);
-  row-gap: var(--space-3);
-  align-content: start;
-}
-#album-tech.hidden { display: none; }
-#album-tech .tech-row.wide,
-#album-tech .tech-row:has(.tech-barcode) { grid-column: 1 / -1; }
-#album-tech .tech-v { -webkit-line-clamp: 2; }
-@media (max-width: 900px) {
-  #album-tech { width: 100%; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
-}
-/* A playlist or artist has only a couple of short facts (tracks, total
-   time). The 300px+ column above is sized for an album's six; given to
-   two figures it squeezed the text column until the description, the
-   owner row and the action buttons all wrapped. Instead the column is only
-   as wide as its figures, set as figures and centred beside the text —
-   and when the card is too narrow for that next to the cover and a full
-   row of buttons, it moves to a row of its own under the card. That is
-   measured on the card (a container query), not the window, so the
-   sidebar being open or collapsed is accounted for. */
-#album-card { container: albumcard / inline-size; flex-wrap: wrap; }
-#album-tech:not(:has(.tech-barcode)):not(:has(.tech-row:nth-child(4))) {
-  width: auto;
-  align-self: center;
-  grid-template-columns: repeat(3, max-content);
-  column-gap: var(--space-6);
-}
-#album-tech:not(:has(.tech-barcode)):not(:has(.tech-row:nth-child(4))) .tech-v {
-  font-size: var(--text-2xl); font-weight: var(--weight-bold); line-height: 1.1;
-}
-@container albumcard (max-width: 1039px) {
-  #album-tech:not(:has(.tech-barcode)):not(:has(.tech-row:nth-child(4))) {
-    flex-basis: 100%;
-    align-self: auto;
-    margin-top: 4px;
-    padding: 14px 0 0;
-    border-left: 0;
-    border-top: 1px solid var(--rule);
-  }
-}
-/* The full sheet (a track's or an album's six facts) is 300–440px wide. Beside
-   the cover it left the text column ~110px on a card of ~770px (sidebar open,
-   window ~1150–1300px): the title cut to "All'Ulti…", one action button per
-   line, and the sheet drawn over the Download button. On a card narrower than
-   the short sheet's breakpoint above it moves to a row of its own under the
-   cover and the text, its facts in columns. */
-@container albumcard (max-width: 1039px) {
-  #album-tech {
-    width: 100%;
-    flex-basis: 100%;
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  }
-  html:root #album-card:not(.artist-mode) #album-tech { margin-top: 0; }
-}
-
 /* A download per row would be a column of signal: neutral until pointed at. */
 .ta-btn.dl { background: transparent; border-color: var(--rule-strong); color: var(--text-2); }
 .ta-btn.dl:hover:not(:disabled) { background: var(--signal); border-color: var(--signal); color: var(--signal-ink); }
 
 /* The structure above has a rebrand layer that names these more specifically
-   (.search-container .mode-btn, #csvBtn:hover…); answered here in kind. */
+   (.search-container .mode-btn…); answered here in kind. */
 #search-bar { padding: var(--space-4) var(--space-5); }
 #urlInput,
 .search-container .mode-btn,
@@ -1686,8 +1210,6 @@ body:has(#album-card:not(.hidden)) #fetchBtn {
   border-color: var(--control-border);
   color: var(--text-2);
 }
-#searchModeToggle:hover,
-#csvBtn:hover,
 #pasteBtn:hover { background: var(--raised); border-color: var(--text-2); color: var(--text); }
 #recent-wrap { padding-top: var(--space-5); }
 
@@ -1744,184 +1266,6 @@ body:has(#album-card:not(.hidden)) #fetchBtn {
   .mode-btn, .search-container .mode-btn, #fetchBtn { width: 44px; height: 44px; min-width: 44px; }
   .search-source { height: 44px; }
   #urlInput { height: 44px; }
-}
-
-
-/* ── Album card on a wide screen ─────────────────────────────────────────
-   At 1200px and up the card had a 200px cover, a text column pinned to its
-   top and the facts panel in the far corner, with most of the width empty
-   between them. Here the cover grows with the window, the text column is as
-   tall as the cover with the actions right under the title, the title steps up,
-   and the facts panel is centred beside them with readable values. */
-@media (min-width: 1200px) {
-  #album-card { align-items: stretch; padding: var(--space-5); gap: var(--space-6); }
-  #album-cover { width: clamp(200px, 14vw, 280px); height: clamp(200px, 14vw, 280px); }
-  #album-info { align-self: stretch; padding-top: 0; }
-  #album-title { font-size: clamp(24px, 1.7vw, 34px); line-height: 1.15; }
-  #album-subtitle, #album-artist { font-size: var(--text-lg); }
-  #album-description { max-width: 72ch; }
-  #album-actions { margin-top: 0; padding-top: var(--space-5); }
-  #album-tech {
-    align-self: center;
-    width: clamp(320px, 30%, 500px);
-    padding-left: var(--space-6);
-    row-gap: var(--space-4);
-  }
-  #album-tech .tech-v { font-size: var(--text-md); }
-  /* A playlist or artist has only a couple of facts: they read as figures. */
-  #album-tech:not(:has(.tech-barcode)):not(:has(.tech-row:nth-child(4))) .tech-v {
-    font-size: var(--text-2xl); font-weight: var(--weight-bold); line-height: 1.1;
-  }
-}
-
-/* ── Artist page: hero ────────────────────────────────────────────────────
-   Laid out like Spotify's artist page: the header banner with the name in
-   its bottom-left corner, and the round download controls on a row under
-   it, between the banner and Popular. Rank, listeners and the biography
-   live in the About card further down. The banner stays dark at its foot in
-   both themes so the white name always reads. */
-#album-card.artist-mode {
-  --hero-h: clamp(240px, 32vw, 380px);
-  position: relative; overflow: visible; isolation: isolate;
-  flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-start;
-  min-height: 0; padding: 0;
-  border: 0; border-radius: 0; background: none; box-shadow: none;
-  color: var(--text); text-align: left;
-}
-#album-card > .artist-hero-bg { display: none; }
-#album-card.artist-mode > .artist-hero-bg {
-  display: block; position: absolute; inset: 0 0 auto 0; height: var(--hero-h); z-index: 0;
-  overflow: hidden; border-radius: var(--radius-2); pointer-events: none;
-  background: linear-gradient(160deg, var(--media-tint-to), var(--media-bg));
-}
-.artist-hero-bg img {
-  width: 100%; height: 100%; object-fit: cover; object-position: center 22%;
-  filter: brightness(.9);
-}
-/* Darkest at the bottom-left, where the name sits; the photo reads clearly
-   everywhere else. */
-.artist-hero-bg::after {
-  content: ""; position: absolute; inset: 0;
-  background:
-    linear-gradient(180deg, rgba(var(--shade-rgb), 0) 45%, rgba(var(--shade-rgb), .6) 100%),
-    linear-gradient(90deg, rgba(var(--shade-rgb), .25) 0%, rgba(var(--shade-rgb), 0) 60%);
-}
-#album-card.artist-mode #album-cover,
-#album-card.artist-mode #album-tech,
-#album-card.artist-mode #album-type-badge,
-#album-card.artist-mode #album-meta,
-#album-card.artist-mode #album-meta-details,
-#album-card.artist-mode #album-subtitle,
-#album-card.artist-mode .artist-bio-toggle { display: none !important; }
-/* flex: none — the shared rule grows #album-info to the card's full height. */
-#album-card.artist-mode #album-info {
-  position: relative; z-index: 1;
-  flex: none; align-self: stretch; align-items: flex-start; justify-content: flex-start;
-  width: 100%; max-width: none; padding: 0; gap: 0;
-}
-/* The title fills the banner's height so its text lands in the bottom-left. */
-#album-card.artist-mode #album-title {
-  box-sizing: border-box; width: 100%; min-height: var(--hero-h);
-  display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: var(--space-2);
-  padding: var(--space-6) 72px var(--space-5) var(--space-5);
-  color: var(--media-ink); font-size: var(--text-md); font-weight: 400; line-height: 1.2;
-  text-shadow: 0 1px 12px rgba(var(--shade-rgb), .45);
-}
-#album-card.artist-mode .hero-verified { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
-#album-card.artist-mode .hero-verified svg { flex: none; }
-#album-card.artist-mode .hero-name {
-  font-size: clamp(32px, 5.2vw, 76px); line-height: 1; font-weight: 800; letter-spacing: -0.03em;
-  overflow-wrap: anywhere; margin-bottom: var(--space-2);
-}
-#album-card.artist-mode .hero-listeners { font-size: var(--text-md); }
-:is(#album-card.artist-mode, #album-card.playlist-mode) #album-actions {
-  justify-content: flex-start; align-items: center; gap: var(--space-3);
-  margin: 0; padding: var(--space-5) 0 0;
-}
-/* Icon-only round buttons; the label stays as the accessible name. */
-:is(#album-card.artist-mode, #album-card.playlist-mode) #album-actions .act-btn {
-  order: 3; width: 48px; height: 48px; min-width: 0; padding: 0;
-  display: inline-flex; align-items: center; justify-content: center; font-size: 0; gap: 0;
-  border: 0; border-radius: 50%;
-  background: var(--raised); color: var(--text);
-  transition: transform var(--motion) var(--ease), filter var(--motion) var(--ease);
-}
-:is(#album-card.artist-mode, #album-card.playlist-mode) #album-actions .act-btn svg { width: 20px; height: 20px; }
-:is(#album-card.artist-mode, #album-card.playlist-mode) #album-actions .act-btn:hover { filter: brightness(1.08); transform: scale(1.05); }
-:is(#album-card.artist-mode, #album-card.playlist-mode) #album-actions #save-all-covers-btn { order: 1; }
-/* Nothing can be selected on the overview; the button comes back once
-   Discography's "Show all" opens the list where tracks are picked. */
-.list-container.artist-overview-mode #album-card.artist-mode :is(#dl-selected-btn, #check-quality-btn) { display: none !important; }
-:is(#album-card.artist-mode, #album-card.playlist-mode) #album-actions :is(#dl-selected-btn, #check-quality-btn) { order: 1; }
-:is(#album-card.artist-mode, #album-card.playlist-mode) #album-actions .act-btn.primary {
-  order: 0; width: 64px; height: 64px; margin-right: var(--space-2);
-  background: var(--signal); color: var(--signal-ink); box-shadow: 0 6px 18px rgba(var(--shade-rgb), .25);
-}
-:is(#album-card.artist-mode, #album-card.playlist-mode) #album-actions .act-btn.primary svg { width: 26px; height: 26px; }
-:is(#album-card.artist-mode, #album-card.playlist-mode) #album-actions .act-btn:focus-visible { outline: 2px solid var(--signal-strong); outline-offset: 2px; }
-/* A running quality check says how far it is, and that a click stops it. */
-:is(#album-card.artist-mode, #album-card.playlist-mode) #album-actions #check-quality-btn.is-running {
-  width: auto; padding: 0 var(--space-5); border-radius: 24px; gap: var(--space-2); font-size: var(--text-sm);
-}
-#album-card.artist-mode > button[data-onclick="closeAlbumCard()"] {
-  position: absolute; z-index: 2; color: var(--media-ink);
-  width: 36px; height: 36px; border-radius: 50%; background: rgba(var(--shade-rgb), .35);
-  display: grid; place-items: center; top: 14px; right: 14px;
-}
-@media (prefers-reduced-motion: reduce) {
-  :is(#album-card.artist-mode, #album-card.playlist-mode) #album-actions .act-btn { transition: none; }
-  :is(#album-card.artist-mode, #album-card.playlist-mode) #album-actions .act-btn:hover { transform: none; }
-}
-
-/* ── Playlist header ──────────────────────────────────────────────────────
-   Laid out like Spotify's: the cover beside a large title, the description
-   and one line of owner · tracks · total time · followers under it, all
-   sitting on the cover's own colour (--album-glow, sampled in app.js); the
-   round download controls on a row of their own beneath. #album-info is
-   display: contents so its children — the buttons included — become cells
-   of the card's grid without moving them in the markup. */
-#album-card.playlist-mode {
-  display: grid; align-items: end;
-  grid-template-columns: clamp(132px, 22vw, 232px) minmax(0, 1fr);
-  column-gap: var(--space-5); row-gap: 0;
-  padding: var(--space-5) var(--space-5) var(--space-4);
-  border: 0; border-radius: var(--radius-2);
-  background:
-    linear-gradient(180deg, var(--album-glow, rgba(var(--shade-rgb), .08)) 0%, rgba(var(--shade-rgb), 0) 100%),
-    var(--surface);
-}
-#album-card.playlist-mode #album-info { display: contents; }
-#album-card.playlist-mode #album-cover {
-  grid-column: 1; grid-row: 1 / span 6; align-self: end;
-  width: 100%; height: auto; aspect-ratio: 1; box-shadow: 0 8px 28px rgba(var(--shade-rgb), .35);
-}
-#album-card.playlist-mode #album-info > * { grid-column: 2; min-width: 0; }
-#album-card.playlist-mode #album-type-badge { grid-row: 2; margin: 0 0 var(--space-1); font-size: var(--text-sm); color: var(--text); }
-#album-card.playlist-mode #album-title {
-  grid-row: 3; margin: 0 0 var(--space-3);
-  font-size: clamp(30px, 5.5vw, 84px); line-height: 1; font-weight: 800; letter-spacing: -0.03em;
-  overflow-wrap: anywhere;
-}
-#album-card.playlist-mode #album-subtitle { grid-row: 4; margin: 0 0 var(--space-2); color: var(--text-muted); }
-#album-card.playlist-mode #album-meta { grid-row: 5; }
-#album-card.playlist-mode #album-meta-details { grid-row: 6; color: var(--text-muted); }
-#album-card.playlist-mode #album-owner { color: var(--text); font-weight: 700; }
-#album-card.playlist-mode #album-description { grid-row: 4; }
-#album-card.playlist-mode #album-tech { display: none !important; }
-#album-card.playlist-mode #album-actions {
-  grid-column: 1 / -1; grid-row: 7;
-  justify-content: flex-start; align-items: center; flex-wrap: wrap; gap: var(--space-3);
-  margin: 0; padding: var(--space-5) 0 0;
-}
-@media (max-width: 720px) {
-  #album-card.playlist-mode { grid-template-columns: minmax(0, 1fr); padding: var(--space-4); }
-  #album-card.playlist-mode #album-cover { grid-row: 1; width: min(60%, 232px); justify-self: center; margin-bottom: var(--space-4); }
-  #album-card.playlist-mode #album-info > * { grid-column: 1; }
-  #album-card.playlist-mode #album-type-badge { grid-row: 2; }
-  /* Six controls on one row at phone width. */
-  .list-container #album-card.playlist-mode #album-actions { gap: var(--space-2); }
-  .list-container #album-card.playlist-mode #album-actions .act-btn { width: 40px; height: 40px; }
-  .list-container #album-card.playlist-mode #album-actions .act-btn.primary { width: 52px; height: 52px; margin-right: 0; }
 }
 
 /* ── Artist page: About ───────────────────────────────────────────────── */
@@ -1981,11 +1325,9 @@ body:has(#album-card:not(.hidden)) #fetchBtn {
 .list-container.artist-overview-mode #track-controls,
 .list-container.artist-overview-mode #track-table-wrap,
 .list-container.artist-overview-mode #track-render-status,
-.list-container.artist-overview-mode .artist-tabs-bar,
 .list-container.artist-overview-mode #artist-panel-albums,
 .list-container.artist-overview-mode #artist-panel-gallery { display: none !important; }
-.list-container:not(.artist-overview-mode) #artist-overview,
-#artist-tabs-section:not(:has(#artist-overview)) .ao-back { display: none; }
+.list-container:not(.artist-overview-mode) #artist-overview { display: none; }
 .ao-loading { padding: var(--space-6) 0; color: var(--text-muted); text-align: center; }
 #artist-overview { display: grid; gap: var(--space-6); padding: var(--space-5) 0 var(--space-4); min-width: 0; }
 .ao-top { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: var(--space-6); }
@@ -2073,7 +1415,6 @@ body:has(#album-card:not(.hidden)) #fetchBtn {
 .ao-card:hover .ao-card-dl, .ao-card:focus-within .ao-card-dl, .ao-card-dl:focus-visible { opacity: 1; transform: none; }
 @media (hover: none) { .ao-card-dl { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .ao-card-dl { transition: none; } }
-.ao-back { margin-right: auto; }
 @media (max-width: 860px) {
   .ao-top { grid-template-columns: 1fr; }
   .ao-row { grid-auto-columns: 136px; }
@@ -2129,9 +1470,6 @@ body:has(#album-card:not(.hidden)) #fetchBtn {
   .artist-highlights { grid-template-columns: 1fr; gap: var(--space-5); }
 }
 @media (max-width: 700px) {
-  #album-card.artist-mode #album-title { padding: var(--space-5) 56px var(--space-4) var(--space-4); }
-  :is(#album-card.artist-mode, #album-card.playlist-mode) #album-actions .act-btn { width: 44px; height: 44px; }
-  :is(#album-card.artist-mode, #album-card.playlist-mode) #album-actions .act-btn.primary { width: 56px; height: 56px; }
   .ah-latest { grid-template-columns: 120px minmax(0, 1fr); }
   .ah-top-row { grid-template-columns: 44px minmax(0, 1fr) auto; }
   .ah-top-cover { width: 44px; }
@@ -2152,24 +1490,6 @@ body:has(#text-search-container:not(.hidden)) #home-hero { display: none; }
 }
 .artist-albums-grid > .aac-group:first-child { margin-top: 0; }
 
-/* An artist's page has no Albums / All Tracks / Gallery bar: it shows its
-   releases in groups (Albums, Singles & EPs, Appears On) straight away. */
-.artist-tabs-bar { display: none; }
-
-/* Apple Music's artist header (setArtistExpression in js/albums.js): the motion
-   video sits over its own still, and the artist's wordmark — a white
-   transparent PNG — takes the place of the typed name. */
-.artist-hero-bg video {
-  position: absolute; inset: 0; width: 100%; height: 100%;
-  object-fit: cover; object-position: center 30%; filter: brightness(.9);
-}
-#album-card.artist-mode .hero-name.has-logo { display: block; line-height: 0; }
-#album-card.artist-mode .hero-logo {
-  display: block; width: auto; height: auto;
-  max-width: min(60%, 520px); max-height: clamp(72px, 14vw, 180px);
-  object-fit: contain; object-position: left bottom;
-  filter: drop-shadow(0 2px 14px rgba(var(--shade-rgb), .45));
-}
 
 /* ── Personal Home (music look; renderPersonalHome in js/home.js) ───────────
    #recent-wrap lays its sections out in the order Edit Home saved: each

@@ -372,7 +372,7 @@ The conversion is a no-op for extensions that already deliver the requested form
 
 ### Hi-Res Verification
 
-Enable `verify_hires=True` (Python), `--verify-hires` (CLI) or **Settings → General → Quality → Verify Hi-Res authenticity** (GUI) to run a spectral-analysis QA check on every successful lossless download, flagging files that declare a high sample rate (e.g. 96 kHz) but whose actual audio content stops well short of it — a common fingerprint of **upsampling**: taking a CD-quality or lossy source and re-encoding it at a higher sample rate without adding any real high-frequency content, so it *looks* like Hi-Res without being one.
+Enable `verify_hires=True` (Python), `--verify-hires` (CLI) or **Settings → Downloads → Show more → Verify Hi-Res authenticity** (GUI) to run a spectral-analysis QA check on every successful lossless download, flagging files that declare a high sample rate (e.g. 96 kHz) but whose actual audio content stops well short of it — a common fingerprint of **upsampling**: taking a CD-quality or lossy source and re-encoding it at a higher sample rate without adding any real high-frequency content, so it *looks* like Hi-Res without being one.
 
 ```bash
 mornye https://open.spotify.com/album/... ./out --service ext:tidal-web -q HI_RES_LOSSLESS --verify-hires

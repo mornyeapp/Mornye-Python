@@ -1,14 +1,12 @@
-"""Interface style: the music-app look or the modern one."""
+"""The GUI's look and shell: one style, its tokens and shared rules."""
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 
 import pytest
 
-import mornye.app as app_module
 from mornye.app import MornyeAPI
 from mornye.webapp import ALLOWED_METHODS
 from tests.frontend_sources import app_source
@@ -17,54 +15,29 @@ FRONT = Path(__file__).resolve().parents[1] / "mornye" / "frontend"
 APP_JS = app_source()
 
 
-@pytest.fixture
-def api(tmp_path, monkeypatch):
-    settings_file = tmp_path / "gui-settings.json"
-    monkeypatch.setattr(app_module, "cache_path", lambda *parts: settings_file)
-    instance = MornyeAPI.__new__(MornyeAPI)
-    instance.log = lambda *a, **k: None
-    instance.settings_file = settings_file
-    return instance
+def test_the_modern_style_is_gone():
+    assert not hasattr(MornyeAPI, "save_style")
+    assert "save_style" not in ALLOWED_METHODS
+    assert not (FRONT / "css" / "presets" / "modern.css").exists()
+    for name in ("boot-head.js", "sw.js", "web-shim.js", "index.html"):
+        text = (FRONT / name).read_text(encoding="utf-8")
+        for gone in ("modern.css", "mornye-style", "save_style", "config-style"):
+            assert gone not in text, f"{name}: {gone}"
+        assert "mo-bar" not in text, name
+    assert "changeStyle" not in APP_JS
+    assert '"rail"' not in (FRONT / "css" / "shell.css").read_text(encoding="utf-8")
 
 
-def test_save_style_merges_and_refuses_unknown_values(api):
-    api.settings_file.write_text(json.dumps({"theme": "dark"}), encoding="utf-8")
-    assert api.save_style("music")["ok"]
-    assert json.loads(api.settings_file.read_text()) == {
-        "theme": "dark",
-        "style": "music",
-    }
-    assert not api.save_style("neon")["ok"]
-
-
-def test_styles_match_between_python_and_js():
-    js = re.search(r"const STYLES = \[(.*?)\];", APP_JS).group(1)
-    assert [s.strip(" '") for s in js.split(",")] == list(MornyeAPI.STYLES)
-    assert MornyeAPI.STYLES[0] == "music", "the music look is the default"
-
-
-def test_missing_style_defaults_to_music(api):
-    assert api.save_style("")["style"] == "music"
-
-
-def test_reachable_from_the_web_ui():
-    assert "save_style" in ALLOWED_METHODS
-    assert "'save_style'" in (FRONT / "web-shim.js").read_text(encoding="utf-8")
-
-
-def test_applied_before_the_first_paint_and_on_change():
+def test_applied_before_the_first_paint():
     head = (FRONT / "boot-head.js").read_text(encoding="utf-8")
-    assert "mornye-style" in head
-    assert "css/presets/music.css" in head and "css/presets/modern.css" in head
-    assert "setAttribute('data-shell'" in head and "'data-shell'" in APP_JS
+    assert "css/presets/music.css" in head and "css/shell.css" in head
+    assert "setAttribute('data-style', 'music')" in head
+    assert "setAttribute('data-shell', 'sidebar')" in head
     body = (FRONT / "boot-body.js").read_text(encoding="utf-8")
     assert "data-style" in body
-    assert "sidebar-collapsed" not in body, "neither look has a collapse control"
+    assert "sidebar-collapsed" not in body, "there is no collapse control"
     assert "sidebar-collapsed" not in APP_JS, "the sidebar no longer folds"
     assert "localStorage.removeItem('mornye-sidebar')" in APP_JS
-    html = (FRONT / "index.html").read_text(encoding="utf-8")
-    assert 'id="config-style" data-onchange="changeStyle()"' in html
-    assert '<option value="music" selected>Music</option>' in html
 
 
 def test_edit_home_compacts_the_recommendation_picker_without_reflow():
@@ -84,26 +57,14 @@ def test_home_covers_use_consistent_square_centered_frames():
     assert 'class="m-featured-cover"' in APP_JS
 
 
-def test_queue_promotes_downloads_and_compacts_empty_states():
-    """Both styles (css/components/): what is downloading comes
-    first, and an empty queue takes no more room than it needs."""
-    pages = (FRONT / "css" / "components" / "pages.css").read_text(encoding="utf-8")
-    feedback = (FRONT / "css" / "components" / "feedback.css").read_text(
-        encoding="utf-8"
-    )
-    assert "html:root #view-queue #queue-counter { order: -1; }" in pages
-    assert "html:root #view-queue .queue-content:has(#queue-empty" in pages
-    assert "html:root #view-queue #sq-list.is-empty > .empty-state" in feedback
-
-
-def test_console_queue_promotes_downloads_and_compacts_empty_states():
-    css = (FRONT / "css" / "views" / "queue.css").read_text(encoding="utf-8")
-    assert (
-        "#view-queue .page-section-title,\n#view-queue #queue-drawer { order: -1; }"
-        in css
-    )
-    assert "#view-queue #sq-list.is-empty > .empty-state" in css
-    assert "#view-queue .queue-content:has(#queue-empty" in css
+def test_downloads_orders_its_sections_and_hides_the_empty_ones():
+    """What needs a decision comes first, then what is downloading, then
+    what is done; a section with nothing in it takes no room."""
+    html = (FRONT / "index.html").read_text(encoding="utf-8")
+    ids = ["dl-decide", "dl-now", "dl-done"]
+    places = [html.index(f'<section id="{i}" class="dl-section hidden"') for i in ids]
+    assert places == sorted(places)
+    assert 'id="dl-empty" class="empty-state hidden"' in html
 
 
 def _selectors(css):
@@ -120,17 +81,11 @@ def _selectors(css):
 
 
 def test_shell_rules_are_scoped_to_a_shell():
-    """D3: the styles differ only in token values and in the shell. Every
-    rule of shell.css sits under html[data-shell] or body[data-shell] (a
-    shell's own, or the phone bar both share), but the one that hides the
-    rail's bar everywhere else."""
+    """Every rule of shell.css sits under html[data-shell], which boot-head.js
+    sets before the first paint."""
     selectors = _selectors((FRONT / "css" / "shell.css").read_text("utf-8"))
-    rest = [
-        s
-        for s in selectors
-        if not re.match(r'(html|body)\[data-shell(="(sidebar|rail)")?\]', s)
-    ]
-    assert selectors and rest == [".mo-bar-nav", ".mo-bar-win"], rest
+    rest = [s for s in selectors if not s.startswith("html[data-shell]")]
+    assert selectors and not rest, rest
 
 
 def test_no_style_rules_outside_the_presets():
@@ -173,9 +128,8 @@ def test_home_carries_the_feed_in_the_music_style():
 
 
 def test_music_only_parts_are_hidden_in_the_console_look():
-    """The mockup's extra parts (sidebar search, Home title row, Link/Search/
-    CSV control, Fetch label, Recently Added) are .m-only: hidden by
-    layout.css, shown by music.css."""
+    """Parts such as Home's title row, the Fetch label and Recently Added are
+    .m-only: hidden by layout.css, shown by the component that wants them."""
     html = (FRONT / "index.html").read_text(encoding="utf-8")
     assert html.count('class="m-only') + html.count(" m-only ") >= 5
     assert ".m-only.m-only { display: none; }" in (
@@ -186,7 +140,6 @@ def test_music_only_parts_are_hidden_in_the_console_look():
         "musicSearch",
         "placeQueueDock",
         "renderMusicRecentSongs",
-        "tintPickCard",
     ):
         assert f"function {name}(" in APP_JS or f"async function {name}(" in APP_JS
 
@@ -195,9 +148,7 @@ def test_the_feed_defaults_to_apple_music():
     assert "const DEFAULT_EXPLORE_SOURCE = 'ext:apple-music';" in APP_JS
 
 
-def test_the_console_look_is_no_longer_offered(api):
-    assert "console" not in MornyeAPI.STYLES
-    assert not api.save_style("console")["ok"]
+def test_the_console_look_is_no_longer_offered():
     html = (FRONT / "index.html").read_text(encoding="utf-8")
     assert '<option value="console">' not in html
     head = (FRONT / "boot-head.js").read_text(encoding="utf-8")
@@ -246,15 +197,6 @@ def test_presets_only_assign_tokens(preset):
             ), f"{preset.name}: {selector}"
         for decl in filter(None, (d.strip() for d in match.group(2).split(";"))):
             assert decl.startswith("--"), f"{preset.name}: {decl}"
-
-
-def test_presets_set_the_same_component_tokens():
-    """Music takes the defaults of tokens.css; Modern sets each component
-    token it changes, and names no component token Music lacks."""
-    from mornye import branding_tokens as bt
-
-    modern = (FRONT / "css" / "presets" / "modern.css").read_text("utf-8")
-    assert set(re.findall(r"--([\w-]+):", modern)) & set(bt.V2_COMPONENT)
 
 
 def test_state_transitions_read_the_motion_tokens() -> None:
@@ -362,11 +304,6 @@ def test_music_preset_meets_aa() -> None:
         "dark signal-text/surface": (red_dark["signal-text"], dark["surface"], 4.5),
         "dark signal-text/raised": (red_dark["signal-text"], dark["raised"], 4.5),
         "dark ink/signal": (red_dark["signal-ink"], red_dark["signal"], 4.5),
-        "dark ink/sidebar row": (
-            red_dark["m-nav-active-ink"],
-            red_dark["m-nav-active"],
-            4.5,
-        ),
         "dark error/surface": (dark["error"], dark["surface"], 4.5),
         "dark error/raised": (dark["error"], dark["raised"], 4.5),
         "dark strong/surface": (red_dark["signal-strong"], dark["surface"], 3.0),
@@ -409,3 +346,13 @@ def test_settings_sections_do_not_clip_rings() -> None:
     pages = (FRONT / "css" / "components" / "pages.css").read_text(encoding="utf-8")
     rule = pages[pages.index("html:root #view-settings .s-section {") :]
     assert "overflow: visible;" in rule[: rule.index("}")]
+
+
+def test_now_playing_still_clips_where_overflow_clip_is_unknown():
+    """Older WebKit drops `overflow: clip`: a `hidden` must stand before it."""
+    css = (
+        Path(__file__).resolve().parent.parent / "mornye/frontend/css/layout.css"
+    ).read_text(encoding="utf-8")
+    block = css[css.index("#np-view {") :]
+    block = block[: block.index("}")]
+    assert 0 <= block.find("overflow: hidden;") < block.find("overflow: clip;")

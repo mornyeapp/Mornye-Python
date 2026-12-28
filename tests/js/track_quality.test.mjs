@@ -1,7 +1,7 @@
 // The on-demand Qobuz / TIDAL quality check in the track list.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pick, source, appSource } from './load.mjs';
+import { pick, appSource } from './load.mjs';
 
 const NAMES = [
   'escHtml', 'trackQualityKey', 'trackQualityChipsHtml', 'requestTrackQuality', 'apiSafe', 'apiErrorText',
@@ -131,9 +131,13 @@ test('a run stops when another list takes its place', async () => {
 
 test('every row, the card and the toolbar reach the check', () => {
   const app = appSource();
-  assert.ok(app.includes('data-onclick="checkTrackQuality(${globalIndex})"'));
-  assert.ok(app.includes('data-onclick="checkTrackQuality(0)"'));
-  for (const [file, text] of [['app script', appSource()], ['index.html', source('index.html')]]) {
-    assert.ok(text.includes('data-onclick="checkSelectedQuality()"'), file);
-  }
+  // A row and the single song's card: the button that shows the progress,
+  // and the "…" entry that starts the check.
+  assert.ok(app.includes('data-onclick="checkTrackQuality(${i})"'));
+  assert.ok(app.includes('trackStateButtonsHtml(globalIndex,'));
+  assert.ok(app.includes('trackStateButtonsHtml(0,'));
+  assert.ok(app.includes('action: () => checkTrackQuality(i)'));
+  // The list: More on the page, and the button that stops a run.
+  assert.ok(app.includes('action: () => checkSelectedQuality()'));
+  assert.ok(app.includes('data-onclick="checkSelectedQuality()"'));
 });

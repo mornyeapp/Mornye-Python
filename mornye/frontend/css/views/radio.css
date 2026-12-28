@@ -1,0 +1,99 @@
+/* frontend/css/views/radio.css — Radio (js/radio.js): a title that states
+   what is there, the three tabs, then lists on lines. A show's and a book's
+   page take the album page's head.
+
+   Semantic tokens only; "html:root" as in components/controls.css. */
+
+html:root .rd-page { max-width: 1040px; padding: var(--space-8) var(--page-x) 0; }
+html:root #radio-top.hidden { display: none; }
+html:root #radio-title, html:root .rd-head h1 {
+  margin: 0; color: var(--text); font-family: var(--font-display); font-weight: 750;
+  font-size: clamp(28px, 3.4vw, 44px); line-height: 1.1; letter-spacing: -.02em; overflow-wrap: anywhere;
+}
+html:root #radio-title { margin-bottom: var(--space-4); }
+html:root #view-radio .seg-tabs .seg-tab { height: 32px; }
+html:root .rd-body { min-width: 0; padding-bottom: var(--space-6); }
+html:root .rd-body p { margin: 0; }
+
+/* ── The tab's own field ────────────────────────────────────────────── */
+html:root .rd-search { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+html:root #view-radio .rd-search input {
+  flex: 1 1 200px; width: auto; min-width: 0; height: 44px; margin: 0; padding: 0 var(--space-3);
+  border: 1px solid var(--rule); border-radius: 8px; background: var(--raised); color: var(--text);
+  font: inherit; font-size: var(--text-lg);
+}
+html:root #view-radio .act-btn { min-height: 44px; margin: 0; padding: 0 18px; border-radius: 8px; white-space: nowrap; }
+
+/* ── Sections and rows ──────────────────────────────────────────────── */
+html:root .rd-sec { margin: var(--space-8) 0 var(--space-2); color: var(--text); font-size: 20px; font-weight: 700; }
+html:root .rd-sec-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-3); margin: var(--space-8) 0 var(--space-2); }
+html:root .rd-sec-row .rd-sec { margin: 0; }
+html:root #view-radio .rd-country {
+  max-width: 100%; width: 220px; height: 44px; padding: 0 28px 0 var(--space-3);
+  border: 1px solid var(--rule); border-radius: 8px; background-color: var(--raised); color: var(--text); font: inherit; font-size: var(--text-md); cursor: pointer;
+}
+html:root .rd-list { display: flex; flex-direction: column; }
+html:root .rd-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; border-top: 1px solid var(--rule); }
+html:root .rd-main {
+  flex: 1; display: flex; align-items: center; gap: var(--space-3); min-width: 0; min-height: 60px; padding: var(--space-2) 0;
+  border: 0; border-radius: 8px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+html:root button.rd-main:hover { background: var(--raised); }
+html:root .rd-plain { cursor: default; }
+html:root .rd-art {
+  flex: none; width: 48px; height: 48px; border-radius: 6px; object-fit: cover;
+  display: grid; place-items: center; background: var(--raised); color: var(--text-muted);
+}
+html:root .rd-text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+html:root :is(.rd-title, .rd-sub) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html:root .rd-title { font-size: 14px; font-weight: 650; }
+html:root .rd-sub { color: var(--text-muted); font-size: var(--text-md); font-variant-numeric: tabular-nums; }
+html:root .rd-desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; color: var(--text-2); font-size: var(--text-sm); line-height: 1.45; }
+html:root .rd-row.played .rd-title { color: var(--text-muted); font-weight: 500; }
+html:root .rd-hint { flex: none; color: var(--text-2); font-size: var(--text-md); }
+html:root .rd-n { flex: none; width: 3ch; color: var(--text-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; text-align: right; }
+html:root .rd-time { flex: none; color: var(--text-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+html:root :is(.rd-more, .rd-close) {
+  flex: none; width: 44px; height: 44px; padding: 0; display: grid; place-items: center;
+  border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); cursor: pointer;
+}
+html:root :is(.rd-more, .rd-close):hover { background: var(--raised); color: var(--text); }
+html:root :is(.rd-main, .rd-more, .rd-close, .rd-country, .rd-search input):focus-visible { outline: 2px solid var(--signal-strong); outline-offset: -2px; }
+
+/* ── Nothing, waiting, failed ───────────────────────────────────────── */
+html:root .rd-body .rd-note { padding: var(--space-3) 0; color: var(--text-muted); font-size: var(--text-md); }
+html:root .rd-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); padding: var(--space-4) 0; border-top: 1px solid var(--rule); color: var(--text-muted); }
+html:root .rd-error { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; color: var(--error); font-size: var(--text-md); overflow-wrap: anywhere; }
+
+/* ── A show's or a book's head, as the album page's ─────────────────── */
+html:root .rd-head { position: relative; display: flex; align-items: flex-start; gap: var(--space-6); padding-bottom: var(--space-5); }
+html:root .rd-head-art {
+  flex: none; width: 240px; height: 240px; border-radius: 8px; object-fit: cover;
+  display: grid; place-items: center; background: var(--raised); color: var(--text-muted); font-size: 48px;
+}
+html:root .rd-head-info { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+html:root .rd-head h1 { padding-right: 52px; }
+html:root .rd-kind { color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
+html:root .rd-by { color: var(--text); font-size: 18px; font-weight: 500; }
+html:root .rd-facts { color: var(--text-muted); font-size: var(--text-md); font-variant-numeric: tabular-nums; }
+html:root .rd-about { max-width: 72ch; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; color: var(--text-2); font-size: var(--text-sm); line-height: 1.5; }
+html:root .rd-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
+html:root .rd-actions .act-btn.primary { min-width: 132px; }
+html:root .rd-close { position: absolute; top: 0; right: 0; }
+
+@media (max-width: 960px) {
+  html:root .rd-head { gap: var(--space-4); }
+  html:root .rd-head-art { width: 160px; height: 160px; }
+}
+
+@media (max-width: 700px) {
+  html:root .rd-page { padding: var(--space-5) 16px 0; }
+  html:root #view-radio .seg-tabs .seg-tab { height: 44px; min-height: 44px; }
+  html:root #view-radio .rd-search input { flex-basis: 100%; }
+  html:root #view-radio .rd-search .act-btn { flex: 1 1 auto; }
+  html:root .rd-head { flex-direction: column; align-items: stretch; gap: var(--space-4); }
+  html:root .rd-head-art { width: min(100%, 200px); height: auto; aspect-ratio: 1; align-self: center; }
+  html:root .rd-head h1 { padding-right: 0; font-size: 28px; }
+  /* The time left is at the end of the line: wrap, do not cut it off. */
+  html:root .rd-sub { white-space: normal; }
+}

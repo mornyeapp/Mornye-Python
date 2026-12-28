@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { pick } from './load.mjs';
 
 const plain = (v) => JSON.parse(JSON.stringify(v));
-const f = pick(['spokenDuration', 'spokenDate', 'episodeMeta', 'spokenStationItem', 'spokenEpisodeItem', 'bookQueueItems']);
+const f = pick(['spokenProgress', 'episodeProgress', 'spokenDuration', 'spokenLeft', 'spokenDate', 'episodeStarted', 'episodeMeta', 'spokenStationItem', 'spokenEpisodeItem', 'bookQueueItems'], { spoken: { live: {} } });
 
 test('durations read as clock times', () => {
   assert.equal(f.spokenDuration(59), '0:59');
@@ -29,7 +29,7 @@ test('an episode resumes where it was left unless played', () => {
 });
 
 test('an episode row says how much is left, or Played', () => {
-  assert.match(f.episodeMeta({ show: 'S', duration_s: 600, progress: { position: 120 } }), /S · 8:00 left$/);
+  assert.match(f.episodeMeta({ show: 'S', duration_s: 600, progress: { position: 120 } }), /S · 8 min left$/);
   assert.match(f.episodeMeta({ duration_s: 600, progress: { played: true } }), /Played$/);
 });
 

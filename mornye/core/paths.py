@@ -16,6 +16,7 @@ State is stored under ``~/.mornye`` (override: ``$MORNYE_DATA_DIR``).
 from __future__ import annotations
 
 import os
+from collections.abc import Iterable
 from pathlib import Path
 
 from .env import env_value
@@ -37,6 +38,16 @@ def default_download_dir() -> str:
     if override:
         return os.path.abspath(os.path.expanduser(override))
     return str(Path.home() / "Music" / "Mornye")
+
+
+def inside_roots(path: str | Path, roots: Iterable[str | Path]) -> bool:
+    """Whether `path`, resolved, is one of `roots` or inside one. For a limited
+    account (MornyeAPI.account_roots) this is the whole access rule."""
+    try:
+        resolved = Path(path).resolve()
+        return any(resolved.is_relative_to(Path(r).resolve()) for r in roots)
+    except (OSError, ValueError, RuntimeError):
+        return False
 
 
 def data_dir() -> Path:

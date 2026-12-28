@@ -1,7 +1,7 @@
-/* frontend/css/layout.css — the page and the shell, the base both styles build on:
-   reset, font, the shell's sizes and stacking order, titlebar, navigation
-   rail (a bottom bar on the phone in --web mode), download dock, player
-   bar, and the one focus ring.
+/* frontend/css/layout.css — the page and the shell's base: reset, font, the
+   shell's sizes and stacking order, titlebar, download dock, player bar and
+   the one focus ring. The navigation, top bar and section tabs are in
+   shell.css.
 
    The structure (moved out of styles.css in redesign voce 22) comes first;
    the base styling (voce 10) follows and restates each property it changes.
@@ -136,111 +136,6 @@ body.windows-style .dot.x { background: var(--dot-max-win); }
 /* ── Layout ── */
 #app-body { flex: 1; display: flex; overflow: hidden; min-height: 0; }
 
-/* ── Sidebar ── */
-/* ── Sidebar ──
-   A labelled sidebar in the music-app mould: brand on top, grouped
-   destinations with icon + name. At a narrow desktop window it folds to
-   icons and the data-label tooltips come back; css/shell.css draws it as
-   Modern's rail. */
-#sidebar {
-  width: var(--rail-w);
-  -webkit-backdrop-filter: none; backdrop-filter: none;
-  border-right: 1px solid var(--rule);
-  display: flex; flex-direction: column;
-  align-items: stretch; padding: 14px 12px 12px; gap: 2px;
-  flex-shrink: 0;
-  position: relative;
-  z-index: var(--z-sidebar);
-  transition: width var(--motion) var(--ease);
-}
-#sidebar::-webkit-scrollbar { width: 0; }
-.sb-brand {
-  display: flex; align-items: center; gap: 10px;
-  padding: 4px 8px 14px;
-  min-height: 46px;
-}
-.sb-logo {
-  width: 30px; height: 30px; flex-shrink: 0;
-  border-radius: 9px; background: var(--brand-deep);
-  padding: 3px; object-fit: contain;
-}
-.sb-name {
-  font-family: var(--font); font-size: 21px; font-weight: 600;
-  letter-spacing: -0.01em; color: var(--text); white-space: nowrap;
-}
-.sb-version {
-  margin-left: auto;
-  font-family: var(--font); font-size: 11px; font-weight: 600;
-  color: var(--signal-text); background: var(--selected);
-  padding: 2px 7px; border-radius: var(--radius-2);
-  white-space: nowrap; cursor: pointer;
-}
-/* Back and Forward (js/nav-history.js): after the version, at the row's
-   end. The folded rail has no room for them; the shortcuts still work. */
-.sb-history { display: inline-flex; gap: 2px; flex-shrink: 0; }
-.sb-version + .sb-history { margin-left: 2px; }
-.sb-hist-btn {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 24px; height: 24px; padding: 0;
-  border: 0; border-radius: 50%; background: transparent;
-  color: var(--text-2); cursor: pointer;
-}
-.sb-hist-btn svg { width: 16px; height: 16px; }
-.sb-hist-btn:hover:not(:disabled) { color: var(--text); background: var(--selected); }
-.sb-hist-btn:disabled { color: var(--text-muted); opacity: .45; cursor: default; }
-.sb-hist-btn:focus-visible { outline: 2px solid var(--signal-strong); outline-offset: 1px; }
-@media (max-width: 900px) { body:not(.web-mode) .sb-history { display: none; } }
-.sb-group {
-  padding: 14px 12px 6px;
-  font-size: var(--text-sm); font-weight: 600;
-  color: var(--text-muted); white-space: nowrap;
-}
-.nav-btn {
-  width: 100%; height: 38px; flex-shrink: 0;
-  display: flex; align-items: center; justify-content: flex-start; gap: 12px;
-  padding: 0 12px;
-  border: 1px solid transparent;
-  font-family: var(--font); font-size: 14px; font-weight: var(--weight-medium);
-  cursor: pointer; text-align: left;
-  transition: background var(--motion) var(--ease), color var(--motion) var(--ease), border-color var(--motion) var(--ease), transform var(--motion-fast) var(--ease);
-  position: relative;
-}
-.nav-btn svg { width: 18px; height: 18px; flex-shrink: 0; color: var(--text-muted); transition: color var(--motion) var(--ease); }
-.nav-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nav-btn:hover { color: var(--text); }
-.nav-btn:hover svg { color: var(--text); }
-.nav-btn:active { transform: scale(0.98); }
-.nav-btn:focus-visible { outline: 2px solid var(--signal-strong); outline-offset: 1px; }
-/* Active is a tinted row with an accent glyph, not a solid slab: the
-   artwork and the one primary button per view stay the loudest things. */
-.nav-btn.active {
-  font-weight: 600;
-}
-.nav-btn.active svg { color: var(--signal-text); }
-.nav-btn.active::before {
-  content: '';
-  position: absolute;
-  top: 50%;  /* the sidebar's own left edge */
-  transform: translateY(-50%);
-  border-radius: 0 3px 3px 0;
-  background: var(--signal);
-}
-.nav-spacer { flex: 1; min-height: var(--space-3); }
-
-/* Folded: icons only, centred; brand keeps just the logo. */
-
-
-/* A narrow desktop window folds the sidebar on its own (the phone layout
-   in --web mode has its own bottom bar further down). */
-@media (max-width: 900px) {
-  body:not(.web-mode) { --rail-w: var(--rail-collapsed-w); }
-  body:not(.web-mode) .nav-label,
-  body:not(.web-mode) .sb-name,
-  body:not(.web-mode) .sb-group { display: none; }
-  body:not(.web-mode) .sb-brand { justify-content: center; padding: 4px 0 14px; }
-  body:not(.web-mode) .nav-btn { justify-content: center; padding: 0; height: 42px; }
-}
-
 /* ── Content ── */
 #content {
   flex: 1;
@@ -296,106 +191,11 @@ body.has-dock #content { padding-bottom: var(--dock-h); }
   display: inline-flex; align-items: center; gap: 6px;
   line-height: 1;
 }
-#queue-dock .qd-chevron::before { content: 'Queue'; }
+#queue-dock .qd-chevron::before { content: 'View'; }
 
-/* Two components already honoured this preference on their own (the
-   status spinner, the CSV button's pulse) while every hover lift, panel
-   slide and toast still moved. One rule, at the end of the cascade for
-   the whole window: motion is reduced to a state change, and nothing
-   that conveys progress is removed — a spinner that has stopped says
-   something untrue, so those keep turning, slowly. */
-@media (prefers-reduced-motion: reduce) {
-  /* A hover that moves the thing under the pointer is the part that
-     causes trouble; the colour change alone still answers "am I on it". */
-  .nav-btn:hover, .nav-btn:active {
-    transform: none;
-  }
-}
 @keyframes fadeup { from { opacity:0; transform: translateY(4px); } to { opacity:1; transform:none; } }
 
-.nav-badge {
-  margin-left: auto; min-width: 20px; padding: 1px 6px;
-  border-radius: var(--radius-2); background: var(--signal); color: var(--signal-ink);
-  font-size: 11px; font-weight: var(--weight-bold); text-align: center; font-variant-numeric: tabular-nums;
-}
-/* The queue's progress ring, beside its badge while a batch downloads
-   (updateQueueRing in js/queue.js). */
-.nav-btn .nav-ring { width: 14px; height: 14px; margin-left: auto; transform: rotate(-90deg); }
-.nav-ring circle { fill: none; stroke: var(--rule); stroke-width: 2.5; }
-.nav-ring .nav-ring-fill { stroke: var(--signal); stroke-linecap: round; transition: stroke-dasharray var(--motion) var(--ease); }
-.nav-ring:not(.hidden) + .nav-badge { margin-left: 6px; }
-
-/* A playlist row's cover tile is the music look's (css/music.css): here
-   the row keeps its plain glyph. */
-.sb-pl-art { display: contents; }
-.sb-pl-art img { display: none; }
-
-/* The Playlists heading opens All Playlists; it reads as a heading. */
-.sb-lib-group { display: flex; align-items: center; }
-.sb-group-label {
-  flex: 1; min-width: 0; padding: 0; border: 0; background: none;
-  font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit;
-  text-align: left; cursor: pointer;
-}
-.sb-group-label:hover { color: var(--text); }
-.sb-group-static, .sb-group-static:hover { cursor: default; color: inherit; }
-/* Edit Library's pencil shows when the pointer is over the heading. */
-.sb-lib-edit {
-  display: flex; align-items: center; justify-content: center; width: 22px; height: 22px;
-  margin: -4px 0; padding: 0; border: 0; border-radius: 6px; background: transparent;
-  color: var(--text-muted); cursor: pointer; opacity: 0; transition: opacity var(--motion) var(--ease);
-}
-.sb-lib-edit svg { width: 13px; height: 13px; }
-#sb-library-group:hover .sb-lib-edit, .sb-lib-edit:focus-visible { opacity: 1; }
-.sb-lib-edit:hover { color: var(--text); }
-.nav-btn.lib-hidden, .seg-tab.lib-hidden, .sb-group.lib-hidden, .sb-playlists.lib-hidden { display: none !important; }
-.sb-group-label:focus-visible, .sb-group-add:focus-visible { outline: 2px solid var(--signal-strong); outline-offset: 1px; }
-
-@media (max-width: 700px) {
-  body.web-mode .nav-badge { display: none; }
-}
-
-/* Windows High Contrast Mode / forced-colors: the app's borders and
-   status tints are mostly low-alpha rgba() fills that forced-colors
-   flattens to the system palette anyway, but flat surfaces with no
-   border (act-btn.primary, .nav-btn.active, #fetchBtn — accent fill,
-   no border) lose their edge entirely once the fill is forced to
-   Canvas. A visible border in that mode is enough to keep every
-   button legible as a button without touching normal-mode styling. */
-@media (forced-colors: active) {
-  .nav-btn {
-    forced-color-adjust: none;
-    border: 1px solid ButtonText;
-  }
-  .nav-btn.active {
-    background: Highlight; color: HighlightText; border-color: HighlightText;
-  }
-}
-
-/* ── Sidebar nav tooltips ── */
-#sidebar { overflow: visible; }
-.nav-btn[data-label] { position: relative; }
-.nav-btn[data-label]::after {
-  content: attr(data-label);
-  position: absolute;
-  left: calc(100% + 10px);
-  top: 50%; transform: translateY(-50%);
-  background: var(--selected);
-  border: 1px solid var(--rule-strong);
-  color: var(--text);
-  font-family: var(--font); font-size: 11.5px; font-weight: 600;
-  padding: 5px 11px; border-radius: var(--radius-1);
-  white-space: nowrap; pointer-events: none;
-  opacity: 0; transition: opacity var(--motion) var(--ease);
-  z-index: var(--z-nav-tooltip);
-  box-shadow: var(--elevation-overlay);
-}
-.nav-btn[data-label]:hover::after { opacity: 1; }
-
-/* With the labels on screen a tooltip would only repeat them. */
-@media (min-width: 901px) {
-  :root body .nav-btn[data-label]::after { display: none; }
-}
+.seg-tab.lib-hidden, .sb-group.lib-hidden, .sb-playlists.lib-hidden { display: none !important; }
 
 /* =========================================
    RESPONSIVITY ADJUSTMENTS
@@ -415,47 +215,13 @@ body.has-dock #content { padding-bottom: var(--dock-h); }
 /* =========================================
    PHONE LAYOUT
    =========================================
-   The window this app was drawn for is a desktop one: a 58px vertical nav
-   rail on the left, hover to reveal a row's secondary actions, controls
-   sized for a mouse. Served over --web (webapp.py, which marks <body> with
-   .web-mode) that same document is what a phone gets, and several of those
-   choices stop working there rather than merely looking tight:
-
-     - the rail costs 16% of a 360px viewport and puts navigation in the
-       thumb's worst corner;
-     - a 14px <input> makes iOS Safari zoom the page in on focus, and it
-       does not zoom back out;
-     - the track row's action column is 130px wide but holds five 30px
-       buttons — 162px of content — because @media (hover:none) correctly
-       stops hiding four of them on a device that cannot hover;
-     - 30px and 36px hit targets are below the 44px both platforms' guidance
-       asks for;
-     - every viewport-anchored element (queue dock, toasts, modals) is
-       positioned in raw px from an edge that, on a notched phone, is under
-       the status bar or the home indicator.
-
-   What follows fixes those, in two deliberately different scopes:
-
-     - `@media (max-width: 700px)` alone — sizing, wrapping and overflow
-       fixes that are simply correct at that width whoever is looking. A
-       narrow desktop window gets them too, and wants them.
-     - `body.web-mode` as well — the structural change (the rail becomes a
-       bottom bar) and the safe-area insets. The desktop build is a frameless
-       pywebview window with real chrome and no notch, and never carries that
-       class, so nothing in those blocks can reach it.
-
-   700px rather than the 600px used elsewhere in this file: the rail-to-
-   bottom-bar switch is about thumb reach, which a 7" tablet in portrait
-   shares with a phone, while the 600px rules above are about a layout that
-   has genuinely run out of horizontal room. */
+   Sizing for touch and for a narrow window. The bottom bar itself is in
+   shell.css. */
 
 /* ── Touch ergonomics, at any width ───────────────────────────────────────
    Pointer-type questions, not width questions: an iPad in landscape is
    1024px wide and still has no hover. */
 @media (hover: none) and (pointer: coarse) {
-  .nav-btn {
-    touch-action: manipulation;
-  }
   /* Rubber-banding the page behind a scrolled panel is how a modal ends up
      scrolling the list underneath it. */
   #content {
@@ -473,89 +239,20 @@ body.has-dock #content { padding-bottom: var(--dock-h); }
   }
 }
 
-/* =========================================
-   PHONE NAV BAR — --web mode only
-   =========================================
-   The rail becomes a bottom bar. #app-body is already `display:flex` with
-   #sidebar first and #content second, so column-reverse alone moves the nav
-   to the bottom edge without touching index.html's DOM order — which
-   matters, because that order is also the tab order, and navigation should
-   stay reachable first by keyboard.
-
-   Scoped to .web-mode: webapp.py adds that class, and only on the
-   browser-served route, so the desktop build keeps its rail at every window
-   size. */
+/* The phone's bottom bar (--web, shell.css) and what has to clear it. */
 @media (max-width: 700px) {
   body.web-mode {
-    /* #queue-dock positions itself at `calc(var(--rail-w) + 20px)` to clear
-       the rail. There is no rail here, so the variable it reads says so —
-       cheaper and less brittle than restating the dock's left edge. */
+    /* #queue-dock positions itself beside var(--rail-w): there is no sidebar
+       here. */
     --rail-w: 0px;
     /* Bar height, for everything that has to sit above it. */
-    --nav-h: 56px;
+    --nav-h: 60px;
     --nav-total-h: calc(var(--nav-h) + env(safe-area-inset-bottom));
   }
-
-  body.web-mode #app-body {
-    flex-direction: column-reverse;
-    /* The titlebar is display:none in web mode, so nothing else holds the
-       content out from under a notch or a translucent status bar. Left and
-       right matter in landscape, where the notch is on one side. */
-    padding-top: env(safe-area-inset-top);
-    padding-left: env(safe-area-inset-left);
-    padding-right: env(safe-area-inset-right);
-  }
-
-  body.web-mode #sidebar {
-    width: 100%;
-    height: var(--nav-total-h);
-    flex-direction: row;
-    align-items: center;
-    gap: var(--space-1);
-    /* The inset is padding, not margin, so the bar's own background reaches
-       the bottom of the screen and the home indicator sits on it rather
-       than on whatever is behind the page. */
-    padding: 0 var(--space-2) env(safe-area-inset-bottom);
-    border-right: none;
-    border-top: 1px solid var(--rule);
-    /* The rail needed overflow:visible to let its tooltips escape; those
-       are suppressed below, and hiding overflow keeps the active marker or
-       a stray badge from drawing over the content above the bar. */
-    overflow: hidden;
-    flex-shrink: 0;
-  }
-
-  /* flex:1 with min-width:0 rather than a fixed 40px: the eight buttons
-     divide whatever the screen gives them (45px each at 360px, more on a
-     larger handset) instead of overflowing a narrow one. */
-  body.web-mode .nav-btn {
-    flex: 1 1 0;
-    min-width: 0;
-    width: auto;
-    height: 44px;
-    border-radius: var(--radius-1);
-  }
-  /* A flex:1 button has no gap beside it to sit a marker in, and the accent
-     fill already says which view is open. The rail's edge tab would draw as
-     a 3px bar 9px to the button's left — i.e. on top of its neighbour. */
-  body.web-mode .nav-btn.active::before { display: none; }
-  /* `left: calc(100% + 10px)` puts this off the right edge of the screen
-     for the last button, and no touch device can trigger it anyway. */
-  body.web-mode .nav-btn[data-label]::after { display: none; }
-  body.web-mode .nav-spacer { display: none; }
-  body.web-mode .nav-label,
-  body.web-mode .sb-brand,
-  body.web-mode .sb-group { display: none; }
-  body.web-mode .nav-btn { justify-content: center; padding: 0; }
-  body.web-mode .nav-btn.active svg { color: var(--signal-text); }
-  /* A rail hover lifts the button by scaling it; in a row of touching
-     buttons that reads as the neighbours being shoved aside. */
-  body.web-mode .nav-btn:hover { transform: none; }
-
   /* The dock is fixed to the viewport, so it knows nothing about the bar
-     now occupying the bottom of it. Full width as well: a 240px pill
-     carrying a title, a speed and a progress bar is legible at 360px only
-     if it gets the whole row. */
+     occupying the bottom of it. Full width as well: a 240px pill carrying a
+     title, a speed and a progress bar is legible at 360px only if it gets
+     the whole row. */
   body.web-mode #queue-dock {
     left: 0;
     right: 0;
@@ -568,28 +265,11 @@ body.has-dock #content { padding-bottom: var(--dock-h); }
   body.web-mode #queue-dock .qd-chevron::before { content: none; }
 }
 
-/* ── Short viewports ──────────────────────────────────────────────────────
-   Eight 40px rail buttons plus their gaps need ~330px of height. #sidebar
-   is overflow:visible (for the tooltips), so on anything shorter they did
-   not scroll — they drew past the bottom of the window, the last one or two
-   unreachable. That is a landscape handset mostly, but a short desktop
-   window reaches it too, so this one is not scoped to web-mode or to touch.
-   Shrinking rather than scrolling: 8x34 + gaps fits in ~310px, and a
-   scrollable rail would have to give up overflow:visible and its tooltips
-   with it. */
-@media (max-height: 560px) {
-  #sidebar { gap: var(--space-1); padding: var(--space-2) 0; }
-  .nav-btn { height: 34px; flex-shrink: 0; }
-}
-
 /* A 360x780 handset turned sideways is not a narrow viewport but a short
-   one, so most of the phone block above does not fire while the space it
-   was written for is scarcer still. Trimmed by hand: the bar loses 10px,
-   the hero gives its padding back, and the sheets may use nearly the whole
-   screen. pointer:coarse keeps a short laptop window out of it. */
+   one: the bar loses some height. pointer:coarse keeps a short laptop window
+   out of it. */
 @media (max-height: 480px) and (orientation: landscape) and (pointer: coarse) {
   body.web-mode { --nav-h: 46px; }
-  body.web-mode .nav-btn { height: 38px; }
 }
 
 /* Mornye surfaces: grouped iOS neutrals, compact controls, and system-like
@@ -599,49 +279,10 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-#sidebar {
-  background: var(--ground);
-  border-right-color: var(--rule);
-}
-
-.nav-btn {
-  background: transparent;
-  border-color: transparent;
-  border-radius: 12px;
-  color: var(--text-muted);
-  box-shadow: none;
-}
-
-.nav-btn:hover {
-  background: var(--surface);
-  border-color: transparent;
-  box-shadow: none;
-  transform: none;
-}
-
-.nav-btn.active,
-.nav-btn.active:hover {
-  color: var(--signal-text);
-  background: var(--selected);
-  border-color: transparent;
-  box-shadow: none;
-}
-
-.nav-btn.active::before {
-  width: 3px;
-  height: 20px;
-  left: -9px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .nav-btn:hover {
-    transform: none;
-  }
-}
-
 /* ── Player bar ── */
+/* In the page's own flow, under #app-body: it never covers the page. */
 #player-bar {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 900;
+  flex-shrink: 0; position: relative; z-index: 900;
   display: flex; align-items: center;
 }
 #player-bar .pl-info { width: 230px; min-width: 120px; flex-shrink: 0; }
@@ -665,9 +306,10 @@ body {
 
 /* ── Now playing (full-screen player) ── */
 #np-view {
-  position: fixed; inset: 0; z-index: 1000; display: grid; overflow: hidden;
-  grid-template-columns: minmax(300px, 420px) 1fr; column-gap: clamp(32px, 7vw, 110px);
-  align-items: center; padding: 64px clamp(28px, 6vw, 90px) 40px; color: var(--media-ink);
+  position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column;
+  padding: 72px clamp(28px, 6vw, 90px) 24px; color: var(--media-ink);
+  overflow: hidden; /* older WebKit has no clip */
+  overflow: clip;
   background: var(--media-bg); font-family: inherit;
 }
 #np-view.hidden { display: none; }
@@ -717,9 +359,6 @@ body {
 }
 body.web-mode #np-view > .np-drag { display: none; }
 
-@media (max-width: 860px) {
-  #np-view { grid-template-columns: 1fr; align-items: start; overflow-y: auto; padding-top: 70px; }
-}
 .pl-main { min-width: 0; }
 .pl-btn.pl-mode { position: relative; }
 
@@ -739,7 +378,7 @@ body.web-mode #np-view > .np-drag { display: none; }
   --sidebar-w: var(--rail);
   --rail-collapsed-w: 52px;
   --dock-h: var(--dock);
-  --player-h: 48px;
+  --player-h: 64px;
 }
 
 /* Zoom (N4, Settings → Appearance → Zoom; stored as "density") is one plain zoom of the whole
@@ -756,140 +395,6 @@ body.web-mode #np-view > .np-drag { display: none; }
   -webkit-backdrop-filter: none; backdrop-filter: none;
   border-bottom: 1px solid var(--rule);
   box-shadow: none;
-}
-
-/* ── Navigation rail (the phone layout keeps its bottom bar) ───────── */
-@media (min-width: 701px) {
-  #sidebar {
-    padding: var(--space-2) 0;
-    gap: 0;
-    background: var(--surface);
-    -webkit-backdrop-filter: none; backdrop-filter: none;
-    border-right: 1px solid var(--rule);
-    transition: width var(--motion) var(--ease);
-  }
-
-  .sb-brand {
-    min-height: var(--row);
-    gap: var(--space-2);
-    padding: 0 var(--space-4) var(--space-3);
-  }
-  .sb-logo { width: 20px; height: 20px; padding: 2px; border-radius: var(--radius-1); }
-  .sb-name {
-    font-family: var(--font);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-bold);
-    letter-spacing: .24em;
-    text-transform: uppercase;
-  }
-  .sb-version {
-    padding: 0;
-    background: transparent;
-    border-radius: 0;
-    color: var(--text-muted);
-    font-family: var(--font);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-regular);
-    letter-spacing: .08em;
-  }
-
-  .sb-group {
-    padding: var(--space-3) var(--space-4) var(--space-1);
-    color: var(--text-muted);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-medium);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
-  }
-
-  .nav-btn {
-    height: var(--row);
-    gap: var(--space-3);
-    padding: 0 var(--space-4);
-    border: 0;
-    border-left: 2px solid transparent;
-    border-radius: 0;
-    color: var(--text-2);
-    font-family: var(--font);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-regular);
-    letter-spacing: .02em;
-    transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease);
-  }
-  .nav-btn svg { width: 14px; height: 14px; color: var(--text-muted); }
-  .nav-btn:hover { background: var(--raised); color: var(--text); }
-  .nav-btn:hover svg { color: var(--text); }
-  .nav-btn:active { transform: none; }
-  .nav-btn:focus-visible { outline: 1px solid var(--signal-strong); outline-offset: -1px; }
-  .nav-btn.active {
-    background: var(--raised);
-    border-left-color: var(--signal-strong);
-    color: var(--text);
-    font-weight: var(--weight-medium);
-  }
-  .nav-btn.active::before { display: none; }
-  .nav-btn.active svg { color: var(--signal-text); }
-
-  /* The queue count is a readout in the signal, not a filled pill. */
-  .nav-badge {
-    margin-left: auto;
-    min-width: 0;
-    padding: 0;
-    background: transparent;
-    border: 0;
-    border-radius: 0;
-    color: var(--signal-text);
-    font-family: var(--font);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-medium);
-  }
-
-  /* Folded to icons: the signal bar stays on the left edge. */
-
-
-  /* ── Polish ────────────────────────────────────────────────────────────
-     Rows are inset, rounded pills rather than edge-to-edge strips; the
-     current view is a tinted pill with its icon in the signal colour. The
-     2px left bar this replaces sat apart from the highlight once the rail
-     folded, and read as a stray line. Icons go from 14px to 18px so the
-     folded rail is legible on its own, and a hairline sets the two utility
-     rows (Collapse, Report a Bug) apart from the destinations. */
-  #sidebar { padding: var(--space-3) var(--space-2); }
-  .sb-brand { padding: var(--space-1) var(--space-2) var(--space-4); gap: var(--space-3); }
-  .sb-logo { width: 28px; height: 28px; padding: 3px; border-radius: 8px; }
-  .sb-name { letter-spacing: .2em; }
-  .sb-group { padding: var(--space-4) var(--space-3) var(--space-2); }
-  .sb-brand + .sb-group { padding-top: var(--space-1); }
-  .nav-btn {
-    height: 40px; margin: 1px 0; padding: 0 var(--space-2); gap: 10px;
-    border-left: 0; border-radius: 8px;
-  }
-  .nav-btn svg { width: 18px; height: 18px; }
-  .nav-btn:hover { background: var(--raised); }
-  .nav-btn.active { background: var(--selected); color: var(--text); font-weight: var(--weight-bold); }
-  .nav-btn.active svg { color: var(--signal-text); }
-  .nav-spacer { border-bottom: 1px solid var(--rule); margin: 0 var(--space-2) var(--space-2); }
-}
-
-/* ── The open sidebar's pieces ──
-   Clipped rather than ellipsised, and the headings with a height to keep:
-   what the old foldable sidebar left behind that its layout still reads.
-   The sidebar no longer folds, so nothing here moves. */
-@media (min-width: 901px) {
-  /* body: the plain #queue-dock rule further down sets its own transition
-     (background) and would win over an equal selector. */
-  body #queue-dock { transition: background var(--motion-fast) var(--ease); }
-  .nav-label { min-width: 0; text-overflow: clip; }
-  .sb-brand { overflow: hidden; }
-  .sb-name, .sb-version { min-width: 0; overflow: hidden; }
-  .sb-group { overflow: hidden; max-height: 48px; }
-}
-/* A narrow desktop window folds the rail on its own (layout above); same
-   shape as the folded rail. */
-@media (min-width: 701px) and (max-width: 900px) {
-  body:not(.web-mode) #sidebar { padding-left: 0; padding-right: 0; align-items: center; }
-  body:not(.web-mode) .nav-btn { width: 40px; height: 40px; margin: 2px auto; padding: 0; }
-  body:not(.web-mode) .nav-spacer { width: 24px; margin: 0 auto var(--space-2); }
 }
 
 /* ── Download dock ────────────────────────────────────────────────────
@@ -973,9 +478,7 @@ body.web-mode #np-view > .np-drag { display: none; }
   background: var(--surface);
   border-top: 1px solid var(--rule);
 }
-body.has-player #app-body { margin-bottom: var(--player-h); }
-/* Both bars sit on the bottom edge; with the player open the dock rides on
-   top of it instead of being covered. */
+/* With the player open the dock rides above it instead of covering it. */
 body.has-player #queue-dock { bottom: var(--player-h); }
 #player-bar .pl-title { font-size: var(--text-sm); color: var(--text); }
 #player-bar .pl-info {
@@ -1092,44 +595,9 @@ body.has-player #queue-dock { bottom: var(--player-h); }
   #player-bar .pl-time { min-width: 32px; }
 }
 
-/* ── The library in the sidebar ───────────────────────────────────────
-   Recently Added, Artists, Albums, Songs and each playlist are rows of
-   their own (app.js: openLibrary, renderSidebarPlaylists), so the tabs
-   at the top of the Player page and the single Player row are not needed.
-   The phone bar has room for neither: it keeps the Player button and the
-   tabs, as before. */
-#nav-player { display: none; }
-#view-player .player-tabs { display: none; }
-
-/* The playlists: a grid row, hidden in a narrow window (below). */
-.sb-playlists {
-  display: grid; grid-template-rows: 1fr;
-}
-.sb-playlists-inner { min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
-
-/* Open, the sidebar now holds more rows than a short window shows: it
-   scrolls. Folded it keeps overflow:visible for its tooltips (which the
-   open sidebar does not show). */
-@media (min-width: 901px) {
-  :root body #sidebar { overflow-y: auto; overflow-x: hidden; }
-  /* In a column that scrolls, the headings would otherwise be squeezed
-     before anything scrolls. */
-  #sidebar > .sb-brand, #sidebar > .sb-group, #sidebar > .sb-playlists { flex-shrink: 0; }
-}
-@media (max-width: 900px) {
-  body:not(.web-mode) .sb-playlists { display: none; }
-}
-@media (max-width: 700px) {
-  body.web-mode #nav-player { display: flex; }
-  body.web-mode .nav-lib,
-  body.web-mode .sb-playlists { display: none; }
-  body.web-mode #view-player .player-tabs { display: flex; }
-}
-
-/* Parts only the music look shows (Settings → Interface Style → Music):
-   its sidebar search, Home's title row, the Link/Search/CSV control, the
-   Fetch label, the Recently Added shelf. css/music.css shows them; doubled
-   class so no component rule of equal weight brings one back. */
+/* Parts a component shows where it wants them (Home's shelves, the player's
+   extra buttons, History's columns); doubled class so no component rule of
+   equal weight brings one back. */
 .m-only.m-only { display: none; }
 
 /* The player with nothing playing (playerShowIdle in js/now-playing.js): it stays on

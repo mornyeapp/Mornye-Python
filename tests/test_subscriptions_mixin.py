@@ -40,6 +40,9 @@ class FakeApi(SubscriptionsMixin):
         self.logs: list[tuple] = []
         self.release_tracks: dict[str, list] = {}
 
+    def _follow_dir(self) -> str:
+        return self.download_dir
+
     def _start_download_job(self, payload: dict) -> None:
         self.jobs.append(payload)
 

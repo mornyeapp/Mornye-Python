@@ -148,7 +148,9 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
   listenFinish();
   playerLog(`Loading "${item.title || item.path}"${advanced ? ' (the engine went on to it by itself)' : ''}`);
   if (!playerWhy) playerBecause(advanced ? 'the next song started' : 'a song was started');
+  if (typeof spokenLeave === 'function') spokenLeave(advanced); // js/radio.js
   playerIndex = index;
+  if (typeof spokenArm === 'function') spokenArm(item);
   if (playerOrder.length !== playerQueue.length) playerBuildOrder(index);
   else playerPos = playerOrder.indexOf(index);
   const token = ++playerToken;
@@ -433,6 +435,8 @@ function playerPrev() {
   audio.currentTime = 0;
 }
 function closePlayer() {
+  if (typeof resumeSave === 'function') resumeSave(true);
+  if (typeof spokenLeave === 'function') spokenLeave(); // js/radio.js
   listenFinish();
   playerToken++;
   const audio = playerEngine;
@@ -463,6 +467,7 @@ function playerShowIdle() {
   const seek = $('pl-seek');
   seek.value = 0;
   amPaint(seek);
+  if (typeof renderListenHome === 'function') renderListenHome();
 }
 
 (function playerStartIdle() {
@@ -633,7 +638,7 @@ playerEngine.addEventListener('warning', (d) => { if (d?.message) toastMgr.warni
 
 // ── Settings → Player (the native engine's options) ─────────────────────────
 // Stored by the backend in player-audio.json and applied to mpv the moment
-// they change, so they stay out of the page's Save Changes.
+// they change, by their own backend call.
 const NP_OPT_UNITS = { replaygain_preamp: ' dB', audio_delay_ms: ' ms' };
 let npOptSaveTimer = 0;
 let npOptPending = {};
@@ -654,14 +659,14 @@ function npOptShowValue(name, value) {
 
 function npOptFill(options) {
   if (!options) return;
-  document.querySelectorAll('#tc-playback [data-np-opt]').forEach(el => {
+  document.querySelectorAll('#tc-sound [data-np-opt]').forEach(el => {
     const name = el.dataset.npOpt;
     if (!(name in options)) return;
     if (el.type === 'checkbox') el.checked = !!options[name];
     else el.value = String(options[name]);
     if (el.type === 'range') { amPaint(el); npOptShowValue(name, options[name]); }
   });
-  document.querySelectorAll('#tc-playback [data-np-spdif]').forEach(el => {
+  document.querySelectorAll('#tc-sound [data-np-spdif]').forEach(el => {
     el.checked = (options.spdif || []).includes(el.dataset.npSpdif);
   });
   document.querySelectorAll('#np-eq .np-eq-slider').forEach(el => {
@@ -671,6 +676,7 @@ function npOptFill(options) {
   npPeqShowMode(options.eq_mode);
   npPeqRender(options.eq_filters || []);
   npOptState(options);
+  npEqRefresh();
 }
 
 // ── Parametric equalizer ────────────────────────────────────────────────────
@@ -681,12 +687,13 @@ const NP_PEQ_TYPES = [['peak', 'Peak'], ['lowshelf', 'Low shelf'], ['highshelf',
 
 function npPeqShowMode(mode) {
   const parametric = mode === 'parametric';
-  document.querySelectorAll('#tc-playback .np-eq-graphic').forEach(el => el.classList.toggle('hidden', parametric));
-  document.querySelectorAll('#tc-playback .np-eq-parametric').forEach(el => el.classList.toggle('hidden', !parametric));
+  document.querySelectorAll('#tc-sound .np-eq-graphic').forEach(el => el.classList.toggle('hidden', parametric));
+  document.querySelectorAll('#tc-sound .np-eq-parametric').forEach(el => el.classList.toggle('hidden', !parametric));
   const hint = $('np-eq-mode-hint');
   if (hint) hint.textContent = parametric
     ? 'Parametric: up to 20 filters, 20 Hz to 20 kHz, ±24 dB, Q 0.1 to 20.'
     : 'Graphic: ten bands, lowered by the largest boost so they cannot clip.';
+  npEqRefresh();
 }
 
 function npPeqRow(f, i) {
@@ -709,15 +716,16 @@ function npPeqRender(filters) {
     : '<div class="np-peq-empty">No filters yet. Add one, or load an AutoEQ list.</div>';
   const add = $('np-peq-add');
   if (add) add.disabled = filters.length >= NP_PEQ_MAX;
+  npEqRefresh();
   if (playerNativeStatus && !playerNativeStatus.available) npOptState(playerNativeStatus.options);
 }
 
 function npPeqCollect() {
   return [...document.querySelectorAll('#np-peq-list .np-peq-row')].map(row => ({
     type: row.querySelector('.np-peq-type').value,
-    freq: Number(row.querySelector('.np-peq-freq').value),
-    gain: Number(row.querySelector('.np-peq-gain').value),
-    q: Number(row.querySelector('.np-peq-q').value),
+    freq: eqValue('freq', row.querySelector('.np-peq-freq').value),
+    gain: eqValue('gain', row.querySelector('.np-peq-gain').value),
+    q: eqValue('q', row.querySelector('.np-peq-q').value),
     enabled: row.querySelector('.np-peq-on').checked,
   }));
 }
@@ -793,7 +801,7 @@ function npOptState(options) {
   else if ((options?.engine || st.options?.engine) === 'browser') message = 'The window\'s own engine is selected: the settings below apply when the native engine plays.';
   if (note) { note.textContent = message; note.classList.toggle('hidden', !message); }
   const off = !!window.__mornyeWeb || !st?.available;
-  document.querySelectorAll('#tc-playback .np-native-only').forEach(sec => {
+  document.querySelectorAll('#tc-sound .np-native-only').forEach(sec => {
     sec.classList.toggle('np-disabled', off);
     sec.querySelectorAll('input, select, button, textarea').forEach(el => { el.disabled = off; });
   });
@@ -837,7 +845,7 @@ function stopLinkPolling() { clearInterval(g_linkPoll); g_linkPoll = null; stopI
 
 // ── Services: Discord and Last.fm (api_mixins/integrations.py) ────────────
 // Desktop only. A connection is made in the background, so the status is
-// asked again every few seconds while Settings › Player is open.
+// asked again every few seconds while Settings › App is open.
 var g_integrationPoll = null;
 
 function stopIntegrationPolling() { clearInterval(g_integrationPoll); g_integrationPoll = null; }
@@ -870,6 +878,7 @@ function renderDiscordPresence(s) {
 async function loadIntegrationSettings() {
   const api = window.pywebview?.api;
   const available = !window.__MORNYE_WEB_MODE__ && !!api?.get_discord_presence;
+  $('listening-services')?.classList.toggle('hidden', !available);
   $('discord-section')?.classList.toggle('hidden', !available);
   $('lastfm-section')?.classList.toggle('hidden', !available || !api?.get_lastfm);
   $('librefm-section')?.classList.toggle('hidden', !available || !api?.get_librefm);
@@ -879,7 +888,10 @@ async function loadIntegrationSettings() {
   renderLastFm(await linkCall('get_lastfm'));
   if (api.get_librefm) renderLibreFm(await linkCall('get_librefm'));
   if (api.get_listenbrainz) renderListenBrainz(await linkCall('get_listenbrainz'));
-  if (!g_integrationPoll) g_integrationPoll = setInterval(loadIntegrationSettings, 4000);
+  if (!g_integrationPoll && settingsGroupShown('app')) {
+    g_integrationPoll = setInterval(
+      () => (settingsGroupShown('app') ? loadIntegrationSettings() : stopIntegrationPolling()), 4000);
+  }
 }
 
 // ── Services: Last.fm (core/scrobbler.py) ──────────────────────────────────
@@ -1031,11 +1043,12 @@ async function loadConnectSettings() {
   const section = $('connect-section');
   if (!section) return;
   section.classList.toggle('hidden', !connect.ready);
-  if (!connect.ready) return;
+  if (!connect.ready) { $('connect-more')?.classList.add('hidden'); return; }
   const input = $('connect-name');
   if (document.activeElement !== input) input.value = connect.name || '';
   const status = await linkCall('connect_speaker_status');
   const row = $('connect-speaker-row');
+  $('connect-more')?.classList.toggle('hidden', !status?.supported);
   row.classList.toggle('hidden', !status?.supported);
   $('connect-web-players-row')?.classList.toggle('hidden', !status?.supported);
   if (!status?.supported) return;
@@ -1162,13 +1175,14 @@ window.app_link_preferences_changed = () => { loadLinkSync(); };
 async function loadLinkSettings() {
   const status = await linkCall('link_status');
   $('link-section')?.classList.toggle('hidden', !status);
+  $('link-more')?.classList.toggle('hidden', !status);
   if (!status) return;
   renderLink(status);
   loadLinkSync();
   loadLinkComputers();
-  if (!g_linkPoll) {
+  if (!g_linkPoll && settingsGroupShown('devices')) {
     g_linkPoll = setInterval(async () => {
-      if (!$('tc-connections')?.classList.contains('active') || !$('view-settings')?.classList.contains('active')) {
+      if (!settingsGroupShown('devices')) {
         stopLinkPolling();
         return;
       }
@@ -1640,6 +1654,8 @@ async function removeLinkComputer(btn) {
 }
 
 function npOptQueue(patch, delay) {
+  // A preset or a reset replaces band moves that are still waiting.
+  if (patch.eq_preset && patch.eq_preset !== 'custom') delete npOptPending.eq_gains;
   Object.assign(npOptPending, patch);
   clearTimeout(npOptSaveTimer);
   npOptSaveTimer = setTimeout(npOptFlush, delay);
@@ -1663,10 +1679,13 @@ async function npOptFlush() {
 }
 
 (function initPlayerSettings() {
-  const pane = $('tc-playback');
+  const pane = $('tc-sound');
   if (!pane) return;
   const onChange = (e, live) => {
     const el = e.target;
+    // A finished equalizer number shows what will be stored.
+    const eq = el.dataset.npOpt === 'eq_preamp' ? 'preamp' : /np-peq-(freq|gain|q)\b/.exec(el.className)?.[1];
+    if (!live && eq) el.value = String(eqValue(eq, el.value));
     if (el.dataset.npOpt) {
       const name = el.dataset.npOpt;
       const value = npOptValue(el);
@@ -1864,6 +1883,13 @@ function npResetSync() {
   $('np-sync-offset-value').textContent = '0.0 s';
   $('np-sync-speed').value = '1';
   $('np-sync-speed-value').textContent = '1.00×';
+  npCloseSync();
+}
+
+// Lyrics Timing belongs to the song and the pane it was opened for.
+function npCloseSync() {
+  const panel = document.querySelector('#np-view .np-sync-controls');
+  if (panel) panel.open = false;
 }
 
 function openNowPlaying() {
@@ -1872,27 +1898,102 @@ function openNowPlaying() {
   if (typeof refreshPlaybackOutput === 'function') refreshPlaybackOutput();
   npStartTick();
   npCanvasSync();
-  if (npLines.length) { npLayoutLyrics(); NP.focus = -2; NP.first = true; npUpdate(npLyricsTime(playerEngine.currentTime), true); }
+  npShow(npPane);
 }
 function closeNowPlaying() { closeActionMenu(); $('np-view').classList.add('hidden'); npCanvasSync(); }
 
-// Now Playing's "…": the song playing.
+// Now Playing's "More": how the song plays, then the song itself.
 function npOpenMenu(button) {
   const cur = playerQueue[playerIndex];
-  if (cur) openActionMenu(button, trackMenuItems(cur, { nowPlaying: true }));
+  if (cur) openActionMenu(button, [...npPlaybackItems(), '-', ...trackMenuItems(cur, { nowPlaying: true })]);
 }
+
+function npPlaybackItems() {
+  const speed = playerEngine.playbackRate || 1;
+  const items = [
+    { label: `Speed (${speed.toFixed(2)}×)`, submenu: () => [
+      { label: 'Slower', action: () => playerSetSpeed(-0.1) },
+      { label: 'Faster', action: () => playerSetSpeed(0.1) },
+      { label: 'Normal Speed', action: () => playerSetSpeed(0) },
+    ] },
+    { label: playerAb.a == null ? 'A-B Repeat: Set A' : playerAb.b == null ? 'A-B Repeat: Set B' : 'A-B Repeat: Clear', action: playerAbCycle },
+    { label: 'Lyrics Timing…', disabled: !npSynced || !npLines.length || !!$('np-view').dataset.spoken, action: npOpenSync },
+  ];
+  if (!window.__mornyeWeb) items.push({ label: 'Equalizer…', action: () => { closeNowPlaying(); openSetting('np-opt-eq_enabled'); } });
+  if (npCanvasUrl(npCanvasRes)) items.push({ label: canvasEnabled() ? 'Hide Canvas' : 'Show Canvas', action: () => setCanvasEnabled(!canvasEnabled()) });
+  return items;
+}
+
+function npOpenSync() {
+  npShow('lyrics');
+  const panel = document.querySelector('#np-view .np-sync-controls');
+  panel.open = true;
+  panel.querySelector('summary').focus();
+}
+
+// What stands beside the cover: 'lyrics', 'queue', 'info' or '' (the cover
+// alone, as a phone starts).
+var npPane = window.matchMedia?.('(max-width: 700px)').matches ? '' : 'lyrics';
+
 
 function npShow(which) {
   // Spoken word has no lyrics: the queue stays (the lyrics button is hidden
   // for it too, but a key or the bar's lyrics shortcut can still ask).
   const spokenNow = !!$('np-view')?.dataset.spoken;
   if (which === 'lyrics' && spokenNow) which = 'queue';
-  else if (!spokenNow) npSpokenQueueShown = false;
-  $('np-lyrics').classList.toggle('hidden', which !== 'lyrics');
-  $('np-queue').classList.toggle('hidden', which !== 'queue');
-  $('np-tab-lyrics').classList.toggle('active', which === 'lyrics');
-  $('np-tab-queue').classList.toggle('active', which === 'queue');
+  // A pane chosen by hand stays when the next song starts.
+  if (which !== npPane) npSpokenQueueShown = false;
+  npPane = which;
+  npCloseSync();
+  for (const name of ['lyrics', 'queue', 'info']) $(`np-${name}`).classList.toggle('hidden', which !== name);
+  npSyncPane();
   if (which === 'queue') npRenderQueue();
+  if (which === 'info') npRenderInfo();
+  if (which === 'lyrics' && npLines.length && !$('np-view').classList.contains('hidden')) {
+    npLayoutLyrics(); NP.focus = -2; NP.first = true; npUpdate(npLyricsTime(playerEngine.currentTime), true);
+  }
+}
+
+// A toggle pressed again closes its pane.
+function npToggle(which) {
+  const open = npPane === which && !$('np-view').classList.contains('np-solo');
+  npShow(open ? '' : which);
+}
+
+// With no pane, or lyrics that are not there, the cover stands alone, centred.
+function npSyncPane() {
+  const bare = !npPane || (npPane === 'lyrics' && !npLines.length);
+  $('np-view').classList.toggle('np-solo', bare);
+  for (const name of ['lyrics', 'queue', 'info']) {
+    const tab = $(`np-tab-${name}`);
+    const on = !bare && npPane === name;
+    tab.classList.toggle('active', on);
+    tab.setAttribute('aria-pressed', String(on));
+  }
+  const lyrics = $('np-tab-lyrics');
+  lyrics.disabled = !npLines.length;
+  lyrics.title = npLines.length ? 'Lyrics' : 'No lyrics for this song';
+}
+
+function npRenderInfo() {
+  const { item, res } = NP.song || {};
+  if (!item) { $('np-info').innerHTML = ''; return; }
+  // Radio, spoken word and another device's song have no .lrc to add here,
+  // and a stream's address is not a file.
+  const spoken = npSpokenMode(item);
+  const remote = playerEngine.kind === 'remote';
+  const file = !remote && !item.stream && item.path && !item.path.includes('://') ? item.path : '';
+  const lyrics = spoken ? '' : npLines.length ? (npSynced ? 'Synced' : 'Not synced')
+    : file ? 'None. Save a .lrc next to the file, or add them with Edit Tags.' : 'None';
+  const rows = [
+    ['Title', res.title || item.title],
+    ['Artist', displayArtists(res.artist || item.artist)],
+    ['Album', res.album || item.album],
+    ['Quality', [NP_TIERS[res.tier]?.label, npTechLabel(res)].filter(Boolean).join(' · ')],
+    ['Lyrics', lyrics],
+    ['File', file],
+  ];
+  $('np-info').innerHTML = `<dl>${rows.filter(([, v]) => v).map(([k, v]) => `<dt>${escHtml(k)}</dt><dd>${escHtml(String(v))}</dd>`).join('')}</dl>`;
 }
 
 // Lyrics in any LRC flavour:
@@ -2394,7 +2495,7 @@ function npMotionUrl(res) {
 // The short looping video Spotify shows with a track, saved beside the file
 // by "Save Spotify Canvas", plays in the cover's square of the full-screen
 // player, as in Spotify's Now Playing panel. On by
-// default and switched off in Settings → Player → Canvas; the choice is per
+// default and switched off in Settings → App → Canvas; the choice is per
 // device, like the sidebar's.
 const NP_CANVAS_KEY = 'mornye-np-canvas';
 let npCanvasRes = null;
@@ -2403,6 +2504,8 @@ function canvasEnabled() {
 }
 function setCanvasEnabled(on) {
   try { localStorage.setItem(NP_CANVAS_KEY, on ? 'on' : 'off'); } catch (e) {}
+  const box = $('np-canvas-enabled');
+  if (box) box.checked = on;
   npShowCanvas(npCanvasRes);
 }
 // After NP_CANVAS_KEY: read before it, the switch always showed on.
@@ -2464,7 +2567,7 @@ function npApplySpokenMode(item) {
     if (mode) el.dataset.spoken = mode;
     else delete el.dataset.spoken;
   }
-  if (mode && !$('np-lyrics').classList.contains('hidden')) {
+  if (mode && npPane === 'lyrics') {
     npShow('queue');
     npSpokenQueueShown = true;
   } else if (!mode && npSpokenQueueShown) {
@@ -2514,6 +2617,8 @@ function fillNowPlaying(item, res) {
   npActive = -1;
   NP.set = new Set(); NP.focus = -2; NP.first = true; NP.lastTime = 0;
   npClearMotion();
+  NP.song = { item, res };
+  npSyncPane(); // before the rows are measured: the pane may come back
   const box = $('np-lyrics');
   box.classList.toggle('plain', !npSynced);
   box.scrollTop = 0;
@@ -2572,6 +2677,7 @@ function fillNowPlaying(item, res) {
     npLayoutLyrics();
   }
   if (!$('np-queue').classList.contains('hidden')) npRenderQueue();
+  if (npPane === 'info') npRenderInfo();
   if (npSynced) npUpdate(npLyricsTime(playerEngine.currentTime), true);
 }
 
@@ -2692,11 +2798,18 @@ function npLayoutLyrics() {
   const box = $('np-lyrics');
   const inset = npInset();
   box.style.paddingTop = inset + 'px';
+  // The old padding would hold the pane at its old height.
+  box.style.paddingBottom = '0px';
   const last = box.lastElementChild;
   // Enough room under the last line for it to reach the same focus position.
   box.style.paddingBottom = Math.max(inset, box.clientHeight - (last ? last.offsetHeight : 0) - inset) + 'px';
 }
 window.addEventListener('resize', () => { if (!$('np-view').classList.contains('hidden')) npLayoutLyrics(); });
+document.querySelector('#np-view .np-sync-controls')?.addEventListener('toggle', () => {
+  if ($('np-view').classList.contains('hidden') || !npLines.length) return;
+  npLayoutLyrics();
+  if (NP.focus >= 0) npScrollToFocus(NP.focus, 'instant');
+});
 
 function npClearMotion() {
   cancelAnimationFrame(NP.motionRaf); NP.motionRaf = 0;

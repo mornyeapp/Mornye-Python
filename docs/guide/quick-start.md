@@ -20,6 +20,11 @@ mornye --gui
 
 *(Or `python launcher.py --gui` if running from source)*
 
+The first time, a short setup asks which folder your music goes in and, if you
+want, for the link of an extension registry: Mornye ships without any download
+source. Every step can be skipped and changed later, in Settings › Files and in
+Extensions.
+
 ### Web Mode (same GUI, in your browser)
 
 Runs the exact same interface as `--gui`, served as a local web server instead of a native window — open it at `http://127.0.0.1:8000` (or whatever host/port you choose) in any browser:
@@ -50,8 +55,9 @@ Then open `http://your-host:8000/?token=some-long-random-string` once; the brows
 An alternative to (or combined with) `--web-token`: per-account login instead of one shared secret, plus a small per-user download queue and history.
 
 ```bash
-# One-time: create an account
-mornye --web-user-add alice "a real password"
+# One-time: create an account (the first one as admin: only an admin
+# can change the server-wide settings)
+mornye --web-user-add alice "a real password" --role admin
 mornye --web-user-list
 mornye --web-user-remove alice
 
@@ -59,9 +65,9 @@ mornye --web-user-remove alice
 mornye --web --web-multiuser
 ```
 
-The web GUI shows a sign-in screen automatically when it detects `--web-multiuser` is on (via `GET /api/auth/status`); a "Sign Out" option then appears under Settings → General. You can also call the endpoints directly — `POST /api/auth/login {"username", "password"}` to get a session cookie, `POST /api/auth/logout` to clear it — from a script or a frontend of your own. `POST /api/queue/submit-download {"selected_indices", "config"}` and `GET /api/queue/mine` submit and list a user's own queued downloads.
+The web GUI shows a sign-in screen automatically when it detects `--web-multiuser` is on (via `GET /api/auth/status`); a "Sign Out" option then appears under Settings → App. You can also call the endpoints directly — `POST /api/auth/login {"username", "password"}` to get a session cookie, `POST /api/auth/logout` to clear it — from a script or a frontend of your own. `POST /api/queue/submit-download {"selected_indices", "config"}` and `GET /api/queue/mine` submit and list a user's own queued downloads.
 
-**What this does and doesn't isolate:** each account gets its own application state — its own search results, its own download folder underneath the shared root, and its own event stream, so one person's progress and file paths no longer appear in everybody's browser. What stays shared is what is genuinely machine-wide: installed extensions, the registry configuration, the Ed25519 trust store, and the HTTP connection pool. Accounts still run in one process as one OS user, and anyone who can install an extension can affect everyone — so this is household or small-team separation, not hostile-tenant isolation.
+**What this does and doesn't isolate:** each account gets its own application state — its own search results, its own download folder underneath the shared root, its own settings, download profiles and recent links, and its own event stream, so one person's progress and file paths no longer appear in everybody's browser. What stays shared is what is genuinely machine-wide: installed extensions, the registry configuration, the Ed25519 trust store, the HTTP connection pool, and the settings only an admin can change: the post-download action and command, the AcoustID key, the animated artwork address, the log level, parallel downloads, request delays and the rate limit cooldown. A new account starts from a copy of the server's settings without folders and keys; the first admin receives the settings, profiles and links saved before accounts had their own. Accounts still run in one process as one OS user, and anyone who can install an extension can affect everyone — so this is household or small-team separation, not hostile-tenant isolation.
 
 #### Installable as an app (PWA)
 

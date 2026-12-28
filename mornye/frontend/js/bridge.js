@@ -105,11 +105,11 @@ window.app_set_metadata = (data) => {
     );
     setArtistExpression(d);
     g_artistConcerts = Array.isArray(d.artist_concerts) ? d.artist_concerts : [];
-    renderConcertsButton(d.artist);
   } catch(e) {}
 };
 window.updateFolderLabel = (path) => {
   $('folder-path').textContent = path; $('folder-path').title = path;
+  if (typeof setupFolderChanged === 'function') setupFolderChanged(path);
 };
 // Sent by choose_folder() when the native dialog is switched off
 // (MORNYE_FOLDER_DIALOG=builtin): the download folder is picked in the page.
@@ -134,7 +134,7 @@ window.openDownloadFolderBrowser = () => openFolderBrowser('download');
         queueStats.speed = `${Number(data.current_speed || 0).toFixed(1)} MB/s`;
         queueStats.eta = formatEta(data.eta_seconds);
 
-        // The Queue page already shows all of this (live card + bottom bar),
+        // The Downloads page already shows all of this (title + bottom bar),
         // so the toast would only cover the list there. Elsewhere it stays,
         // but the user can close it and it stays closed for this run.
         const onQueuePage = $('view-queue')?.classList.contains('active');
@@ -166,26 +166,36 @@ window.openDownloadFolderBrowser = () => openFolderBrowser('download');
           }
         }
         if (Array.isArray(data.queue) && data.queue.length) {
-          // The queue is indexed once per push instead of being scanned once
-          // per stat entry: those scans were quadratic in the queue length,
-          // and Python pushes this payload four times a second for the whole
-          // queue. First match wins, as findIndex() did here before.
-          const byId = new Map(), bySpotifyId = new Map(), byName = new Map();
+          // Only the unfinished rows of the batch (or job) an entry belongs
+          // to: the same song may be a row of another list, finished or not.
+          // These numbers show progress; app_download_batch_ended alone says
+          // how a track ended.
+          //
+          // The rows are indexed once per push instead of being scanned once
+          // per entry: those scans were quadratic in the queue length, and
+          // Python pushes this payload four times a second.
+          const rows = new Map();
+          const keysOf = (scope, id, title, artist) => [
+            id && `${scope}\u0000${id}`, title && `${scope}\u0000${title}\u0000${artist}`,
+          ].filter(Boolean);
           queue.forEach(q => {
-            if (q.id && !byId.has(q.id)) byId.set(q.id, q);
-            if (q.spotify_id && !bySpotifyId.has(q.spotify_id)) bySpotifyId.set(q.spotify_id, q);
-            const nameKey = `${q.title}\u0000${q.artist}`;
-            if (!byName.has(nameKey)) byName.set(nameKey, q);
+            if (q.paused || (q.status !== 'waiting' && q.status !== 'active')) return;
+            for (const scope of [q.job, q.batch].filter(Boolean)) {
+              for (const key of [...keysOf(scope, q.spotify_id), ...keysOf(scope, q.id, q.title, q.artist)]) {
+                if (!rows.has(key)) rows.set(key, q);
+              }
+            }
           });
           data.queue.forEach(stat => {
-            const item = (stat.id ? byId.get(stat.id) : null)
-              || (stat.spotify_id ? bySpotifyId.get(stat.spotify_id) : null)
-              || (stat.track_name ? byName.get(`${stat.track_name}\u0000${stat.artist_name}`) : null);
+            let item = null;
+            for (const scope of [stat.job, stat.batch].filter(Boolean)) {
+              const key = [
+                ...keysOf(scope, stat.id), ...keysOf(scope, stat.spotify_id, stat.track_name, stat.artist_name),
+              ].find(k => rows.has(k));
+              if (key) { item = rows.get(key); break; }
+            }
             if (!item) return;
             if (stat.status === 'downloading') item.status = 'active';
-            else if (stat.status === 'skipped') item.status = 'skipped';
-            else if (stat.status === 'completed') item.status = 'done';
-            else if (stat.status === 'failed') item.status = 'error';
             if (stat.total_size > 0) {
               item.progress = Math.min(100, Math.round((stat.progress / stat.total_size) * 100));
             } else if (stat.status === 'completed') {
@@ -209,58 +219,83 @@ window.showTracklist = (tracksJson) => {
   $('text-search-container')?.classList.add('hidden');
 };
 
+// The batch is over as far as the toasts go. Its rows are settled by
+// app_download_batch_ended, which says what happened to each track.
 window.app_download_finished = (success = true, indices = null) => {
-  // Close out the items of *this* batch only. Marking every active row done
-  // was wrong as soon as a second batch was queued behind the first (the
-  // backend runs them one at a time now, see _await_download_slot): the
-  // waiting batch's tracks were reported finished before they had started.
-  // Matched on the ids startDownloadQueue dispatched, not on `indices`:
-  // those are tracklist positions, and two fetches put two different tracks
-  // at index 0, so a queue holding both closed out the wrong rows. `indices`
-  // is still accepted for older builds, and a build that pushes neither
-  // falls back to the previous all-active behaviour.
-  const dispatched = dispatchedBatches.shift() || null;
-  const byIndex = !dispatched && Array.isArray(indices) ? new Set(indices) : null;
-  const inBatch = (item) => {
-    if (dispatched) return dispatched.has(item.id);
-    if (byIndex) return byIndex.has(item.index);
-    return true;
+    dismissDownloadToast();
+    loadFailedTracks();
   };
-  const activeItems = queue
-    .map((item, qi) => (item.status === 'active' && inBatch(item) ? qi : -1))
-    .filter(i => i >= 0);
-  
-  // Close out items from the completed batch
-  if (activeItems.length > 0) {
-    activeItems.forEach(qi => updateQueueItem(qi, success ? 'done' : 'error', success ? 100 : 0));
-  }
+// The end of one batch: `results` is the server's word for each track it
+// finished; `rest` says what became of the others, "running" while the batch
+// still is. A row is downloaded only when its own track is in `results`,
+// whatever order batches end in. `stopped` marks a Stop all or Finish current.
+window.app_download_batch_ended = ({
+    batch, job, results = {}, rest = 'failed', stopped = false, retry_keys = [],
+  } = {}) => {
+    const gone = new Set();
+    const mine = new Set();
+    for (const item of queue) {
+      if (!(batch && item.batch === batch) && !(job && item.job === job)) continue;
+      mine.add(item.spotify_id);
+      const result = results[item.spotify_id];
+      if (result) {
+        item.status = result === 'failed' ? 'error' : result;
+        if (result !== 'failed') item.progress = 100;
+      } else if (item.status === 'done' || item.status === 'skipped' || rest === 'running') {
+        continue;
+      } else if (rest === 'paused') {
+        Object.assign(item, { status: 'waiting', progress: 0, paused: true, job });
+      } else if (rest === 'failed') {
+        item.status = 'error';
+      } else {
+        // Never started, or cut off: not downloaded.
+        gone.add(item);
+      }
+    }
+    if (gone.size) queue = queue.filter(q => !gone.has(q));
+    // Only this batch's own retries: another may be waiting its turn.
+    for (const key of [...dlRetrying.keys()]) {
+      const id = key.split('|')[0].replace(/^id:/, '');
+      if (results[id] || (rest === 'dropped' && (retry_keys.includes(key) || mine.has(id)))) {
+        dlRetrying.delete(key);
+      }
+    }
+    if (rest === 'running') {
+      if (Object.values(results).includes('failed')) loadFailedTracks();
+      renderQueue();
+      return;
+    }
+    loadFailedTracks();
+    renderQueue();
 
-  dismissDownloadToast();
-  
-  // Check if there are still any downloads running concurrently
-  const stillActive = queue.some(q => q.status === 'active');
-  if (!stillActive) {
-    isDownloading = false;
-    downloadToastMuted = false;
-    resetQueueDuration();
-    setStatus(success ? 'Download complete! ✓' : 'Error during download.');
-    logMessage(success ? 'All downloads finished.' : 'Download failed.', success ? 'ok' : 'error');
-  }
-  
-  // Safety fallback: trigger any newly added tracks that got stuck
-  const waiting = queue.filter(q => q.status === 'waiting');
-  if (waiting.length > 0) {
-    startDownloadQueue();
-  }
-  loadFailedTracks();
-};
+    if (!queue.some(q => q.status === 'active')) {
+      isDownloading = false;
+      downloadToastMuted = false;
+      resetQueueDuration();
+      const failed = Object.values(results).includes('failed') || (rest === 'failed' && !Object.keys(results).length);
+      setStatus(rest === 'dropped' || rest === 'paused' ? '' : failed ? 'Error during download.' : 'Download complete! ✓');
+    }
+    // Lists waiting their turn. Not after a Stop: it removes them.
+    if (!dlStopping && !stopped && queue.some(q => q.status === 'waiting' && !q.job)) {
+      startDownloadQueue();
+    }
+  };
+// The persisted queue changed: a job paused, resumed or cancelled somewhere.
+let dlJobsTimer = null;
+window.app_download_jobs_changed = () => {
+    clearTimeout(dlJobsTimer);
+    dlJobsTimer = setTimeout(() => restoreDownloadQueue(), 150);
+  };
 // A download this page did not dispatch — a batch the backend resumed after a
 // restart, or a retry from the missing-tracks list — ends here instead of in
 // app_download_finished, which closes the oldest batch *this page* sent and
 // would close the wrong rows.
 window.app_background_download_finished = (success = true, count = 0) => {
+  // A retry that failed to run at all leaves its entry as it was.
+  if (!success) dlRetrying.clear();
   loadFailedTracks();
-  restoreDownloadQueue(success);
+  restoreDownloadQueue();
+  scheduleDownloadsReload();
   logMessage(
     success
       ? `Background download finished (${count} track(s)).`

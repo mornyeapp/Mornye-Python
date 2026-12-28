@@ -4,9 +4,18 @@ fingerprint/grouping logic is covered by tests/test_audio_fingerprint.py.
 
 from __future__ import annotations
 
+import pytest
+
 from mornye.api_mixins.dedup import DedupMixin
 from mornye.app import MornyeAPI
 from mornye.webapp import ALLOWED_METHODS
+
+
+@pytest.fixture(autouse=True)
+def _no_user_files(monkeypatch, tmp_path):
+    """Never the developer's ~/.mornye."""
+    monkeypatch.setenv("MORNYE_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("MORNYE_CACHE_DIR", str(tmp_path / "cache"))
 
 
 def test_dedup_methods_are_web_allowed_and_resolve_to_the_mixin() -> None:
@@ -64,8 +73,6 @@ def test_scan_for_duplicates_rejects_path_outside_approved_roots() -> None:
 import shutil  # noqa: E402
 import subprocess  # noqa: E402
 from pathlib import Path  # noqa: E402
-
-import pytest  # noqa: E402
 
 ffmpeg_required = pytest.mark.skipif(
     shutil.which("ffmpeg") is None, reason="needs ffmpeg to build audio fixtures"

@@ -156,10 +156,12 @@ retry what failed.
 
 ## From the interface
 
-**GUI and `--web`** — the file icon next to the link/search toggle on the home
-screen. Pick a file and its tracks fill the ordinary track table, where you
-select and download them like anything else. Rows that could not be matched
-are named in the log.
+**GUI and `--web`** — **Import a list** in the top bar, next to the
+link and search field. Pick a file and its tracks fill the ordinary track table, where you
+select and download them like anything else. When some rows are not certain, a
+review comes first: pick the right song among the close matches, or skip the
+row, and see which rows were not found and which searches failed. **Download
+only the sure ones** leaves the uncertain rows out.
 
 The file is read *in the browser* and only its text is sent to Python, so this
 works the same in the desktop window and over `--web` — a server never needs

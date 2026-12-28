@@ -56,7 +56,8 @@ that the operator did not choose:
   when you do. `--web-token` and `--web-multiuser` exist for that case.
 - **`--web-multiuser` is not hostile-tenant isolation.** Each account gets
   its own application state — search results, a download folder under the
-  shared root, its own event stream — but installed extensions, the registry
+  shared root, its own settings, profiles and recent links, its own event
+  stream — but installed extensions, the registry
   configuration, the trust store and the HTTP connection pool are shared,
   everything runs in one process as one OS user, and anyone who can install
   an extension can affect everyone. See the note on `SESSION_COOKIE` in

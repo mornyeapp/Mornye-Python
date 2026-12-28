@@ -89,7 +89,7 @@ The container starts as root only long enough to hand the data directory to `PUI
 In this mode `docker exec` runs as root unless told otherwise, and anything it creates in the data directory will be root-owned. Pass the user explicitly:
 
 ```bash
-docker exec -u 1026:100 mornye mornye --web-user-add NAME PASS
+docker exec -u 1026:100 mornye mornye --web-user-add NAME PASS --role admin   # the first account
 ```
 
 **Fully rootless — `user:`.** To have nothing run as root, not even the entrypoint, use `user: "1026:100"` (or `--user 1026:100`) instead of `PUID`/`PGID`. Any UID/GID works, including one with no entry in the container's `/etc/passwd`, but the mounted directories must already be writable by that user, and `PUID`/`PGID` are then ignored: a process that is not root cannot become another user. Don't combine the two.
@@ -122,7 +122,7 @@ To put everything on paths of your own choosing, change both sides together — 
       - /srv/mornye/config:/config
 ```
 
-In `--web-multiuser` mode each account gets its own subfolder of `MORNYE_DOWNLOAD_DIR`.
+In `--web-multiuser` mode each account gets its own subfolder of `MORNYE_DOWNLOAD_DIR` and can use, besides it, only the folders in `MORNYE_LIBRARY_SCAN_DIRS` (read and write, for every account). A listed folder that contains `MORNYE_DOWNLOAD_DIR` is not shared.
 
 For SMB shares, choose either a host-mounted volume or the built-in native
 backend. WebDAV destinations connect directly over HTTP(S). The exact volume
@@ -202,7 +202,7 @@ them.
 | --- | --- | --- |
 | `MORNYE_WEB_TOKEN` | none | Shared secret for the web GUI (same as `--web-token`) |
 | `MORNYE_CONNECT_SERVER_SPEAKER` | off | `1` lets Mornye Connect play through the server's own audio output (needs libmpv) — see [The Player](player.md#mornye-link-and-mornye-connect) |
-| `MORNYE_CONNECT_WEB_PLAYERS` | on | `0` keeps the server's web pages out of **Play on** on phones and other devices (Settings › Mornye Connect › **Web pages can play**) — see [The Player](player.md#mornye-link-and-mornye-connect) |
+| `MORNYE_CONNECT_WEB_PLAYERS` | on | `0` keeps the server's web pages out of **Play on** on phones and other devices (Settings › Devices › Show more › **Web pages can play**) — see [The Player](player.md#mornye-link-and-mornye-connect) |
 | `MORNYE_LINK` | the page's switch | `1` starts Mornye Link for the phone app with the container. Set `MORNYE_LINK_PORT` (e.g. `47710`) and publish it as `47710:47710/tcp`; the phone will not find the container by itself unless it uses `network_mode: host`, so add it by the server's address. Pair with `docker exec <container> mornye link pair` — see [Mornye Link on a server](player.md#mornye-link-on-a-server-with-no-screen) |
 | `MORNYE_LINK_NAME`, `MORNYE_LINK_PORT`, `MORNYE_LINK_BIND`, `MORNYE_LINK_ACCOUNT` | none | Name, fixed port, bind address and (multi-user) account of Mornye Link |
 | `MORNYE_LINK_DOWNLOADS` | the page's switch (on) | `0` refuses downloads started from paired phones, `1` accepts them (Mornye Link › **Accept downloads from phones**) — see [Mornye Link on a server](link-server.md#downloads-from-the-phone) |

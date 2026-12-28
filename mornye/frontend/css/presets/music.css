@@ -1,13 +1,10 @@
-/* frontend/css/presets/music.css — the Music preset (Settings → General →
-   Interface Style → Music): token values only, no component selector
-   (tests/test_gui_style.py). Music is the reference look: tokens.css
-   carries its sizes as defaults, and this sheet sets its colours, type and
-   the --m-* names the components read. css/presets/modern.css sets the
-   same names for Modern (docs/design-system-plan.md, D3).
+/* frontend/css/presets/music.css — the look: token values only, no
+   component selector (tests/test_gui_style.py). tokens.css carries its
+   sizes as defaults, and this sheet sets its colours, type and the --m-*
+   names the components read.
 
-   Keyed off data-style="music", which applyStyle() in app.js (and
-   boot-head.js / boot-body.js before the first paint) puts on <html> and
-   <body>.
+   Keyed off data-style="music", which boot-head.js and boot-body.js put on
+   <html> and <body> before the first paint.
 
    The values follow a music-app web player measured at 1440×900: a
    #1f1f1f page, a 260px translucent sidebar, 13px system text, white at
@@ -37,7 +34,7 @@ body[data-style="music"] {
   --page-x: 40px;
   --row: 34px;
   --row-head: 30px;
-  --rail: 260px;
+  --rail: 228px;
   --dock: 52px;
   --motion: 160ms;
 
@@ -57,7 +54,7 @@ body[data-style="music"] {
   --overlay: rgba(0, 0, 0, .6);
   --elevation-overlay: 0 12px 40px rgba(0, 0, 0, .45), 0 0 0 1px rgba(255, 255, 255, .08);
 
-  /* The music look's own names, used by css/music.css only. */
+  /* The look's own names, which the components read. */
   --m-sidebar: #252525;
   --m-pill: rgba(40, 40, 40, .62);
   --m-pill-edge: rgba(255, 255, 255, .1);
@@ -67,7 +64,6 @@ body[data-style="music"] {
   --m-zebra: rgba(255, 255, 255, .035);
   --m-key: #ffffff;
   --m-key-ink: #000000;
-  --m-nav-icon: #5ac8f5;
   --m-meta: #a1a1a6;
   --m-shadow: 0 12px 40px rgba(0, 0, 0, .35);
   --m-shadow-art: 0 10px 28px rgba(0, 0, 0, .35);
@@ -78,8 +74,8 @@ body[data-style="music"] {
   --m-warn: #ffd60a;
 
   /* FLACintosh (the macOS player of the same family): one grey for the
-     window, sidebar included, a black hairline between them, the page
-     you are on as a solid red row, buttons as grey rounded rectangles. Measured from its
+     window, sidebar included, a black hairline between them, buttons as
+     grey rounded rectangles. Measured from its
      window at 1440×840. */
   --m-divider: rgba(0, 0, 0, .45);
   --m-btn: rgba(255, 255, 255, .16);
@@ -119,7 +115,6 @@ body.light-theme[data-style="music"] {
   --m-zebra: rgba(0, 0, 0, .03);
   --m-key: var(--signal);
   --m-key-ink: var(--signal-ink);
-  --m-nav-icon: var(--signal);
   --m-meta: #6e6e73;
   --m-shadow: 0 12px 40px rgba(0, 0, 0, .14);
   --m-shadow-art: 0 10px 28px rgba(0, 0, 0, .18);
@@ -136,7 +131,7 @@ body.light-theme[data-style="music"] {
    picked. signal-text is the lighter pink in dark and the deeper one in
    light, so text in the signal colour stays readable on the page. Every
    pair meets WCAG AA (voce 19, test_music_preset_meets_aa): white on the
-   signal and on the sidebar's red at 4.5:1, which takes a red a shade
+   signal at 4.5:1, which takes a red a shade
    deeper than Apple Music's #fa2d48; that red stays for the edges and
    rings (signal-strong), where 3:1 is enough. */
 :root[data-style="music"]:not([data-accent]),
@@ -145,11 +140,6 @@ body[data-style="music"]:not([data-accent]) {
   --signal-strong: #fa2d48;
   --signal-text: #ff5f79;
   --signal-ink: #ffffff;
-  /* The page you are on in the sidebar: FLACintosh's red, a shade under
-     the signal the way macOS draws a selected sidebar row. With an accent
-     picked, music.css falls back to that accent's signal. */
-  --m-nav-active: #e81f2c;
-  --m-nav-active-ink: #ffffff;
 }
 html.light-theme[data-style="music"]:not([data-accent]),
 body.light-theme[data-style="music"]:not([data-accent]) {

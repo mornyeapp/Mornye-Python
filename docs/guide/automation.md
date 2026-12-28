@@ -259,15 +259,15 @@ single-track CLI download, and the web server ignores it.
 
 ### Tracks still missing
 
-A track that fails stays listed under *tracks still missing* in the queue
-panel, with its last error and how many times it was tried, until it
+A track that fails stays listed under *Needs a decision* on the Downloads
+page (the tracks still missing), with its last error and how many times it was tried, until it
 downloads (in any later run, too) or is cleared. The list lives in the
 database, so it survives a restart.
 
 - **Retry** downloads the listed tracks again, back into the folder and M3U
   of the playlist they failed in. A track that a retry already has queued
   or running is not queued twice.
-- **Clear** drops tracks from the list without retrying them. Retries that
+- **Skip** drops tracks from the list without retrying them. Retries that
   are still waiting in the queue skip the cleared tracks, including ones
   restored after a restart.
 
@@ -292,12 +292,13 @@ rather than shown to whoever logs in first.
 ### Multi-user
 
 `--web-multiuser` gives each account its own search results, its own
-download folder under the shared root, and its own event stream. Sign in
+download folder under the shared root, its own settings, download profiles
+and recent links, and its own event stream. Sign in
 through the browser — the login form appears automatically when the server
 says one is needed.
 
 ```bash
-mornye --web-user-add alice 'a-good-password'
+mornye --web-user-add alice 'a-good-password' --role admin   # the first account
 mornye --web --host 0.0.0.0 --web-multiuser
 ```
 

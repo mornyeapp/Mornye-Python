@@ -105,7 +105,7 @@ function renderExtensionHealth(data) {
       ? `${r.successes}/${r.attempts} succeeded · ~${r.avg_duration_s}s each`
       : 'never tried';
     const err = r.last_error
-      ? `<div class="s-label u-fs-11 u-c-red">Last error: ${regEscapeHtml(r.last_error)}</div>`
+      ? `<div class="s-label u-fs-11 u-c-red" title="${regEscapeHtml(r.last_error)}">Last error: ${regEscapeHtml(plainExtensionError(r.last_error))}</div>`
       : '';
     return `
       <div class="sort-item reg-item">
@@ -125,6 +125,7 @@ async function resetExtensionHealth() {
     await window.pywebview.api.reset_extension_health();
     showToast('Extension statistics cleared.');
     loadExtensionHealth();
+    loadExtensionSettings();
   } catch (e) {
     showToast('Could not clear the statistics.', 'error');
   }
@@ -159,22 +160,28 @@ function customEndpointSupport(info, key) {
 async function loadCustomEndpoints() {
   const api = window.pywebview?.api;
   if (!api?.get_extension_settings || !$('custom-endpoints')) return;
+  // Saving before every field has its stored value would blank it.
+  $('ce-save').disabled = true;
   for (const item of CUSTOM_ENDPOINTS) {
     let info = null;
     try { info = await api.get_extension_settings(item.ext); } catch (e) { info = null; }
     const problem = customEndpointSupport(info, item.key);
     const input = $(item.input);
     input.disabled = !!problem;
-    input.value = problem ? '' : (info.values?.[item.key] ?? '');
+    // A list refresh does not take back what is being typed.
+    const value = problem ? '' : String(info.values?.[item.key] ?? '');
+    if (problem || input.value === (input.dataset.stored ?? '')) input.value = value;
+    input.dataset.stored = value;
     $(item.note).textContent = problem ? `${item.ext}: ${problem}` : `${item.ext} v${info.version}`;
     if (item.secret) {
       const secret = $(item.secret.input);
       const supported = !problem && (info.settings || []).some((s) => s.key === item.secret.key);
       secret.disabled = !supported;
-      secret.value = '';
+      if (!supported) secret.value = '';
       secret.placeholder = (info?.secrets_set || []).includes(item.secret.key) ? 'Saved — leave empty to keep it' : 'Not set';
     }
   }
+  $('ce-save').disabled = false;
 }
 
 // The Test buttons: api_mixins/extension_settings.py test_custom_endpoint,
@@ -233,28 +240,14 @@ async function saveCustomEndpoints() {
       return;
     }
   }
+  for (const item of CUSTOM_ENDPOINTS) if (item.secret) $(item.secret.input).value = '';
   showToast(saved ? 'Endpoints saved.' : 'No extension supports custom endpoints yet.', saved ? 'success' : 'error');
   loadExtensionSettings();
 }
 
-async function loadExtensionSettings() {
-  loadCustomEndpoints();
-  const list = $('ext-settings-list');
-  if (!list) return;
-  if (!window.pywebview?.api?.list_extension_settings) {
-    list.innerHTML = '<div class="s-label u-fs-11_5">Extension settings are unavailable in this build.</div>';
-    return;
-  }
-  try {
-    renderExtensionSettings(await window.pywebview.api.list_extension_settings());
-  } catch (e) {
-    list.innerHTML = '<div class="s-label u-fs-11_5 u-c-red">Unable to load extension settings.</div>';
-  }
-}
-
 function extSettingFieldHtml(ext, entry, cardIdx) {
   const id = `ext-set-${cardIdx}-${entry.key}`.replace(/[^A-Za-z0-9_-]/g, '_');
-  const attrs = `id="${id}" data-key="${regEscapeHtml(entry.key)}" data-type="${regEscapeHtml(entry.type)}"`;
+  const attrs = `id="${id}" data-key="${regEscapeHtml(entry.key)}" data-type="${regEscapeHtml(entry.type)}" aria-label="${regEscapeHtml(entry.label)}"`;
   const value = ext.values?.[entry.key];
   const desc = entry.description
     ? `<small>${regEscapeHtml(entry.description)}</small>`
@@ -310,7 +303,7 @@ function extLocalNetworkRowHtml(ext) {
     : 'No server address is saved yet.';
   return `<div class="s-row">
     <span class="s-label">Allow local network access<small>${what}</small></span>
-    <label class="toggle"><input type="checkbox" ${ext.local_network ? 'checked' : ''}
+    <label class="toggle"><input type="checkbox" aria-label="Allow local network access" ${ext.local_network ? 'checked' : ''}
       data-onchange="setExtensionLocalNetwork('${regEscapeHtml(ext.name)}', this)"><span class="toggle-sl"></span></label>
   </div>`;
 }
@@ -329,37 +322,6 @@ async function setExtensionLocalNetwork(name, input) {
     input.checked = !wanted;
     showToast(e?.message || 'Could not change local network access.', 'error');
   }
-}
-
-function renderExtensionSettings(data) {
-  const list = $('ext-settings-list');
-  if (!list) return;
-  if (data?.error) {
-    list.innerHTML = '<div class="s-label u-fs-11_5 u-c-red">' + regEscapeHtml(data.error) + '</div>';
-    return;
-  }
-  const rows = data?.extensions || [];
-  if (!rows.length) {
-    list.innerHTML = '<div class="s-label u-fs-11_5">No installed extension has settings.</div>';
-    return;
-  }
-  list.innerHTML = rows.map((ext, idx) => `
-    <details class="sort-item reg-item" data-ext="${regEscapeHtml(ext.name)}" style="display:block;">
-      <summary class="u-cursor-pointer u-justify-space-between u-items-center u-gap-8" style="display:flex;">
-        <span class="reg-url">${regEscapeHtml(ext.display_name)}</span>
-        <span class="s-label u-fs-11">${regEscapeHtml(ext.name)} · v${regEscapeHtml(ext.version || '?')}</span>
-      </summary>
-      <div class="u-mt-10">
-        ${ext.settings.map((entry) => extSettingFieldHtml(ext, entry, idx)).join('')}
-        ${extLocalNetworkRowHtml(ext)}
-        <div class="s-row u-justify-flex-end u-gap-8">
-          <button class="act-btn secondary u-p-6-14 u-fs-12" type="button"
-            data-onclick="resetExtensionSettings('${regEscapeHtml(ext.name)}')">Reset to defaults</button>
-          <button class="act-btn primary u-p-6-14 u-fs-12" type="button"
-            data-onclick="saveExtensionSettings('${regEscapeHtml(ext.name)}', this)">Save</button>
-        </div>
-      </div>
-    </details>`).join('');
 }
 
 function collectExtensionSettings(card) {
@@ -384,7 +346,7 @@ async function saveExtensionSettings(name, btn) {
       return;
     }
     showToast(`Settings saved for ${res.display_name || name}.`);
-    await loadExtensionSettings();
+    await loadExtensionSettings(name);
   } catch (e) {
     showToast('Could not save the extension settings.', 'error');
   }
@@ -399,7 +361,7 @@ async function resetExtensionSettings(name) {
       return;
     }
     showToast(`Settings of ${res.display_name || name} reset.`);
-    loadExtensionSettings();
+    loadExtensionSettings(name);
   } catch (e) {
     showToast('Could not reset the extension settings.', 'error');
   }
@@ -467,7 +429,7 @@ function renderSignedSessions(data) {
   if (signedSessionsTimer) { clearInterval(signedSessionsTimer); signedSessionsTimer = null; }
 
   if (data?.error) {
-    list.innerHTML = '<div class="s-label u-fs-11_5 u-c-red">' + regEscapeHtml(data.error) + '</div>';
+    list.innerHTML = `<div class="s-label u-fs-11_5 u-c-red" title="${regEscapeHtml(data.error)}">Signed sessions could not be read.</div>`;
     return;
   }
   const rows = data?.sessions || [];
@@ -501,7 +463,8 @@ function renderSignedSessions(data) {
       </div>`;
   }).join('');
   list.querySelectorAll('[data-signed-clear]').forEach(btn => {
-    btn.addEventListener('click', () => clearSignedSession(btn.dataset.signedClear));
+    const used = rows.find((r) => r.key === btn.dataset.signedClear)?.extensions;
+    btn.addEventListener('click', () => clearSignedSession(btn.dataset.signedClear, used));
   });
 
   const tick = () => {
@@ -530,7 +493,7 @@ function renderSignedSessions(data) {
   };
   tick();
   signedSessionsTimer = setInterval(() => {
-    if (!document.body.contains(list) || !$('tc-extensions')?.classList.contains('active')) {
+    if (!document.body.contains(list) || !$('view-extensions')?.classList.contains('active')) {
       clearInterval(signedSessionsTimer); signedSessionsTimer = null;
       return;
     }
@@ -538,8 +501,10 @@ function renderSignedSessions(data) {
   }, 1000);
 }
 
-async function clearSignedSession(key) {
-  if (!(await askConfirm('Clear this signed session? The next request that needs it will verify again.', { title: 'Clear session', ok: 'Clear' }))) return;
+async function clearSignedSession(key, extensions = []) {
+  const shared = extensions.length > 1 ? ` It is shared by ${extensions.join(', ')}.` : '';
+  if (!(await askConfirm(`Clear this signed session? The next request that needs it will verify again.${shared}`,
+    { title: 'Clear session', ok: 'Clear' }))) return;
   try {
     const res = await window.pywebview.api.clear_signed_session(key);
     if (res?.ok) showToast('Signed session cleared.');
@@ -625,11 +590,11 @@ function statsBars(rows, formatValue) {
 
 function statsSection(title, inner, note) {
   return `
-    <div class="s-section">
-      <div class="s-title">${regEscapeHtml(title)}</div>
-      ${note ? `<div class="s-label u-fs-11 u-m-n2-0-10">${regEscapeHtml(note)}</div>` : ''}
+    <section class="st-sec">
+      <h2>${regEscapeHtml(title)}</h2>
+      ${note ? `<p class="st-note">${regEscapeHtml(note)}</p>` : ''}
       ${inner}
-    </div>`;
+    </section>`;
 }
 
 let statsSmbScanActive = false;
@@ -727,12 +692,13 @@ window.app_smb_library_error = function(message) {
 
 // ── Listener profile (from Mornye mobile 5.4.5) ─────────────────────────────
 // Stats' Listening tab: what the Player's listening record says about its
-// listener (core/listener_profile.py), drawn with the Library tab's tiles
-// and bars.
-var statsTab = 'library';
+// listener (core/listener_profile.py), all time.
+var statsTab = 'listening';
+let statsLibraryLoaded = false;
+let profileDoc = null;
 
 function setStatsTab(tab) {
-  statsTab = tab === 'listening' ? 'listening' : 'library';
+  statsTab = tab === 'library' ? 'library' : 'listening';
   document.querySelectorAll('[data-stats-tab]').forEach((b) => {
     const on = b.dataset.statsTab === statsTab;
     b.classList.toggle('active', on);
@@ -740,8 +706,8 @@ function setStatsTab(tab) {
   });
   $('profile-body')?.classList.toggle('hidden', statsTab !== 'listening');
   $('stats-library-panel')?.classList.toggle('hidden', statsTab !== 'library');
-  document.querySelector('.stats-actions')?.classList.toggle('hidden', statsTab !== 'library');
   if (statsTab === 'listening') loadListenerProfile();
+  else if (!statsLibraryLoaded) loadStats();
 }
 
 // "42%" of `whole`; "0%" without one.
@@ -756,17 +722,130 @@ function profileChangeText(percent) {
   return `${percent > 0 ? '+' : '−'}${Math.abs(percent)}% on the 30 days before`;
 }
 
+// A length of listening in words: "41 hours", "35 minutes".
+function profileSpoken(ms) {
+  const minutes = Math.floor((Number(ms) || 0) / 60000);
+  if (minutes >= 60) {
+    const hours = Math.floor(minutes / 60);
+    return `${hours.toLocaleString('en-US')} hour${hours === 1 ? '' : 's'}`;
+  }
+  if (minutes >= 1) return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+  return 'less than a minute';
+}
+
+// The page's title.
+function profileHeadline(ms) {
+  return ms > 0 ? `You listened for ${profileSpoken(ms)} in the last 30 days` : 'Nothing played in the last 30 days';
+}
+
+// What is written over a month's column: whole hours.
+function profileHoursShort(ms) {
+  if (!(ms > 0)) return '0';
+  return ms < 3600000 ? '<1h' : `${Math.floor(ms / 3600000)}h`;
+}
+
+// A date inside an English sentence, whatever the system's language:
+// "4 Jan 2026", or "4 Jan" with `year` false.
+function englishDay(date, year = true) {
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}) });
+}
+
 function profileDayLabel(day) {
   if (!day) return '';
   const d = new Date(`${day}T12:00:00`);
-  return Number.isNaN(d.getTime()) ? day : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  return Number.isNaN(d.getTime()) ? day : englishDay(d);
 }
 
-// A row of small columns, one per value (the 30 days, the 24 hours).
-function profileColumns(values, labels, title) {
+// The twelve months as columns, each with its value written over it.
+function profileMonths(values, labels) {
   const peak = Math.max(1, ...values);
-  return `<div class="profile-cols" role="img" aria-label="${regEscapeHtml(title)}">${values.map((v, i) =>
-    `<span class="profile-col" style="--v:${(v / peak).toFixed(3)}" title="${regEscapeHtml(`${labels[i]}: ${statsDuration(v)}`)}"></span>`).join('')}</div>`;
+  return `<ol class="st-months">${values.map((v, i) => `
+    <li style="--v:${(v / peak).toFixed(3)}">
+      <span class="st-sr">${regEscapeHtml(labels[i] || '')}: ${v > 0 ? profileSpoken(v) : 'nothing'}</span>
+      <span class="st-month-value" aria-hidden="true">${regEscapeHtml(profileHoursShort(v))}</span>
+      <span class="st-month-bar" aria-hidden="true"></span>
+      <span class="st-month-name" aria-hidden="true">${regEscapeHtml((labels[i] || '').slice(0, 3))}</span>
+    </li>`).join('')}</ol>`;
+}
+
+// Many small columns (30 days, 24 hours): the shape, and every value in a
+// list that opens under it, for the keyboard and screen readers.
+function profileColumns(values, labels, title, format) {
+  const peak = Math.max(1, ...values);
+  return `<div class="profile-cols" aria-hidden="true">${values.map((v, i) =>
+    `<span class="profile-col" style="--v:${(v / peak).toFixed(3)}" title="${regEscapeHtml(`${labels[i]}: ${format(v)}`)}"></span>`).join('')}</div>
+    <details class="st-values"><summary>${regEscapeHtml(title)}</summary><dl>${values.map((v, i) =>
+      `<div><dt>${regEscapeHtml(labels[i])}</dt><dd>${regEscapeHtml(format(v))}</dd></div>`).join('')}</dl></details>`;
+}
+
+// A ranking whose rows open or play what they name. `rows` is
+// [{main, sub, value, action}]; a row without an action is just text.
+function profileList(title, rows) {
+  if (!rows.length) return '';
+  return statsSection(title, `<ol class="st-list">${rows.map((r, i) => {
+    const inner = `<span class="st-rank">${i + 1}</span>
+      <span class="st-row-main"><span class="st-row-title">${regEscapeHtml(r.main)}</span>${r.sub ? `<span class="st-row-sub">${regEscapeHtml(r.sub)}</span>` : ''}</span>
+      <span class="st-row-value">${regEscapeHtml(r.value)}</span>`;
+    return `<li>${r.action ? `<button type="button" class="st-row" data-onclick="${r.action}">${inner}</button>` : `<div class="st-row">${inner}</div>`}</li>`;
+  }).join('')}</ol>`);
+}
+
+// A top artist opens their page in the Library, an album its own; a song
+// plays, with the other top songs after it.
+function statsOpenArtist(i) {
+  const name = profileDoc?.top_artists?.[i]?.name;
+  if (!name || !enterLibrary()) return;
+  const open = () => {
+    const key = libArtistKey(name);
+    const artists = libAll().artists;
+    // The ranking cuts names at "," and "&" (core/listener_profile.py):
+    // "Tyler" opens "Tyler, The Creator", the artist the Library knows.
+    const found = artists.find(a => a.key === key)
+      || artists.find(a => a.name.split(/\s*[;,/]\s*|\s+&\s+|\s+feat\.?\s+|\s+ft\.?\s+/i).some(n => libArtistKey(n) === key));
+    if (found) openPlayerArtist(found.key);
+    return !!found;
+  };
+  // The Library may still be loading from its store.
+  if (!open()) setTimeout(() => { if (!open()) { $('player-search').value = name; setPlayerTab('songs'); } }, 700);
+}
+
+// Its song says which album it is: a guest or a compilation files it under
+// another artist than the song's. The Library may still be filling.
+async function statsOpenAlbum(i) {
+  const a = profileDoc?.top_albums?.[i];
+  if (!a || !enterLibrary()) return;
+  const find = () => lib.items.find(t => a.path && t.path === a.path);
+  for (let waited = 0; a.path && !find() && waited < 20000; waited += 250) {
+    if (!lib.loading && (lib.items.length || waited >= 3000)) break;
+    await new Promise(resolve => setTimeout(resolve, 250));
+    if (!$('view-player').classList.contains('active')) return;
+  }
+  openHomeAlbum(libAlbumKey(find() || a), a.album);
+}
+
+function statsPlaySong(i) {
+  const songs = profileDoc?.top_tracks || [];
+  if (!songs[i]?.path) return;
+  playHomeSongs(songs, songs.slice(0, i).filter(s => s.path).length, false, 'Top songs');
+}
+
+// The Library fills from its store or a scan after its view opens.
+async function statsPlaySomething() {
+  openLibrary('songs');
+  for (let waited = 0; waited < 20000; waited += 250) {
+    if (!$('view-player').classList.contains('active')) return;
+    const songs = lib.view.length ? lib.view : libPlayAll();
+    if (songs.some(t => !libTrackMissing(t))) { playAllFromLibrary(true); return; }
+    // A moment for the default folder to be found and its scan to start.
+    if (!lib.loading && waited >= 3000) {
+      toastMgr.info(libFolders().length
+        ? 'Your library has no songs to play yet.'
+        : 'Add a music folder in Settings, then there is something to play.');
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  toastMgr.info('The Library is still loading. Press Play there once its songs show.');
 }
 
 async function loadListenerProfile() {
@@ -786,13 +865,14 @@ function renderListenerProfile(doc) {
   const body = $('profile-body');
   if (!body) return;
   if (!doc || doc.status !== 'ok') {
-    body.innerHTML = `<div class="s-label u-fs-11_5 u-c-red">${regEscapeHtml(doc?.error || 'Could not read the listening record.')}</div>`;
+    body.innerHTML = `<h1>Listening</h1><p class="st-note u-c-red">${regEscapeHtml(doc?.error || 'Could not read the listening record.')}</p>`;
     return;
   }
+  profileDoc = doc;
   if (doc.empty) {
-    body.innerHTML = `<div class="s-section">${emptyState('chart', 'Nothing played yet',
-      'The profile is built from what the Player plays: time heard, songs played for 30 seconds or more, '
-      + 'and the songs played through or skipped. Play a few songs and come back.')}</div>`;
+    body.innerHTML = `<div class="st-empty"><h1>Nothing played yet</h1>
+      <p>Your listening shows up here once you play some music in Mornye.</p>
+      <button type="button" class="act-btn primary" data-onclick="statsPlaySomething()">Play something</button></div>`;
     return;
   }
   const at = doc.all_time || {};
@@ -802,106 +882,131 @@ function renderListenerProfile(doc) {
   const rh = doc.rhythm || {};
   const coll = doc.collection || {};
   const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-  const parts = [];
-
-  const traits = doc.traits || [];
-  if (traits.length) {
-    parts.push(statsSection('Listener type', `<ul class="profile-traits">${traits.map(t =>
-      `<li><strong>${regEscapeHtml(t.name)}</strong><span>${regEscapeHtml(t.text)}</span></li>`).join('')}</ul>`));
-  }
-
-  parts.push(statsSection('All time', `<div class="stat-tiles">
-    ${statsTile('listened', statsDuration(at.milliseconds), doc.since ? `since ${profileDayLabel(doc.since)}` : '')}
-    ${statsTile('plays', (at.plays || 0).toLocaleString())}
-    ${statsTile('songs', (at.songs || 0).toLocaleString())}
-    ${statsTile('artists', (at.artists || 0).toLocaleString())}
-    ${statsTile('days with music', (at.active_days || 0).toLocaleString())}
-    ${statsTile('day streak', at.current_streak || 0, `longest ${at.longest_streak || 0}`)}
-    ${at.peak_day ? statsTile('biggest day', statsDuration(at.peak_day_ms), profileDayLabel(at.peak_day)) : ''}
-    ${at.replay ? statsTile('on repeat', `${at.replay.plays}×`, `${at.replay.title} on ${profileDayLabel(at.replay.day)}`) : ''}
-  </div>`));
-
-  const recent = hab.recent || [];
-  const dayLabels = recent.map((_, i) => {
-    const d = new Date(); d.setDate(d.getDate() - (recent.length - 1 - i));
-    return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-  });
-  parts.push(statsSection('Last 30 days', `<div class="stat-tiles">
-      ${statsTile('listened', statsDuration(month.milliseconds), profileChangeText(month.change_percent))}
-      ${statsTile('songs', (month.songs || 0).toLocaleString())}
-      ${statsTile('days with music', month.active_days || 0)}
-      ${statsTile('new artists', month.new_artist_count || 0, (month.new_artists || []).slice(0, 3).join(', '))}
-    </div>${profileColumns(recent, dayLabels, 'Listening on each of the last 30 days')}`));
+  const count = n => (n || 0).toLocaleString('en-US');
+  const parts = [`<header class="st-title"><h1>${regEscapeHtml(profileHeadline(month.milliseconds))}</h1>
+    <p>${doc.since ? `Listening recorded since ${regEscapeHtml(profileDayLabel(doc.since))}. ` : ''}${regEscapeHtml(profileSpoken(at.milliseconds))} in all.</p></header>`];
 
   const months = hab.months || [];
   if (months.some(v => v > 0)) {
-    parts.push(statsSection('Last 12 months', statsBars(
-      months.map((v, i) => ({ label: (hab.month_labels || [])[i] || '', value: v })), statsDuration)));
+    parts.push(statsSection('Last 12 months', profileMonths(months, hab.month_labels || [])));
   }
 
+  const tops = [
+    profileList('Top artists', (doc.top_artists || []).map((a, i) => (
+      { main: a.name, value: statsDuration(a.milliseconds), action: `statsOpenArtist(${i})` }))),
+    profileList('Top albums', (doc.top_albums || []).map((a, i) => (
+      { main: a.album, sub: a.artist, value: statsDuration(a.milliseconds), action: `statsOpenAlbum(${i})` }))),
+    profileList('Top songs', (doc.top_tracks || []).map((t, i) => (
+      { main: t.title, sub: t.artist, value: `${t.plays} play${t.plays === 1 ? '' : 's'}`, action: t.path ? `statsPlaySong(${i})` : '' }))),
+  ].join('');
+  if (tops) parts.push(`<div class="st-cols">${tops}</div>`);
+
+  const bars = [];
   const genres = doc.genres || [];
   if (genres.length) {
-    parts.push(statsSection('Taste by genre', statsBars(
+    bars.push(statsSection('Taste by genre', statsBars(
       genres.slice(0, 10).map(g => ({ label: g.name, value: g.milliseconds })),
       v => profileShare(v, doc.genre_ms)),
       `${doc.genre_count} genres; shares of the songs with a genre tag.`));
   }
   const decades = snd.decades || [];
   if (decades.length) {
-    parts.push(statsSection('Decades', statsBars(
+    bars.push(statsSection('Decades', statsBars(
       decades.map(d => ({ label: `${d.decade}s`, value: d.milliseconds })), v => profileShare(v, snd.decade_ms))));
+  }
+  if (rh.played_through + rh.skipped > 0) {
+    const hours = rh.hours || [];
+    const DAYPART = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', night: 'Night' };
+    const note = rh.enough
+      ? `Mostly in the ${(rh.daypart || '').toLowerCase()}, busiest around ${rh.peak_hour}:00 · ${profileShare(rh.played_through, rh.played_through + rh.skipped)} played through`
+      : `Needs 20 songs played through or skipped to say much; ${rh.played_through + rh.skipped} so far.`;
+    bars.push(statsSection('Time of day',
+      statsBars(Object.entries(rh.dayparts || {}).map(([k, v]) => ({ label: DAYPART[k] || k, value: v })), v => `${v} songs`)
+      + profileColumns(hours, hours.map((_, h) => `${h}:00`), 'Songs played through at each hour', n => `${n} songs`),
+      note));
+  }
+  if (bars.length) parts.push(`<div class="st-cols">${bars.join('')}</div>`);
+
+  const recent = hab.recent || [];
+  const dayLabels = recent.map((_, i) => {
+    const d = new Date(); d.setDate(d.getDate() - (recent.length - 1 - i));
+    return englishDay(d, false);
+  });
+  parts.push(statsSection('Last 30 days', `<div class="stat-tiles">
+      ${statsTile('listened', statsDuration(month.milliseconds), profileChangeText(month.change_percent))}
+      ${statsTile('songs', count(month.songs))}
+      ${statsTile('days with music', month.active_days || 0)}
+      ${statsTile('new artists', month.new_artist_count || 0, (month.new_artists || []).slice(0, 3).join(', '))}
+    </div>${profileColumns(recent, dayLabels, 'Listening on each day', statsDuration)}`));
+
+  parts.push(statsSection('All time', `<div class="stat-tiles">
+    ${statsTile('listened', statsDuration(at.milliseconds), doc.since ? `since ${profileDayLabel(doc.since)}` : '')}
+    ${statsTile('plays', count(at.plays))}
+    ${statsTile('songs', count(at.songs))}
+    ${statsTile('artists', count(at.artists))}
+    ${statsTile('days with music', count(at.active_days))}
+    ${statsTile('day streak', at.current_streak || 0, `longest ${at.longest_streak || 0}`)}
+    ${at.peak_day ? statsTile('biggest day', statsDuration(at.peak_day_ms), profileDayLabel(at.peak_day)) : ''}
+    ${at.replay ? statsTile('on repeat', `${at.replay.plays}×`, `${at.replay.title} on ${profileDayLabel(at.replay.day)}`) : ''}
+  </div>`));
+
+  const rest = [];
+  const traits = doc.traits || [];
+  if (traits.length) {
+    rest.push(statsSection('Listener type', `<ul class="profile-traits">${traits.map(t =>
+      `<li><strong>${regEscapeHtml(t.name)}</strong><span>${regEscapeHtml(t.text)}</span></li>`).join('')}</ul>`));
+  }
+  if ((hab.weekdays || []).some(v => v > 0)) {
+    const best = hab.weekdays.indexOf(Math.max(...hab.weekdays));
+    rest.push(statsSection('Listening habits', statsBars(
+      hab.weekdays.map((v, i) => ({ label: WEEK[i], value: v })), statsDuration),
+      `An active day averages ${statsDuration(hab.average_ms)}; ${WEEK[best]} is the busiest.`));
   }
   if (snd.quality_ms > 0) {
     const q = snd.quality || {};
-    parts.push(statsSection('Sound', statsBars([
+    rest.push(statsSection('Sound', statsBars([
       { label: 'Hi-Res', value: q.hiRes || 0 },
       { label: 'Lossless', value: q.lossless || 0 },
       { label: 'Lossy', value: q.lossy || 0 },
       ...(snd.formats || []).map(f => ({ label: f.name, value: f.milliseconds })),
     ].filter(r => r.value > 0), v => profileShare(v, snd.quality_ms))));
   }
-
-  if (rh.played_through + rh.skipped > 0) {
-    const hours = rh.hours || [];
-    const DAYPART = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', night: 'Night' };
-    const note = rh.enough
-      ? `Mostly in the ${(rh.daypart || '').toLowerCase()}, busiest around ${rh.peak_hour}:00 · ${profileShare(rh.played_through, rh.played_through + rh.skipped)} played through`
-      : `Needs ${20} songs played through or skipped to say much; ${rh.played_through + rh.skipped} so far.`;
-    parts.push(statsSection('Time of day',
-      `<div class="profile-cols profile-hours" role="img" aria-label="Songs played through at each hour">${hours.map((n, h) =>
-        `<span class="profile-col" style="--v:${(n / Math.max(1, ...hours)).toFixed(3)}" title="${h}:00 — ${n} songs"></span>`).join('')}</div>
-       <div class="profile-axis"><span>0:00</span><span>6:00</span><span>12:00</span><span>18:00</span><span>23:00</span></div>`
-      + statsBars(Object.entries(rh.dayparts || {}).map(([k, v]) => ({ label: DAYPART[k] || k, value: v })), v => `${v} songs`),
-      note));
-  }
-
-  if ((hab.weekdays || []).some(v => v > 0)) {
-    const best = hab.weekdays.indexOf(Math.max(...hab.weekdays));
-    parts.push(statsSection('Listening habits', statsBars(
-      hab.weekdays.map((v, i) => ({ label: WEEK[i], value: v })), statsDuration),
-      `An active day averages ${statsDuration(hab.average_ms)}; ${WEEK[best]} is the busiest.`));
-  }
-
-  parts.push(statsSection('Top artists', statsBars((doc.top_artists || []).map(a => ({ label: a.name, value: a.milliseconds })), statsDuration)));
-  parts.push(statsSection('Top albums', statsBars((doc.top_albums || []).map(a => ({ label: a.artist ? `${a.album} — ${a.artist}` : a.album, value: a.milliseconds })), statsDuration)));
-  parts.push(statsSection('Top songs', statsBars((doc.top_tracks || []).map(t => ({ label: `${t.title} — ${t.artist}`, value: t.plays })), v => `${v} plays`)));
+  if (rest.length) parts.push(`<div class="st-cols">${rest.join('')}</div>`);
 
   if (coll.songs || coll.downloads) {
     parts.push(statsSection('Collection', `<div class="stat-tiles">
-      ${statsTile('songs', (coll.songs || 0).toLocaleString())}
-      ${statsTile('albums', (coll.albums || 0).toLocaleString())}
-      ${statsTile('artists', (coll.artists || 0).toLocaleString())}
-      ${statsTile('genres', (coll.genres || 0).toLocaleString())}
-      ${statsTile('playlists', (coll.playlists || 0).toLocaleString())}
+      ${statsTile('songs', count(coll.songs))}
+      ${statsTile('albums', count(coll.albums))}
+      ${statsTile('artists', count(coll.artists))}
+      ${statsTile('genres', count(coll.genres))}
+      ${statsTile('playlists', count(coll.playlists))}
       ${statsTile('of music', statsDuration(coll.duration_ms))}
-      ${statsTile('downloaded', (coll.downloads || 0).toLocaleString())}
+      ${statsTile('downloaded', count(coll.downloads))}
     </div>`));
   }
   body.innerHTML = parts.join('');
 }
 
+// The Library tab's title: what is there.
+function statsLibraryTitle(doc) {
+  const n = doc?.totals?.tracks || 0;
+  if (!n) return 'Your library';
+  const where = doc.source === 'webdav' ? 'in your WebDAV library' : doc.source === 'smb' ? 'in your SMB library' : 'on disk';
+  return `${n.toLocaleString('en-US')} track${n === 1 ? '' : 's'} ${where}`;
+}
+
+let statsRequest = 0;
+
+// The tab on screen; the other is read when it is opened.
 async function loadStats() {
-  if (statsTab === 'listening') loadListenerProfile();
+  if (statsTab === 'listening') {
+    statsLibraryLoaded = false;
+    loadListenerProfile();
+    return;
+  }
+  statsLibraryLoaded = true;
+  // Only the newest request draws: an older period may answer later.
+  const token = ++statsRequest;
   const body = $('stats-body');
   if (!body) return;
   void loadStatsSmbDestinations();
@@ -912,8 +1017,10 @@ async function loadStats() {
   body.innerHTML = skeletonHTML(3, false);
   try {
     const [year, days] = statsPeriodArgs();
-    renderStats(await window.pywebview.api.get_stats(year, days, 10, true));
+    const doc = await window.pywebview.api.get_stats(year, days, 10, true);
+    if (token === statsRequest) renderStats(doc);
   } catch (e) {
+    if (token !== statsRequest) return;
     body.innerHTML = '<div class="s-label u-fs-11_5 u-c-red">Could not read the download log.</div>';
   }
 }
@@ -926,12 +1033,13 @@ function renderStats(doc) {
     return;
   }
 
+  if ($('stats-title')) $('stats-title').textContent = statsLibraryTitle(doc);
   const totals = doc.totals || {};
   const isNetworkScan = ['smb', 'webdav'].includes(doc.source);
   const sourceLabel = doc.source === 'webdav' ? 'WebDAV library' : 'SMB library';
   if (!totals.tracks) {
     const scan = doc.scan || {};
-    body.innerHTML = `<div class="s-section">${emptyState(
+    body.innerHTML = `<div class="st-sec">${emptyState(
       'chart',
       isNetworkScan ? 'No readable audio files' : 'Nothing to count yet',
       isNetworkScan
@@ -1044,13 +1152,13 @@ function renderStats(doc) {
     facts.push(`Downloaded on ${activity.active_days} day(s) · longest streak ${activity.longest_streak}`);
   }
   if (!isNetworkScan && doc.first) {
-    const when = new Date((doc.first.downloaded_at || 0) * 1000).toLocaleDateString();
+    const when = englishDay(new Date((doc.first.downloaded_at || 0) * 1000));
     facts.push(`First in this period: ${doc.first.title} — ${doc.first.artist} (${when})`);
   }
   if (facts.length) {
     sections.push(statsSection(
       'Highlights',
-      facts.map((fact) => `<div class="s-label u-fs-12 u-lh-1_9">${regEscapeHtml(fact)}</div>`).join(''),
+      facts.map((fact) => `<p class="st-note">${regEscapeHtml(fact)}</p>`).join(''),
     ));
   }
 
@@ -1104,12 +1212,16 @@ async function onCsvFileChosen(input) {
     return;
   }
 
+  // The tracklist shows on Home; a page with unsaved edits may keep the window.
+  await new Promise(done => switchView('home', done));
+
   try {
     const started = await window.pywebview.api.fetch_csv(text, file.name);
     if (started?.status === 'error') {
       showToast(started.error || 'Could not read that file.', 'error');
       return;
     }
+    onImportStarted();
     showToast(`Reading ${file.name}… rows without a link are matched against the catalogue.`, 'info');
   } catch (e) {
     showToast(e.message || 'CSV import failed.', 'error');
@@ -1152,6 +1264,11 @@ window.app_csv_loaded = function (payload) {
   const failed = payload?.failed || 0;
   const btn = $('csvBtn');
   if (btn) btn.classList.remove('is-busy');
+  if (dropCancelledImport(payload)) return;
+  // The list on screen is a file's now, not the last link's.
+  currentUrl = '';
+  clearLinkOwned();
+  if (onImportResult(payload || {})) return;
   if (missed || failed) {
     const parts = [];
     if (missed) parts.push(`${missed} row(s) could not be matched`);
@@ -1168,5 +1285,9 @@ window.app_csv_loaded = function (payload) {
 window.app_csv_error = function (payload) {
   const btn = $('csvBtn');
   if (btn) btn.classList.remove('is-busy');
+  if (dropCancelledImport(payload)) return;
+  onImportApplyError(payload?.error || 'CSV import failed.', payload?.token);
+  // Nothing matched, but there are close guesses to choose from.
+  if (payload?.uncertain?.length) onImportResult(payload);
   showToast(payload?.error || 'CSV import failed.', 'error');
 };

@@ -11,10 +11,11 @@ function delayRange(kind) {
   return { [`${kind}_delay_min_s`]: min, [`${kind}_delay_max_s`]: Math.max(min, read('max')) };
 }
 
-function buildConfig() {
+// `raw`: the page as it is, rejected values included (js/settings-save.js).
+function buildConfig({ raw = false } = {}) {
   const soundEnabled = $('config-sound-enabled')?.checked ?? true;
   const services = getChecked('services-list');
-  return {
+  const cfg = {
     services,
     preferred_service:      services[0] || null,
     fallback_services:      $('config-provider-fallback')?.checked !== false,
@@ -61,6 +62,7 @@ function buildConfig() {
     auto_rate_limit_cooldown: $('config-auto-rate-limit-cooldown')?.checked !== false,
     network_destination_id: $('config-network-destination')?.value || '',
   };
+  return raw ? cfg : settingsEffective(cfg);
 }
 
 let networkDestinations = [];
@@ -80,7 +82,7 @@ async function loadNetworkDestinations() {
       profileSelect.add(new Option(label, profile.id));
     }
     const cfg = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) || '{}');
-    jobSelect.value = cfg.network_destination_id || '';
+    jobSelect.value = storedSettings.network_destination_id ?? cfg.network_destination_id ?? '';
   } catch (error) {
     const status = $('network-destination-status');
     if (status) status.textContent = 'Could not load saved network destinations.';
@@ -254,6 +256,7 @@ async function removeNetworkDestination() {
     if (!result?.ok) throw new Error('That destination no longer exists.');
     if ($('config-network-destination').value === id) {
       $('config-network-destination').value = '';
+      saveSettingKeys(['network_destination_id']);
     }
     $('network-destination-profile').value = '';
     selectNetworkDestination();
@@ -393,8 +396,7 @@ function saveApiConfig() {
   }
   updateAllApiConfigDisplays();
   closeApiConfigPopup();
-  isDirty = true;
-  updateSaveButtonVisual();
+  saveSettingKeys(['animated_artwork_api_url']);
 }
 
 function updateApiConfigDisplay(target) {
@@ -415,6 +417,7 @@ async function saveProfile() {
   const name = $('profile-name').value.trim();
   if (!name) { logMessage('Enter a profile name', 'error'); return; }
   if (window.pywebview?.api) {
+    if (!(await settingsReady())) return;
     await window.pywebview.api.save_profile_data(name, buildConfig());
     logMessage(`Profile '${name}' saved.`, 'ok');
     loadHistoryAndProfiles();
@@ -442,26 +445,46 @@ async function loadProfile() {
   if (!name || !window.pywebview?.api) return;
   const data = await apiSafe(window.pywebview.api.load_profile_data(name));
   if (!data) return;
-  if (data.quality)                $('config-quality').value            = data.quality;
-  if (data.filename_format)         $('config-filename').value           = data.filename_format;
-  if (data.extension_quality && typeof data.extension_quality === 'object') {
-    extensionQualityChoices = { ...data.extension_quality };
-    renderExtensionQualityRows();
+  if (!(await settingsReady())) return;
+  const fields = {
+    quality: 'config-quality',
+    filename_format: 'config-filename',
+    use_track_numbers: 'config-track-numbers',
+    lyrics: 'config-lyrics',
+    apple_lyrics_word_by_word: 'config-apple-wbw',
+    enrich_metadata: 'config-enrich',
+    save_animated_artwork: 'config-animated-artwork',
+    animated_artwork_api_url: 'config-animated-artwork-api-url',
+    extension_quality: null,
+  };
+  const keys = [];
+  const invalid = [];
+  for (const [key, id] of Object.entries(fields)) {
+    // What the profile does not say, and what the server fixes, stays.
+    if (data[key] == null || lockedSettings.includes(key)) continue;
+    const value = data[key];
+    const el = id && $(id);
+    let ok;
+    if (!id) ok = !!value && typeof value === 'object' && !Array.isArray(value);
+    else if (el.type === 'checkbox') ok = typeof value === 'boolean';
+    else if (el.tagName === 'SELECT') ok = [...el.options].some((o) => o.value === value);
+    else ok = typeof value === 'string' && (key !== 'filename_format' || !!value.trim());
+    if (!ok) { invalid.push(key); continue; }
+    if (!id) { extensionQualityChoices = { ...value }; renderExtensionQualityRows(); }
+    else if (el.type === 'checkbox') el.checked = value;
+    else el.value = value;
+    keys.push(key);
   }
-  $('config-track-numbers').checked = !!data.use_track_numbers; onTNChange();
-  $('config-lyrics').checked = data.lyrics !== false;
-  if ($('config-apple-wbw')) $('config-apple-wbw').checked = data.apple_lyrics_word_by_word !== false;
-  $('config-enrich').checked        = data.enrich_metadata !== false; onEnrichChange();
-  if ($('config-animated-artwork')) {
-    $('config-animated-artwork').checked = data.save_animated_artwork === true;
-  }
-  if ($('config-animated-artwork-api-url')) {
-    $('config-animated-artwork-api-url').value = data.animated_artwork_api_url || '';
-  }
+  syncSettingDependents();
   updateAllApiConfigDisplays();
-  isDirty = true;
-  updateSaveButtonVisual();
-  logMessage(`Profile '${name}' loaded.`, 'ok');
+  if (!await saveSettingKeys(keys, { restore: true, quiet: true, invalid })) {
+    logMessage(`Profile '${name}' was not loaded: ${settingsSaveError}`, 'error');
+    toastMgr.error(`Could not load profile '${name}'.`);
+  } else if (invalid.length) {
+    logMessage(`Profile '${name}' loaded, except: ${invalid.join(', ')}.`, 'error');
+  } else {
+    logMessage(`Profile '${name}' loaded.`, 'ok');
+  }
 }
 
 // ── Window controls (no-drag safe wrappers) ───────────────────────────────────

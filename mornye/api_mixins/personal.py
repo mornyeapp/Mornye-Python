@@ -7,12 +7,30 @@ it is safe to expose over HTTP: see ALLOWED_METHODS in webapp.py.
 
 from __future__ import annotations
 
+import math
+import os
 from typing import TYPE_CHECKING, Any
+
+from ..core import db
+from ..core.owner_scope import owner_filter
+
+#: Longest position or duration kept (a week: audiobooks are long).
+_MAX_SECONDS = 7 * 24 * 3600
+
+
+def _seconds(value: Any) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+    return min(number, _MAX_SECONDS) if math.isfinite(number) and number > 0 else 0.0
 
 
 class PersonalMixin:
     if TYPE_CHECKING:
+        download_dir: str
         log: Any
+        _is_approved_path: Any
         _remember_tracklist: Any
 
     def _personal_owner(self) -> str:
@@ -48,7 +66,57 @@ class PersonalMixin:
         from ..core import listening
 
         listening.clear(self._personal_owner())
+        db.set_meta(f"resume:{self._personal_owner()}", "")
         return {"status": "ok"}
+
+    # ── Resume ──────────────────────────────────────────────────────────────
+
+    def save_resume_state(self, state: dict) -> dict:
+        """Where the Player stopped. A record with no local file is ignored."""
+        from ..core.player_playlists import is_remote
+
+        if not isinstance(state, dict):
+            return {"status": "error", "error": "The state must be an object."}
+        path = state.get("path")
+        if (
+            not isinstance(path, str)
+            or not 0 < len(path) <= 4096
+            or "\0" in path
+            or "://" in path
+            or is_remote(path)
+        ):
+            return {"status": "ok", "saved": False}
+        duration = _seconds(state.get("duration_s"))
+        position = _seconds(state.get("position_s"))
+        record = {
+            "path": path,
+            **{
+                key: str(state.get(key) or "")[:500]
+                for key in ("title", "artist", "album")
+            },
+            "position_s": min(position, duration) if duration else position,
+            "duration_s": duration,
+        }
+        db.set_meta(f"resume:{self._personal_owner()}", db.dumps(record))
+        return {"status": "ok", "saved": True}
+
+    def get_resume_state(self) -> dict:
+        """`state` is null when there is none, or its file is gone or not
+        one the caller may open."""
+        owner = self._personal_owner()
+        record = db.loads(db.get_meta(f"resume:{owner}"), None)
+        if isinstance(record, dict):
+            real = os.path.realpath(str(record.get("path") or ""))
+            allowed = (
+                owner_filter(
+                    owner, self.download_dir, getattr(self, "account_roots", None)
+                )(real)
+                if owner
+                else self._is_approved_path(real)
+            )
+            if allowed and os.path.isfile(real):
+                return {"status": "ok", "state": record}
+        return {"status": "ok", "state": None}
 
     # ── Similar songs ───────────────────────────────────────────────────────
 
@@ -74,7 +142,7 @@ class PersonalMixin:
         }
         owner = self._personal_owner()
         try:
-            library = personal_home.library_songs()
+            library = personal_home.library_songs(getattr(self, "account_roots", None))
             seed = next((r for r in library if r["path"] == path), None)
             if seed is None:
                 return {"status": "ok", "songs": []}
@@ -117,6 +185,7 @@ class PersonalMixin:
                     self._personal_owner(),
                     session=str(session or ""),
                     recommend=bool(recommend),
+                    roots=getattr(self, "account_roots", None),
                 ),
             }
         except Exception as e:
@@ -132,7 +201,7 @@ class PersonalMixin:
         try:
             tracks = personal_home.recommended(
                 self._personal_owner(),
-                personal_home.library_songs(),
+                personal_home.library_songs(getattr(self, "account_roots", None)),
                 datetime.now(),
                 refresh=bool(refresh),
             )
@@ -162,7 +231,9 @@ class PersonalMixin:
         try:
             plans = run_sync(
                 album_completion.plan_missing_songs_async(
-                    personal_home.library_songs(), search, fetch
+                    personal_home.library_songs(getattr(self, "account_roots", None)),
+                    search,
+                    fetch,
                 ),
                 timeout=600,
             )
@@ -262,7 +333,11 @@ class PersonalMixin:
         )
         if pin is None:
             return {"status": "error", "error": "This pin is gone.", "songs": []}
-        songs = personal_home.pin_songs(owner, pin, personal_home.library_songs())
+        songs = personal_home.pin_songs(
+            owner,
+            pin,
+            personal_home.library_songs(getattr(self, "account_roots", None)),
+        )
         return {"status": "ok", "songs": songs}
 
     # ── Listener profile ────────────────────────────────────────────────────
@@ -274,7 +349,13 @@ class PersonalMixin:
         from ..core import listener_profile
 
         try:
-            return {"status": "ok", **listener_profile.profile(self._personal_owner())}
+            return {
+                "status": "ok",
+                **listener_profile.profile(
+                    self._personal_owner(),
+                    roots=getattr(self, "account_roots", None),
+                ),
+            }
         except Exception as e:
             self.log(f"[profile] could not read the listening record: {e}", "error")
             return {"status": "error", "error": str(e)}

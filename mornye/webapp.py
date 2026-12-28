@@ -134,6 +134,21 @@ CONNECT_GRACE_S = 10.0
 # set_download_dir / browse-folder below).
 ALLOWED_METHODS: set[str] = {
     "get_version",
+    # Resume, setup, list vs library, upkeep and one-key settings saves.
+    # Scoped to the caller; patch_settings has save_settings's access.
+    "save_resume_state",
+    "get_resume_state",
+    "get_setup_state",
+    "get_library_presence",
+    "finish_setup",
+    "match_list_library",
+    "apply_csv_choices",
+    "get_upkeep_summary",
+    "start_upkeep_check",
+    "cancel_upkeep_check",
+    "get_upkeep_files",
+    "patch_settings",
+    "get_locked_settings",
     "get_latest_version",
     "get_pypi_version",
     "get_network_shares",
@@ -220,7 +235,6 @@ ALLOWED_METHODS: set[str] = {
     "probe_audio_quality",
     "get_cli_command",
     "save_density",
-    "save_style",
     "get_reorganize_defaults",
     "plan_library_reorganize",
     "apply_library_reorganize",
@@ -291,9 +305,8 @@ ALLOWED_METHODS: set[str] = {
     "get_download_services",
     "get_trusted_keys",
     # Subscriptions (see core/subscriptions.py). Read and write, but every
-    # write here only edits a list of URLs to follow — the same category of
-    # operation as add_registry, and unlike add_trusted_key it grants no new
-    # ability to whoever can reach the port.
+    # write here only edits a list of URLs to follow, and unlike
+    # add_trusted_key it grants no new ability to whoever can reach the port.
     "get_subscriptions",
     "add_subscription",
     "remove_subscription",
@@ -437,6 +450,15 @@ ALLOWED_METHODS: set[str] = {
     "test_custom_endpoint",
 }
 
+#: A registry decides which extensions get installed on the server, for every
+#: account: the admin's call in multi-user mode. Listing them stays open.
+REGISTRY_ADMIN_METHODS = {
+    "add_registry",
+    "remove_registry",
+    "add_registry_directory",
+    "remove_registry_directory",
+}
+
 NETWORK_DESTINATION_ADMIN_METHODS = {
     "save_network_destination",
     "remove_network_destination",
@@ -478,8 +500,8 @@ CONNECT_ADMIN_METHODS = {
     "connect_web_players_set",
 }
 
-#: A backup carries Settings, which every account shares, and restoring one
-#: rewrites them: the admin's call in multi-user mode.
+#: A backup carries the server's settings along with the caller's own, and
+#: restoring one rewrites them: the admin's call in multi-user mode.
 BACKUP_ADMIN_METHODS = {
     "export_backup",
     "preview_backup",
@@ -690,10 +712,12 @@ class ApiRegistry:
     notion of "multi-user" that webapp.py's own docstring warned people off
     using it for anyone they wouldn't hand a shell to.
 
-    Each account now gets its own instance, its own search results and its
-    own download folder underneath the shared root. What is still shared is
+    Each account now gets its own instance, its own search results, its own
+    download folder underneath the shared root and its own settings, profiles
+    and recent links (core/account_files.py). What is still shared is
     everything that is genuinely machine-wide: installed extensions, the
-    registry configuration, the trust store, the HTTP connection pool.
+    registry configuration, the trust store, the HTTP connection pool and
+    the server's settings.
     """
 
     def __init__(self, manager: ConnectionManager, base_download_dir: str) -> None:
@@ -705,6 +729,31 @@ class ApiRegistry:
         #: this registry). Scheduled subscription downloads go through it so
         #: they are quota-checked and persisted like any other download.
         self.download_queue: Any = None
+        #: The operator's shared folders, worked out for the first account.
+        self._shared: list[str] | None = None
+
+    def _shared_folders(self) -> list[str]:
+        """The folders every account may use besides its own: the ones in the
+        MORNYE_LIBRARY_SCAN_DIRS environment variable. Not the setting of the
+        same name, which any account can edit."""
+        if self._shared is None:
+            base = Path(self._base).resolve()
+            self._shared = []
+            extra = env_value("MORNYE_LIBRARY_SCAN_DIRS", "") or ""
+            for folder in filter(None, (p.strip() for p in extra.split(","))):
+                shared = Path(folder).expanduser().resolve()
+                # samefile too: another letter case, on a disk that ignores it.
+                if base.is_relative_to(shared) or any(
+                    _same_file(shared, p) for p in (base, *base.parents)
+                ):
+                    logger.warning(
+                        "%s is not shared between accounts: it contains the "
+                        "download folder, so every account's own folder",
+                        folder,
+                    )
+                else:
+                    self._shared.append(folder)
+        return self._shared
 
     def get(self, username: str | None) -> MornyeAPI:
         key = username or ""
@@ -734,12 +783,27 @@ class ApiRegistry:
             api.download_dir = os.path.join(self._base, _safe_username(username))
             with contextlib.suppress(OSError):
                 os.makedirs(api.download_dir, exist_ok=True)
+            # Both as written and resolved: library rows keep the path as it
+            # was scanned, possibly through a symlink.
+            forms = (
+                form(os.path.expanduser(folder))
+                for folder in (api.download_dir, *self._shared_folders())
+                for form in (os.path.abspath, os.path.realpath)
+            )
+            api.account_roots = [Path(p) for p in dict.fromkeys(forms)]
         setattr(api, "_subscription_download_queue", self.download_queue)
         return api
 
     def known(self) -> list[str]:
         with self._lock:
             return [k for k in self._apis if k]
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
 
 
 def _safe_username(username: str) -> str:
@@ -1182,6 +1246,7 @@ def _register_method_dispatch(
             | STORAGE_ADMIN_METHODS
             | CONNECT_ADMIN_METHODS
             | BACKUP_ADMIN_METHODS
+            | REGISTRY_ADMIN_METHODS
         ):
             from .core.web_users import is_admin
 
@@ -1255,22 +1320,29 @@ def _register_file_routes(
     @app.get("/api/browse-folder")
     def browse_folder(request: Request, path: str | None = None) -> JSONResponse:
         target_api = api_for(request)
-        # In multi-user mode the only approved root is the caller's own
-        # download folder, and it is also where browsing starts — landing
+        # In multi-user mode the approved roots are the caller's account_roots,
+        # and browsing starts in its own download folder — landing
         # someone in $HOME would show them the other accounts by name.
         root = str(Path.home()) if not multiuser else target_api.download_dir
         try:
             # Resolve the requested path to a canonical, absolute form and
-            # confirm it sits under an approved root *before* it is ever used
-            # to touch the filesystem. Everything downstream operates on the
-            # sanitized `safe_root` string, never on the raw `path` input.
-            base = (Path(path).expanduser() if path else Path(root)).resolve()
-            approved_roots = [Path(target_api.download_dir).resolve()]
+            # confirm it is an approved root or inside one *before* it is
+            # listed. Only `base`, set by this check, is used from here on.
+            requested = os.path.realpath(os.path.expanduser(path or root))
+            approved_roots = [
+                os.path.realpath(r)
+                for r in target_api.account_roots or [Path(target_api.download_dir)]
+            ]
             if not multiuser:
-                approved_roots.append(Path.home().resolve())
-            if not any(
-                base.is_relative_to(approved_root) for approved_root in approved_roots
-            ):
+                approved_roots.append(os.path.realpath(Path.home()))
+            for approved_root in approved_roots:
+                if requested == approved_root:
+                    base = Path(approved_root)
+                    break
+                if requested.startswith(approved_root.rstrip(os.sep) + os.sep):
+                    base = Path(requested)
+                    break
+            else:
                 return JSONResponse(
                     {"error": "Access denied: path is outside approved directories"},
                     status_code=403,
@@ -1317,7 +1389,7 @@ def _register_file_routes(
     def media(request: Request, path: str):
         """Streams an audio file (or a player copy of it) with Range support,
         so the in-page player can seek. Same approved roots as the folder
-        browser: in multi-user mode only the caller's own download folder."""
+        browser: in multi-user mode only the caller's account_roots."""
         from .core.media_server import content_type_for
         from .core.paths import cache_path
 
@@ -1325,7 +1397,10 @@ def _register_file_routes(
         if not path or "\x00" in path:
             return PlainTextResponse("Bad path", status_code=400)
         roots = [
-            os.path.realpath(target_api.download_dir),
+            *(
+                os.path.realpath(r)
+                for r in target_api.account_roots or [Path(target_api.download_dir)]
+            ),
             os.path.realpath(cache_path("playback")),
         ]
         if not multiuser:
@@ -1651,10 +1726,22 @@ def create_app(token: str | None = None, multiuser: bool = False) -> FastAPI:
     # events go to every connected browser (owner=None), exactly as before.
     api = MornyeAPI()
     setattr(api, "_ws_broadcast", manager.broadcast)
+    if not multiuser:
+        api._restore_download_dir()
 
     registry = ApiRegistry(manager, api.download_dir)
 
     if multiuser:
+        from .core.web_users import has_admin
+
+        if not has_admin():
+            logger.warning(
+                "No account is an admin: nobody can change the server-wide "
+                "settings, and the settings, profiles and links saved before "
+                "accounts had their own are waiting for one. Make an account "
+                "admin with: mornye --web-user-role USERNAME admin"
+            )
+
         # Mornye Link is one per process, and a paired phone sees the whole
         # library: its Connect devices are MORNYE_LINK_ACCOUNT's, else the
         # first admin's.
@@ -1742,13 +1829,17 @@ def create_app(token: str | None = None, multiuser: bool = False) -> FastAPI:
                 config = queued_url_config(
                     payload.get("config") or {},
                     owner_api.download_dir,
-                    owner_api.load_settings(),
+                    owner_api.account_config(owner_api.load_settings()),
                 )
                 request = DownloadRequest(
                     sources=[payload["url"]],
                     config=config,
                 )
-                asyncio.run(application_download_service.download(request))
+                from .core.progress import batch_tag
+
+                # So the link lands in this account's own history.
+                with batch_tag(payload.get("owner") or "", None, None):
+                    asyncio.run(application_download_service.download(request))
             return {"status": "dispatched"}
 
         job_queue = JobQueue(
@@ -1927,13 +2018,13 @@ def create_app(token: str | None = None, multiuser: bool = False) -> FastAPI:
         multiuser=multiuser,
         job_queue=job_queue,
     )
-    _register_subsonic(app, api)
+    _register_subsonic(app, api, multiuser=multiuser)
     _register_frontend(app)
 
     return app
 
 
-def _register_subsonic(app: FastAPI, api: MornyeAPI) -> None:
+def _register_subsonic(app: FastAPI, api: MornyeAPI, multiuser: bool) -> None:
     """The Subsonic API under /rest (webapi/subsonic.py). Answers only once
     MORNYE_SUBSONIC_PASSWORD or MORNYE_SUBSONIC_API_KEY is set; a scan syncs
     the download folder and the existing library folders."""
@@ -1947,12 +2038,11 @@ def _register_subsonic(app: FastAPI, api: MornyeAPI) -> None:
 
     # Registered before the frontend: its StaticFiles mount at "/" would
     # otherwise answer /rest/... with a 404.
-    app.include_router(
-        build_subsonic_router(roots, on_demand=_subsonic_on_demand(app, api, roots))
-    )
+    on_demand = _subsonic_on_demand(app, api, roots, multiuser)
+    app.include_router(build_subsonic_router(roots, on_demand=on_demand))
 
 
-def _subsonic_on_demand(app: FastAPI, api: MornyeAPI, roots):
+def _subsonic_on_demand(app: FastAPI, api: MornyeAPI, roots, multiuser: bool):
     """Spotify tracks in Subsonic searches, downloaded when played
     (webapi/subsonic_on_demand.py). None unless MORNYE_SUBSONIC_ON_DEMAND
     is on."""
@@ -1969,7 +2059,17 @@ def _subsonic_on_demand(app: FastAPI, api: MornyeAPI, roots):
         # The download a POST /api/v1/downloads of the track's link runs:
         # into the download folder, with the saved folder layout and
         # filename format, through the installed extensions.
-        config = queued_url_config({}, api.download_dir, api.load_settings())
+        # Subsonic has no accounts of its own: the first admin's settings.
+        def saved_config():
+            owner = link_connect_owner(None, set()) if multiuser else None
+            account = app.state.api_registry.get(owner) if owner else api
+            return queued_url_config(
+                {},
+                api.download_dir,
+                account.account_config(account.load_settings()),
+            )
+
+        config = await asyncio.to_thread(saved_config)
         request = DownloadRequest(
             sources=[f"https://open.spotify.com/track/{spotify_id}"],
             config=config,

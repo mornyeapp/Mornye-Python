@@ -96,7 +96,7 @@ hourly cron is reasonable.
 
 ### In the GUI / web UI
 
-The **Following** panel in the sidebar does the same things for artists and
+The **Following** page, under Listen, does the same things for artists and
 playlists: follow, pause, reset, unfollow, and "Check for new" / "Check &
 download" as two separate buttons.
 

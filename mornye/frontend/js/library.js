@@ -132,8 +132,7 @@ function addPlayerPhoneLibrary() {
   if (addPlayerFolder('phone://catalog')) playerFoldersChanged();
 }
 
-// The folders are edited in Settings ▸ Player and saved at once (not with
-// Save Changes). A library already open scans again, once the edits settle;
+// The folders are edited in Settings ▸ Files and saved at once. A library already open scans again, once the edits settle;
 // one not opened yet scans when the Library is first shown.
 let playerFoldersTimer = 0;
 function playerFoldersChanged() {
@@ -159,17 +158,10 @@ function clearPlayerLibrary() {
 
 // The Library's Folders button and its empty state open the folder list.
 function openMusicFolderSettings() {
-  switchView('settings');
-  switchTab('playback');
-  // The folders are the tab's first section: show it from the top, so the
-  // sticky tab strip does not cover its title.
-  for (let el = $('player-source'); el; el = el.parentElement) {
-    if (el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY !== 'visible') el.scrollTop = 0;
-  }
-  $('player-path-input')?.focus({ preventScroll: true });
+  openSetting('player-path-input');
 }
 
-// Called by switchTab('playback'): the list as it is now, and a share mounted
+// Called when Settings › Files opens: the list as it is now, and a share mounted
 // since the page opened.
 function renderPlayerFolderSettings() {
   renderPlayerFolders();
@@ -806,10 +798,9 @@ function setPlayerTab(tab) {
 }
 
 // ── Library in the sidebar ───────────────────────────────────────────────────
-// Each page of the library (Recently Added, Artists, Albums, Songs) and each
-// playlist is a row of its own in the sidebar, the way a music app lays it
-// out, instead of tabs at the top of one Player page. The phone bar keeps a
-// single Player button and those tabs.
+// The pages of the library (Recently Added, Artists, Albums, Songs, …) are
+// the tabs above the Player (.player-tabs); each playlist also has a row of
+// its own in the sidebar.
 const LIB_TITLES = { recent: 'Recently Added', artists: 'Artists', albums: 'Albums', songs: 'Songs', favorites: 'Favorite Songs', playlists: 'Playlists' };
 const LIB_RECENT_MAX = 100;  // albums on Recently Added
 
@@ -835,9 +826,6 @@ function syncLibraryNav() {
   const on = !!$('view-player')?.classList.contains('active');
   const tab = lib.tab || 'songs';
   const inPlaylist = tab === 'playlists' && !!lib.playlist;
-  document.querySelectorAll('#sidebar .nav-lib').forEach(b => {
-    b.classList.toggle('active', on && !inPlaylist && b.id === 'nav-lib-' + tab);
-  });
   document.querySelectorAll('#sb-playlist-list .nav-btn').forEach(b => {
     const current = on && inPlaylist && b.dataset.id === lib.playlist;
     b.classList.toggle('active', current);
@@ -845,11 +833,20 @@ function syncLibraryNav() {
   });
   const title = $('player-title');
   if (title) title.textContent = LIB_TITLES[tab] || 'Player';
+  // On a phone the row of tabs is wider than the screen.
+  // Not scrollIntoView: that moved the whole page sideways with it.
+  const row = document.querySelector('.player-tabs');
+  const active = row?.querySelector('.seg-tab.active');
+  if (active) {
+    const tabBox = active.getBoundingClientRect();
+    const rowBox = row.getBoundingClientRect();
+    if (tabBox.right > rowBox.right) row.scrollLeft += tabBox.right - rowBox.right;
+    else if (tabBox.left < rowBox.left) row.scrollLeft -= rowBox.left - tabBox.left;
+  }
 }
 
 // ── Edit Library ──
-// The Library's sections, in the sidebar and as the page's tabs: each can be
-// hidden, and the rest put in any order. Saved on this device.
+// The Library's sections, its tabs: each can be hidden, and the rest put in any order. Saved on this device.
 const LIB_SECTIONS_KEY = 'mornye-library-sections';
 const LIB_SECTIONS = [
   { id: 'recent', title: 'Recently Added', about: 'The albums added last' },
@@ -885,41 +882,21 @@ function librarySectionsAreDefault(layout) {
   return layout.every((s, i) => s.shown && s.id === LIB_SECTIONS[i]?.id);
 }
 
-// The page's tabs in the markup's order, kept while the layout is the usual one.
-let libTabsDefault = null;
-
-// Puts the sidebar rows and the page's tabs in the saved order, hiding the
-// ones turned off. Playlists keep their own group in the sidebar.
+// Puts the tabs in the saved order, hiding the ones turned off. Playlists
+// turned off also leave the sidebar.
 function applyLibrarySections() {
   const layout = librarySections();
   const hidden = new Set(layout.filter(s => !s.shown).map(s => s.id));
-  const anchor = $('nav-player');
-  let after = anchor;
-  for (const s of layout) {
-    const btn = $('nav-lib-' + s.id);
-    if (!btn) continue;
-    btn.classList.toggle('lib-hidden', hidden.has(s.id));
-    if (s.id !== 'playlists' && after?.parentNode) { after.after(btn); after = btn; }
-  }
-  for (const el of [document.querySelector('#sidebar .sb-group.sb-lib-group:not(#sb-library-group)'), $('sb-playlists'), $('nav-lib-new')]) {
+  for (const el of [document.querySelector('#sidebar .sb-lib-group'), $('sb-playlists')]) {
     el?.classList.toggle('lib-hidden', hidden.has('playlists'));
   }
   const tabs = document.querySelector('.player-tabs');
-  if (tabs) {
-    libTabsDefault ||= [...tabs.querySelectorAll('.seg-tab')].map(t => t.dataset.tab);
-    if (librarySectionsAreDefault(layout)) {
-      for (const id of libTabsDefault) {
-        const tab = tabs.querySelector(`.seg-tab[data-tab="${id}"]`);
-        if (tab) { tab.classList.remove('lib-hidden'); tabs.appendChild(tab); }
-      }
-      return;
-    }
-    for (const s of layout) {
-      const tab = tabs.querySelector(`.seg-tab[data-tab="${s.id}"]`);
-      if (!tab) continue;
-      tab.classList.toggle('lib-hidden', hidden.has(s.id));
-      tabs.appendChild(tab);
-    }
+  if (!tabs) return;
+  for (const s of layout) {
+    const tab = tabs.querySelector(`.seg-tab[data-tab="${s.id}"]`);
+    if (!tab) continue;
+    tab.classList.toggle('lib-hidden', hidden.has(s.id));
+    tabs.appendChild(tab);
   }
 }
 

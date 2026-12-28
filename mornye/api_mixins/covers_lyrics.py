@@ -22,6 +22,12 @@ from ..core.loop_runner import run_sync
 from ..core.spotify_metadata import _maximize_cover_url
 
 
+def _folder_part(value: str) -> str:
+    """`value` as one folder name; never "..", which is the folder above."""
+    name = re.sub(r'[\\/*?:"<>|]', "", value).strip()
+    return "_" if name in (".", "..") else name
+
+
 class CoversLyricsMixin:
     if TYPE_CHECKING:
         download_dir: str
@@ -176,8 +182,8 @@ class CoversLyricsMixin:
                 self.log(f"No cover URL available for: {title}", "error")
                 return
 
-            safe_title = re.sub(r'[\\/*?:"<>|]', "", title).strip()
-            safe_artist = re.sub(r'[\\/*?:"<>|]', "", artist).strip()
+            safe_title = _folder_part(title)
+            safe_artist = _folder_part(artist)
 
             async with httpx.AsyncClient() as client:
                 resp = await client.get(cover_url, timeout=15, follow_redirects=True)
@@ -232,8 +238,8 @@ class CoversLyricsMixin:
                 resp = await client.get(cover_url, timeout=15, follow_redirects=True)
                 resp.raise_for_status()
 
-            safe_artist = re.sub(r'[\\/*?:"<>|]', "", artist).strip()
-            safe_album = re.sub(r'[\\/*?:"<>|]', "", title).strip()
+            safe_artist = _folder_part(artist)
+            safe_album = _folder_part(title)
 
             folder_path = os.path.join(self.download_dir, safe_artist, safe_album)
             os.makedirs(folder_path, exist_ok=True)

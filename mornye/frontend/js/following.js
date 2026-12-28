@@ -154,6 +154,7 @@ async function redownloadSubscriptions() {
     $('subscription-results-section').style.display = '';
   }
   try {
+    if (!(await settingsReady())) return;
     const res = await api.redownload_subscriptions(ids, buildConfig());
     if (res && res.ok === false) {
       showToast(res.error || 'Could not start the download.', 'error');
@@ -334,6 +335,7 @@ async function addSubscriptionsBulk() {
   const groups = $('subscription-groups')?.value || 'album,single';
   const backfill = !!$('subscription-bulk-backfill')?.checked;
   const results = { added: 0, reset: 0, failed: [] };
+  if (!(await settingsReady())) return;
 
   // Sequential calls avoid flooding Spotify/API and make partial failures clear.
   for (const url of urls) {
@@ -373,6 +375,7 @@ async function addSubscriptionsBulk() {
 }
 
 async function addSubscription() {
+  if (!(await settingsReady())) return;
   const input = $('subscription-url-input');
   const url = (input?.value || '').trim();
   if (!url) {
@@ -400,6 +403,7 @@ async function addSubscription() {
 }
 
 async function setSubscriptionInterval(id, minutes) {
+  if (!(await settingsReady())) return;
   try {
     const res = await window.pywebview.api.set_subscription_interval(
       id, Number(minutes) || 0, buildConfig()
@@ -455,6 +459,7 @@ async function checkSubscriptions(download) {
   try {
     // The settings go along only when downloading: they are what the
     // downloads use, and they are saved for scheduled checks too.
+    if (download && !(await settingsReady())) return;
     await window.pywebview.api.check_subscriptions(
       !!download, download ? buildConfig() : null
     );

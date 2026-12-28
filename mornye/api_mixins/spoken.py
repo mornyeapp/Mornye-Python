@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import secrets
 import threading
 import time
@@ -20,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from ..core import podcast_downloads, spoken
+from ..core.paths import inside_roots
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +58,7 @@ class SpokenMixin:
         and books, and the new episodes Home shows."""
         state = spoken.load(self._spoken_owner())
         books = []
-        for b in state["books"]:
+        for b in self._books(state):
             summary = {k: v for k, v in b.items() if k not in ("parts", "chapters")}
             summary["progress"] = state["progress"].get(f"book:{b['id']}") or {}
             books.append(summary)
@@ -74,7 +76,11 @@ class SpokenMixin:
             audiobook_folders=state["audiobook_folders"],
             books=books,
             new_episodes=[
-                {**e, "local_path": podcast_downloads.local_path(state, e["key"])}
+                {
+                    **e,
+                    "progress": state["progress"].get(e["key"]) or {},
+                    "local_path": podcast_downloads.local_path(state, e["key"]),
+                }
                 for e in spoken.new_episodes(state)
             ],
         )
@@ -171,15 +177,18 @@ class SpokenMixin:
         return _ok(show=_show_summary(show))
 
     def podcast_unfollow(self, show_id: str) -> dict:
-        state = spoken.load(self._spoken_owner())
-        show = state["podcasts"].pop(str(show_id or ""), None)
-        if show:
-            keys = {e["key"] for e in show.get("episodes") or []}
-            state["progress"] = {
-                k: v for k, v in state["progress"].items() if k not in keys
-            }
-        spoken.save(self._spoken_owner(), state)
-        self._podcast_download_soon()  # its downloaded episodes go
+        sid = str(show_id or "")
+        with spoken._lock:
+            state = spoken.load(self._spoken_owner())
+            show = state["podcasts"].pop(sid, None)
+            if show:
+                keys = {e["key"] for e in show.get("episodes") or []}
+                state["progress"] = {
+                    k: v for k, v in state["progress"].items() if k not in keys
+                }
+            podcast_downloads.forget(state, sid, self._podcast_base())
+            spoken.save(self._spoken_owner(), state)
+        self._podcast_download_soon()
         return _ok()
 
     def podcast_show(self, show_id: str) -> dict:
@@ -316,6 +325,8 @@ class SpokenMixin:
             if on:
                 shows.append(sid)
             state["auto_download"] = {**cfg, "shows": shows}
+            if not on:
+                podcast_downloads.forget(state, sid, self._podcast_base())
             spoken.save(self._spoken_owner(), state)
         self._podcast_download_soon()
         return self.podcast_downloads_status()
@@ -426,7 +437,7 @@ class SpokenMixin:
             path = str(f or "").strip()
             if not path or path in clean:
                 continue
-            if approved is not None and not approved(path):
+            if approved is not None and not approved(os.path.expanduser(path)):
                 return _err(f"{path} is outside the folders Mornye may read.")
             clean.append(path)
         state = spoken.load(self._spoken_owner())
@@ -434,10 +445,24 @@ class SpokenMixin:
         spoken.save(self._spoken_owner(), state)
         return self.audiobook_scan()
 
+    def _books(self, state: dict) -> list[dict]:
+        """The saved books, without those a limited account may not open."""
+        roots = getattr(self, "account_roots", None)
+        return [
+            b
+            for b in state["books"]
+            if roots is None or all(inside_roots(p["path"], roots) for p in b["parts"])
+        ]
+
     def audiobook_scan(self) -> dict:
         state = spoken.load(self._spoken_owner())
+        folders = state["audiobook_folders"]
+        # A folder saved before the account was limited may not be its own.
+        roots = getattr(self, "account_roots", None)
+        if roots is not None:
+            folders = [f for f in folders if inside_roots(Path(f).expanduser(), roots)]
         try:
-            books = spoken.scan_audiobooks(state["audiobook_folders"])
+            books = spoken.scan_audiobooks(folders)
         except OSError as exc:
             return _err(exc)
         state["books"] = books
@@ -447,7 +472,7 @@ class SpokenMixin:
     def audiobook_book(self, book_id: str) -> dict:
         """A book with its parts, chapters, bookmarks and where it was left."""
         state = spoken.load(self._spoken_owner())
-        book = next((b for b in state["books"] if b["id"] == book_id), None)
+        book = next((b for b in self._books(state) if b["id"] == book_id), None)
         if not book:
             return _err("That book is not in your folders any more.")
         return _ok(

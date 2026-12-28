@@ -10,6 +10,8 @@ import io
 import logging
 import sys
 import time
+from collections.abc import Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, IO, cast
@@ -379,6 +381,27 @@ def format_eta(seconds: int | float | None) -> str:
     return f"~{seconds // 60}m{seconds % 60:02d}s"
 
 
+#: Whose batch is downloading on this thread: (account, batch id, job id). The
+#: queue below is one per process; each account is sent only its own entries.
+_batch_tag: ContextVar[tuple[str | None, str, str]] = ContextVar(
+    "mornye_batch_tag", default=(None, "", "")
+)
+
+
+def batch_owner() -> str | None:
+    """Whose batch the calling code runs for, None outside any."""
+    return _batch_tag.get()[0]
+
+
+@contextlib.contextmanager
+def batch_tag(owner: str, batch: object, job: str | None) -> Iterator[None]:
+    token = _batch_tag.set((owner, str(batch or ""), job or ""))
+    try:
+        yield
+    finally:
+        _batch_tag.reset(token)
+
+
 @dataclass
 class DownloadItem:
     id: str
@@ -399,6 +422,10 @@ class DownloadItem:
     #: the TrackMetadata, and a frontend that wants to show it should not
     #: have to resolve the link a second time to get it back.
     cover_url: str = ""
+    #: See batch_tag().
+    owner: str | None = None
+    batch: str = ""
+    job: str = ""
 
 
 class _CrossLoopLock(CrossLoopLock):
@@ -498,7 +525,18 @@ class DownloadManager:
         self.current_item_id = ""
         self.session_start = 0.0
 
-    def get_stats_sync(self) -> dict:
+    def _find(self, item_id: str) -> DownloadItem | None:
+        # Two accounts may be downloading the same track: each updates its own.
+        owner = _batch_tag.get()[0]
+        found = None
+        for item in self._queue:
+            if item.id == item_id:
+                if item.owner == owner:
+                    return item
+                found = found or item
+        return found
+
+    def get_stats_sync(self, owner: str | None = None) -> dict:
         """Sync wrapper for callers (e.g. pywebview) that can't await.
 
         This one is polled on a timer while a download runs (see app.py's
@@ -507,7 +545,7 @@ class DownloadManager:
         """
         from .loop_runner import run_sync
 
-        return run_sync(self.get_stats())
+        return run_sync(self.get_stats(owner))
 
     async def add_to_queue(
         self,
@@ -527,6 +565,9 @@ class DownloadManager:
                     album_name=album_name,
                     spotify_id=spotify_id,
                     cover_url=cover_url,
+                    owner=_batch_tag.get()[0],
+                    batch=_batch_tag.get()[1],
+                    job=_batch_tag.get()[2],
                 ),
             )
             if self.session_start == 0.0:
@@ -537,14 +578,13 @@ class DownloadManager:
 
     async def start_download(self, item_id: str) -> None:
         async with self._lock:
-            for item in self._queue:
-                if item.id == item_id:
-                    item.status, item.start_time, item.progress = (
-                        DownloadStatus.DOWNLOADING,
-                        time.time(),
-                        0.0,
-                    )
-                    break
+            item = self._find(item_id)
+            if item is not None:
+                item.status, item.start_time, item.progress = (
+                    DownloadStatus.DOWNLOADING,
+                    time.time(),
+                    0.0,
+                )
             self.current_item_id = item_id
 
         stats = await self.get_stats()
@@ -558,13 +598,12 @@ class DownloadManager:
         speed_mbps: float,
     ) -> None:
         async with self._lock:
-            for item in self._queue:
-                if item.id == item_id:
-                    item.progress = progress_mb
-                    if total_mb > 0:
-                        item.total_size = total_mb
-                    item.speed = speed_mbps
-                    break
+            item = self._find(item_id)
+            if item is not None:
+                item.progress = progress_mb
+                if total_mb > 0:
+                    item.total_size = total_mb
+                item.speed = speed_mbps
 
         stats = await self.get_stats()
         await DownloadBroadcaster().broadcast_progress(stats)
@@ -576,40 +615,37 @@ class DownloadManager:
         final_size_mb: float,
     ) -> None:
         async with self._lock:
-            for item in self._queue:
-                if item.id == item_id:
-                    item.status, item.end_time, item.file_path = (
-                        DownloadStatus.COMPLETED,
-                        time.time(),
-                        filepath,
-                    )
-                    item.progress, item.total_size = final_size_mb, final_size_mb
-                    self.total_downloaded += final_size_mb
-                    break
+            item = self._find(item_id)
+            if item is not None:
+                item.status, item.end_time, item.file_path = (
+                    DownloadStatus.COMPLETED,
+                    time.time(),
+                    filepath,
+                )
+                item.progress, item.total_size = final_size_mb, final_size_mb
+                self.total_downloaded += final_size_mb
 
         stats = await self.get_stats()
         await DownloadBroadcaster().broadcast_immediate(stats)
 
     async def fail_download(self, item_id: str, error_msg: str) -> None:
         async with self._lock:
-            for item in self._queue:
-                if item.id == item_id:
-                    item.status, item.end_time, item.error_message = (
-                        DownloadStatus.FAILED,
-                        time.time(),
-                        error_msg,
-                    )
-                    break
+            item = self._find(item_id)
+            if item is not None:
+                item.status, item.end_time, item.error_message = (
+                    DownloadStatus.FAILED,
+                    time.time(),
+                    error_msg,
+                )
 
         stats = await self.get_stats()
         await DownloadBroadcaster().broadcast_immediate(stats)
 
     async def skip_download(self, item_id: str) -> None:
         async with self._lock:
-            for item in self._queue:
-                if item.id == item_id:
-                    item.status, item.end_time = DownloadStatus.SKIPPED, time.time()
-                    break
+            item = self._find(item_id)
+            if item is not None:
+                item.status, item.end_time = DownloadStatus.SKIPPED, time.time()
 
         stats = await self.get_stats()
         await DownloadBroadcaster().broadcast_immediate(stats)
@@ -621,7 +657,8 @@ class DownloadManager:
                     return item.speed
         return 0.0
 
-    async def get_stats(self) -> dict:
+    async def get_stats(self, owner: str | None = None) -> dict:
+        """The queue and its totals; with `owner`, that account's part only."""
         async with self._lock:
             queue_items = []
             completed_items = []
@@ -635,9 +672,17 @@ class DownloadManager:
             failed = 0
             skipped = 0
 
+            own_size = 0.0
+
             for i in self._queue:
+                if owner is not None and i.owner != owner:
+                    continue
+                if i.status == DownloadStatus.COMPLETED:
+                    own_size += i.total_size
                 item_data = {
                     "id": i.id,
+                    "batch": i.batch,
+                    "job": i.job,
                     "track_name": i.track_name,
                     "artist_name": i.artist_name,
                     "album_name": i.album_name,
@@ -693,7 +738,10 @@ class DownloadManager:
                 "is_downloading": is_downloading,
                 "current_speed": current_speed,
                 "eta_seconds": eta_seconds,
-                "total_downloaded": self.total_downloaded + active_progress,
+                "total_downloaded": (
+                    self.total_downloaded if owner is None else own_size
+                )
+                + active_progress,
                 "queued": queued,
                 "completed": len(completed_items),
                 "failed": failed,
@@ -705,8 +753,12 @@ class DownloadManager:
         return {}
 
     async def reset(self) -> None:
+        owner = _batch_tag.get()[0]
         async with self._lock:
-            self._queue = []
+            # Another account's running batch keeps its entries.
+            self._queue = [
+                i for i in self._queue if owner is not None and i.owner != owner
+            ]
             self.total_downloaded = 0.0
             self.current_item_id = ""
             self.session_start = 0.0

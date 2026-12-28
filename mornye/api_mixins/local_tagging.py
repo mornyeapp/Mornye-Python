@@ -16,6 +16,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from ..core.loop_runner import run_sync
+from ..core.paths import inside_roots
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,7 @@ class LocalTaggingMixin:
     if TYPE_CHECKING:
         download_dir: str
         load_settings: Any
+        _server_settings: Any
         _update_settings: Any
         log: Any
         _push: Any
@@ -92,6 +94,10 @@ class LocalTaggingMixin:
         # shared one for identifying files the tags could not resolve —
         # see core/acoustid_lookup.py for why that matters.
         try:
+            # An account's own view hides the server's key from non-admins.
+            if getattr(self, "owner", ""):
+                server = self._server_settings()
+                return str(server.get("acoustid_api_key") or "")
             return str(self.load_settings().get("acoustid_api_key") or "")
         except Exception:
             return ""
@@ -250,6 +256,15 @@ class LocalTaggingMixin:
         if share_error:
             return {"status": "error", "error": share_error}
 
+        # A limited account is checked first, so the answer does not say
+        # whether an outside path exists.
+        limit = getattr(self, "account_roots", None)
+        if limit is not None and not inside_roots(path, limit):
+            return {
+                "status": "error",
+                "error": "Access denied: path is outside approved directories",
+            }
+
         # Validate that the path exists
         if not os.path.exists(path):
             return {
@@ -269,7 +284,7 @@ class LocalTaggingMixin:
                 # access to it, the same as it being under their home.
                 *(root.resolve() for root in network_roots()),
             ]
-            is_safe = is_unc_path(path)
+            is_safe = limit is not None or is_unc_path(path)
             for root in approved_roots:
                 try:
                     resolved.relative_to(root)
@@ -299,9 +314,13 @@ class LocalTaggingMixin:
 
     def _is_path_safe(self, candidate_path: str) -> bool:
         """Path traversal protection for the files Fix Local Files writes:
-        inside the download folder or the home folder."""
+        inside the download folder or the home folder, or, for a limited
+        account, inside its own folders."""
         from pathlib import Path
 
+        limit = getattr(self, "account_roots", None)
+        if limit is not None:
+            return inside_roots(candidate_path, limit)
         try:
             resolved = Path(candidate_path).resolve()
             roots = (Path(self.download_dir).resolve(), Path.home().resolve())

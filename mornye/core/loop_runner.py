@@ -44,6 +44,7 @@ from __future__ import annotations
 import asyncio
 import atexit
 import concurrent.futures
+import contextvars
 import logging
 import threading
 from collections.abc import Coroutine
@@ -243,7 +244,10 @@ def _run_in_worker(coro: Coroutine[Any, Any, T], timeout: float | None) -> T:
     with concurrent.futures.ThreadPoolExecutor(
         max_workers=1, thread_name_prefix="mornye-nested"
     ) as executor:
-        return executor.submit(asyncio.run, coro).result(timeout=timeout)
+        # With the caller's context: whose batch this is goes along.
+        context = contextvars.copy_context()
+        future = executor.submit(context.run, asyncio.run, coro)
+        return future.result(timeout=timeout)
 
 
 def submit(coro: Coroutine[Any, Any, T]) -> concurrent.futures.Future[T]:

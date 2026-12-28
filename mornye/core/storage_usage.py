@@ -169,7 +169,7 @@ def _disk_items() -> list[dict]:
         _entry(
             "extensions",
             "Extensions",
-            "Installed extensions and their own data; managed in the Extensions tab.",
+            "Installed extensions and their own data; managed in Settings → Extensions.",
             [data_path("extensions"), data_path("extension_storage")],
             False,
         ),

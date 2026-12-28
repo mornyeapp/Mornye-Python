@@ -305,6 +305,8 @@ def index() -> Index:
     current = player_library.version()
     with _cache_lock:
         if _cache["index"] is None or _cache["version"] != current:
+            # Every row on purpose: Subsonic has one operator credential and
+            # serves the operator's whole library.
             _cache["index"] = build_index(player_library.all_rows())
             _cache["version"] = current
         return _cache["index"]

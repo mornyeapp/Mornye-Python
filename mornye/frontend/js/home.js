@@ -111,6 +111,7 @@ function drawPersonalHome() {
     el.classList.toggle('m-home-off', at < 0);
   });
   for (const id of order) drawHomeSection(id);
+  renderListenHome();
 }
 
 // The element of a section: the feed and Recently added are already in
@@ -469,9 +470,8 @@ async function resetEditHome() {
     }
     const episode = t.closest('[data-home-episode]');
     if (episode) {
-      const list = (personalHome?.sections?.newEpisodes || []).map(ep => spokenEpisodeItem(ep, null));
-      const i = Number(episode.dataset.homeEpisode);
-      if (list[i]) startPlayback(list, i, false, false);
+      const ep = personalHome?.sections?.newEpisodes?.[Number(episode.dataset.homeEpisode)];
+      if (ep) playNewEpisode(ep.key);
       return;
     }
     if (t.closest('[data-home-open-radio]')) { openRadio('podcasts'); return; }
@@ -550,10 +550,7 @@ async function downloadMissingAlbumSongs(btn) {
   });
   if (!added) { showToast('Those songs are already in the Queue', 'info'); return; }
   renderQueue();
-  const emptyMsg = $('queue-empty');
-  if (emptyMsg) emptyMsg.style.display = 'none';
   startDownloadQueue();
-  $('queue-drawer')?.classList.add('open');
 }
 
 function loadAccentFromStorage() {
@@ -609,8 +606,6 @@ function onNotificationSoundChange() {
     localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(stored));
   } catch (e) {}
   if (window.toastMgr) window.toastMgr.setSoundEnabled(enabled);
-  isDirty = true;
-  updateSaveButtonVisual();
 }
 
 function qualityFallbackChain(q) {
@@ -638,7 +633,6 @@ function applySettings(settings = {}) {
       $('config-quality').onchange = function() {
           const val = $('config-quality').value;
           $('config-quality').title = qualityFallbackChain(val).join(' → ');
-          isDirty = true; updateSaveButtonVisual();
       };
   }
   if ($('config-fallback')) $('config-fallback').checked = cfg.allow_fallback;
@@ -675,12 +669,7 @@ function applySettings(settings = {}) {
   try { localStorage.setItem('mornye-density', density); } catch (e) {}
   if ($('config-density')) $('config-density').value = density;
   applyDensity(density);
-  let style = cfg.style || STYLES[0];
-  try { style = localStorage.getItem('mornye-style') || style; } catch (e) {}
-  if (!STYLES.includes(style)) style = STYLES[0];
-  try { localStorage.setItem('mornye-style', style); } catch (e) {}
-  if ($('config-style')) $('config-style').value = style;
-  applyStyle(style);
+  mountHomeFeed();
   const soundEnabled = cfg.sound_enabled !== false && cfg.notification_sound !== false;
   if ($('config-sound-enabled')) $('config-sound-enabled').checked = soundEnabled;
   if (window.toastMgr) window.toastMgr.setSoundEnabled(soundEnabled);
@@ -792,70 +781,50 @@ async function loadSettingsFromStorage() {
     let stored = null;
     if (window.pywebview?.api) {
       stored = await window.pywebview.api.load_settings();
+      if (!stored) throw new Error('no answer');
     }
     if (!stored || !Object.keys(stored).length) {
       stored = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) || 'null');
     }
     if (stored) applySettings(stored);
     else { loadThemeFromStorage(); loadAccentFromStorage(); }
+    return true;
   } catch(e) {
     loadThemeFromStorage();
     loadAccentFromStorage();
+    return false;
   }
 }
-
-// Track any changes in the settings fields. On #view-settings itself: the
-// first `.s-body` in the page is the Player's, so the listener used to sit
-// there and never saw a settings edit. `change` as well as `input`, for the
-// controls that only report a committed value.
-function refreshSettingsDirty() {
-    const current = JSON.stringify(buildConfig());
-    const initial = JSON.stringify(initialSettings);
-    isDirty = (current !== initial);
-    updateSaveButtonVisual();
-}
-['input', 'change'].forEach(type =>
-    $('view-settings')?.addEventListener(type, refreshSettingsDirty));
 
 function showToast(message, type = 'success') {
   toastMgr[type](message);
 }
 
-async function saveSettings() {
+async function resetSettings() {
+  if (!(await settingsReady())) return;
+  if (!(await askConfirm('Downloads, files, tags and appearance go back to their default settings.',
+    { title: 'Reset settings?', ok: 'Reset', danger: true }))) return;
+  const sources = lastAppliedServices.slice();
   try {
-    const cfg = buildConfig();
-    cfg.theme  = $('config-theme')?.value  || DEFAULT_SETTINGS.theme;
-    cfg.accent = $('config-accent')?.value || DEFAULT_SETTINGS.accent;
-    cfg.density = $('config-density')?.value || DEFAULT_SETTINGS.density;
-    cfg.font   = $('config-font')?.value   || DEFAULT_SETTINGS.font;
-    cfg.preview_volume = previewVolume;
-    if (window.pywebview?.api) {
-      await window.pywebview.api.save_settings(cfg);
-    }
-    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(cfg));
-    isDirty = false;
-    // buildConfig(), not cfg: cfg carries theme/accent/density on top, so
-    // comparing against it made every later edit look unsaved forever.
-    initialSettings = buildConfig();
-    updateSaveButtonVisual();
-    logMessage('Settings saved.', 'ok');
-  } catch(e) {
-    showToast('Unable to save settings.');
-  }
-}
-
-function resetSettings() {
-  try {
-    localStorage.removeItem(SETTINGS_STORAGE_KEY);
-    localStorage.removeItem('mornye-theme-mode');
-    applySettings(DEFAULT_SETTINGS);
-    isDirty = false; // Reset state
-    initialSettings = buildConfig(); // Update the baseline to default
-    updateSaveButtonVisual();
-    logMessage('Settings reset to defaults.', 'ok');
-  } catch (e) {
-    logMessage('Unable to reset settings.', 'error');
-  }
+    ['mornye-theme-mode', 'mornye-accent', 'mornye-density'].forEach(k => localStorage.removeItem(k));
+  } catch (e) {}
+  const on = list => list.filter(x => x.on).map(x => x.id);
+  applySettings({
+    ...DEFAULT_SETTINGS,
+    apple_lyrics_word_by_word: true,
+    lyrics_providers: on(ALL_LYRICS),
+    enrich_providers: on(ALL_ENRICH),
+    // What the server fixes stays as it is.
+    ...Object.fromEntries(lockedSettings.map(key => [key, storedSettings[key]])),
+  });
+  lastAppliedServices = sources;
+  const keys = Object.keys(readSettings()).filter(key => key !== 'services' && key !== 'preferred_service');
+  // None of the default sources installed: keep the ones chosen.
+  if (getChecked('services-list').length) keys.push('services', 'preferred_service');
+  else applyListState('services-list', sources);
+  applyLockedSettings();
+  if (await saveSettingKeys(keys, { all: true, restore: true, quiet: true })) logMessage('Settings reset to defaults.', 'ok');
+  else toastMgr.error('Could not reset the settings.');
 }
 
 function openConfigFolder() {

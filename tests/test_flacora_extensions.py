@@ -29,7 +29,9 @@ if [ "$url" = "https://tidal.com/browse/track/404" ]; then
   echo "Error: Track not found"
   exit 3
 fi
-printf 'fLaC%s-%s' "$quality" "$cover" > "$out/Song.flac"
+# Moved into place: a file emptied first could be measured at 0 bytes.
+printf 'fLaC%s-%s' "$quality" "$cover" > "$out/Song.part"
+mv "$out/Song.part" "$out/Song.flac"
 echo "@flacora {\\"event\\":\\"saved\\",\\"path\\":\\"$out/Song.flac\\"}"
 echo "env=$FLACORA_EVENTS data=$MY_DATA" >&2
 """

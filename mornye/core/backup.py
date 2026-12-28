@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from . import player_favorites, player_playlists, spoken
+from .account_files import account_file, split_settings
 from .atomic_io import write_json_atomic
 from .paths import cache_path, data_path
 
@@ -98,11 +99,15 @@ class BackupError(ValueError):
 # ── Locations ────────────────────────────────────────────────────────────────
 
 
-def settings_file() -> Path:
+def settings_file(owner: str = "") -> Path:
+    if owner:
+        return account_file(owner, "gui-settings.json")
     return cache_path("gui-settings.json")
 
 
-def profiles_file() -> Path:
+def profiles_file(owner: str = "") -> Path:
+    if owner:
+        return account_file(owner, "profiles.json")
     return cache_path("profiles.json")
 
 
@@ -116,6 +121,15 @@ def _read_dict(path: Path) -> dict[str, Any]:
     except (OSError, ValueError):
         return {}
     return raw if isinstance(raw, dict) else {}
+
+
+def _settings(owner: str) -> dict[str, Any]:
+    """The settings `owner` sees: for an account, its own plus the server's."""
+    own = _read_dict(settings_file(owner))
+    if not owner:
+        return own
+    server = split_settings(_read_dict(settings_file()))[0]
+    return {**split_settings(own)[1], **server}
 
 
 def is_secret(name: str) -> bool:
@@ -158,10 +172,10 @@ def build(owner: str = "", device: Any = None, app_version: str = "") -> dict[st
         "created_ms": int(time.time() * 1000),
         "app_version": app_version,
         "sections": {
-            "settings": _public(_read_dict(settings_file())),
+            "settings": _public(_settings(owner)),
             "profiles": {
                 name: _public(profile)
-                for name, profile in _read_dict(profiles_file()).items()
+                for name, profile in _read_dict(profiles_file(owner)).items()
                 if isinstance(profile, dict)
             },
             "playlists": [
@@ -358,7 +372,7 @@ def preview(backup: Mapping[str, Any], owner: str = "") -> list[dict[str, Any]]:
     s = backup["sections"]
     rows: list[dict[str, Any]] = []
 
-    current = _read_dict(settings_file())
+    current = _settings(owner)
     changed = sorted(k for k, v in s["settings"].items() if current.get(k) != v)
     rows.append(
         {
@@ -374,7 +388,7 @@ def preview(backup: Mapping[str, Any], owner: str = "") -> list[dict[str, Any]]:
         }
     )
 
-    here = _read_dict(profiles_file())
+    here = _read_dict(profiles_file(owner))
     names = sorted(s["profiles"])
     replaced = sum(1 for n in names if n in here)
     rows.append(
@@ -496,13 +510,19 @@ def restore(
     done: dict[str, int] = {}
     with _lock:
         if "settings" in wanted and s["settings"]:
-            current = _read_dict(settings_file())
+            restored = s["settings"]
+            if owner:
+                server, restored = split_settings(restored)
+                if server:
+                    shared = _read_dict(settings_file())
+                    write_json_atomic(settings_file(), {**shared, **server})
+            current = _read_dict(settings_file(owner))
             # The credentials this computer holds stay: a backup has none.
             kept = {k: v for k, v in current.items() if is_secret(k)}
-            write_json_atomic(settings_file(), {**current, **s["settings"], **kept})
+            write_json_atomic(settings_file(owner), {**current, **restored, **kept})
             done["settings"] = len(s["settings"])
         if "profiles" in wanted and s["profiles"]:
-            done["profiles"] = _restore_profiles(s["profiles"])
+            done["profiles"] = _restore_profiles(s["profiles"], owner)
         if "playlists" in wanted and s["playlists"]:
             done["playlists"] = _restore_playlists(s["playlists"], owner)
         if "favorites" in wanted and s["favorites"]:
@@ -528,10 +548,10 @@ def restore(
     return done
 
 
-def _restore_profiles(profiles: Mapping[str, dict[str, Any]]) -> int:
+def _restore_profiles(profiles: Mapping[str, dict[str, Any]], owner: str) -> int:
     from .profiles import ProfileConfig
 
-    here = _read_dict(profiles_file())
+    here = _read_dict(profiles_file(owner))
     restored = 0
     for name, profile in profiles.items():
         found = here.get(name)
@@ -545,7 +565,7 @@ def _restore_profiles(profiles: Mapping[str, dict[str, Any]]) -> int:
             continue
         restored += 1
     if restored:
-        write_json_atomic(profiles_file(), here)
+        write_json_atomic(profiles_file(owner), here)
     return restored
 
 

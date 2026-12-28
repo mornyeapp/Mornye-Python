@@ -25,6 +25,7 @@ import threading
 import time
 from collections.abc import Iterable, Mapping
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
 from . import db, listening, player_favorites, player_library, player_playlists
@@ -371,6 +372,7 @@ def evaluate(
     *,
     seed: str = "",
     today: date | None = None,
+    roots: list[Path] | None = None,
 ) -> list[dict[str, Any]]:
     """The library songs `spec` chooses, in its order and up to its limit,
     as playlist tracks."""
@@ -379,7 +381,7 @@ def evaluate(
     favorites = {f["path"] for f in player_favorites.list_favorites(owner)}
     test = all if spec["match"] == "all" else any
     chosen = []
-    for path, _size, row in player_library.all_rows():
+    for path, _size, row in player_library.all_rows(roots):
         facts = _facts(
             path,
             row,
@@ -424,7 +426,9 @@ def is_smart(playlist_id: str, owner: str = "") -> bool:
     return playlist_id in smart_specs(owner)
 
 
-def set_rules(playlist_id: str, owner: str, spec: Any) -> dict[str, Any] | None:
+def set_rules(
+    playlist_id: str, owner: str, spec: Any, *, roots: list[Path] | None = None
+) -> dict[str, Any] | None:
     """Makes the playlist smart with `spec` (cleaned), or an ordinary one
     again when `spec` is None, and fills it at once. None when there is no
     such playlist."""
@@ -439,15 +443,19 @@ def set_rules(playlist_id: str, owner: str, spec: Any) -> dict[str, Any] | None:
     if cleaned is None:
         forget([playlist_id], owner)
         return player_playlists.get_playlist(playlist_id, owner)
-    return refresh_one(playlist_id, owner, cleaned)
+    return refresh_one(playlist_id, owner, cleaned, roots=roots)
 
 
 def refresh_one(
-    playlist_id: str, owner: str, spec: Mapping[str, Any]
+    playlist_id: str,
+    owner: str,
+    spec: Mapping[str, Any],
+    *,
+    roots: list[Path] | None = None,
 ) -> dict[str, Any] | None:
     """Works out the playlist's songs again. They are written only when
     they changed, so its version (and Mornye Link) moves only then."""
-    tracks = evaluate(spec, owner, seed=playlist_id)
+    tracks = evaluate(spec, owner, seed=playlist_id, roots=roots)
     with _lock:
         _refreshed[(owner, playlist_id)] = time.monotonic()
     current = player_playlists.get_playlist(playlist_id, owner)
@@ -458,7 +466,9 @@ def refresh_one(
     return player_playlists.set_tracks(playlist_id, owner, tracks)
 
 
-def refresh(owner: str = "", *, force: bool = False) -> int:
+def refresh(
+    owner: str = "", *, force: bool = False, roots: list[Path] | None = None
+) -> int:
     """Refreshes the smart playlists of `owner` last worked out more than
     :data:`STALE_SECONDS` ago (all of them with `force`). Returns how many."""
     now = time.monotonic()
@@ -468,7 +478,7 @@ def refresh(owner: str = "", *, force: bool = False) -> int:
             last = _refreshed.get((owner, playlist_id))
         if not force and last is not None and now - last < STALE_SECONDS:
             continue
-        refresh_one(playlist_id, owner, spec)
+        refresh_one(playlist_id, owner, spec, roots=roots)
         done += 1
     return done
 

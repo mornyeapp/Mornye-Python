@@ -12,7 +12,7 @@ In the desktop app it can play through two engines:
 | --- | --- | --- |
 | Formats | FLAC, MP3, WAV, Ogg, Opus, AAC as stored; ALAC, AIFF, WavPack, TTA, APE, WMA through a lossless FLAC copy | Everything ffmpeg decodes, as stored (no copy) |
 | Output | PCM to the system mixer | PCM or **bitstream** (AC-3, DTS, E-AC-3, DTS-HD, TrueHD) |
-| Output device | The system's | Any device, chosen in Settings → Player |
+| Output device | The system's | Any device, chosen in Settings → Sound |
 | Exclusive mode / bit-perfect | No | Yes (WASAPI exclusive, Core Audio hog mode) |
 | Gapless | No | Yes |
 | ReplayGain, audio delay, equalizer, channels, normalization | No | Yes |
@@ -40,10 +40,10 @@ A libmpv somewhere else can be named with the `MORNYE_LIBMPV` environment
 variable (the full path of the library file).
 
 With **Engine** on *Auto* (the default), the native engine plays whenever it
-can be loaded; otherwise the window's engine plays and Settings → Player says
+can be loaded; otherwise the window's engine plays and Settings → Sound says
 why.
 
-## Settings → Player
+## Settings → Sound
 
 Applied as soon as they change, and kept in `~/.mornye/player-audio.json`.
 
@@ -75,6 +75,8 @@ Applied as soon as they change, and kept in `~/.mornye/player-audio.json`.
   preamp, and imports and exports the AutoEQ / Equalizer APO format
   (`Preamp: -6.4 dB`, then lines like
   `Filter 1: ON PK Fc 105 Hz Gain -3.5 dB Q 0.70`; PK, LSC and HSC).
+  A curve shows what the engine will apply, and **Reset equalizer** flattens
+  the current mode. Now Playing's **More › Equalizer…** opens it.
 
 A bitstreamed format reaches the receiver compressed, so the equalizer,
 normalization, upmix, ReplayGain and the volume do not apply to it.
@@ -119,8 +121,10 @@ While a song plays, the Player records how long it was actually heard
 played through (to the end or past half) or skipped. The record stays on
 the computer. From it:
 
-- **Home** (in the music look, Settings › General › Interface Style ›
-  Music) shows songs recommended for you outside the library (once a day,
+- **Continue listening** on Home offers the last song from your library where
+  you left it, also after a restart. It never starts by itself, and it does not
+  keep radio, casts or another device's playback.
+- **Home** (under Listen) shows songs recommended for you outside the library (once a day,
   Deezer is asked for songs related to a few you played or added), mixes of
   library songs, Quick Play, what you pinned, "Finish your collection" and
   "On repeat". *Edit Home* reorders and hides the sections.
@@ -132,7 +136,7 @@ In `--web` multi-user mode each account has its own record.
 
 ## Discord
 
-Settings › Player › Discord shows "Listening to Mornye" on your Discord
+Settings › App › Show more › Discord shows "Listening to Mornye" on your Discord
 profile with the song, artist, album and elapsed time.
 
 1. Create an application in the
@@ -149,7 +153,7 @@ profile.
 
 ## Last.fm
 
-Settings › Player › Last.fm scrobbles what you play:
+Settings › App › Show more › Last.fm scrobbles what you play:
 
 1. [Create an API account](https://www.last.fm/api/account/create) on
    Last.fm (any name will do) and paste its **API key** and **shared
@@ -171,7 +175,7 @@ the settings are hidden and nothing is scrobbled from there.
 
 ## Mornye Link and Mornye Connect
 
-**Mornye Link** (Settings › Mornye Link) pairs the Mornye phone app with this
+**Mornye Link** (Settings › Devices) pairs the Mornye phone app with this
 computer. Switch it on, click **Show PIN**, and pick the computer in the
 app and type the PIN; check that the code under it matches. The phone finds
 the computer on the same Wi-Fi, or by the address Settings shows. Each
@@ -181,7 +185,7 @@ Subsonic API, and can be removed from the list. Pairing needs the phone app
 
 A device can also ask to connect without a PIN: every page of the account
 shows "Allow …?" (with the device's name) with Allow and Deny, and the request waits in
-Settings › Mornye Link too. Both screens show the same six digits: allow it
+Settings › Devices too. Both screens show the same six digits: allow it
 only if they match. **Trust this network** (off by default) pairs
 new devices on the local network at once — only on a network where you trust
 every device, since anyone on it could then browse, download and play the
@@ -189,7 +193,7 @@ library. It is ignored while a public address is set
 (`MORNYE_LINK_PUBLIC_URL`): a port forward, Docker's port proxy, Tailscale
 Funnel or a tunnel can make a connection from the internet look local.
 
-**Other computers** (Settings › Mornye Link) finds the computers running
+**Other computers** (Settings › Devices › Show more) finds the computers running
 Mornye on the network, or takes an address. **Connect** asks there to allow
 this computer: compare the code on both, allow it there and choose **Codes
 match** here (a PIN works too). One pairing works both ways, and each
@@ -242,7 +246,7 @@ while the music plays elsewhere. A paired phone can list the devices and
 move playback too. While this window controls another device, Discord and
 Last.fm's "now playing" show what that device plays; scrobbling stays with
 the device that plays. Each device's name is set in Settings ›
-Player. In `--web`, an admin can let the server play out loud through its
+Devices. In `--web`, an admin can let the server play out loud through its
 own audio output (**Use the server as a speaker**, or
 `MORNYE_CONNECT_SERVER_SPEAKER=1`); it needs libmpv on the server. Every
 open web page is a device too, so music can be sent to the browser it is

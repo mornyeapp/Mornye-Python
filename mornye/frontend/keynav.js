@@ -16,8 +16,8 @@
 (function () {
   'use strict';
 
-  var OVERLAYS = '.modal:not(.hidden), .api-modal:not(.hidden), #np-view:not(.hidden),'
-    + ' #folder-browser-modal:not(.hidden), .palette:not(.hidden)';
+  var OVERLAYS = '#setup:not(.hidden), .modal:not(.hidden), .api-modal:not(.hidden), #np-view:not(.hidden),'
+    + ' #folder-browser-modal:not(.hidden), .palette:not(.hidden), .folder-picker';
   var FIELDS = 'input, textarea, select, [contenteditable=""], [contenteditable="true"],'
     + ' [role="slider"], [role="listbox"], [role="menu"], [role="combobox"]';
 

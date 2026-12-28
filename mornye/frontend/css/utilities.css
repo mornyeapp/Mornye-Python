@@ -11,10 +11,8 @@
    markup uses is defined here, and each one defined is used. */
 .u-app-region-drag.u-app-region-drag { -webkit-app-region: drag; }
 .u-bg-ink.u-bg-ink { background: var(--ink); }
-.u-bg-none.u-bg-none { background: none; }
 .u-bg-surface2.u-bg-surface2 { background: var(--raised); }
 .u-bg-surface3.u-bg-surface3 { background: var(--selected); }
-.u-border-none.u-border-none { border: none; }
 .u-border-top-1-solid-border.u-border-top-1-solid-border { border-top: 1px solid var(--rule); }
 .u-c-accent.u-c-accent { color: var(--signal); }
 .u-c-muted.u-c-muted { color: var(--text-muted); }
@@ -38,7 +36,6 @@
 .u-fs-12_5.u-fs-12_5 { font-size: 12.5px; }
 .u-fs-13.u-fs-13 { font-size: 13px; }
 .u-fs-14.u-fs-14 { font-size: 14px; }
-.u-fs-16.u-fs-16 { font-size: 16px; }
 .u-fs-9_5.u-fs-9_5 { font-size: 9.5px; }
 .u-fst-italic.u-fst-italic { font-style: italic; }
 .u-fw-600.u-fw-600 { font-weight: 600; }
@@ -55,14 +52,11 @@
 .u-items-center.u-items-center { align-items: center; }
 .u-items-flex-start.u-items-flex-start { align-items: flex-start; }
 .u-items-stretch.u-items-stretch { align-items: stretch; }
-.u-justify-flex-end.u-justify-flex-end { justify-content: flex-end; }
 .u-justify-flex-start.u-justify-flex-start { justify-content: flex-start; }
 .u-justify-space-between.u-justify-space-between { justify-content: space-between; }
-.u-lh-1.u-lh-1 { line-height: 1; }
 .u-lh-1_5.u-lh-1_5 { line-height: 1.5; }
 .u-lh-1_6.u-lh-1_6 { line-height: 1.6; }
 .u-lh-1_7.u-lh-1_7 { line-height: 1.7; }
-.u-lh-1_9.u-lh-1_9 { line-height: 1.9; }
 .u-m-0.u-m-0 { margin: 0; }
 .u-m-10-0-6.u-m-10-0-6 { margin: 10px 0 6px; }
 .u-m-4-0-10.u-m-4-0-10 { margin: 4px 0 10px; }
@@ -71,7 +65,6 @@
 .u-m-4-0-6.u-m-4-0-6 { margin: 4px 0 6px; }
 .u-m-6-0-0.u-m-6-0-0 { margin: 6px 0 0; }
 .u-m-8-0-4.u-m-8-0-4 { margin: 8px 0 4px; }
-.u-m-n2-0-10.u-m-n2-0-10 { margin: -2px 0 10px; }
 .u-m-n4-0-12.u-m-n4-0-12 { margin: -4px 0 12px; }
 .u-maxh-260.u-maxh-260 { max-height: 260px; }
 .u-maxh-62vh.u-maxh-62vh { max-height: 62vh; }
@@ -102,7 +95,6 @@
 .u-p-14-18.u-p-14-18 { padding: 14px 18px; }
 .u-p-16-20.u-p-16-20 { padding: 16px 20px; }
 .u-p-20.u-p-20 { padding: 20px; }
-.u-p-3.u-p-3 { padding: 3px; }
 .u-p-4-10.u-p-4-10 { padding: 4px 10px; }
 .u-p-40-20.u-p-40-20 { padding: 40px 20px; }
 .u-p-40.u-p-40 { padding: 40px; }
@@ -114,11 +106,9 @@
 .u-p-8-16.u-p-8-16 { padding: 8px 16px; }
 .u-pr-4.u-pr-4 { padding-right: 4px; }
 .u-r-8.u-r-8 { border-radius: 8px; }
-.u-right-10.u-right-10 { right: 10px; }
 .u-shrink-0.u-shrink-0 { flex-shrink: 0; }
 .u-ta-center.u-ta-center { text-align: center; }
 .u-text-overflow-ellipsis.u-text-overflow-ellipsis { text-overflow: ellipsis; }
-.u-top-10.u-top-10 { top: 10px; }
 .u-w-100pct.u-w-100pct { width: 100%; }
 .u-w-120.u-w-120 { width: 120px; }
 .u-w-160.u-w-160 { width: 160px; }
@@ -131,8 +121,7 @@
 .u-ws-nowrap.u-ws-nowrap { white-space: nowrap; }
 .u-ws-pre-wrap.u-ws-pre-wrap { white-space: pre-wrap; }
 
-/* Tones: what a status word means, set by app.js as data-tone (and on the
-   Save button as data-dirty) instead of a colour written into style="". */
+/* Tones: what a status word means, set by app.js as data-tone instead of a colour written into style="". */
 [data-tone="muted"] { color: var(--text-muted); }
 [data-tone="ok"] { color: var(--ok); }
 [data-tone="warn"] { color: var(--signal); }

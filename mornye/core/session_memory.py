@@ -5,6 +5,7 @@ import json
 import logging
 import time
 
+from .account_files import account_file
 from .cross_loop_lock import CrossLoopLock
 from .paths import cache_path
 
@@ -16,34 +17,43 @@ _SESSION_FILE = cache_path("session.json")
 _MAX_HISTORY = 20
 
 
-def _read_file_sync() -> dict:
+def _file(owner: str, *, prepare: bool = True):
+    """A `--web-multiuser` account's own file; the shared one for no owner."""
+    if not owner:
+        return _SESSION_FILE
+    return account_file(owner, "session.json", prepare=prepare)
+
+
+def _read_file_sync(owner: str = "") -> dict:
     """Sync helper run in the thread pool for reading from disk."""
-    if _SESSION_FILE.exists():
-        return json.loads(_SESSION_FILE.read_text(encoding="utf-8"))
+    path = _file(owner)
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
     return {"last_folder": "", "url_history": []}
 
 
-def _write_file_sync(data: dict) -> None:
+def _write_file_sync(data: dict, owner: str = "") -> None:
     """Sync helper run in the thread pool for writing to disk."""
-    _SESSION_FILE.parent.mkdir(parents=True, exist_ok=True)
-    _SESSION_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    path = _file(owner, prepare=False)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
-async def _load_async() -> dict:
+async def _load_async(owner: str = "") -> dict:
     async with _io_lock:
         try:
             # Delegate disk read and JSON parsing to a worker thread
-            return await asyncio.to_thread(_read_file_sync)
+            return await asyncio.to_thread(_read_file_sync, owner)
         except Exception as exc:
             logger.debug("[session] Read error: %s", exc)
     return {"last_folder": "", "url_history": []}
 
 
-async def _save_async(data: dict) -> None:
+async def _save_async(data: dict, owner: str = "") -> None:
     async with _io_lock:
         try:
             # Delegate disk write and JSON dump to a worker thread
-            await asyncio.to_thread(_write_file_sync, data)
+            await asyncio.to_thread(_write_file_sync, data, owner)
         except Exception as exc:
             logger.debug("[session] Write error: %s", exc)
 
@@ -73,12 +83,12 @@ async def set_last_folder_async(folder: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-async def get_url_history_async() -> list[dict]:
+async def get_url_history_async(*, owner: str = "") -> list[dict]:
     """Returns the URL history ordered from most recent to oldest.
     Each entry is: {"url": str, "label": str, "cover": str, "track_count": int,
                    "url_type": str, "artist": str, "at": int (unix timestamp)}.
     """
-    data = await _load_async()
+    data = await _load_async(owner)
     return data.get("url_history", [])
 
 
@@ -114,12 +124,13 @@ async def add_url_to_history_async(
     track_count: int = 0,
     url_type: str = "",
     artist: str = "",
+    owner: str = "",
 ) -> None:
     """Adds a URL to history (or moves it to the top if already present)."""
     if not url:
         return
     nurl = _normalize_history_url(url)
-    data = await _load_async()
+    data = await _load_async(owner)
 
     # Remove any occurrences of the same normalized URL. What the previous
     # entry knew and this one does not (its picture) is carried over, so a
@@ -142,23 +153,23 @@ async def add_url_to_history_async(
     )
 
     data["url_history"] = history[:_MAX_HISTORY]
-    await _save_async(data)
+    await _save_async(data, owner)
 
 
-async def clear_url_history_async() -> None:
+async def clear_url_history_async(*, owner: str = "") -> None:
     """Clears the URL history completely."""
-    data = await _load_async()
+    data = await _load_async(owner)
     data["url_history"] = []
-    await _save_async(data)
+    await _save_async(data, owner)
 
 
-async def remove_url_from_history_async(url: str) -> None:
+async def remove_url_from_history_async(url: str, *, owner: str = "") -> None:
     """Removes a single URL from history."""
     if not url:
         return
     nurl = _normalize_history_url(url)
-    data = await _load_async()
+    data = await _load_async(owner)
 
     history = [h for h in data.get("url_history", []) if h.get("url") != nurl]
     data["url_history"] = history
-    await _save_async(data)
+    await _save_async(data, owner)

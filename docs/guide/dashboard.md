@@ -38,8 +38,8 @@ Mornye — all time
 ```
 
 In the GUI and in `--web` the same numbers are a screen of their own — the
-**Stats** entry in the sidebar — with a period selector and the rankings drawn
-as bars. The GUI checks downloaded file paths on disk each time it refreshes,
+**Library** half of the **Stats** page, under Listen — with a period selector
+and the rankings drawn as bars. The GUI checks downloaded file paths on disk each time it refreshes,
 so deleted files leave its current-library totals. This does not erase the
 download log: the CLI and the default Python/API view continue to report
 download history.

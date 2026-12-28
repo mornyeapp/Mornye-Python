@@ -34,7 +34,7 @@ there. See [Docker network destinations](#docker-network-destinations).
 
 SMB support is included in the standard Mornye installation; install it with
 `python -m pip install mornye` (no `[smb]` extra is needed). In **Settings →
-Download → Network Destinations**, choose **SMB**, then enter a profile name,
+Files → Show more → Network destinations**, choose **SMB**, then enter a profile name,
 server hostname or IP, share name, and optional subfolder. Credentials use
 the operating system's credential store when `keyring` selects a supported
 secure backend (macOS Keychain, Windows Credential Manager, or Secret
@@ -91,7 +91,7 @@ verification succeeds.
 ## WebDAV destination profiles
 
 WebDAV support is included in the standard installation and uses Mornye's
-existing HTTP client. In **Settings → Download → Network Destinations**,
+existing HTTP client. In **Settings → Files → Show more → Network destinations**,
 choose **WebDAV**, enter a profile name and collection URL, for example
 `https://cloud.example.net/remote.php/dav/files/alice`, then optionally set a
 subfolder, username, and password. Do not put credentials in the URL.

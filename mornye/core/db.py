@@ -710,6 +710,18 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
     # tracks finished, failed and skipped so far, as JSON. A finished job
     # restored after a restart still says "12 of 12" rather than "0 of 12".
     ("ALTER TABLE jobs ADD COLUMN progress TEXT NOT NULL DEFAULT '{}'",),
+    # v25 — what the upkeep check read from each file (core/upkeep.py).
+    (
+        """
+        CREATE TABLE IF NOT EXISTS upkeep_checks (
+            path       TEXT PRIMARY KEY,
+            mtime_ns   INTEGER NOT NULL,
+            size       INTEGER NOT NULL,
+            has_cover  INTEGER NOT NULL,
+            has_lyrics INTEGER NOT NULL
+        )
+        """,
+    ),
 )
 
 

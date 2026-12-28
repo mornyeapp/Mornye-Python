@@ -262,12 +262,18 @@ def _rows(owner: str, keys: Iterable[str] | None) -> list[Any]:
     # Filtered here rather than with an IN (...) built for the occasion: the
     # list is one account's failures, small by construction.
     wanted = {str(k) for k in keys}
-    return [
-        row
-        for row in rows
-        if row["track_key"] in wanted
-        or failure_key(row["track_key"], row["source_url"]) in wanted
-    ]
+    return [row for row in rows if _named(row, wanted)]
+
+
+def _named(row: Any, wanted: set[str]) -> bool:
+    """Whether one of `wanted` names this failure.
+
+    A bare track key names the track in every collection, a failure_key() the
+    one in its collection, and ``"<track key>|"`` (an empty collection) only
+    the failure that has none.
+    """
+    key, url = row["track_key"], row["source_url"] or ""
+    return key in wanted or failure_key(key, url) in wanted or f"{key}|{url}" in wanted
 
 
 def list_for(owner: str = "") -> list[dict]:
@@ -283,6 +289,8 @@ def list_for(owner: str = "") -> list[dict]:
         items.append(
             {
                 "key": failure_key(row["track_key"], row["source_url"]),
+                # Empty when the track was not part of a collection.
+                "source_url": row["source_url"] or "",
                 "title": track.get("title", ""),
                 "artists": track.get("artists", ""),
                 "album": track.get("album", ""),
@@ -366,10 +374,7 @@ def clear(owner: str = "", keys: Iterable[str] | None = None) -> int:
                 ).fetchall()
                 wanted = {str(k) for k in keys}
                 for row in rows:
-                    if (
-                        row["track_key"] in wanted
-                        or failure_key(row["track_key"], row["source_url"]) in wanted
-                    ):
+                    if _named(row, wanted):
                         removed += conn.execute(
                             "DELETE FROM failed_tracks WHERE owner = ?"
                             " AND track_key = ? AND source_url = ?",

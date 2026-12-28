@@ -73,7 +73,7 @@ def test_wired_to_the_gui_and_the_web_shim():
     assert "get_cli_command" in ALLOWED_METHODS
     assert "'get_cli_command'" in (FRONT / "web-shim.js").read_text(encoding="utf-8")
     app = app_source()
-    assert 'data-onclick="copyCliCommand()"' in app
     assert "async function copyCliCommand()" in app
-    # Both card templates (album and single track) carry the button.
-    assert app.count("${CLI_BUTTON_HTML}") == 2
+    # More, on every page (album, playlist, artist and single song) alike.
+    assert "label: 'Copy as CLI command', action: () => copyCliCommand()" in app
+    assert 'data-onclick="openAlbumMenu(this)"' in app

@@ -136,8 +136,8 @@ mornye URL ./out --service ext:flacora-apollo      # one Flacora downloader only
 mornye --flacora-remove apollo
 ```
 
-The GUI has the same controls under **Settings → Extensions → Flacora
-extensions**: install packages (several can be picked at once), pick options,
+The GUI has the same controls under **Extensions → Advanced → Flacora
+extensions** (a tab next to Settings): install packages (several can be picked at once), pick options,
 remove. In
 multi-user `--web` mode only an admin can change them, since installing one
 puts a program on the server.
@@ -160,8 +160,8 @@ What each kind does here:
   options are not shown or saved anywhere else.
 - **Resolver**: asked for the links when Mornye's own resolver has none for a
   downloader's hosts. Its answers are kept until Mornye exits.
-- **Lyrics**: a lyrics provider, `flacora:<id>`, in **Settings → Metadata &
-  Lyrics** (or `--lyrics-providers`), off until picked and ranked with the
+- **Lyrics**: a lyrics provider, `flacora:<id>`, in **Settings →
+  Files → Show more** (or `--lyrics-providers`), off until picked and ranked with the
   others. When its turn comes it runs on a copy of the downloaded FLAC that
   already carries the title, artist, album and ISRC, and the `.lrc` it writes
   is its answer.
@@ -172,7 +172,7 @@ What each kind does here:
   writer, only runs on tracks from those hosts. A failure is logged and does
   not fail the download.
 
-**Checks.** The extension check under Settings → System also checks the
+**Checks.** The extension check under Settings → App → Show more also checks the
 Flacora extensions, as the Flacora app does: with the extension's status
 command, one result per service it reports working, or by asking its status
 endpoint. Each one shows as a line, "<name> (Flacora)", under every provider
@@ -230,7 +230,7 @@ A directory JSON looks like:
 }
 ```
 
-Once you've added one, Settings → Extensions in the GUI (or `get_registry_directories()` / `add_registry_directory()` / `remove_registry_directory()` / `discover_registries()` in the Python/web API) fetches it and probes each listed registry for reachability, so you see a "reachable, N extensions" badge *before* deciding to add it as a registry of your own via the normal `--registries` flow. Probing is read-only and never installs anything on its own.
+Once you've added one, Extensions → Advanced in the GUI (or `get_registry_directories()` / `add_registry_directory()` / `remove_registry_directory()` / `discover_registries()` in the Python/web API) fetches it and probes each listed registry for reachability, so you see a "reachable, N extensions" badge *before* deciding to add it as a registry of your own via the normal `--registries` flow. Probing is read-only and never installs anything on its own.
 
 ### Registry Trust (Signed Extensions)
 
@@ -243,7 +243,7 @@ mornye --trust-key-list
 mornye --trust-key-remove "some-maintainer"
 ```
 
-Or from Settings → Extensions in the GUI ("Trusted Signing Keys"), backed by `get_trusted_keys()` / `add_trusted_key()` / `remove_trusted_key()` in the Python/web API.
+Or from Extensions → Advanced in the GUI ("Trusted signing keys"), backed by `get_trusted_keys()` / `add_trusted_key()` / `remove_trusted_key()` in the Python/web API.
 
 Once added, any installed extension's `RegistryEntry` gets a `.trust_tier` of `"signed"` (verified against a trusted key), `"checksum-only"`, or `"unverified"`.
 

@@ -227,6 +227,7 @@ class ExtensionHealthMixin:
                     "display_name": getattr(ext, "display_name", "")
                     or getattr(ext, "name", ""),
                     "installed": True,
+                    "types": list(getattr(ext, "types", None) or []),
                 }
                 manifest = getattr(ext, "manifest", None)
                 if isinstance(manifest, dict):

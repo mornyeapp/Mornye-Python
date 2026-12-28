@@ -7,6 +7,7 @@
   // the note at the top of app.js). sw.js and the tests read this list.
   var APP_SCRIPTS = [
     'app.js',
+    'js/shell.js',
     'js/home.js',
     'js/settings.js',
     'js/bridge.js',
@@ -14,21 +15,27 @@
     'js/search.js',
     'js/queue.js',
     'js/config.js',
+    'js/settings-save.js',
     'js/extensions.js',
     'js/boot.js',
     'js/local-tools.js',
     'js/player.js',
     'js/connect.js',
-    'js/now-playing.js',
+    'js/now-playing.js', 'js/equalizer.js',
+    'js/listen.js',
+    'js/setup.js',
     'js/library.js',
     'js/menus.js',
     'js/side-panel.js',
     'js/nav-history.js',
     'js/art-tint.js',
     'js/following.js',
-    'js/services.js',
+    'js/services.js', 'js/extensions-page.js',
     'js/radio.js',
     'js/tools-grid.js',
+    'js/upkeep.js',
+    'js/link-owned.js',
+    'js/import-review.js',
   ];
   // inline-handlers.js first: it binds the data-on<event>="…" handlers of
   // the markup above, which a Content-Security-Policy without

@@ -47,10 +47,10 @@ import csv
 import io
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 
 from .errors import ErrorKind, MornyeError
 from .isrc_utils import normalize_isrc
@@ -75,6 +75,21 @@ DEFAULT_CONCURRENCY = 4
 #: Candidates asked for per row. More than this only adds noise: if the right
 #: track isn't in the first handful, the query was wrong, not too short.
 SEARCH_LIMIT = 8
+
+#: Candidates kept for a row the user may want to choose for.
+CANDIDATE_LIMIT = 5
+
+#: A runner-up this close to the chosen one is as good a guess.
+NEAR_SCORE = 0.03
+
+#: Running times further apart than this are two recordings.
+OTHER_RECORDING_MS = 10_000
+
+#: Words that make a title another version of the song. The score ignores
+#: them ("Yellow - Live" scores like "Yellow"), so they are compared apart.
+_VERSION_RE = re.compile(r"\b(live|karaoke|remix|instrumental|acoustic|cover)\b")
+
+SEARCH_FAILED = "the search failed (check the connection)"
 
 _SPOTIFY_ID_RE = re.compile(r"^[A-Za-z0-9]{22}$")
 _SPOTIFY_URI_RE = re.compile(
@@ -560,6 +575,8 @@ class UnresolvedRow:
     #: file wants to know which of the two it was.
     best: str = ""
     score: float = 0.0
+    #: The row was never searched: offline or a search error, not "no match".
+    error: bool = False
 
     def to_dict(self) -> dict:
         return {
@@ -572,10 +589,36 @@ class UnresolvedRow:
 
 
 @dataclass(frozen=True)
+class UncertainRow:
+    """A row worth a look: unmatched, or matched to a doubtful version."""
+
+    row: CsvRow
+    #: "not_found", "low_score", "version_mismatch", "ambiguous" or
+    #: "search_error".
+    reason: str
+    candidates: tuple[dict, ...] = ()
+    #: What is downloaded unless the user chooses otherwise; "" for nothing.
+    url: str = ""
+    #: Position among the document's rows.
+    index: int = 0
+
+    def to_dict(self) -> dict:
+        return {
+            "row": self.index,
+            "line": self.row.line,
+            "input": self.row.label,
+            "reason": self.reason,
+            "url": self.url,
+            "candidates": list(self.candidates),
+        }
+
+
+@dataclass(frozen=True)
 class CsvResolution:
     document: CsvDocument
     resolved: tuple[ResolvedRow, ...]
     unresolved: tuple[UnresolvedRow, ...]
+    uncertain: tuple[UncertainRow, ...] = ()
 
     @property
     def urls(self) -> list[str]:
@@ -603,54 +646,152 @@ class CsvResolution:
         }
 
 
-async def _search(client: Any, query: str, limit: int = SEARCH_LIMIT) -> list:
+class _SearchFailed(Exception):
+    pass
+
+
+async def _catalogue_reachable() -> bool:
+    """The catalogue client answers [] when it cannot connect: this tells
+    "offline" from "nothing found"."""
+    import httpx
+
+    async with httpx.AsyncClient(timeout=5.0) as http:
+        for _attempt in range(2):
+            try:
+                await http.head("https://api-partner.spotify.com")
+                return True
+            except httpx.HTTPError as exc:
+                logger.debug("[csv] the catalogue did not answer: %s", exc)
+    return False
+
+
+async def _search(
+    client: Any,
+    query: str,
+    online: Callable[[], Awaitable[bool]] | None = None,
+    limit: int = SEARCH_LIMIT,
+) -> list:
     try:
-        return await client.search_tracks_async(query, limit=limit)
+        found = await client.search_tracks_async(query, limit=limit)
     except Exception as exc:
         logger.debug("[csv] search failed for %r: %s", query, exc)
-        return []
+        raise _SearchFailed from exc
+    if not found and online is not None and not await online():
+        raise _SearchFailed
+    return found or []
+
+
+def _track_url(candidate: Any) -> str:
+    url = getattr(candidate, "external_url", "")
+    if url:
+        return url
+    identifier = getattr(candidate, "id", "")
+    return f"https://open.spotify.com/track/{identifier}" if identifier else ""
+
+
+#: ISRC results checked for carrying the ISRC asked for.
+ISRC_CHECKED = 3
+
+
+async def _isrc_of(candidate: Any, client: Any) -> str:
+    """The ISRC a search result carries. Search results often have none, and
+    the track itself is then asked for."""
+    isrc = getattr(candidate, "isrc", "")
+    fetch = getattr(client, "get_track_async", None)
+    if not isrc and fetch is not None and getattr(candidate, "id", None):
+        try:
+            isrc = getattr(await fetch(candidate.id), "isrc", "")
+        except Exception as exc:
+            logger.debug("[csv] no ISRC for %s: %s", candidate.id, exc)
+    return normalize_isrc(isrc or "")
 
 
 async def _spotify_url_for_isrc(
-    isrc: str, resolver: Any | None, client: Any | None = None
-) -> str:
-    """The Spotify link for an ISRC.
-
-    Used for rows that carry an ISRC, either alone or as a second chance
-    when the text did not match well enough. Unlike a text search this is an
-    identity lookup: either the ISRC is known and the answer is the right
-    recording, or it isn't and the row is reported.
+    isrc: str,
+    resolver: Any | None,
+    client: Any | None = None,
+    online: Callable[[], Awaitable[bool]] | None = None,
+) -> tuple[str, bool]:
+    """(the Spotify link for an ISRC or "", whether that track was seen to
+    carry it). Only a verified one beats a text match.
 
     Spotify's own catalogue is asked first, through the `isrc:` search
-    operator. This exact identity lookup avoids guessing from title or artist.
+    operator. The cross-platform resolver is still tried afterwards, so an
+    injected or future working one is used rather than ignored.
 
-    The cross-platform resolver is still tried afterwards, so an injected or
-    future working one is used rather than ignored.
+    Raises `_SearchFailed` when nothing was found and the catalogue could not
+    be asked.
     """
+    failed = False
+    unverified = ""
     if client is not None:
         try:
-            results = await _search(client, f"isrc:{isrc}")
-        except Exception as exc:
-            logger.debug("[csv] ISRC search failed for %s: %s", isrc, exc)
-            results = []
-        for candidate in results or []:
-            url = getattr(candidate, "external_url", "") or (
-                f"https://open.spotify.com/track/{candidate.id}"
-                if getattr(candidate, "id", "")
-                else ""
-            )
-            if url:
-                return url
+            results = await _search(client, f"isrc:{isrc}", online)
+        except _SearchFailed:
+            results, failed = [], True
+        for candidate in results[:ISRC_CHECKED]:
+            url = _track_url(candidate)
+            carried = await _isrc_of(candidate, client) if url else ""
+            if url and carried == normalize_isrc(isrc):
+                return url, True
+            # Another ISRC is another recording; none known may be it.
+            if not carried:
+                unverified = unverified or url
+    if unverified:
+        return unverified, False
 
     if resolver is None:
         from .link_resolver import LinkResolver
 
         resolver = LinkResolver()
     try:
-        return await resolver.spotify_url_for_isrc_async(isrc)
+        url = await resolver.spotify_url_for_isrc_async(isrc)
     except Exception as exc:
         logger.debug("[csv] ISRC lookup failed for %s: %s", isrc, exc)
-        return ""
+        url = ""
+    if not url and failed:
+        raise _SearchFailed
+    return url, False
+
+
+def _version_words(title: str) -> set[str]:
+    return set(_VERSION_RE.findall((title or "").lower()))
+
+
+def _artist_set(candidate: Any) -> set[str]:
+    names = re.split(r"[,;&]", getattr(candidate, "artists", "") or "")
+    return {_fold(name) for name in names} - {""}
+
+
+def _other_recording(first: Any, second: Any) -> bool:
+    """Whether two results of the same version are different recordings, not
+    one recording listed on several albums."""
+    if _artist_set(first) != _artist_set(second):
+        return True
+    lengths = [getattr(c, "duration_ms", 0) or 0 for c in (first, second)]
+    return all(lengths) and abs(lengths[0] - lengths[1]) > OTHER_RECORDING_MS
+
+
+def _candidate(candidate: Any, score: float) -> dict:
+    return {
+        "title": getattr(candidate, "title", ""),
+        "artist": getattr(candidate, "artists", ""),
+        "album": getattr(candidate, "album", ""),
+        "duration_ms": getattr(candidate, "duration_ms", 0),
+        "url": _track_url(candidate),
+        "cover": getattr(candidate, "cover_url", ""),
+        "score": score,
+    }
+
+
+_Outcome = tuple["ResolvedRow | UnresolvedRow", "UncertainRow | None"]
+
+
+def _search_error(row: CsvRow) -> _Outcome:
+    return (
+        UnresolvedRow(row=row, reason=SEARCH_FAILED, error=True),
+        UncertainRow(row=row, reason="search_error"),
+    )
 
 
 async def _resolve_one(
@@ -659,44 +800,93 @@ async def _resolve_one(
     client: Any,
     resolver: Any | None,
     min_score: float,
-) -> ResolvedRow | UnresolvedRow:
+    online: Callable[[], Awaitable[bool]] | None = None,
+) -> _Outcome:
     if row.url:
-        return ResolvedRow(row=row, url=row.url, how="link")
+        return ResolvedRow(row=row, url=row.url, how="link"), None
 
-    if row.query:
-        candidates = await _search(client, row.query)
-        candidate, score = best_match(row, candidates)
-        if candidate is not None and score >= min_score:
-            return ResolvedRow(
-                row=row,
-                url=getattr(candidate, "external_url", "")
-                or f"https://open.spotify.com/track/{candidate.id}",
-                how="search",
-                score=score,
-                matched=f"{candidate.title} — {candidate.artists}",
+    # The ISRC names the recording: a track seen to carry it wins over any
+    # text match; one that could not be checked is the second chance.
+    isrc_failed = False
+    isrc_url = ""
+    if row.isrc:
+        try:
+            isrc_url, verified = await _spotify_url_for_isrc(
+                row.isrc, resolver, client, online
             )
-        # An ISRC alongside the text is a second, exact chance before giving
-        # up: exports whose titles are localised or truncated still carry it.
-        if row.isrc:
-            url = await _spotify_url_for_isrc(row.isrc, resolver, client)
-            if url:
-                return ResolvedRow(row=row, url=url, how="isrc", score=1.0)
-        if candidate is None:
-            return UnresolvedRow(row=row, reason="nothing found")
-        return UnresolvedRow(
-            row=row,
-            reason=f"no match above {min_score:g}",
-            best=f"{candidate.title} — {candidate.artists}",
-            score=score,
+        except _SearchFailed:
+            verified, isrc_failed = False, True
+        if isrc_url and (verified or not row.query):
+            return ResolvedRow(row=row, url=isrc_url, how="isrc", score=1.0), None
+
+    if not row.query:
+        if isrc_failed:
+            return _search_error(row)
+        reason = "ISRC not found" if row.isrc else "no link, ISRC or title"
+        return (
+            UnresolvedRow(row=row, reason=reason),
+            UncertainRow(row=row, reason="not_found"),
         )
 
-    if row.isrc:
-        url = await _spotify_url_for_isrc(row.isrc, resolver, client)
-        if url:
-            return ResolvedRow(row=row, url=url, how="isrc", score=1.0)
-        return UnresolvedRow(row=row, reason="ISRC not found")
+    by_isrc = (
+        (ResolvedRow(row=row, url=isrc_url, how="isrc", score=1.0), None)
+        if isrc_url
+        else None
+    )
+    try:
+        candidates = await _search(client, row.query, online)
+    except _SearchFailed:
+        return by_isrc or _search_error(row)
 
-    return UnresolvedRow(row=row, reason="no link, ISRC or title")
+    wanted = _version_words(row.title)
+    scored = [(match_score(row, c), c) for c in candidates]
+    # Good enough first, then the version asked for, then the score.
+    ranked = sorted(
+        (entry for entry in scored if entry[0] > 0),
+        key=lambda e: (e[0] >= min_score, _version_words(e[1].title) == wanted, e[0]),
+        reverse=True,
+    )
+    if by_isrc and (not ranked or ranked[0][0] < min_score):
+        return by_isrc
+    if not ranked:
+        return (
+            UnresolvedRow(row=row, reason="nothing found"),
+            UncertainRow(row=row, reason="not_found"),
+        )
+    score, best = ranked[0]
+    options = tuple(_candidate(c, s) for s, c in ranked[:CANDIDATE_LIMIT])
+    matched = f"{best.title} — {best.artists}"
+    if score < min_score:
+        return (
+            UnresolvedRow(
+                row=row,
+                reason=f"no match above {min_score:g}",
+                best=matched,
+                score=score,
+            ),
+            UncertainRow(row=row, reason="low_score", candidates=options),
+        )
+
+    url = _track_url(best)
+    version = _version_words(best.title)
+    doubt = ""
+    if version != wanted:
+        doubt = "version_mismatch"
+    elif any(
+        s >= score - NEAR_SCORE
+        and _version_words(c.title) == version
+        and _other_recording(best, c)
+        for s, c in ranked[1:]
+    ):
+        doubt = "ambiguous"
+    return (
+        ResolvedRow(row=row, url=url, how="search", score=score, matched=matched),
+        (
+            UncertainRow(row=row, reason=doubt, candidates=options, url=url)
+            if doubt
+            else None
+        ),
+    )
 
 
 async def resolve_rows(
@@ -708,6 +898,7 @@ async def resolve_rows(
     min_score: float = DEFAULT_MIN_SCORE,
     concurrency: int = DEFAULT_CONCURRENCY,
     on_progress: Callable[[int, int, int], None] | None = None,
+    online: Callable[[], Awaitable[bool]] | None = None,
 ) -> CsvResolution:
     """Turns rows into links, searching the catalogue for the ones that need it.
 
@@ -737,6 +928,19 @@ async def resolve_rows(
         from .spotify_metadata import SpotifyMetadataClient
 
         client = SpotifyMetadataClient()
+        online = online or _catalogue_reachable
+
+    if online is not None:
+        probe = online
+        asked: list[asyncio.Future[bool]] = []
+
+        async def online() -> bool:
+            # A yes holds for the file; a no is asked again by the next row.
+            if asked and asked[0].done() and not asked[0].result():
+                asked.clear()
+            if not asked:
+                asked.append(asyncio.ensure_future(probe()))
+            return await asked[0]
 
     semaphore = asyncio.Semaphore(max(1, concurrency))
     done = 0
@@ -747,13 +951,20 @@ async def resolve_rows(
         nonlocal done, found
         async with semaphore:
             try:
-                outcome = await _resolve_one(
-                    row, client=client, resolver=resolver, min_score=min_score
+                outcome, doubt = await _resolve_one(
+                    row,
+                    client=client,
+                    resolver=resolver,
+                    min_score=min_score,
+                    online=online,
                 )
             except Exception as exc:
                 # One unreadable row must not take the file down with it.
                 logger.debug("[csv] line %d failed: %s", row.line, exc)
-                outcome = UnresolvedRow(row=row, reason=str(exc) or "lookup failed")
+                outcome = UnresolvedRow(
+                    row=row, reason=str(exc) or "lookup failed", error=True
+                )
+                doubt = UncertainRow(row=row, reason="search_error")
             done += 1
             if isinstance(outcome, ResolvedRow):
                 found += 1
@@ -765,13 +976,20 @@ async def resolve_rows(
                     on_progress(done, total, found)
                 except Exception:
                     logger.debug("[csv] progress callback raised, ignored")
-            return outcome
+            return outcome, doubt
 
-    outcomes = await asyncio.gather(*(_worker(row) for row in rows))
+    pairs = await asyncio.gather(*(_worker(row) for row in rows))
 
-    resolved = tuple(o for o in outcomes if isinstance(o, ResolvedRow))
-    unresolved = tuple(o for o in outcomes if isinstance(o, UnresolvedRow))
-    return CsvResolution(document=document, resolved=resolved, unresolved=unresolved)
+    return CsvResolution(
+        document=document,
+        resolved=tuple(o for o, _ in pairs if isinstance(o, ResolvedRow)),
+        unresolved=tuple(o for o, _ in pairs if isinstance(o, UnresolvedRow)),
+        uncertain=tuple(
+            replace(doubt, index=index)
+            for index, (_, doubt) in enumerate(pairs)
+            if doubt is not None
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------

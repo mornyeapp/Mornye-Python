@@ -1,6 +1,6 @@
 // palette.js — command palette and keyboard shortcuts (N1, docs/redesign-plan.md).
 //
-// Ctrl+K / Cmd+K opens a list of everything the rail, Settings and the main
+// Ctrl+K / Cmd+K opens a list of everything the sidebar, Settings and the main
 // actions do, filtered as you type (every word of the query must appear, in
 // any order). ↑/↓ move, Enter runs, Escape closes. Outside a text field
 // `/` focuses the link/search bar — the TUI's `/` — and `?` opens the
@@ -18,9 +18,8 @@
 
   const view = (name) => () => window.switchView(name);
   const settingsTab = (tab) => () => {
+    window.switchTab(tab);
     window.switchView('settings');
-    const btn = document.querySelector(`.stab[data-onclick*="'${tab}'"]`);
-    if (btn) window.switchTab(tab, btn);
   };
   const setTheme = (mode) => () => {
     const sel = $('config-theme');
@@ -30,44 +29,38 @@
   };
   const cardOpen = () => !$('album-card')?.classList.contains('hidden');
 
-  function focusBar() {
-    window.switchView('home');
-    const bar = $('urlInput');
-    if (bar && !bar.disabled) { bar.focus(); bar.select(); }
-  }
+  function focusBar() { window.musicSearch(); }
 
   // [label, group, run, shortcut?, available?]
   const COMMANDS = [
     ['Home', 'Go to', view('home')],
     ['Explore', 'Go to', view('explore')],
     ['Player', 'Go to', view('player')],
-    ['Queue', 'Go to', view('queue')],
-    ['History', 'Go to', view('history')],
+    ['Downloads → Queue', 'Go to', view('queue')],
+    ['Downloads → History', 'Go to', view('history')],
+    ['Upkeep', 'Go to', view('upkeep')],
     ['Fix Local Files', 'Go to', view('local')],
     ['Following', 'Go to', view('following')],
     ['Stats', 'Go to', view('stats')],
+    ['Extensions', 'Go to', view('extensions')],
     ['Logs', 'Go to', view('logs')],
     ['Settings', 'Go to', view('settings')],
-    ['Settings → Appearance', 'Settings', settingsTab('appearance')],
-    ['Settings → Playback', 'Settings', settingsTab('playback')],
+    ['Settings → Sources', 'Settings', settingsTab('sources')],
     ['Settings → Downloads', 'Settings', settingsTab('downloads')],
-    ['Settings → Library & Files', 'Settings', settingsTab('files')],
-    ['Settings → Metadata & Lyrics', 'Settings', settingsTab('metadata')],
-    ['Settings → Connections', 'Settings', settingsTab('connections')],
-    ['Settings → Extensions', 'Settings', settingsTab('extensions')],
-    ['Settings → System', 'Settings', settingsTab('system')],
-    ['Save settings', 'Settings', () => window.saveSettings()],
+    ['Settings → Files', 'Settings', settingsTab('files')],
+    ['Settings → Sound', 'Settings', settingsTab('sound')],
+    ['Settings → Devices', 'Settings', settingsTab('devices')],
+    ['Settings → App', 'Settings', settingsTab('app')],
     ['Focus the link / search bar', 'Action', focusBar, '/'],
-    ['Fetch the link in the bar', 'Action', () => { window.switchView('home'); window.onFetch(); }],
-    ['Switch between link and search', 'Action', () => { window.switchView('home'); window.toggleSearchMode(); }],
+    ['Fetch the link in the bar', 'Action', () => window.onFetch()],
     ['Copy as CLI command', 'Action', () => window.copyCliCommand(), null, cardOpen],
     ['Download all tracks of the open card', 'Action', () => window.downloadAll(), null, cardOpen],
-    ['Open the download queue drawer', 'Action', () => window.toggleQueueDrawer()],
+    ['Open Downloads', 'Action', () => window.toggleQueueDrawer()],
     ['Start the queue', 'Action', () => { window.switchView('queue'); window.startStaged(false); }],
     ['Stop all downloads', 'Action', () => window.stopAllDownloads()],
     ['Finish current tracks, then stop', 'Action', () => window.finishCurrentDownloads()],
     ['Retry failed tracks', 'Action', () => window.retryFailedTracks()],
-    ['Check providers', 'Action', () => { settingsTab('system')(); window.checkAll(); }],
+    ['Check providers', 'Action', () => { window.openSetting('status-overall'); window.checkAll(); }],
     ['Back', 'Go to', () => window.navBack(), `${MOD}[`],
     ['Forward', 'Go to', () => window.navForward(), `${MOD}]`],
     ['Play / pause', 'Player', () => window.playerToggle()],
@@ -203,7 +196,7 @@
       && target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') !== null;
   }
   function anotherDialogOpen() {
-    return document.querySelector('.api-modal:not(.hidden), #np-view:not(.hidden)') !== null;
+    return document.querySelector('#setup:not(.hidden), .api-modal:not(.hidden), #np-view:not(.hidden), .folder-picker') !== null;
   }
 
   document.addEventListener('keydown', (e) => {

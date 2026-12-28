@@ -182,8 +182,12 @@ def sync(roots: Iterable[str]) -> dict[str, int]:
     return {"files": len(files), "read": read, "removed": len(gone)}
 
 
-def all_rows() -> list[tuple[str, int, dict[str, Any]]]:
-    """Every stored row as (path, size, row). [] on error."""
+def all_rows(
+    roots: Iterable[str | Path] | None = None,
+) -> list[tuple[str, int, dict[str, Any]]]:
+    """Every stored row as (path, size, row), only those under `roots` when
+    given. [] on error."""
+    bases = None if roots is None else [Path(r) for r in roots]
     try:
         rows = (
             db.connection()
@@ -195,6 +199,9 @@ def all_rows() -> list[tuple[str, int, dict[str, Any]]]:
         return []
     out = []
     for row in rows:
+        # By name only, not resolved: libraries are large and often on a NAS.
+        if bases is not None and not _under(os.path.normpath(row["path"]), bases):
+            continue
         data = db.loads(row["row"], None)
         if isinstance(data, dict):
             out.append((row["path"], int(row["size"] or 0), data))

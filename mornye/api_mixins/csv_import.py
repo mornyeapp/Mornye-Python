@@ -34,6 +34,11 @@ FETCH_CONCURRENCY = 4
 #: counter nobody can read that fast.
 PROGRESS_INTERVAL_S = 0.25
 
+#: Imports kept for apply_csv_choices, as many as tracklists are kept.
+KEPT_IMPORTS = 16
+
+_OFFLINE = "The catalogue could not be reached. Check your connection and try again."
+
 
 def _validated_min_score(value: float | None) -> float:
     """The match floor, checked before it reaches `csv_source.resolve_rows`.
@@ -72,6 +77,10 @@ class CsvImportMixin:
         set_metadata: Any
         _fetch_track_playcounts: Any
         _push: Any
+        _remember_tracklist: Any
+        _csv_imports: dict[int, dict]
+        _csv_lock: threading.Lock
+        _csv_ticket: int
 
     def preview_csv(
         self,
@@ -123,6 +132,7 @@ class CsvImportMixin:
             "resolved": [entry.to_dict() for entry in resolution.resolved],
             "unresolved": [entry.to_dict() for entry in resolution.unresolved],
             "urls": resolution.urls,
+            "uncertain": [entry.to_dict() for entry in resolution.uncertain],
         }
 
     def fetch_csv(
@@ -224,7 +234,8 @@ class CsvImportMixin:
             # buried the window in them. "error-quiet" keeps each line, and
             # keeps it red, while the toast is the single count below.
             self.log(
-                f"No match for line {entry.row.line}: {entry.row.label}",
+                f"{'Could not search' if entry.error else 'No match for'} line "
+                f"{entry.row.line}: {entry.row.label}",
                 "error-quiet",
             )
         if resolution.unresolved:
@@ -239,6 +250,23 @@ class CsvImportMixin:
         # part of the gap between the file's line count and the table's:
         # without it the closing summary reads as if rows had gone missing.
         duplicates = len(resolution.resolved) - len(resolution.urls)
+        search_errors = sum(entry.error for entry in resolution.unresolved)
+        if search_errors:
+            self.log(
+                f"{search_errors} row(s) could not be searched: check the "
+                "connection and import the file again.",
+                "warn",
+            )
+        by_line = {entry.row.line: entry.url for entry in resolution.resolved}
+        uncertain = [entry.to_dict() for entry in resolution.uncertain]
+        state: dict[str, Any] = {
+            "file": document.path,
+            "urls": [by_line.get(row.line, "") for row in document.rows],
+            "uncertain": uncertain,
+            "unresolved": [entry.to_dict() for entry in resolution.unresolved],
+            "search_errors": search_errors,
+            "groups": {},
+        }
         if duplicates:
             self.log(
                 f"{duplicates} matched row(s) repeat a track already in the "
@@ -249,9 +277,16 @@ class CsvImportMixin:
         if not resolution.urls:
             self.log("Nothing in that file could be matched.", "error")
             self.set_progress("")
-            self._push_safe(
-                "app_csv_error", {"error": "No row could be matched to a track."}
-            )
+            offline = bool(search_errors) and search_errors == total_rows
+            problem: dict[str, Any] = {
+                "error": _OFFLINE if offline else "No row could be matched to a track."
+            }
+            # Close guesses can still be chosen with apply_csv_choices.
+            if any(entry["candidates"] for entry in uncertain):
+                list_id = self._remember_tracklist([], "", "")
+                self._keep_csv_import(list_id, state)
+                problem.update(list_id=list_id, uncertain=uncertain)
+            self._push_safe("app_csv_error", problem)
             return
 
         # The long half of a large import: 1875 rows match in seconds, then
@@ -263,7 +298,11 @@ class CsvImportMixin:
         report_fetch(0, len(resolution.urls), 0)
         try:
             tracks, failed_links = run_sync(
-                self._csv_tracks_async(resolution.urls, on_progress=report_fetch)
+                self._csv_tracks_async(
+                    resolution.urls,
+                    on_progress=report_fetch,
+                    groups=state["groups"],
+                )
             )
         except Exception as e:
             self.log(f"CSV: {e}", "error")
@@ -277,20 +316,6 @@ class CsvImportMixin:
             self._push_safe("app_csv_error", {"error": "No track could be fetched."})
             return
 
-        self.current_tracks = tracks
-        # A CSV is not a URL, and `_download_task` uses `current_url` as the
-        # "download the whole thing" shortcut — blanking it makes the run go
-        # track by track, which is what a list of unrelated songs is.
-        self.current_url = ""
-
-        self.set_metadata(
-            document.path,
-            "",
-            getattr(tracks[0], "cover_url", "") or "",
-            f"CSV — {len(tracks)} tracks",
-            track_count=len(tracks),
-            source="CSV",
-        )
         # tracks vs resolution.resolved can differ: a row can match a link
         # whose metadata then fails to fetch. Reporting both against the
         # row count is what makes that visible instead of silent.
@@ -311,22 +336,161 @@ class CsvImportMixin:
             + (f" · {duplicates} duplicate row(s)" if duplicates else ""),
             "ok",
         )
+        # Never in the middle of a rebuild's events.
+        with self._csv_guard():
+            self._show_csv(state, tracks, failed=failed_links)
+
+    def _csv_guard(self) -> threading.Lock:
+        return self.__dict__.setdefault("_csv_lock", threading.Lock())
+
+    def _keep_csv_import(self, list_id: int, state: dict) -> None:
+        if not hasattr(self, "_csv_imports"):
+            self._csv_imports = {}
+            self._csv_guard()
+            self._csv_ticket = 0
+        # What is on screen while this import is the one shown.
+        state["shown"] = getattr(self, "current_tracks", None)
+        self._csv_imports[list_id] = state
+        while len(self._csv_imports) > KEPT_IMPORTS:
+            del self._csv_imports[next(iter(self._csv_imports))]
+
+    def _show_csv(
+        self, state: dict, tracks: list, *, failed: int, token: str = ""
+    ) -> None:
+        """Puts an import's tracks in the table and tells the page."""
+        self.current_tracks = tracks
+        # A CSV is not a URL, and `_download_task` uses `current_url` as the
+        # "download the whole thing" shortcut — blanking it makes the run go
+        # track by track, which is what a list of unrelated songs is.
+        self.current_url = ""
+        list_id = self._remember_tracklist(tracks, "", "")
+        rebuild = {"token": token} if token else {}
+        if token:
+            self._push_safe("app_csv_rebuild", {**rebuild, "list_id": list_id})
+        self.set_metadata(
+            state["file"],
+            "",
+            getattr(tracks[0], "cover_url", "") or "",
+            f"CSV — {len(tracks)} tracks",
+            track_count=len(tracks),
+            source="CSV",
+        )
         self.set_progress("Ready for download.")
-        list_id = self._remember_tracklist(tracks, "", "")  # type: ignore[attr-defined]
+        self._keep_csv_import(list_id, state)
         self._push_safe("showTracklist", _tracklist(tracks, list_id))
+        matched = [url for url in state["urls"] if url]
         self._push_safe(
             "app_csv_loaded",
             {
-                "file": document.path,
-                "rows": total_rows,
-                "matched": len(resolution.resolved),
+                "file": state["file"],
+                "rows": len(state["urls"]),
+                "matched": len(matched),
                 "tracks": len(tracks),
-                "failed": failed_links,
-                "duplicates": duplicates,
-                "unresolved": [entry.to_dict() for entry in resolution.unresolved],
+                "failed": failed,
+                "duplicates": len(matched) - len(set(matched)),
+                "unresolved": state["unresolved"],
+                "list_id": list_id,
+                **rebuild,
+                "uncertain": state["uncertain"],
+                "search_errors": state["search_errors"],
             },
         )
         self._start_csv_playcounts(tracks)
+
+    def apply_csv_choices(self, list_id: int, choices: dict, token: str = "") -> dict:
+        """Rebuilds an import with the user's picks: {row: url, or None to
+        skip} for its uncertain rows, the url being one of the row's
+        candidates. The new list arrives like the first one did, announced by
+        an app_csv_rebuild event; `token` comes back on it and on the result
+        or error, so the page can tell this rebuild from another import."""
+        imports = getattr(self, "_csv_imports", {})
+        try:
+            wanted_id = int(list_id)
+        except (TypeError, ValueError, OverflowError):
+            wanted_id = -1
+        state = imports.get(wanted_id)
+        if (
+            state is None
+            or wanted_id != max(imports)
+            or state["shown"] is not self.current_tracks
+        ):
+            return {
+                "status": "error",
+                "error": "That list is no longer on screen. Import the file again.",
+            }
+        if not isinstance(choices, dict):
+            return {"status": "error", "error": "Choices must be an object."}
+        allowed = {
+            entry["row"]: {entry["url"], *(c["url"] for c in entry["candidates"])}
+            - {""}
+            for entry in state["uncertain"]
+        }
+        urls = list(state["urls"])
+        chosen: set[int] = set()
+        for key, url in choices.items():
+            try:
+                row = int(key)
+            except (TypeError, ValueError):
+                row = -1
+            if row not in allowed or (
+                url is not None
+                and (not isinstance(url, str) or url not in allowed[row])
+            ):
+                return {"status": "error", "error": f"Not a choice for row {key}."}
+            urls[row] = url or ""
+            chosen.add(row)
+        kept = {row for row, url in enumerate(urls) if url}
+        if not kept:
+            return {"status": "error", "error": "Every row would be skipped."}
+        found = {u["line"] for u in state["uncertain"] if u["row"] in chosen & kept}
+        new_state = {
+            **state,
+            "urls": urls,
+            "groups": dict(state["groups"]),
+            "unresolved": [e for e in state["unresolved"] if e["line"] not in found],
+        }
+        with self._csv_lock:
+            self._csv_ticket += 1
+            ticket = self._csv_ticket
+        threading.Thread(
+            target=self._apply_csv_thread,
+            args=(new_state, ticket, str(token or "")),
+            daemon=True,
+        ).start()
+        return {"status": "ok"}
+
+    def _apply_csv_thread(self, state: dict, ticket: int, token: str = "") -> None:
+        try:
+            wanted = list(dict.fromkeys(url for url in state["urls"] if url))
+            groups = state["groups"]
+            new = [url for url in wanted if url not in groups]
+            failed = 0
+            if new:
+                _, failed = run_sync(
+                    self._csv_tracks_async(
+                        new,
+                        on_progress=self._csv_counter("metadata"),
+                        groups=groups,
+                    )
+                )
+            tracks = [track for url in wanted for track in groups.get(url, [])]
+            # One at a time, and only the latest choices, if the list they
+            # were made on is still the one shown.
+            with self._csv_lock:
+                if (
+                    ticket != self._csv_ticket
+                    or state["shown"] is not self.current_tracks
+                ):
+                    return
+                if not tracks:
+                    raise ValueError("No track could be fetched.")
+                self._show_csv(state, tracks, failed=failed, token=token)
+        except Exception as e:
+            # Named as the rebuild's: the page stays quiet about one the
+            # user walked away from.
+            self.log(f"CSV rebuild: {e}", "error")
+            self.set_progress("")
+            self._push_safe("app_csv_error", {"error": str(e), "token": token})
 
     def _csv_counter(self, phase: str):
         """A throttled `done/total` counter for one phase of an import.
@@ -426,6 +590,7 @@ class CsvImportMixin:
         self,
         urls: list[str],
         on_progress=None,
+        groups: dict | None = None,
     ) -> tuple[list, int]:
         """Metadata for every resolved link, in file order.
 
@@ -491,8 +656,10 @@ class CsvImportMixin:
                         pass
                 return tracks
 
-        groups = await asyncio.gather(*(_one(url) for url in urls))
-        return [track for group in groups for track in group], failed
+        found = await asyncio.gather(*(_one(url) for url in urls))
+        if groups is not None:
+            groups.update({u: g for u, g in zip(urls, found, strict=True) if g})
+        return [track for group in found for track in group], failed
 
     def _push_safe(self, event: str, payload) -> None:
         try:

@@ -24,10 +24,10 @@ pytestmark = pytest.mark.skipif(
 )
 
 VIEWS = (
-    "explore",
     "player",
     "queue",
     "history",
+    "upkeep",
     "local",
     "following",
     "stats",
@@ -35,12 +35,12 @@ VIEWS = (
     "settings",
     "home",
 )
-TABS = ("General", "Sources", "Download", "Files", "Metadata", "Status", "Extensions")
+TABS = ("Sources", "Downloads", "Files", "Sound", "Devices", "App")
 
 
 def test_every_view_opens_without_errors():
     sys.path.insert(0, str(Path(__file__).with_name("visual")))
-    from capture_gui import _server  # type: ignore[import-not-found]
+    from capture_gui import _server, launch_browser  # type: ignore[import-not-found]
     from playwright.sync_api import sync_playwright
 
     problems: list[str] = []
@@ -49,7 +49,7 @@ def test_every_view_opens_without_errors():
         _server(Path(tmp)) as url,
         sync_playwright() as pw,
     ):
-        browser = pw.chromium.launch(channel="chrome", headless=True)
+        browser = launch_browser(pw)
         for width, height in ((1280, 800), (375, 812)):
             page = browser.new_page(viewport={"width": width, "height": height})
             page.on("pageerror", lambda e: problems.append(f"pageerror: {e}"))
@@ -66,8 +66,10 @@ def test_every_view_opens_without_errors():
             for view in VIEWS:
                 page.evaluate(f"switchView('{view}')")
                 page.wait_for_timeout(150)
+                # History is a section of the Downloads page.
+                shown = "queue" if view == "history" else view
                 assert page.evaluate(
-                    f"$('view-{view}').classList.contains('active')"
+                    f"$('view-{shown}').classList.contains('active')"
                 ), view
             page.evaluate("switchView('settings')")
             for tab in TABS:

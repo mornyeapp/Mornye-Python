@@ -1,5 +1,5 @@
-/* frontend/css/legacy.css — the old shared control classes, the base both
-   interface styles build on (redesign Fase 3). app.js and index.html use .act-btn, .page-btn and
+/* frontend/css/legacy.css — the old shared control classes, the base the
+   look builds on (redesign Fase 3). app.js and index.html use .act-btn, .page-btn and
    .explicit-badge in every view (the shared look of them is in
    css/components/, see docs/styleguide.html); their structure comes first
    (moved out of styles.css in voce 22) and the base styling restates each
@@ -120,21 +120,6 @@
   }
 }
 
-#queue-search {
-  flex: 1; min-width: 0;
-  padding: 7px 11px 7px 30px;
-  background: var(--raised); border: 1px solid var(--rule);
-  border-radius: var(--radius-1); color: var(--text);
-  font-family: var(--font); font-size: var(--text-md);
-  outline: none; transition: border-color var(--motion) var(--ease);
-  user-select: text;
-}
-#queue-search:focus { border-color: var(--signal); }
-#queue-search::placeholder { color: var(--text-muted); }
-.queue-no-match {
-  padding: var(--space-8) var(--space-4);
-  text-align: center; color: var(--text-muted); font-size: var(--text-md);
-}
 .s-header { padding: var(--space-5) var(--space-4) var(--space-3); flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
 .s-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .s-body { flex: 1; overflow-y: auto; padding: var(--space-3) var(--space-4) var(--space-4); min-height: 0; }
@@ -211,8 +196,6 @@
   .page-row .pr-actions { grid-column: 3; grid-row: 1 / span 2; }
   .tb-search { width: 100%; }
 }
-.live-search { margin-left: auto; width: 240px; height: 34px; }
-.live-search #queue-search { border: none; background: transparent; padding: 0; height: 100%; width: 100%; box-shadow: none; }
 
 @media (max-width: 700px) {
   .live-search { margin-left: 0; width: 100%; }
@@ -333,32 +316,6 @@ input[type="checkbox"], input[type="radio"], progress {
   pointer-events: none;
 }
 
-/* =========================================
-   RESPONSIVITY ADJUSTMENTS
-   ========================================= */
-
-/* Track table column collapse: see the note in views/home.css. */
-/* Container query thresholds: see the note in views/home.css. */
-@container tracktable (max-width: 798px) {
-  /* Nascondi Playcount e Duration in modo forzato sia nell'header che nelle righe */
-  .track-table-header > div:nth-child(4), .track-row > div:nth-child(4) {
-    display: none !important;
-  }
-
-  /* Layout updated per le 4 colonne rimanenti (Checkbox, #, Titolo, Azioni) */
-  .track-table-header, .track-row {
-    grid-template-columns: 24px 30px 1fr 170px !important;
-  }
-}
-
-@container tracktable (max-width: 498px) {
-  /* Also hide the index (#) on smartphones */
-  .track-table-header > div:nth-child(2),
-  .track-row > div:nth-child(2) {
-    display: none !important;
-  }
-}
-
 /* Phone layout: see the note in layout.css. */
 
 /* Touch ergonomics: see the note in layout.css. */
@@ -376,7 +333,7 @@ input[type="checkbox"], input[type="radio"], progress {
   button, a, label, .track-row, [onclick] {
     -webkit-tap-highlight-color: transparent;
   }
-  .s-body, .queue-list {
+  .s-body {
     overscroll-behavior: contain;
   }
 }
@@ -424,14 +381,6 @@ input[type="checkbox"], input[type="radio"], progress {
   :root, :root[data-density] { --control-sm: 32px; --control-md: 40px; --control-lg: 44px; }
 }
 
-/* Track row action column: see the note in views/home.css. */
-@container tracktable (max-width: 498px) {
-  .track-table-header, .track-row {
-    grid-template-columns: 24px 1fr !important;
-    row-gap: var(--space-2);
-  }
-}
-
 .act-btn, .page-btn, .s-actions .act-btn {
   box-shadow: none;
 }
@@ -448,8 +397,6 @@ input[type="checkbox"], input[type="radio"], progress {
     transform: none;
   }
 }
-.s-actions .act-btn.primary[data-dirty="true"] { border-color: var(--error); }
-.s-actions .act-btn.primary[data-dirty="false"] { border-color: var(--signal-strong); }
 
 /* The focus ring (layout.css) loads before this sheet now: restated at its
    specificity for the controls above that draw their own radius or
@@ -482,8 +429,6 @@ input[type="checkbox"], input[type="radio"], progress {
 .act-btn.primary:hover { background: var(--signal); border-color: var(--signal-strong); transform: none; box-shadow: none; }
 .act-btn.secondary { background: var(--raised); color: var(--text); }
 .act-btn.secondary:hover { background: var(--raised); border-color: var(--text-2); color: var(--text); transform: none; }
-.act-btn.ghost { background: transparent; border-color: transparent; color: var(--text-2); }
-.act-btn.ghost:hover { border-color: var(--rule-strong); color: var(--text); }
 .act-btn.danger { background: var(--raised); border-color: var(--control-border); color: var(--error); }
 .act-btn.danger:hover { background: var(--raised); border-color: var(--error); color: var(--error); }
 .act-btn:disabled { opacity: .45; }
@@ -511,7 +456,7 @@ input[type="checkbox"], input[type="radio"], progress {
   font-weight: var(--weight-medium);
 }
 
-/* ── Page parts shared by Queue, History, Following, Settings ───────────
+/* ── Page parts shared by Downloads, Following, Settings ───────────
    View header, segmented tabs, toolbar fields, list rows, state words. */
 .s-header h1 {
   font-family: var(--font);

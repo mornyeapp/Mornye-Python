@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from mornye.core.job_queue import JobQueue, JobStatus, QueueFullError
+from mornye.core.job_queue import JobQueue, JobStatus, current_job, QueueFullError
 
 
 def _wait_until(predicate, timeout=2.0) -> None:
@@ -194,3 +194,86 @@ def test_a_submit_can_skip_the_pending_cap_but_not_the_quota() -> None:
         assert refused == ["over"]
     finally:
         release.set()
+
+
+def _held_queue(kind: str) -> tuple[JobQueue, threading.Event]:
+    release = threading.Event()
+
+    def handler(payload: dict) -> None:
+        job = current_job()
+        assert job is not None
+        job.bind(stop=lambda: None, finish=lambda: None)
+        release.wait(5)
+
+    return JobQueue(handler, persist=True, kind=kind), release
+
+
+@pytest.mark.parametrize(
+    ("action", "status"), [("cancel", "cancelled"), ("pause", "paused")]
+)
+def test_a_cancel_or_pause_of_a_running_job_survives_a_crash(
+    action: str, status: str
+) -> None:
+    queue, release = _held_queue(f"crash-{action}")
+    job = queue.submit("", {"n": 1})
+    _wait_until(lambda: queue.get(job.id).status is JobStatus.RUNNING)
+    getattr(queue, action)(job.id, "")
+    ran: list = []
+    # The process "dies" here; the next one reads what was written.
+    after = JobQueue(ran.append, persist=True, kind=f"crash-{action}")
+    try:
+        time.sleep(0.2)
+        assert ran == []
+        assert after.get(job.id).status.value == status
+    finally:
+        release.set()
+
+
+def test_a_pause_taken_back_is_not_restored_as_paused() -> None:
+    queue, release = _held_queue("crash-resume")
+    job = queue.submit("", {"n": 1})
+    _wait_until(lambda: queue.get(job.id).status is JobStatus.RUNNING)
+    queue.pause(job.id, "")
+    queue.resume(job.id, "")
+    ran: list = []
+    JobQueue(ran.append, persist=True, kind="crash-resume")
+    try:
+        _wait_until(lambda: ran)
+        assert ran == [{"n": 1}]
+    finally:
+        release.set()
+
+
+def test_a_job_paused_before_a_stop_resumes_without_its_marks() -> None:
+    seen: list = []
+    release = threading.Event()
+
+    def handler(payload: dict) -> None:
+        seen.append(dict(payload))
+        job = current_job()
+        assert job is not None
+        job.bind(stop=lambda: None, finish=lambda: None)
+        release.wait(5)
+
+    queue = JobQueue(handler)
+    job = queue.submit("", {"n": 1, "_stop_generation": 0})
+    _wait_until(lambda: seen)
+    queue.pause(job.id, "")
+    queue.mark_stopped("")
+    release.set()
+    _wait_until(lambda: queue.get(job.id).status is JobStatus.PAUSED)
+    queue.resume(job.id, "")
+    _wait_until(lambda: len(seen) == 2)
+    assert seen[1] == {"n": 1}
+
+
+def test_a_stop_takes_back_a_resume_of_a_job_still_finishing() -> None:
+    queue, release = _held_queue("stop-resume")
+    job = queue.submit("", {"n": 1})
+    _wait_until(lambda: queue.get(job.id).status is JobStatus.RUNNING)
+    queue.pause(job.id, "")
+    queue.resume(job.id, "")
+    queue.mark_stopped("")
+    assert not queue.will_run_again(job.id)
+    release.set()
+    _wait_until(lambda: queue.get(job.id).status is JobStatus.DONE)
