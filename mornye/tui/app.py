@@ -535,7 +535,7 @@ class MornyeTui(App[None]):
                 item = next(
                     (
                         i
-                        for i in staged_queue.list_items()
+                        for i in staged_queue.list_items("")
                         if i.get("status") == "pending"
                         and (not wanted or i["id"] in wanted)
                     ),

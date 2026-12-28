@@ -118,7 +118,7 @@ class StagedQueuePanel(VerticalScroll):
         return str(kind), str(status), query
 
     def reload(self, force: bool = False) -> None:
-        items = staged_queue.list_items()
+        items = staged_queue.list_items("")
         kind, status, query = self._filters()
         shown = [
             i
@@ -205,7 +205,7 @@ class StagedQueuePanel(VerticalScroll):
         elif button == "staged-remove" and item:
             staged_queue.remove([item["id"]])
         elif button == "staged-clear-finished":
-            staged_queue.clear("finished")
+            staged_queue.clear("finished", "")
         elif button == "staged-clear-all":
             if not self._confirm_clear:
                 self._confirm_clear = True
@@ -213,5 +213,5 @@ class StagedQueuePanel(VerticalScroll):
                 return
             self._confirm_clear = False
             event.button.label = "Clear all"
-            staged_queue.clear("all")
+            staged_queue.clear("all", "")
         self.reload(force=True)

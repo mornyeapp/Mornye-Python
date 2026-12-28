@@ -45,13 +45,25 @@ class QueueHistoryMixin:
     _staged_runner: threading.Thread | None = None
     _staged_active = False
     _staged_following = False
-    # One for all accounts, as the staged list itself is.
+    # One for all accounts, as the staged list's file is.
     _staged_lock = threading.RLock()
 
     # ── internals ──────────────────────────────────────────────────────
 
     def _owner(self) -> str:
         return getattr(self, "owner", "") or ""
+
+    def _staged_scope(self) -> dict[str, Any]:
+        """Which staged items are this caller's (core/staged_queue.py)."""
+        from ..core.web_users import is_admin
+
+        owner = self._owner()
+        return {"owner": owner, "unowned": bool(owner) and is_admin(owner)}
+
+    def _staged_items(self) -> list[dict]:
+        from ..core import staged_queue
+
+        return staged_queue.list_items(**self._staged_scope())
 
     def _staged_changed(self) -> None:
         try:
@@ -66,7 +78,7 @@ class QueueHistoryMixin:
 
         self._follow_staged_jobs()
         self._settle_staged_jobs()
-        items = [staged_queue.public(i) for i in staged_queue.list_items()]
+        items = [staged_queue.public(i) for i in self._staged_items()]
         queue = getattr(self, "_download_queue", None)
         get = getattr(queue, "get", None)
         if callable(get):
@@ -96,12 +108,10 @@ class QueueHistoryMixin:
             listen(self._on_staged_job)
 
     def _on_staged_job(self, _owner: str) -> None:
-        from ..core import staged_queue
-
         # A job started or ended: an item may have, or stopped waiting.
         if self._settle_staged_jobs() or any(
             i.get("status") == "running" and i.get("job_id")
-            for i in staged_queue.list_items()
+            for i in self._staged_items()
         ):
             self._staged_changed()
 
@@ -113,7 +123,7 @@ class QueueHistoryMixin:
         get = getattr(queue, "get", None)
         changed = False
         with self._staged_lock:
-            for item in staged_queue.list_items():
+            for item in self._staged_items():
                 job_id = item.get("job_id")
                 if item.get("status") != "running" or not job_id:
                     continue
@@ -207,6 +217,7 @@ class QueueHistoryMixin:
                 source_url=source_url,
                 tracks=tracks,
                 whole=_covers_whole_list(indices, listed),
+                owner=self._owner(),
             )
         except ValueError as e:
             return {"ok": False, "error": str(e)}
@@ -216,14 +227,16 @@ class QueueHistoryMixin:
     def remove_staged_items(self, ids) -> dict:
         from ..core import staged_queue
 
-        removed = staged_queue.remove([str(i) for i in ids or []])
+        removed = staged_queue.remove(
+            [str(i) for i in ids or []], **self._staged_scope()
+        )
         self._staged_changed()
         return {"ok": True, "removed": removed}
 
     def clear_staged_queue(self, scope: str = "all") -> dict:
         from ..core import staged_queue
 
-        removed = staged_queue.clear(str(scope))
+        removed = staged_queue.clear(str(scope), **self._staged_scope())
         self._staged_changed()
         return {"ok": True, "removed": removed}
 
@@ -232,7 +245,7 @@ class QueueHistoryMixin:
         from ..core import staged_queue
 
         for item_id in ids or []:
-            item = staged_queue.get(str(item_id))
+            item = staged_queue.get(str(item_id), **self._staged_scope())
             if item and item.get("status") in ("failed", "done"):
                 staged_queue.set_status(item["id"], "pending")
         self._staged_changed()
@@ -244,12 +257,10 @@ class QueueHistoryMixin:
         One runner thread works through them in order; pressing Start again
         while it runs only adds to what it will pick up next.
         """
-        from ..core import staged_queue
-
         wanted = {str(i) for i in ids or []}
         pending = [
             i
-            for i in staged_queue.list_items()
+            for i in self._staged_items()
             if i.get("status") == "pending" and (not wanted or i["id"] in wanted)
         ]
         if not pending:
@@ -284,7 +295,7 @@ class QueueHistoryMixin:
                 item = next(
                     (
                         i
-                        for i in staged_queue.list_items()
+                        for i in self._staged_items()
                         if i.get("status") == "pending"
                         and (
                             i["id"] in self._staged_wanted
@@ -298,14 +309,20 @@ class QueueHistoryMixin:
                 return None
             self._staged_wanted.discard(item["id"])
             self._staged_taken.add(item["id"])
+            staged_queue.claim(item["id"])
             staged_queue.set_status(item["id"], "running")
             return item
 
     def _run_staged(self) -> None:
+        from ..core import staged_queue
+
         try:
             while (item := self._next_staged()) is not None:
                 self._staged_changed()
-                self._run_staged_item(item)
+                try:
+                    self._run_staged_item(item)
+                finally:
+                    staged_queue.release(item["id"])
                 self._staged_changed()
         except BaseException:
             self._staged_active = False

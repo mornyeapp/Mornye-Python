@@ -238,6 +238,17 @@ class UILogHandler(CallbackLogHandler):
         super().__init__(api.log)
         self.api = api
 
+    def emit(self, record: logging.LogRecord) -> None:
+        # The loggers are the whole process's. An account hears only what its
+        # own batch logs: a line of no known owner may name anyone's files.
+        owner = getattr(self.api, "owner", "")
+        if owner:
+            from .core.progress import batch_owner
+
+            if batch_owner() != owner:
+                return
+        super().emit(record)
+
 
 # F6: failures that used to vanish behind `except Exception: pass`. Debug
 # level: none of them is the user's to act on, but a --log-level DEBUG run
@@ -359,7 +370,7 @@ class MornyeAPI(
         with contextlib.suppress(Exception):
             from .core import staged_queue
 
-            staged_queue.recover_interrupted()
+            staged_queue.recover_at_startup()
         # Optional callable set by webapp.py in web mode: fn(event_name, args_list).
         # Desktop (pywebview) mode never sets this and is completely unaffected.
         self._ws_broadcast = None

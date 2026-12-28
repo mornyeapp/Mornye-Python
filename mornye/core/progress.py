@@ -388,6 +388,11 @@ _batch_tag: ContextVar[tuple[str | None, str, str]] = ContextVar(
 )
 
 
+def batch_owner() -> str | None:
+    """Whose batch the calling code runs for, None outside any."""
+    return _batch_tag.get()[0]
+
+
 @contextlib.contextmanager
 def batch_tag(owner: str, batch: object, job: str | None) -> Iterator[None]:
     token = _batch_tag.set((owner, str(batch or ""), job or ""))

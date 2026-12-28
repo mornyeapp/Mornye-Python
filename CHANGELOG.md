@@ -125,7 +125,7 @@
 - **A song is shown as downloaded only when it was.** After **Stop all** or **Finish current**, songs that never started were marked as done, or later as failed, and could not be downloaded again from their page. They now go back to not downloaded, and a queued item keeps the songs still to do.
 - **Downloads survive a restart after an earlier Stop**: pressing Stop once made the next restart drop the running and waiting downloads without a word. A download you stopped, cancelled or paused does not start again by itself.
 - **A failed upload to a network destination is listed as a failure**, with Retry, instead of a finished song.
-- **Accounts in `--web-multiuser` no longer receive the titles and paths of each other's downloads.**
+- **Each account in `--web-multiuser` has its own queue, progress and log**: accounts saw the titles and paths of each other's downloads, and could start or clear each other's queued items. Items queued before this are shown to admins.
 - **Cancelling the source picker** leaves no rows behind to start with the next download, two quick clicks on Download no longer send a song twice, and a download paused from the phone shows as paused.
 - **Retry downloads the right songs after a reload**, and cancelling the source picker keeps the failed list. **Start queue** no longer drops items, and **Clear finished** and **Remove queued** remove only what they name.
 - **The download folder is remembered after a restart** (`MORNYE_DOWNLOAD_DIR` still wins). When it is not available, Mornye starts anyway, saves to a stand-in and says so.

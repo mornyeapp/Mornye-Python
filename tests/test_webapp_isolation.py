@@ -8,8 +8,11 @@ everybody's browser saw everybody's progress and file paths.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import os
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -1120,3 +1123,211 @@ def test_the_path_filter_knows_the_shared_folders(folders) -> None:
     assert allowed(str(folders["shared"] / "b.mp3"))
     assert not allowed(str(Path(bob_api.download_dir) / "c.mp3"))
     assert not allowed(str(folders["shared"]) + "-other/d.mp3")
+
+
+# ── the staged queue, the Logs panel and start-up recovery ─────────────────
+
+
+def _pushes(api) -> list:
+    seen: list = []
+    api._ws_broadcast = lambda name, args: seen.append((name, args))
+    return seen
+
+
+def _listed(api, title: str) -> int:
+    """A tracklist of one song, as if this account had just fetched it."""
+    from mornye.core.models import TrackMetadata
+
+    track = TrackMetadata(
+        id=title,
+        title=title,
+        artists="Artist",
+        album="Album",
+        album_artist="Artist",
+        external_url=f"https://x/track/{title}",
+    )
+    return api._remember_tracklist([track], f"https://x/playlist/{title}", title)
+
+
+def _queue(client, api, title: str) -> str:
+    added = _call(
+        client,
+        "add_to_staged_queue",
+        [0],
+        {"kind": "track", "title": title},
+        _listed(api, title),
+    )
+    return added["item"]["id"]
+
+
+def _titles(client) -> list[str]:
+    return [i["title"] for i in _call(client, "get_staged_queue")["items"]]
+
+
+def _until(predicate, timeout: float = 5.0) -> None:
+    end = time.time() + timeout
+    while time.time() < end and not predicate():
+        time.sleep(0.01)
+    assert predicate()
+
+
+def test_each_account_has_its_own_staged_queue(folders) -> None:
+    app = webapp.create_app(multiuser=True)
+    alice, bob, alice_api, bob_api = _two_accounts(app)
+    ran: list = []
+    alice_api.run_download_job = ran.append
+    alice_saw, bob_saw = _pushes(alice_api), _pushes(bob_api)
+
+    theirs = _queue(bob, bob_api, "Bob private")
+
+    assert _titles(alice) == []
+    assert _titles(bob) == ["Bob private"]
+    assert [n for n, _ in alice_saw] == []
+    assert "app_staged_queue_changed" in [n for n, _ in bob_saw]
+
+    for ids in ([], [theirs]):
+        assert _call(alice, "start_staged_items", ids, {}) == _call(
+            alice, "start_staged_items", ["no-such-item"], {}
+        )
+    assert _call(alice, "remove_staged_items", [theirs])["removed"] == 0
+    assert _call(alice, "clear_staged_queue", "all")["removed"] == 0
+    from mornye.core import staged_queue
+
+    staged_queue.set_status(theirs, "failed", "boom")
+    _call(alice, "retry_staged_items", [theirs])
+    assert staged_queue.get(theirs)["status"] == "failed"
+    assert ran == []
+    assert _titles(bob) == ["Bob private"]
+
+
+def test_items_queued_before_accounts_show_to_admins_only(folders) -> None:
+    from mornye.core import staged_queue, web_users
+
+    web_users.set_role("alice", "admin")
+    staged_queue.add(kind="track", title="Old", tracks=[{"title": "old"}])
+    app = webapp.create_app(multiuser=True)
+    alice, bob, _, _ = _two_accounts(app)
+
+    assert _titles(alice) == ["Old"]
+    assert _titles(bob) == []
+    assert _call(bob, "clear_staged_queue", "all")["removed"] == 0
+    assert _call(alice, "clear_staged_queue", "all")["removed"] == 1
+
+
+def test_another_accounts_first_request_leaves_a_running_item_alone(folders) -> None:
+    from mornye.core import staged_queue, web_users
+
+    app = webapp.create_app(multiuser=True)
+    bob = _login(app, "bob", "bob-password")
+    bob_api = app.state.api_registry.get("bob")
+    release = threading.Event()
+    bob_api.run_download_job = lambda payload: release.wait(5)
+    _queue(bob, bob_api, "Bob private")
+    _call(bob, "start_staged_items", [], {})
+    try:
+        _until(lambda: staged_queue.list_items()[0]["status"] == "running")
+        web_users.create_user("carol", "carol-password")
+        app.state.api_registry.get("carol")
+        assert staged_queue.list_items()[0]["status"] == "running"
+    finally:
+        release.set()
+    bob_api._staged_runner.join(5)
+    assert [i["status"] for i in staged_queue.list_items()] == ["done"]
+
+
+def test_the_log_panel_hears_only_its_own_batch(folders, monkeypatch) -> None:
+    from mornye import application
+    from mornye.core.loop_runner import run_sync
+    from mornye.core.progress import batch_tag
+
+    log = logging.getLogger("mornye.application.download_engine")
+
+    async def say(text: str) -> None:
+        log.warning(text)
+
+    class Service:
+        def __init__(self, **_) -> None:
+            pass
+
+        async def download(self, request):
+            log.warning("own: batch loop")
+            await asyncio.to_thread(log.warning, "own: worker thread")
+            run_sync(say("own: shared loop"))
+
+            def bob() -> None:
+                with batch_tag("bob", "b", None):
+                    log.warning("Bob's file: %s", "/music/bob/x.flac")
+
+            def nobody() -> None:
+                log.warning("No owner: %s", "/music/bob/y.flac")
+
+            for work in (bob, nobody):
+                thread = threading.Thread(target=work)
+                thread.start()
+                thread.join()
+
+    monkeypatch.setattr(application, "DownloadService", Service)
+    monkeypatch.setattr(
+        application.LegacyDownloadAdapter, "from_options", lambda *a, **k: None
+    )
+    app = webapp.create_app(multiuser=True)
+    alice, _, alice_api, _ = _two_accounts(app)
+    seen = _pushes(alice_api)
+
+    _call(alice, "download_tracks", [0], {}, _listed(alice_api, "Mine"))
+    _until(lambda: not alice_api._download_active.is_set() and _ended(seen))
+
+    text = "\n".join(str(args[0]) for name, args in seen if name == "app_log")
+    for own in ("batch loop", "worker thread", "shared loop"):
+        assert f"own: {own}" in text
+    assert "/music/bob/" not in text
+
+
+def _ended(seen: list) -> bool:
+    return any(n == "app_download_batch_ended" for n, _ in seen)
+
+
+def test_single_user_log_panel_hears_every_line(folders) -> None:
+    from mornye.app import MornyeAPI, UILogHandler
+
+    api = MornyeAPI()
+    seen = _pushes(api)
+    record = logging.LogRecord("mornye", 30, "", 0, "anything", None, None)
+    UILogHandler(api).emit(record)
+    assert [n for n, _ in seen] == ["app_log"]
+
+
+def test_the_batch_owner_survives_a_nested_event_loop() -> None:
+    from mornye.core.loop_runner import run_sync
+    from mornye.core.progress import batch_owner, batch_tag
+
+    async def who() -> str | None:
+        return batch_owner()
+
+    async def nested() -> str | None:
+        return run_sync(who())  # from the shared loop: a private loop
+
+    with batch_tag("alice", "b", None):
+        assert run_sync(nested()) == "alice"
+    assert batch_owner() is None
+
+
+def test_recovery_runs_once_and_spares_what_runs_here() -> None:
+    from mornye.core import staged_queue
+
+    def running() -> str:
+        item = staged_queue.add(kind="track", title="t", tracks=[{"title": "t"}])
+        staged_queue.set_status(item["id"], "running")
+        return item["id"]
+
+    dead, live = running(), running()
+    staged_queue.claim(live)
+    try:
+        staged_queue.recover_at_startup()
+        assert staged_queue.get(dead)["status"] == "pending"
+        assert staged_queue.get(live)["status"] == "running"
+        later = running()
+        staged_queue.recover_at_startup()
+        assert staged_queue.get(later)["status"] == "running"
+    finally:
+        staged_queue.release(live)
