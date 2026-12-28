@@ -4,6 +4,7 @@ Replace raw dicts to guarantee validation, coercion, and zero KeyError.
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -463,6 +464,13 @@ def sanitize(value: str, fallback: str = "Unknown") -> str:
     return cleaned or fallback
 
 
+def leaves_folder(fmt: str) -> bool:
+    """Whether a filename template itself is absolute or climbs with ".."."""
+    parts = [part.strip() for part in re.split(r"[/\\]", fmt.strip())]
+    absolute = len(parts) > 1 and not parts[0]
+    return absolute or ".." in parts or bool(re.match(r"~|[A-Za-z]:", parts[0]))
+
+
 def build_filename(
     metadata: TrackMetadata,
     fmt: str | Callable[..., str],
@@ -547,7 +555,7 @@ def build_filename(
     )
     title = sanitize(metadata.title)
     album = sanitize(metadata.album)
-    year = metadata.year
+    year = sanitize(metadata.year, fallback="")
     date = sanitize(metadata.release_date)
     disc = metadata.disc_number
 
@@ -581,6 +589,13 @@ def build_filename(
             result = re.sub(r"\{track\}[\.\s-]*", "", result)
         if include_track_number and not has_track_placeholder and track_number > 0:
             result = f"{track_number:02d}. {result}"
+        if not leaves_folder(fmt):
+            # An album called ".." or a missing {year} must not do what the
+            # format itself does not: climb out of the folder.
+            result = re.sub(r"^[\s/\\]+", "", result)
+            result = re.sub(r"(^|[/\\])\s*\.\.\s*(?=[/\\])", r"\1_", result)
+            if os.name == "nt":
+                result = re.sub(r"^([A-Za-z]):", r"\1_", result)
     else:
         if fmt == "artist-title":
             result = f"{artist} - {title}"
