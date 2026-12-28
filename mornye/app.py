@@ -52,6 +52,12 @@ from .api_mixins.signed_sessions import SignedSessionsMixin
 from .api_mixins.stats import StatsMixin
 from .api_mixins.subscriptions import SubscriptionsMixin
 from .api_mixins.trust import TrustMixin
+from .core.account_files import (
+    HIDDEN_SETTINGS,
+    SERVER_SETTINGS,
+    account_file,
+    split_settings,
+)
 from .core.atomic_io import write_json_atomic
 from .core.http import AsyncHttpClient
 from .core.loop_runner import run_sync
@@ -139,13 +145,34 @@ _VERBOSE_CONSOLE_LOG_FORMAT = "%(levelname)s:%(name)s: %(message)s"
 _SETTINGS_LOCK = threading.RLock()
 
 
-def _settings_file() -> Path:
+def _settings_file(owner: str = "") -> Path:
+    if owner:
+        return account_file(owner, "gui-settings.json")
     return cache_path("gui-settings.json")
 
 
-def _read_settings_file() -> dict:
-    """gui-settings.json as stored ({} if absent). Raises if it is unreadable."""
-    path = _settings_file()
+def _read_settings_file(owner: str = "") -> dict:
+    """The settings as stored ({} if absent). Raises if they are unreadable.
+
+    For an account, its own file with the server's settings from the shared
+    one (see core/account_files.py).
+    """
+    own = _read_one_settings_file(_settings_file(owner))
+    if not owner:
+        return own
+    return {**split_settings(own)[1], **_shared_server_settings()}
+
+
+def _shared_server_settings() -> dict:
+    """The server's settings saved in the shared file."""
+    try:
+        shared = _read_one_settings_file(_settings_file())
+    except (ValueError, OSError):
+        return {}
+    return split_settings(shared)[0]
+
+
+def _read_one_settings_file(path: Path) -> dict:
     if not path.exists():
         return {}
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -1006,10 +1033,34 @@ class MornyeAPI(
 
     # ── Profile & History API ─────────────────────────────────────────────────
 
+    def _is_limited_account(self) -> bool:
+        """Whether this is an account that may not touch the server's settings."""
+        owner = getattr(self, "owner", "") or ""
+        if not owner:
+            return False
+        from .core.web_users import is_admin
+
+        return not is_admin(owner)
+
+    def _server_settings(self) -> dict:
+        """The server's settings as an account's downloads and lookups use them."""
+        from .core.env_settings import merge_gui_settings
+
+        with _SETTINGS_LOCK:
+            shared = _shared_server_settings()
+        return split_settings(merge_gui_settings(shared))[0]
+
     def save_settings(self, cfg: dict) -> None:
+        owner = getattr(self, "owner", "") or ""
         try:
             with _SETTINGS_LOCK:
-                write_json_atomic(_settings_file(), cfg)
+                if not owner:
+                    write_json_atomic(_settings_file(), cfg)
+                    return
+                server, own = split_settings(cfg)
+                write_json_atomic(_settings_file(owner), own)
+                if server and not self._is_limited_account():
+                    self._merge_settings_file(_settings_file(), server)
         except Exception as e:
             self.log(f"Failed to save settings: {e}", "error")
 
@@ -1026,37 +1077,57 @@ class MornyeAPI(
         overwritten: the old read-modify-write turned any failed read into
         `{}` and then wrote back only the one changed key, wiping every
         other setting.
+
+        For an account, the server's settings go into the shared file (from an
+        admin only, else they are dropped) and the rest into its own.
         """
+        owner = getattr(self, "owner", "") or ""
         with _SETTINGS_LOCK:
-            try:
-                cfg = _read_settings_file()
-            except (ValueError, OSError) as e:
-                path = _settings_file()
-                backup = path.with_name(path.name + ".corrupt")
-                with contextlib.suppress(OSError):
-                    shutil.copy2(path, backup)
-                self.log(
-                    f"gui-settings.json was unreadable ({e}); kept a copy at {backup}",
-                    "error",
-                )
-                cfg = {}
-            cfg.update(changes)
-            write_json_atomic(_settings_file(), cfg)
+            if not owner:
+                self._merge_settings_file(_settings_file(), changes)
+                return
+            server, own = split_settings(changes)
+            if server and not self._is_limited_account():
+                self._merge_settings_file(_settings_file(), server)
+            if own:
+                self._merge_settings_file(_settings_file(owner), own)
+
+    def _merge_settings_file(self, path: Path, changes: dict) -> None:
+        try:
+            cfg = _read_one_settings_file(path)
+        except (ValueError, OSError) as e:
+            backup = path.with_name(path.name + ".corrupt")
+            with contextlib.suppress(OSError):
+                shutil.copy2(path, backup)
+            self.log(
+                f"gui-settings.json was unreadable ({e}); kept a copy at {backup}",
+                "error",
+            )
+            cfg = {}
+        cfg.update(changes)
+        write_json_atomic(path, cfg)
 
     def _read_saved_settings(self) -> dict:
-        """gui-settings.json as stored, {} when absent or unreadable."""
+        """The settings as stored, {} when absent or unreadable."""
         try:
             with _SETTINGS_LOCK:
-                return _read_settings_file()
+                return _read_settings_file(getattr(self, "owner", "") or "")
         except (ValueError, OSError):
             return {}
 
     def get_locked_settings(self) -> dict:
-        """The settings a MORNYE_* variable fixes: load_settings() would
-        override any saved value."""
+        """The settings this caller cannot change: those a MORNYE_* variable
+        fixes (load_settings() would override any saved value) and, in
+        `admin_only` too, the server's for an account that is not an admin."""
         from .core.env_settings import gui_env_defaults
 
-        return {"status": "ok", "locked": sorted(gui_env_defaults())}
+        fixed = set(gui_env_defaults())
+        admin_only = SERVER_SETTINGS - fixed if self._is_limited_account() else set()
+        return {
+            "status": "ok",
+            "locked": sorted(fixed | admin_only),
+            "admin_only": sorted(admin_only),
+        }
 
     @staticmethod
     def _pair_settings(saved: dict, stored: dict, locked: dict, fields: dict) -> None:
@@ -1096,12 +1167,15 @@ class MornyeAPI(
         variables = {gui: name for name, gui in GUI_KEYS.items()}
         saved: dict = {}
         fields: dict[str, str] = {}
+        admin_only = SERVER_SETTINGS if self._is_limited_account() else frozenset()
         for key, value in changes.items():
             if key not in validators:
                 fields[str(key)] = "Unknown setting."
             elif key in locked:
                 name = env_name(variables.get(key, key))
                 fields[key] = f"Set by {name}; change it there."
+            elif key in admin_only:
+                fields[key] = "Only an admin can change this setting."
             else:
                 try:
                     saved[key] = validators[key](value)
@@ -1248,7 +1322,7 @@ class MornyeAPI(
     def load_settings(self) -> dict:
         try:
             with _SETTINGS_LOCK:
-                settings = _read_settings_file()
+                settings = _read_settings_file(getattr(self, "owner", "") or "")
             if isinstance(settings, dict):
                 from .core.animated_artwork import (
                     artwork_api_url,
@@ -1267,7 +1341,10 @@ class MornyeAPI(
                 # through Compose, not a stale GUI settings volume.
                 from .core.env_settings import merge_gui_settings
 
-                return merge_gui_settings(settings)
+                merged = merge_gui_settings(settings)
+                if self._is_limited_account():
+                    merged.update((k, "") for k in HIDDEN_SETTINGS & merged.keys())
+                return merged
         except Exception as e:
             self.log(f"Failed to load settings: {e}", "error")
         return {}
@@ -1402,7 +1479,9 @@ class MornyeAPI(
         try:
             from .core.session_memory import get_url_history_async
 
-            return run_sync(get_url_history_async())
+            return run_sync(
+                get_url_history_async(owner=getattr(self, "owner", "") or "")
+            )
         except Exception:
             return []
 
@@ -1410,7 +1489,7 @@ class MornyeAPI(
         try:
             from .core.profiles import list_profiles_async
 
-            return run_sync(list_profiles_async())
+            return run_sync(list_profiles_async(owner=getattr(self, "owner", "") or ""))
         except Exception:
             return []
 
@@ -1418,7 +1497,8 @@ class MornyeAPI(
         try:
             from .core.profiles import get_profile_async
 
-            return run_sync(get_profile_async(name)) or {}
+            owner = getattr(self, "owner", "") or ""
+            return run_sync(get_profile_async(name, owner=owner)) or {}
         except Exception:
             return {}
 
@@ -1472,7 +1552,8 @@ class MornyeAPI(
         try:
             from .core.session_memory import remove_url_from_history_async
 
-            run_sync(remove_url_from_history_async(url))
+            owner = getattr(self, "owner", "") or ""
+            run_sync(remove_url_from_history_async(url, owner=owner))
         except Exception as exc:
             self.log(f"Could not remove the link from the history: {exc}", "warn")
 
@@ -1480,7 +1561,8 @@ class MornyeAPI(
         try:
             from .core.profiles import save_profile_async
 
-            run_sync(save_profile_async(name, cfg))
+            owner = getattr(self, "owner", "") or ""
+            run_sync(save_profile_async(name, cfg, owner=owner))
             self.log(f"Profile '{name}' saved successfully.", "ok")
             return True
         except Exception as e:
@@ -1491,7 +1573,8 @@ class MornyeAPI(
         try:
             from .core.profiles import delete_profile_async
 
-            deleted = run_sync(delete_profile_async(name))
+            owner = getattr(self, "owner", "") or ""
+            deleted = run_sync(delete_profile_async(name, owner=owner))
             self.log(
                 f"Profile '{name}' deleted: {deleted}.",
                 "ok" if deleted else "warn",
@@ -1800,7 +1883,8 @@ class MornyeAPI(
 
     def account_config(self, config: dict) -> dict:
         """A copy of a download config without the folders this account may
-        not use. `config` itself for an account with no limit."""
+        not use, and with the server's settings as the server has them.
+        `config` itself for an account with no limit."""
         roots = getattr(self, "account_roots", None)
         if roots is None or not isinstance(config, dict):
             return config
@@ -1809,6 +1893,12 @@ class MornyeAPI(
         from .core.playlist_sync import library_scan_dirs_from
 
         cleaned = dict(config)
+        # The page sends its whole config: none of the server's settings come
+        # from it.
+        server = self._server_settings()
+        for key in SERVER_SETTINGS:
+            cleaned.pop(key, None)
+        cleaned.update(server)
         dropped = []
         operator = gui_env_defaults()
         listed = library_scan_dirs_from(cleaned.get("library_scan_dirs"))
@@ -2372,6 +2462,7 @@ class MornyeAPI(
                     track_count=len(tracks),
                     url_type=_url_type,
                     artist=_artist,
+                    owner=getattr(self, "owner", "") or "",
                 )
             except Exception:
                 _quiet_log.debug(

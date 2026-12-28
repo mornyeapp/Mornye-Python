@@ -1331,3 +1331,490 @@ def test_recovery_runs_once_and_spares_what_runs_here() -> None:
         assert staged_queue.get(later)["status"] == "running"
     finally:
         staged_queue.release(live)
+
+
+# ── each account's own settings, profiles and links ────────────────────────
+
+_SHARED_SETTINGS = {
+    "quality": "HI_RES",
+    "theme": "light",
+    "brand": 3,
+    "save_lrc": True,
+    "library_scan_dirs": ["/srv/music"],
+    "lrc_library_dir": "/srv/lyrics",
+    "canvas_library_dir": "/srv/canvas",
+    "output_path": "/srv/one.flac",
+    "network_destination_id": "nas",
+    "acoustid_api_key": "server-acoustid",
+    "post_download_command": "server-command",
+    "post_download_action": "notify",
+    "animated_artwork_api_url": "https://art.example.test/api",
+    "log_level": "DEBUG",
+    "max_concurrent_downloads": 3,
+    "some_token": "secret",
+    "some_unknown_path": "/srv/unknown",
+}
+_PRIVATE_SHARED_KEYS = (
+    "library_scan_dirs",
+    "lrc_library_dir",
+    "canvas_library_dir",
+    "output_path",
+    "network_destination_id",
+    "some_token",
+    "some_unknown_path",
+)
+
+
+@pytest.fixture
+def stores(tmp_path, monkeypatch, folders):
+    """Data and cache folders of this test alone."""
+    from mornye.core import profiles, session_memory
+
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    monkeypatch.setenv("MORNYE_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("MORNYE_CACHE_DIR", str(cache))
+    monkeypatch.setattr(session_memory, "_SESSION_FILE", cache / "session.json")
+    monkeypatch.setattr(profiles, "_PROFILES_FILE", cache / "profiles.json")
+    monkeypatch.delenv("MORNYE_LIBRARY_SCAN_DIRS")
+    return cache
+
+
+def _write_shared(cache: Path, name: str, data: dict) -> None:
+    (cache / name).write_text(json.dumps(data), encoding="utf-8")
+
+
+def _shared_files(cache: Path) -> dict:
+    return {p.name: p.read_bytes() for p in cache.glob("*.json")}
+
+
+def _old_data(cache: Path) -> None:
+    _write_shared(cache, "gui-settings.json", _SHARED_SETTINGS)
+    _write_shared(cache, "profiles.json", {"old": {"quality": "HI_RES"}})
+    _write_shared(
+        cache,
+        "session.json",
+        {"last_folder": "", "url_history": [{"url": "https://x.test/old"}]},
+    )
+
+
+def _urls(client) -> list[str]:
+    return [h["url"] for h in _call(client, "get_history")]
+
+
+def _record_link(owner: str, url: str) -> None:
+    """A link recorded the way a download of the account records it."""
+    from mornye.application.download_engine import MornyeDownloader
+    from mornye.core.progress import batch_tag
+
+    with batch_tag(owner, None, None):
+        asyncio.run(
+            MornyeDownloader._record_history_async(
+                SimpleNamespace(), url, "Name", [], {"type": "album"}
+            )
+        )
+
+
+def test_settings_of_one_account_stay_its_own(stores) -> None:
+    _write_shared(stores, "gui-settings.json", {"quality": "LOSSLESS"})
+    before = _shared_files(stores)
+    app = webapp.create_app(multiuser=True)
+    alice, bob, alice_api, _bob_api = _two_accounts(app)
+    own = alice_api.download_dir
+
+    changes = {"quality": "HI_RES", "library_scan_dirs": [own]}
+    assert _call(alice, "patch_settings", changes)["status"] == "ok"
+    assert _call(alice, "save_theme", "dark")["ok"]
+    seen = _call(bob, "load_settings")
+    assert seen["quality"] == "LOSSLESS"
+    assert "theme" not in seen and "library_scan_dirs" not in seen
+
+    _call(bob, "save_settings", {"quality": "DOLBY_ATMOS"})
+    mine = _call(alice, "load_settings")
+    assert (mine["quality"], mine["theme"]) == ("HI_RES", "dark")
+    assert mine["library_scan_dirs"] == [own]
+    assert _call(bob, "load_settings")["quality"] == "DOLBY_ATMOS"
+    assert _shared_files(stores) == before
+
+
+def test_profiles_of_one_account_stay_its_own(stores) -> None:
+    app = webapp.create_app(multiuser=True)
+    alice, bob, *_ = _two_accounts(app)
+
+    assert _call(alice, "save_profile_data", "mine", {"quality": "HI_RES"})
+    assert _call(alice, "get_profiles") == ["mine"]
+    assert _call(bob, "get_profiles") == []
+    assert _call(bob, "load_profile_data", "mine") == {}
+    assert _call(bob, "delete_profile_data", "mine") is False
+    assert _call(alice, "load_profile_data", "mine")["quality"] == "HI_RES"
+    assert not (stores / "profiles.json").exists()
+
+
+def test_links_of_one_account_stay_its_own(stores, monkeypatch) -> None:
+    from mornye.app import MornyeAPI
+
+    async def found(url, client):
+        return "Name", [_rock_track("Mine", "Alice Artist")]
+
+    monkeypatch.setattr("mornye.core.metadata_fallback.get_url_with_fallback", found)
+    monkeypatch.setattr(MornyeAPI, "_spotify_playcounts", lambda self, url: {})
+    app = webapp.create_app(multiuser=True)
+    alice, bob, *_ = _two_accounts(app)
+    fetched = "https://open.spotify.com/album/fetched"
+
+    _call(alice, "fetch_metadata", fetched)
+    deadline = time.monotonic() + 30
+    while fetched not in _urls(alice) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    _record_link("alice", "https://x.test/downloaded")
+
+    assert _urls(alice) == ["https://x.test/downloaded", fetched]
+    assert _urls(bob) == []
+    assert not (stores / "session.json").exists()
+
+    _record_link("bob", fetched)
+    _call(bob, "remove_history_item", fetched)
+    assert fetched in _urls(alice)
+    assert _call(bob, "clear_fetch_history")["ok"]
+    assert len(_urls(alice)) == 2
+    _call(alice, "remove_history_item", fetched)
+    assert _urls(alice) == ["https://x.test/downloaded"]
+
+
+def test_a_queued_link_with_its_own_folder_is_the_accounts(stores, monkeypatch) -> None:
+    from mornye.core.progress import batch_owner
+
+    seen: list = []
+
+    async def download(self, request):
+        seen.append(batch_owner())
+
+    monkeypatch.setattr("mornye.application.DownloadService.download", download)
+    app = webapp.create_app(multiuser=True)
+
+    app.state.job_queue._handler(
+        {"owner": "alice", "url": "u", "config": {"output_dir": "/music"}}
+    )
+
+    assert seen == ["alice"]
+
+
+def test_a_new_account_starts_from_the_settings_without_private_ones(
+    stores,
+) -> None:
+    _old_data(stores)
+    before = _shared_files(stores)
+    app = webapp.create_app(multiuser=True)
+    _alice, bob, *_ = _two_accounts(app)
+
+    seen = _call(bob, "load_settings")
+
+    assert (seen["quality"], seen["theme"], seen["save_lrc"]) == (
+        "HI_RES",
+        "light",
+        True,
+    )
+    for key in _PRIVATE_SHARED_KEYS:
+        assert key not in seen, key
+    assert seen["acoustid_api_key"] == seen["post_download_command"] == ""
+    assert _call(bob, "get_profiles") == [] and _urls(bob) == []
+    assert _shared_files(stores) == before
+
+
+def test_the_first_admin_receives_the_existing_data_once(stores) -> None:
+    from mornye.core import web_users
+
+    _old_data(stores)
+    before = _shared_files(stores)
+    web_users.set_role("alice", "admin")
+    web_users.set_role("bob", "admin")
+    app = webapp.create_app(multiuser=True)
+    alice, bob, *_ = _two_accounts(app)
+
+    assert _call(bob, "get_profiles") == [] and _urls(bob) == []
+    assert "library_scan_dirs" not in _call(bob, "load_settings")
+    mine = _call(alice, "load_settings")
+    for key in _PRIVATE_SHARED_KEYS:
+        assert mine[key] == _SHARED_SETTINGS[key], key
+    assert mine["post_download_command"] == "server-command"
+    assert _call(alice, "get_profiles") == ["old"]
+    assert _urls(alice) == ["https://x.test/old"]
+
+    assert _call(alice, "delete_profile_data", "old")
+    _call(alice, "remove_history_item", "https://x.test/old")
+    app = webapp.create_app(multiuser=True)
+    alice = _login(app, "alice", "alice-password")
+    assert _call(alice, "get_profiles") == [] and _urls(alice) == []
+    assert _shared_files(stores) == before
+
+
+def test_the_existing_data_waits_for_an_admin(stores) -> None:
+    from mornye.core import web_users
+
+    _old_data(stores)
+    before = _shared_files(stores)
+    app = webapp.create_app(multiuser=True)
+    alice, _bob, *_ = _two_accounts(app)
+    assert _call(alice, "save_theme", "dark")["ok"]
+    assert _call(alice, "save_profile_data", "new", {"quality": "LOSSLESS"})
+    _record_link("alice", "https://x.test/new")
+    assert "library_scan_dirs" not in _call(alice, "load_settings")
+
+    web_users.set_role("alice", "admin")
+
+    mine = _call(alice, "load_settings")
+    assert mine["theme"] == "dark"
+    assert mine["library_scan_dirs"] == ["/srv/music"]
+    assert _call(alice, "get_profiles") == ["new", "old"]
+    assert _urls(alice) == ["https://x.test/new", "https://x.test/old"]
+    assert _shared_files(stores) == before
+
+
+def test_an_unreadable_shared_file_is_claimed_once_it_is_mended(stores) -> None:
+    from mornye.core import web_users
+
+    _old_data(stores)
+    (stores / "profiles.json").write_text("{broken", encoding="utf-8")
+    web_users.set_role("alice", "admin")
+    app = webapp.create_app(multiuser=True)
+    alice, *_ = _two_accounts(app)
+    assert _call(alice, "get_profiles") == []
+
+    _write_shared(stores, "profiles.json", {"old": {"quality": "HI_RES"}})
+
+    assert _call(alice, "get_profiles") == ["old"]
+    assert _call(alice, "load_settings")["output_path"] == "/srv/one.flac"
+
+
+def test_only_an_admin_changes_or_reads_the_servers_settings(stores) -> None:
+    from mornye.core import web_users
+
+    web_users.set_role("alice", "admin")
+    _write_shared(stores, "gui-settings.json", _SHARED_SETTINGS)
+    app = webapp.create_app(multiuser=True)
+    alice, bob, *_ = _two_accounts(app)
+
+    answer = _call(bob, "patch_settings", {"log_level": "INFO", "quality": "LOSSLESS"})
+    assert answer["status"] == "error"
+    assert answer["fields"] == {"log_level": "Only an admin can change this setting."}
+    _call(bob, "save_settings", {"max_concurrent_downloads": 8, "log_level": "INFO"})
+    seen = _call(bob, "load_settings")
+    assert (seen["max_concurrent_downloads"], seen["log_level"]) == (3, "DEBUG")
+    assert seen["acoustid_api_key"] == seen["post_download_command"] == ""
+    locked = _call(bob, "get_locked_settings")
+    assert "log_level" in locked["admin_only"] and "log_level" in locked["locked"]
+    assert "quality" not in locked["locked"]
+    assert _call(alice, "get_locked_settings")["admin_only"] == []
+
+    changes = {"max_concurrent_downloads": 5, "acoustid_api_key": "new-key"}
+    assert _call(alice, "patch_settings", changes)["status"] == "ok"
+    shared = json.loads((stores / "gui-settings.json").read_text(encoding="utf-8"))
+    assert shared["max_concurrent_downloads"] == 5
+    assert shared["quality"] == "HI_RES"
+    assert _call(alice, "load_settings")["acoustid_api_key"] == "new-key"
+    assert _call(bob, "load_settings")["max_concurrent_downloads"] == 5
+
+
+def test_a_download_takes_the_servers_settings_from_the_server(
+    stores, monkeypatch
+) -> None:
+    from mornye.app import POST_COMMAND_ENV
+
+    monkeypatch.setenv(POST_COMMAND_ENV, "1")
+    _write_shared(
+        stores,
+        "gui-settings.json",
+        {"post_download_action": "none", "max_concurrent_downloads": 4},
+    )
+    app = webapp.create_app(multiuser=True)
+    _alice, bob, _alice_api, bob_api = _two_accounts(app)
+    bob_api.current_tracks = [_rock_track("Mine", "Bob Artist")]
+    mine = {
+        "services": ["tidal"],
+        "post_download_action": "command",
+        "post_download_command": "touch /tmp/never",
+        "log_level": "DEBUG",
+        "max_concurrent_downloads": 8,
+    }
+
+    cleaned = bob_api.account_config(mine)
+    assert "log_level" not in cleaned and "post_download_command" not in cleaned
+    options = _queued_download_options(app, bob, mine, monkeypatch)
+
+    assert options["post_download_action"] == "none"
+    assert options["post_download_command"] == ""
+    assert options["max_concurrent_downloads"] == 4
+
+
+def test_a_non_admins_lookups_use_the_servers_acoustid_key(stores) -> None:
+    _write_shared(stores, "gui-settings.json", {"acoustid_api_key": "server-key"})
+    app = webapp.create_app(multiuser=True)
+    _alice, bob, _alice_api, bob_api = _two_accounts(app)
+
+    assert _call(bob, "load_settings")["acoustid_api_key"] == ""
+    assert bob_api._acoustid_key() == "server-key"
+
+
+def test_an_admins_backup_stays_inside_the_account(stores) -> None:
+    from mornye.core import web_users
+
+    web_users.set_role("alice", "admin")
+    web_users.set_role("bob", "admin")
+    _write_shared(stores, "gui-settings.json", {"max_concurrent_downloads": 3})
+    app = webapp.create_app(multiuser=True)
+    alice, bob, *_ = _two_accounts(app)
+    assert _call(bob, "save_theme", "dark")["ok"]
+    assert _call(bob, "save_profile_data", "bobs", {"quality": "HI_RES"})
+    text = _call(bob, "export_backup")["text"]
+    sections = json.loads(text)["sections"]
+    assert sections["settings"]["theme"] == "dark"
+    assert sections["settings"]["max_concurrent_downloads"] == 3
+    assert list(sections["profiles"]) == ["bobs"]
+    rows = {r["id"]: r for r in _call(bob, "preview_backup", text)["sections"]}
+    assert rows["settings"]["changes"] == "Same as yours"
+
+    assert _call(bob, "save_theme", "light")["ok"]
+    assert _call(bob, "delete_profile_data", "bobs")
+    assert _call(alice, "save_theme", "auto")["ok"]
+    assert _call(bob, "patch_settings", {"max_concurrent_downloads": 6})
+    before = _shared_files(stores)
+    done = _call(bob, "restore_backup", text, ["settings", "profiles"])
+    assert done["status"] == "ok"
+
+    assert _call(bob, "load_settings")["theme"] == "dark"
+    assert _call(bob, "get_profiles") == ["bobs"]
+    assert _call(alice, "load_settings")["theme"] == "auto"
+    assert "bobs" not in _call(alice, "get_profiles")
+    assert _call(alice, "load_settings")["max_concurrent_downloads"] == 3
+    shared = json.loads(_shared_files(stores)["gui-settings.json"])
+    assert shared == {"max_concurrent_downloads": 3}
+    assert before.keys() == _shared_files(stores).keys()
+
+
+def test_single_user_mode_keeps_the_same_files(stores) -> None:
+    _old_data(stores)
+    client = TestClient(webapp.create_app())
+
+    assert _call(client, "load_settings")["acoustid_api_key"] == "server-acoustid"
+    assert _call(client, "get_profiles") == ["old"]
+    assert _urls(client) == ["https://x.test/old"]
+    assert _call(client, "get_locked_settings")["admin_only"] == []
+    assert _call(client, "patch_settings", {"log_level": "INFO"})["status"] == "ok"
+    assert _call(client, "save_profile_data", "new", {"quality": "LOSSLESS"})
+    saved = json.loads((stores / "gui-settings.json").read_text(encoding="utf-8"))
+    assert saved["log_level"] == "INFO"
+    assert "new" in (stores / "profiles.json").read_text(encoding="utf-8")
+    assert not (stores.parent / "data" / "accounts").exists()
+
+
+def test_an_account_made_again_does_not_find_the_old_ones_data(stores) -> None:
+    from mornye.core import web_users
+
+    _old_data(stores)
+    web_users.set_role("alice", "admin")
+    alice, *_ = _two_accounts(webapp.create_app(multiuser=True))
+    assert _call(alice, "get_profiles") == ["old"]
+
+    web_users.delete_user("alice")
+    web_users.create_user("alice", "alice-password")
+    alice, *_ = _two_accounts(webapp.create_app(multiuser=True))
+    assert _call(alice, "get_profiles") == [] and _urls(alice) == []
+    assert "library_scan_dirs" not in _call(alice, "load_settings")
+    # Set aside, not deleted.
+    kept = (stores.parent / "data" / "accounts").glob("*.removed-*/profiles.json")
+    assert [list(json.loads(p.read_text())) for p in kept] == [["old"]]
+
+
+def test_a_claim_does_not_land_in_the_middle_of_a_save(stores, monkeypatch) -> None:
+    from mornye.core import profiles, session_memory, web_users
+
+    _old_data(stores)
+    alice, *_ = _two_accounts(webapp.create_app(multiuser=True))
+    for module in (profiles, session_memory):
+        load = module._load_async
+
+        async def promoted_after(owner="", load=load):
+            data = await load(owner)
+            web_users.set_role("alice", "admin")
+            return data
+
+        monkeypatch.setattr(module, "_load_async", promoted_after)
+        web_users.create_user("root", "root-password", role="admin")
+        web_users.set_role("alice", "user")
+        web_users.delete_user("root")
+        if module is profiles:
+            _call(alice, "save_profile_data", "new", {})
+        else:
+            _record_link("alice", "https://x.test/new")
+        monkeypatch.setattr(module, "_load_async", load)
+    assert _call(alice, "get_profiles") == ["new", "old"]
+    assert _urls(alice) == ["https://x.test/new", "https://x.test/old"]
+
+
+def test_a_damaged_link_does_not_lock_the_admin_out(stores) -> None:
+    from mornye.core import web_users
+
+    _old_data(stores)
+    good = {"url": "https://x.test/old"}
+    _write_shared(stores, "session.json", {"url_history": ["bad", good]})
+    web_users.set_role("alice", "admin")
+    alice, *_ = _two_accounts(webapp.create_app(multiuser=True))
+    assert _call(alice, "load_settings")["quality"] == "HI_RES"
+    assert _urls(alice) == ["https://x.test/old"]
+
+
+def test_settings_are_read_while_the_copy_cannot_be_written(
+    stores, monkeypatch
+) -> None:
+    from mornye.core import account_files
+
+    _old_data(stores)
+    alice, *_ = _two_accounts(webapp.create_app(multiuser=True))
+    write = account_files.write_json_atomic
+
+    def full(*args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(account_files, "write_json_atomic", full)
+    assert _call(alice, "load_settings")["max_concurrent_downloads"] == 3
+    monkeypatch.setattr(account_files, "write_json_atomic", write)
+    assert _call(alice, "load_settings")["quality"] == "HI_RES"
+
+
+def test_the_starting_copy_arrives_once_the_shared_file_is_mended(stores) -> None:
+    (stores / "gui-settings.json").write_text("{broken", encoding="utf-8")
+    alice, *_ = _two_accounts(webapp.create_app(multiuser=True))
+    assert _call(alice, "save_theme", "dark")["ok"]
+
+    _write_shared(stores, "gui-settings.json", _SHARED_SETTINGS)
+    seen = _call(alice, "load_settings")
+    assert (seen["quality"], seen["theme"]) == ("HI_RES", "dark")
+
+
+@pytest.mark.parametrize("multiuser", [True, False])
+def test_subsonic_on_demand_uses_the_settings_that_can_be_changed(
+    stores, monkeypatch, multiuser
+) -> None:
+    from mornye.core import web_users
+
+    web_users.set_role("alice", "admin")
+    _write_shared(stores, "gui-settings.json", {"filename_format": "{title}"})
+    monkeypatch.setenv("MORNYE_SUBSONIC_ON_DEMAND", "1")
+    made: list = []
+    monkeypatch.setattr(
+        "mornye.webapi.subsonic_on_demand.OnDemand",
+        lambda _search, download: made.append(download),
+    )
+    app = webapp.create_app(multiuser=multiuser)
+    client = _login(app, "alice", "alice-password") if multiuser else TestClient(app)
+    changed = _call(client, "patch_settings", {"filename_format": "{artist}"})
+    assert changed["status"] == "ok"
+    seen: list = []
+
+    async def download(request):
+        seen.append(request.config.output.filename_format)
+        return SimpleNamespace(succeeded=[], skipped=[], failed=[])
+
+    app.state.application_download_service = SimpleNamespace(download=download)
+    asyncio.run(made[0]("x"))
+    assert seen == ["{artist}"]

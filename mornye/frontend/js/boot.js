@@ -43,9 +43,9 @@ async function doLogin() {
       if (errorEl) errorEl.textContent = data.error || 'Invalid username or password.';
       return;
     }
-    $('login-modal')?.classList.add('hidden');
-    $('login-password').value = '';
-    $('account-signout-row')?.classList.remove('hidden');
+    // Start over as this account: what is on the page was not loaded for it.
+    window.forgetBrowserSettings?.();
+    location.reload();
   } catch (e) {
     if (errorEl) errorEl.textContent = 'Could not reach the server.';
   } finally {

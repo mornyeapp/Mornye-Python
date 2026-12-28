@@ -87,6 +87,7 @@ from ..core.progress import (
     DownloadManager,
     ProgressCallback,
     ProgressManager,
+    batch_owner,
     install_console_interception,
     safe_tqdm_write,
     uninstall_console_interception,
@@ -3929,6 +3930,8 @@ class MornyeDownloader:
                 track_count=len(tracks),
                 url_type=url_type,
                 artist=artist,
+                # The account the batch runs for, "" outside multi-user.
+                owner=batch_owner() or "",
             )
         except Exception as exc:
             logger.debug("[downloader] Failed operation: %s", exc)

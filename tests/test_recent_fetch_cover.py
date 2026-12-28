@@ -44,10 +44,10 @@ def test_an_album_may_use_its_tracks_cover(monkeypatch):
 def test_a_record_without_a_cover_keeps_the_one_stored(monkeypatch):
     store = {"url_history": []}
 
-    async def load():
+    async def load(owner=""):
         return store
 
-    async def save(data):
+    async def save(data, owner=""):
         store.update(data)
 
     monkeypatch.setattr(session_memory, "_load_async", load)

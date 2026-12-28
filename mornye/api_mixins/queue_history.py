@@ -410,7 +410,7 @@ class QueueHistoryMixin:
         from ..core.session_memory import clear_url_history_async
 
         try:
-            run_sync(clear_url_history_async())
+            run_sync(clear_url_history_async(owner=self._owner()))
             return {"ok": True}
         except Exception as e:
             return {"ok": False, "error": str(e)}

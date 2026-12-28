@@ -46,6 +46,16 @@
   // says one is needed, and gets out of the way entirely when it isn't —
   // single-user instances never see any of it.
 
+  // applySettings() prefers this browser's own copy of the look and sends it
+  // back to be saved: left in place, the last account's would be written into
+  // the next one's settings. The server's copy restores one's own.
+  window.forgetBrowserSettings = function () {
+    try {
+      ['mornye-settings', 'mornye-theme-mode', 'mornye-accent', 'mornye-density',
+        'mornye-sound-enabled'].forEach((key) => localStorage.removeItem(key));
+    } catch (e) { /* private mode */ }
+  };
+
   function buildLoginOverlay() {
     const overlay = document.createElement('div');
     overlay.id = 'sf-login-overlay';
@@ -122,6 +132,7 @@
         if (res.ok) {
           // Reload rather than patch state in place: the whole app boots
           // against one account, and this way it boots against the right one.
+          window.forgetBrowserSettings();
           window.location.reload();
           return;
         }
