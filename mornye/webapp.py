@@ -1326,19 +1326,23 @@ def _register_file_routes(
         root = str(Path.home()) if not multiuser else target_api.download_dir
         try:
             # Resolve the requested path to a canonical, absolute form and
-            # confirm it sits under an approved root *before* it is ever used
-            # to touch the filesystem. Everything downstream operates on the
-            # sanitized `safe_root` string, never on the raw `path` input.
-            base = (Path(path).expanduser() if path else Path(root)).resolve()
+            # confirm it is an approved root or inside one *before* it is
+            # listed. Only `base`, set by this check, is used from here on.
+            requested = os.path.realpath(os.path.expanduser(path or root))
             approved_roots = [
-                Path(r).resolve()
+                os.path.realpath(r)
                 for r in target_api.account_roots or [Path(target_api.download_dir)]
             ]
             if not multiuser:
-                approved_roots.append(Path.home().resolve())
-            if not any(
-                base.is_relative_to(approved_root) for approved_root in approved_roots
-            ):
+                approved_roots.append(os.path.realpath(Path.home()))
+            for approved_root in approved_roots:
+                if requested == approved_root:
+                    base = Path(approved_root)
+                    break
+                if requested.startswith(approved_root.rstrip(os.sep) + os.sep):
+                    base = Path(requested)
+                    break
+            else:
                 return JSONResponse(
                     {"error": "Access denied: path is outside approved directories"},
                     status_code=403,
