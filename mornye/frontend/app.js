@@ -198,12 +198,16 @@ function switchView(name, then) {
     return;
   }
   if (name === 'explore') { switchView('home', then); return; }
+  // History is the "Done" section of Downloads.
+  if (name === 'history') {
+    switchView('queue', () => { dlScrollPending = true; then?.(); });
+    return;
+  }
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   $('view-' + name)?.classList.add('active');
   syncSectionNav(name);
   if (name === 'local') { loadNetworkShares(); loadLocalAutofix(); }
-  if (name === 'queue') { loadStaged(); window.dismissDownloadToast?.(); }
-  if (name === 'history') loadHistory();
+  if (name === 'queue') window.dismissDownloadToast?.();
   if (name === 'settings' && $('tc-system')?.classList.contains('active')) loadStorageUsage();
   // Here, not only on the sidebar buttons: every other way in (the command
   // palette, the mobile nav) left these pages on "Loading…".
@@ -218,6 +222,8 @@ function switchView(name, then) {
   placeQueueDock(name === 'home');
   syncLibraryNav();
   then?.();
+  // After `then`: it may have asked for the "Done" section.
+  if (name === 'queue') loadDownloadsPage();
 }
 
 // Mounted network shares as one-click picks under the library path field:
@@ -733,17 +739,6 @@ function toggleBulkFollow() {
   box.classList.toggle('m-open', open);
   document.querySelector('.m-bulk-toggle')?.setAttribute('aria-expanded', String(open));
   if (open) $('subscription-bulk-input')?.focus();
-}
-
-// Queue, music look: "9 items · 3 downloading" under the title, from the
-// staged queue and the live downloads.
-function updateMusicQueueSub() {
-  const el = $('m-queue-sub');
-  if (!el) return;
-  const items = (stagedState.items || []).length;
-  const active = queue.filter((q) => q.status === 'active').length;
-  el.textContent = [`${items} item${items === 1 ? '' : 's'}`, active ? `${active} downloading` : '']
-    .filter(Boolean).join(' · ');
 }
 
 // The feed is fetched once per launch when Home first shows it; the picker

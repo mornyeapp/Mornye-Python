@@ -259,15 +259,15 @@ single-track CLI download, and the web server ignores it.
 
 ### Tracks still missing
 
-A track that fails stays listed under *tracks still missing* in the queue
-panel, with its last error and how many times it was tried, until it
+A track that fails stays listed under *Needs a decision* on the Downloads
+page (the tracks still missing), with its last error and how many times it was tried, until it
 downloads (in any later run, too) or is cleared. The list lives in the
 database, so it survives a restart.
 
 - **Retry** downloads the listed tracks again, back into the folder and M3U
   of the playlist they failed in. A track that a retry already has queued
   or running is not queued twice.
-- **Clear** drops tracks from the list without retrying them. Retries that
+- **Skip** drops tracks from the list without retrying them. Retries that
   are still waiting in the queue skip the cleared tracks, including ones
   restored after a restart.
 

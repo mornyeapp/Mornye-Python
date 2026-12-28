@@ -124,6 +124,28 @@
     { key: 'f3', title: 'Signal Fire', artists: 'Saint Ivory', attempts: 2, error: 'Network error: the connection was reset' },
   ];
 
+  // Live rows for Downloads: two in flight, three waiting, some finished
+  // and one failed that the backend's list does not have yet.
+  const LIVE = ['active', 'active', 'waiting', 'waiting', 'waiting', 'skipped', 'skipped', 'done', 'error']
+    .map((status, i) => ({
+      id: `live${i}`, spotify_id: `live${i}`, source: '', list: null, index: i,
+      title: ['Low Tide', 'Paper Lantern', 'Cold Harbour', 'Amber Line', 'Night Ferry', 'Old Glass', 'Blue Hour', 'Salt Road', 'Far Signal'][i],
+      artist: ARTISTS[i % ARTISTS.length], album: 'Northern Lights', status,
+      progress: status === 'active' ? [62, 18][i] : 0, file_path: '', file_size_mb: 0,
+    }));
+  const downloads = () => {
+    queue = LIVE.map(item => ({ ...item }));
+    isDownloading = true;
+    queueStartTime = Date.now() - 192000;
+    queueStats = { downloaded: '148.20 MB', speed: '6.4 MB/s', eta: '~2m05s' };
+    switchView('queue');
+  };
+  const LINKS = [
+    { url: 'https://open.spotify.com/album/x1', label: 'Harbour Lines', artist: 'Saint Ivory', url_type: 'album', track_count: 11, at: 1768400000 },
+    { url: 'https://open.spotify.com/playlist/x2', label: 'Late Night Drive', artist: 'Kei Morita', url_type: 'playlist', track_count: 48, at: 1768300000 },
+  ];
+  const noHistory = () => ({ items: [], totals: { tracks: 0, bytes: 0 } });
+
   // ── Scenes ───────────────────────────────────────────────────────────
   // Each: `api` (bridge calls answered here), `library` (the rows a scan
   // finds, and a scan left half way), `run` (what happens once the app has
@@ -145,6 +167,17 @@
     },
     empty: {
       run: () => openLibrary('songs'),
+    },
+    downloads: {
+      api: {
+        thumbs: cover, staged: () => ({ items: QUEUE_ITEMS, counts: {} }), failed: () => ({ tracks: FAILED }),
+        history: () => ({ items: history(), totals: { tracks: 11, bytes: 268000000 } }), links: () => LINKS,
+      },
+      run: downloads,
+    },
+    'downloads-empty': {
+      api: { staged: () => ({ items: [], counts: {} }), failed: () => ({ tracks: [] }), history: noHistory, links: () => [] },
+      run: () => switchView('queue'),
     },
     'long-names': {
       api: {
@@ -213,6 +246,7 @@
       api[m] = async () => hooks.staged();
     }
   }
+  if (hooks.links) api.get_history = async () => hooks.links();
   if (hooks.history) {
     api.get_download_history = async () => hooks.history();
     api.remove_download_history = async () => ({ status: 'ok' });

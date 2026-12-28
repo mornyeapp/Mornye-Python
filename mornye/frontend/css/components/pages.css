@@ -67,8 +67,6 @@ html:root .s-title {
 html:root .s-row { min-height: 46px; margin: 0; padding: 6px 0; }
 html:root .s-section > .s-row + .s-row { border-top: 1px solid var(--rule); }
 html:root .s-label small { color: var(--text-2); }
-html:root .queue-item { border-bottom: 1px solid var(--rule); }
-html:root .metric { border-radius: 12px; }
 html:root .m-fetch-label { display: inline; }
 html:root .m-shelf-link { cursor: pointer; }
 /* Top Picks: a label above each card, the artwork, then a panel in the
@@ -127,96 +125,25 @@ html:root .m-only.m-alt { display: inline; }
 html:root .m-hide { display: none; }
 /* Page heads: the big title, a line under it, the actions at the right,
    centred on the title as in Settings (the one head without a line). */
-html:root :is(#view-local, #view-following, #view-stats, #view-queue, #view-history) > .s-header {
+html:root :is(#view-local, #view-following, #view-stats) > .s-header {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: 16px;
   padding: var(--space-8) var(--page-x) 22px;
 }
-html:root :is(#view-local, #view-following, #view-stats, #view-queue, #view-history) > .s-header > h1 { grid-column: 1; grid-row: 1; margin: 0; }
-html:root :is(#view-local, #view-following, #view-stats, #view-queue, #view-history) > .s-header > .s-actions {
+html:root :is(#view-local, #view-following, #view-stats) > .s-header > h1 { grid-column: 1; grid-row: 1; margin: 0; }
+html:root :is(#view-local, #view-following, #view-stats) > .s-header > .s-actions {
   grid-column: 2; grid-row: 1; align-self: center; display: flex; gap: var(--space-2); align-items: center;
 }
-html:root .s-header > .m-sub,
-html:root #view-history #hist-totals {
+html:root .s-header > .m-sub {
   display: block; grid-column: 1; grid-row: 2; margin: 4px 0 0;
   font-size: 15px; font-weight: 400; color: var(--text-2); letter-spacing: normal; text-transform: none;
 }
 html:root .s-header > .m-sub:empty { display: none; }
-/* History's totals are its subtitle: its actions box only holds them. */
-html:root #view-history > .s-header > .s-actions { display: contents; }
 html:root .player-heading p { font-size: 15px; color: var(--text-2); }
 /* Page bodies line up with the page margin (--page-x) of the heads. */
-html:root :is(#view-queue, #view-history) > .page-body { padding: 0 var(--page-x) var(--page-x); max-width: none; }
+html:root #view-queue > .page-body { padding: var(--space-8) var(--page-x) var(--page-x); }
 html:root :is(#view-local, #view-following, #view-stats) > .s-body { padding: 0 var(--page-x) var(--page-x); }
 /* Logs has no head: its panel keeps the same page margins as every view. */
 html:root #view-logs { padding: var(--space-8) var(--page-x) var(--page-x); }
-html:root #view-history .act-btn.danger svg { display: none; }
-html:root #view-history .page-body { display: flex; flex-direction: column; }
-html:root #view-queue .page-body { display: flex; flex-direction: column; }
-html:root #view-queue #queue-drawer,
-html:root #view-queue .queue-panel,
-html:root #view-queue .live-head { display: contents; }
-html:root #view-queue .live-metrics {
-  order: -3; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin-bottom: 16px;
-}
-html:root #view-queue .metric {
-  min-width: 0; padding: 14px 16px; border: 1px solid var(--rule); border-radius: 12px; background: var(--m-fill);
-}
-html:root #view-queue .metric-label { order: -1; font-size: 12px; font-weight: 600; color: var(--text-2); letter-spacing: normal; text-transform: none; }
-html:root #view-queue .metric strong {
-  margin-top: 4px; font-family: var(--font-display); font-size: 26px; line-height: 1.1; font-weight: 700;
-  letter-spacing: -.02em; color: var(--text); font-variant-numeric: tabular-nums;
-}
-html:root #view-queue #failed-panel { order: -2; }
-html:root #view-queue #failed-panel.hidden { display: none; }
-html:root #view-queue .failed-panel {
-  margin: 0 0 28px; padding: 14px 18px;
-  border: 1px solid color-mix(in srgb, var(--error) 35%, transparent); border-radius: 12px;
-  background: color-mix(in srgb, var(--error) 9%, transparent);
-}
-html:root #view-queue .fp-head { gap: 14px; }
-html:root #view-queue .fp-text strong { font-size: 13px; font-weight: 600; color: var(--text); text-transform: none; letter-spacing: normal; }
-html:root #view-queue .fp-sub { font-size: 13px; color: var(--text-2); }
-html:root #view-queue #fp-retry { background: var(--m-key); color: var(--m-key-ink); }
-html:root #view-queue .page-section-title,
-html:root #view-queue .live-filters,
-html:root #view-queue .live-actions,
-html:root #view-queue .queue-content,
-html:root #view-queue #queue-counter { order: -1; }
-html:root #view-queue .page-section-title {
-  margin: 12px 0 6px 12px; font-size: 13px; font-weight: 600; color: var(--text-2);
-  letter-spacing: normal; text-transform: none;
-}
-html:root #view-queue .live-filters { margin-top: 10px; padding: 0 0 10px; border: 0; }
-html:root #view-queue .live-actions { align-self: flex-end; margin-top: 0; }
-html:root #view-queue .queue-summary .qs-item {
-  height: 28px; border: 0; border-radius: 14px; background: var(--m-fill); font-size: 13px;
-}
-html:root #view-queue .queue-summary .qs-item.is-filtering { background: var(--m-fill-2); color: var(--text); }
-html:root #view-queue .queue-content { padding: 0; }
-html:root #view-queue .queue-content:has(#queue-empty:not([style*="none"])) { min-height: 0; }
-html:root #view-queue .queue-empty {
-  flex-direction: row; justify-content: flex-start; gap: 12px; padding: 10px 12px; text-align: left;
-}
-html:root #view-queue .queue-empty .q-icon { width: 28px; height: 28px; margin: 0; flex: none; }
-html:root #view-queue .queue-empty .q-icon svg { width: 15px; height: 15px; }
-html:root #view-queue .queue-empty .q-hint { max-width: none; }
-html:root #view-queue #queue-counter { border-top: 1px solid var(--rule); padding: 10px 12px; }
-html:root #view-queue .queue-item {
-  padding: 10px 12px; border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: transparent;
-}
-html:root #view-queue .queue-item:first-child { border-top: 0; }
-html:root #view-queue .qi-title { font-size: 13px; font-weight: 400; color: var(--text); }
-html:root #view-queue .qi-artist { font-size: 13px; color: var(--text-2); }
-html:root #view-queue .qi-pill { text-transform: none; letter-spacing: normal; font-size: 13px; background: transparent; border: 0; }
-html:root #view-queue .qi-meter {
-  display: block; height: 4px; width: 230px; border-radius: 2px; overflow: hidden; background: var(--m-fill-2);
-  -webkit-mask-image: none; mask-image: none;
-}
-html:root #view-queue .qi-meter i { display: none; }
-html:root #view-queue .qi-meter {
-  background: linear-gradient(90deg, var(--signal) 0 var(--qi-p, 0%), var(--m-fill-2) var(--qi-p, 0%) 100%);
-}
-html:root #view-queue .page-toolbar .tb-spacer { flex: 1; }
 html:root #view-player > .s-header { padding: var(--space-8) var(--page-x) 18px; }
 html:root #view-player #player-body { padding: 0 var(--page-x) var(--page-x); }
 /* The library's folder: one quiet line, not a panel. */
@@ -393,15 +320,14 @@ html:root .sub-actions { display: flex; flex-wrap: wrap; justify-content: center
   html:root #stats-body { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 700px) {
-  html:root :is(#view-local, #view-following, #view-stats, #view-queue, #view-history) > .s-header { padding: 20px 16px 14px; grid-template-columns: minmax(0, 1fr); }
-  html:root :is(#view-local, #view-following, #view-stats, #view-queue, #view-history) > .s-header > .s-actions { grid-column: 1; grid-row: 3; margin-top: 10px; flex-wrap: wrap; }
-  html:root :is(#view-queue, #view-history) > .page-body,
+  html:root :is(#view-local, #view-following, #view-stats) > .s-header { padding: 20px 16px 14px; grid-template-columns: minmax(0, 1fr); }
+  html:root :is(#view-local, #view-following, #view-stats) > .s-header > .s-actions { grid-column: 1; grid-row: 3; margin-top: 10px; flex-wrap: wrap; }
+  html:root #view-queue > .page-body { padding: 20px 16px 32px; }
   html:root :is(#view-local, #view-following, #view-stats) > .s-body,
   html:root #view-player #player-body { padding: 0 16px 32px; }
   html:root #view-local .local-drop-zone { flex-direction: column; align-items: stretch; }
   html:root #view-following .m-follow-card > .s-row { flex-wrap: wrap; }
 }
-html:root #view-queue .queue-summary .qs-item { text-transform: none; letter-spacing: normal; }
 html:root #view-following .s-section > .s-row { border-top: 0; }
 html:root .player-grid:has(> .pl-card.artist) { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 /* Each list is its own panel under a section title; the run button and
@@ -561,10 +487,10 @@ html:root .fl-label { font-size: 13px; font-weight: 500; }
   /* Page heads and bodies: 16px margins instead of the desktop's 40. */
   html:root,
   html:root body { --page-x: 16px; }
-  html:root :is(#view-local, #view-following, #view-stats, #view-queue, #view-history) > .s-header {
+  html:root :is(#view-local, #view-following, #view-stats) > .s-header {
     padding: 20px 16px 16px; column-gap: 10px;
   }
-  html:root :is(#view-queue, #view-history) > .page-body,
+  html:root #view-queue > .page-body { padding: 20px 16px 24px; }
   html:root :is(#view-local, #view-following, #view-stats) > .s-body { padding: 0 16px 24px; }
   html:root .s-header,
   html:root #view-player > .s-header { padding: 20px 16px 14px; }

@@ -4,9 +4,10 @@
 
 ### Changed
 
-- **A new window layout** (desktop and `--web`): four destinations, **Listen** (Home, Following and Radio), **Library**, **Downloads** (Queue and History) and **Upkeep** (Fix Local Files and Stats), with the pages of each as tabs above the page. Settings, Logs and Report a Bug are behind the gear. On a phone the same four are the bottom bar.
+- **A new window layout** (desktop and `--web`): four destinations, **Listen** (Home, Following and Radio), **Library**, **Downloads** and **Upkeep** (Fix Local Files and Stats), with the pages of each as tabs above the page. Settings, Logs and Report a Bug are behind the gear. On a phone the same four are the bottom bar.
 - **One field for links and searches**, in a top bar on every page: a link (`http(s)://` or `spotify:`) is fetched, anything else is searched, so the Link / Search switch is gone. **Import a list** and Back / Forward sit beside it.
 - **The player is docked** across the bottom of the window instead of floating over the page.
+- **One Downloads page** instead of Queue and History. Its title says what is going on ("5 songs downloading", "3 ready to start"), and one search field covers everything on it. **Needs a decision** lists what failed, with **Retry** and **Skip**; **Now and next** shows the tracks downloading and waiting, then the queued items; **Done** is the download history by day, with the links you opened one switch away. Exporting failures, clearing finished or queued items and clearing the history are under **More**.
 
 ### Removed
 

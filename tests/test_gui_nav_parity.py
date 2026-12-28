@@ -28,7 +28,6 @@ PAGES = {
     "following",
     "player",
     "queue",
-    "history",
     "local",
     "stats",
     "settings",

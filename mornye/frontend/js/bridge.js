@@ -134,7 +134,7 @@ window.openDownloadFolderBrowser = () => openFolderBrowser('download');
         queueStats.speed = `${Number(data.current_speed || 0).toFixed(1)} MB/s`;
         queueStats.eta = formatEta(data.eta_seconds);
 
-        // The Queue page already shows all of this (live card + bottom bar),
+        // The Downloads page already shows all of this (title + bottom bar),
         // so the toast would only cover the list there. Elsewhere it stays,
         // but the user can close it and it stays closed for this run.
         const onQueuePage = $('view-queue')?.classList.contains('active');
@@ -261,6 +261,7 @@ window.app_download_finished = (success = true, indices = null) => {
 window.app_background_download_finished = (success = true, count = 0) => {
   loadFailedTracks();
   restoreDownloadQueue(success);
+  scheduleDownloadsReload();
   logMessage(
     success
       ? `Background download finished (${count} track(s)).`

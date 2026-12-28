@@ -191,7 +191,7 @@ body.has-dock #content { padding-bottom: var(--dock-h); }
   display: inline-flex; align-items: center; gap: 6px;
   line-height: 1;
 }
-#queue-dock .qd-chevron::before { content: 'Queue'; }
+#queue-dock .qd-chevron::before { content: 'View'; }
 
 @keyframes fadeup { from { opacity:0; transform: translateY(4px); } to { opacity:1; transform:none; } }
 

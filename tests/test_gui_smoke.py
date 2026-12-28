@@ -74,8 +74,10 @@ def test_every_view_opens_without_errors():
             for view in VIEWS:
                 page.evaluate(f"switchView('{view}')")
                 page.wait_for_timeout(150)
+                # History is a section of the Downloads page.
+                shown = "queue" if view == "history" else view
                 assert page.evaluate(
-                    f"$('view-{view}').classList.contains('active')"
+                    f"$('view-{shown}').classList.contains('active')"
                 ), view
             page.evaluate("switchView('settings')")
             for tab in TABS:

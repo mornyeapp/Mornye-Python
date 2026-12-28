@@ -30,6 +30,7 @@ test('every view is in exactly one section', () => {
 test('every page of a section has its tab, and every section its way in', () => {
   for (const [name, pages] of Object.entries(sections)) {
     if (name === 'library') continue; // one view, with its own tabs
+    if (pages.length === 1) continue; // one page: no tabs
     const group = new RegExp(`<div class="seg-tabs" data-section="${name}"[\\s\\S]*?</div>`).exec(html);
     assert.ok(group, name);
     for (const page of pages) assert.match(group[0], new RegExp(`data-view="${page}"`), page);

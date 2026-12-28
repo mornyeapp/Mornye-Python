@@ -10,7 +10,7 @@
 const SECTIONS = {
   listen: ['home', 'following', 'radio'],
   library: ['player'],
-  downloads: ['queue', 'history'],
+  downloads: ['queue'],
   upkeep: ['local', 'stats'],
   settings: ['settings', 'logs'],
 };
@@ -51,7 +51,8 @@ function syncSectionNav(view) {
   markNav($('nav-settings'), section === 'settings');
   document.querySelectorAll('#section-tabs [data-view]').forEach(b => markNav(b, b.dataset.view === view));
   const tabs = $('section-tabs');
-  if (tabs) tabs.dataset.current = section || '';
+  // A section of one page has no row of tabs.
+  if (tabs) tabs.dataset.current = tabs.querySelector(`[data-section="${section}"]`) ? section : '';
 }
 
 // A link copied without its scheme ("open.spotify.com/track/…") gets it.

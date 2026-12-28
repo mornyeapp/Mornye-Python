@@ -23,7 +23,7 @@ APP = app_source()
 
 _NATIVE = {"button", "a", "input", "select", "textarea", "label", "option", "summary"}
 #: Clicks that dismiss or only stop propagation, never an action of their own.
-_EXEMPT = ("api-modal-backdrop", 'id="queue-backdrop"', "event.stopPropagation()")
+_EXEMPT = ("api-modal-backdrop", "event.stopPropagation()")
 
 
 def _code_lines(text: str) -> str:

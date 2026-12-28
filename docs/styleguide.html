@@ -114,13 +114,10 @@
       <section>
         <h2 class="sg-h">Segmented controls</h2>
         <div class="sg-row" style="flex-direction: column; align-items: flex-start">
-          <div class="view active" style="display:block"><div class="seg-tabs" role="tablist" aria-label="Queue by type">
-          <button type="button" class="seg-tab active" data-kind="" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg><span>All</span><span class="seg-count" id="sq-count-all">0</span></button>
-          <button type="button" class="seg-tab" data-kind="track" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg><span>Tracks</span><span class="seg-count" id="sq-count-track">0</span></button>
-          <button type="button" class="seg-tab" data-kind="album" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg><span>Albums</span><span class="seg-count" id="sq-count-album">0</span></button>
-          <button type="button" class="seg-tab" data-kind="playlist" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15V6"/><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/></svg><span>Playlists</span><span class="seg-count" id="sq-count-playlist">0</span></button>
-          <button type="button" class="seg-tab" data-kind="artist" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg><span>Artists</span><span class="seg-count" id="sq-count-artist">0</span></button>
-        </div></div>
+          <div class="view active" style="display:block"><div class="seg-tabs" role="tablist" aria-label="Done">
+              <button type="button" class="seg-tab active" data-tab="downloads" role="tab" aria-selected="true">Songs</button>
+              <button type="button" class="seg-tab" data-tab="fetches" role="tab" aria-selected="false">Links opened</button>
+            </div></div>
         </div>
       </section>
       <section>

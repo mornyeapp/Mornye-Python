@@ -174,7 +174,6 @@ html[data-shell] #section-tabs[data-current=""] { display: none; }
 html[data-shell] #section-tabs > [data-section] { display: none; }
 html[data-shell] :is(
   #section-tabs[data-current="listen"] > [data-section="listen"],
-  #section-tabs[data-current="downloads"] > [data-section="downloads"],
   #section-tabs[data-current="upkeep"] > [data-section="upkeep"],
   #section-tabs[data-current="settings"] > [data-section="settings"]
 ) { display: inline-flex; }

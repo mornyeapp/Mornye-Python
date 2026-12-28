@@ -123,9 +123,6 @@ html:root .seg-tabs .seg-tab.active { background: var(--m-fill-2); }
 html:root .seg-count { margin-left: 4px; background: transparent; color: var(--text-muted); font-weight: 400; }
 html:root .act-btn.danger { background: var(--m-fill-2); color: var(--text); border: 0; }
 html:root .row-btn { border-radius: 50%; }
-html:root #view-history .act-btn.danger { background: transparent; color: var(--text); font-weight: 600; }
-html:root #view-history .tb-search.tb-grow { flex: 0 0 260px; margin-left: auto; min-width: 0; }
-html:root #view-history .page-body > .seg-tabs { align-self: flex-start; margin-bottom: -50px; }
 html:root .pt-btn,
 html:root .pt-btn:first-child,
 html:root .pt-btn:last-child {
@@ -139,10 +136,6 @@ html:root .pt-sort select,
 html:root .pt-search input { font-size: 13px; }
 html:root #view-following .m-follow-card > .s-row > .act-btn { background: var(--m-key); color: var(--m-key-ink); }
 html:root .sub-actions select { width: 100%; }
-@media (max-width: 700px) {
-  html:root #view-history .page-body > .seg-tabs { margin-bottom: 14px; }
-  html:root #view-history .tb-search.tb-grow { flex: 1 1 auto; margin-left: 0; }
-}
 html:root #tc-extensions .s-section > p + .s-row:not(:has(input)) .act-btn {
   height: auto; min-height: 0; padding: 0; border: 0; background: transparent;
   color: var(--text); font-size: 13px; font-weight: 600; box-shadow: none;
@@ -201,7 +194,6 @@ html:root #view-settings > .tab-bar {
   overflow-x: auto; scrollbar-width: none;
 }
 html:root .page-toolbar { gap: 10px; margin-bottom: 18px; }
-html:root #view-history .page-toolbar { justify-content: flex-end; }
 html:root .stab svg { width: 15px; height: 15px; }
 html:root #view-settings > .tab-bar .stab.active svg { color: var(--text); }
 html:root #view-settings > .tab-bar .stab svg { display: none; }

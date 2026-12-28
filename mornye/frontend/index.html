@@ -182,10 +182,6 @@
         </div>
         <button type="button" class="tab-edit" data-onclick="openEditLibrary()" title="Edit Library" aria-label="Edit Library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
       </div>
-      <div class="seg-tabs" data-section="downloads" role="group" aria-label="Downloads">
-        <button type="button" class="seg-tab" data-view="queue" data-onclick="switchView('queue')">Queue</button>
-        <button type="button" class="seg-tab" data-view="history" data-onclick="switchView('history')">History</button>
-      </div>
       <div class="seg-tabs" data-section="upkeep" role="group" aria-label="Upkeep">
         <button type="button" class="seg-tab" data-view="local" data-onclick="switchView('local')">Fix Local Files</button>
         <button type="button" class="seg-tab" data-view="stats" data-onclick="switchView('stats')">Stats</button>
@@ -2260,107 +2256,83 @@
       </div>
     </div>
 
-    <!-- ── Queue ── staged items (Add to queue → Start) and, below, what is
-         downloading right now (the panel that used to be a side drawer). -->
+    <!-- ── Downloads ── what needs a decision, what is downloading and what
+         is next, and what is done (js/queue.js). switchView('history') opens
+         it at "Done". -->
     <div class="view" id="view-queue">
-      <div class="s-header">
-        <h1>Queue</h1>
-        <p class="m-only m-sub" id="m-queue-sub"></p>
-        <div class="s-actions">
-          <button class="act-btn secondary" type="button" data-onclick="finishCurrentDownloads()" title="Let the tracks downloading now finish, then stop — nothing else starts">Finish current</button>
-          <button class="act-btn secondary" type="button" data-onclick="stopAllDownloads()">Stop all downloads</button>
-          <button class="act-btn primary" type="button" id="sq-start-all" data-onclick="startStaged(false)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>Start all</button>
-        </div>
-      </div>
-      <div class="page-body">
-        <div class="seg-tabs" role="tablist" aria-label="Queue by type">
-          <button type="button" class="seg-tab active" data-kind="" data-onclick="setStagedKind('')" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg><span>All</span><span class="seg-count" id="sq-count-all">0</span></button>
-          <button type="button" class="seg-tab" data-kind="track" data-onclick="setStagedKind('track')" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg><span>Tracks</span><span class="seg-count" id="sq-count-track">0</span></button>
-          <button type="button" class="seg-tab" data-kind="album" data-onclick="setStagedKind('album')" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg><span>Albums</span><span class="seg-count" id="sq-count-album">0</span></button>
-          <button type="button" class="seg-tab" data-kind="playlist" data-onclick="setStagedKind('playlist')" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15V6"/><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/></svg><span>Playlists</span><span class="seg-count" id="sq-count-playlist">0</span></button>
-          <button type="button" class="seg-tab" data-kind="artist" data-onclick="setStagedKind('artist')" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg><span>Artists</span><span class="seg-count" id="sq-count-artist">0</span></button>
-        </div>
-        <div class="page-toolbar">
-          <label class="tb-field tb-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="search" id="sq-search" placeholder="Search the queue…" data-oninput="renderStaged()" aria-label="Search the queue"></label>
-          <label class="tb-field tb-select"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><select id="sq-status" data-onchange="renderStaged()" aria-label="Filter by status">
-            <option value="">All statuses</option>
-            <option value="pending">Waiting</option>
-            <option value="running">Downloading</option>
-            <option value="done">Done</option>
-            <option value="failed">Failed</option>
+      <div class="page-body dl-page">
+        <header class="dl-head">
+          <div class="dl-heading">
+            <h1 id="dl-title">Downloads</h1>
+            <p id="dl-sub" class="dl-sub hidden"></p>
+          </div>
+          <div class="dl-actions">
+            <button class="act-btn primary hidden" type="button" id="sq-start-all" data-onclick="startStaged(false)">Start queue</button>
+            <button class="act-btn secondary hidden" type="button" id="dl-finish" data-onclick="finishCurrentDownloads()" title="Let the tracks downloading now finish, then stop — nothing else starts">Finish current</button>
+            <button class="act-btn secondary hidden" type="button" id="dl-stop" data-onclick="stopAllDownloads()">Stop all</button>
+            <button class="act-btn secondary hidden" type="button" id="dl-more" data-onclick="openDownloadsMenu(this)" aria-haspopup="menu" aria-expanded="false">More</button>
+          </div>
+        </header>
+
+        <div class="page-toolbar hidden" id="dl-toolbar">
+          <label class="tb-field tb-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="search" id="dl-search" placeholder="Search downloads…" data-oninput="onDownloadsSearch(this.value)" aria-label="Search downloads"></label>
+          <label class="tb-field tb-select"><select id="dl-type" data-onchange="setStagedKind(this.value)" aria-label="Type">
+            <option value="">All</option>
+            <option value="track">Songs</option>
+            <option value="album">Albums</option>
+            <option value="playlist">Playlists</option>
+            <option value="artist">Artists</option>
           </select></label>
-          <span class="tb-spacer"></span>
-          <button class="act-btn secondary" type="button" data-onclick="clearStaged('finished')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>Clear finished</button>
-          <button class="act-btn danger" type="button" data-onclick="clearStaged('all')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>Clear all</button>
-          <button class="act-btn secondary" type="button" data-onclick="startStaged(true)" title="Start the waiting items shown here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>Start</button>
+          <button class="act-btn secondary hidden" type="button" id="dl-start-shown" data-onclick="startStaged(true)" title="Start the waiting items shown here">Start shown</button>
         </div>
-        <div id="sq-list" class="page-list" aria-live="polite"></div>
 
-        <h2 class="page-section-title">Downloading now</h2>
-      <div id="queue-drawer">
-        <div id="queue-backdrop" data-onclick="toggleQueueDrawer()"></div>
-        <div class="queue-panel live-panel">
-          <!-- One header row: live numbers on the left, list actions on the right. -->
-          <div class="live-head">
-            <div class="live-metrics">
-              <div class="metric"><span class="metric-label">Downloaded</span><strong id="qsb-downloaded">0.00 MB</strong></div>
-              <div class="metric"><span class="metric-label">Speed</span><strong id="qsb-speed">0.0 MB/s</strong></div>
-              <div class="metric"><span class="metric-label">Time left</span><strong id="qsb-eta">—</strong></div>
-              <div class="metric"><span class="metric-label">Elapsed</span><strong id="qd-duration">0s</strong></div>
-            </div>
-            <div class="live-actions">
-              <button type="button" class="act-btn ghost" data-onclick="exportFailures()" title="Save the failed tracks to a text file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Export failures</button>
-              <button type="button" class="act-btn ghost" data-onclick="clearQueue()" title="Clear finished rows from this list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>Clear list</button>
+        <section id="dl-decide" class="dl-section hidden" aria-labelledby="dl-decide-title">
+          <div class="dl-section-head">
+            <h2 id="dl-decide-title">Needs a decision</h2>
+            <div id="dl-decide-all" class="dl-row-actions hidden">
+              <button type="button" class="act-btn secondary" data-onclick="retryShownFailures()">Retry all</button>
+              <button type="button" class="act-btn secondary" data-onclick="skipShownFailures()">Skip all</button>
             </div>
           </div>
-          <!-- The counters are also the filters: pressing one narrows the
-               list below to what it counts, pressing it again clears it. -->
-          <div class="live-filters">
-            <div class="queue-summary" role="group" aria-label="Filter by status">
-              <button type="button" class="qs-item queued" data-onclick="filterQueue('waiting')" aria-pressed="false"><span class="qs-dot"></span>Queued<strong id="q-queued">0</strong></button>
-              <button type="button" class="qs-item completed" data-onclick="filterQueue('done')" aria-pressed="false"><span class="qs-dot"></span>Completed<strong id="q-completed">0</strong></button>
-              <button type="button" class="qs-item skipped" data-onclick="filterQueue('skipped')" aria-pressed="false"><span class="qs-dot"></span>Skipped<strong id="q-skipped">0</strong></button>
-              <button type="button" class="qs-item failed" data-onclick="filterQueue('error')" aria-pressed="false"><span class="qs-dot"></span>Failed<strong id="q-failed">0</strong></button>
-            </div>
-            <label class="tb-field tb-search live-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input id="queue-search" type="search" placeholder="Search downloads…" data-oninput="onQueueSearch(this.value)" aria-label="Search downloads"></label>
-            <button type="button" id="queue-clear-filters" class="act-btn secondary hidden" data-onclick="clearQueueFilters()">Clear filter</button>
-          </div>
-          <!-- The backend's list of tracks that failed and have not downloaded
-               since (core/failed_tracks.py), kept across runs and restarts.
-               The counters above only know this page's own queue, which a
-               reload empties. Hidden while the list is empty. -->
-          <section id="failed-panel" class="failed-panel hidden" aria-labelledby="fp-title">
-            <div class="fp-head">
-              <div class="fp-text">
-                <strong id="fp-title"><span id="fp-count">0</span> tracks still missing</strong>
-                <span class="fp-sub">Kept until they download, even across restarts.</span>
-              </div>
-              <div class="fp-actions">
-                <button type="button" class="act-btn secondary" id="fp-toggle" data-onclick="toggleFailedList()" aria-expanded="false" aria-controls="fp-list">Show</button>
-                <button type="button" class="act-btn secondary" data-onclick="clearFailedTracks()">Clear list</button>
-                <button type="button" class="act-btn secondary" id="fp-retry" data-onclick="retryFailedTracks()">Retry all</button>
-              </div>
-            </div>
-            <ul id="fp-list" class="fp-list hidden"></ul>
-          </section>
+          <div id="dl-decide-list"></div>
+          <button type="button" class="act-btn secondary dl-show-more hidden" id="dl-decide-more" data-onclick="showAllFailures()">Show all</button>
+        </section>
 
-          <div class="queue-content">
-            <div id="queue-list">
-              <div id="queue-empty" class="queue-empty">
-                <div class="q-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></div>
-                <div class="q-title">Nothing downloading</div>
-                <div class="q-hint">Press Download on a track, album or playlist — or Start on the queue above.</div>
-              </div>
-            </div>
-          </div>
+        <section id="dl-now" class="dl-section hidden" aria-labelledby="dl-now-title">
+          <div class="dl-section-head"><h2 id="dl-now-title">Now and next</h2></div>
+          <div id="queue-list"></div>
+          <div id="sq-list"></div>
+        </section>
 
-          <div id="queue-counter"><span id="q-count">0 tracks</span><span id="q-done"></span></div>
+        <section id="dl-done" class="dl-section hidden" aria-labelledby="dl-done-title">
+          <div class="dl-section-head">
+            <h2 id="dl-done-title">Done</h2>
+            <span id="hist-totals" class="dl-totals"></span>
+            <div class="seg-tabs" role="tablist" aria-label="Done">
+              <button type="button" class="seg-tab active" data-tab="downloads" data-onclick="setHistoryTab('downloads')" role="tab" aria-selected="true">Songs</button>
+              <button type="button" class="seg-tab" data-tab="fetches" data-onclick="setHistoryTab('fetches')" role="tab" aria-selected="false">Links opened</button>
+            </div>
+            <label class="tb-field tb-select" id="hist-sort-wrap"><select id="hist-sort" data-onchange="onHistorySort()" aria-label="Sort">
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+              <option value="title">Title A–Z</option>
+              <option value="artist">Artist A–Z</option>
+              <option value="size">Largest first</option>
+            </select></label>
+          </div>
+          <p id="dl-skipped" class="dl-note hidden"></p>
+          <div id="dl-finished"></div>
+          <div id="hist-list" class="page-list"></div>
+          <button type="button" class="act-btn secondary dl-show-more hidden" id="hist-more" data-onclick="showMoreHistory()">Show more</button>
+        </section>
+
+        <div id="dl-empty" class="empty-state hidden">
+          <div class="es-title">Paste a link or search above, and what you download shows up here.</div>
+          <button type="button" class="act-btn primary" data-onclick="musicSearch()">Paste a link</button>
         </div>
-      </div>
       </div>
     </div>
 
-    <!-- ── History ── what was downloaded (download_log) and what was opened. -->
     <!-- The Radio tab (js/radio.js, api_mixins/spoken.py). -->
     <div class="view" id="view-radio">
       <div class="s-header">
@@ -2374,31 +2346,6 @@
           <button type="button" class="seg-tab" data-tab="books" data-onclick="setRadioTab('books')" role="tab" aria-selected="false"><span>Audiobooks</span></button>
         </div>
         <div id="radio-body" class="radio-body"></div>
-      </div>
-    </div>
-
-    <div class="view" id="view-history">
-      <div class="s-header">
-        <h1>History</h1>
-        <div class="s-actions"><span id="hist-totals" class="page-totals"></span></div>
-      </div>
-      <div class="page-body">
-        <div class="seg-tabs" role="tablist" aria-label="History">
-          <button type="button" class="seg-tab active" data-tab="downloads" data-onclick="setHistoryTab('downloads')" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>Downloads</span></button>
-          <button type="button" class="seg-tab" data-tab="fetches" data-onclick="setHistoryTab('fetches')" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><span>Fetches</span></button>
-        </div>
-        <div class="page-toolbar">
-          <label class="tb-field tb-search tb-grow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="search" id="hist-search" placeholder="Search downloads…" data-oninput="onHistorySearch()" aria-label="Search history"></label>
-          <label class="tb-field tb-select" id="hist-sort-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16"/><path d="m3 8 4-4 4 4"/><path d="M17 20V4"/><path d="m21 16-4 4-4-4"/></svg><select id="hist-sort" data-onchange="loadHistory()" aria-label="Sort">
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-            <option value="title">Title A–Z</option>
-            <option value="artist">Artist A–Z</option>
-            <option value="size">Largest first</option>
-          </select></label>
-          <button class="act-btn danger" type="button" data-onclick="clearHistory()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>Clear all</button>
-        </div>
-        <div id="hist-list" class="page-list" aria-live="polite"></div>
       </div>
     </div>
     </div>
@@ -2777,7 +2724,7 @@
        makes it a stacking context, so the dock's own --z-dock could
        not lift it above the 58px sidebar rail: the rail painted over
        its left edge, and the drawer's backdrop stopped at the rail. -->
-      <div id="queue-dock" role="button" tabindex="0" data-activate aria-label="Open download queue" data-onclick="toggleQueueDrawer()" title="Open download queue">
+      <div id="queue-dock" role="button" tabindex="0" data-activate aria-label="Open downloads" data-onclick="toggleQueueDrawer()" title="Open downloads">
         <span class="qd-label label">Downloads</span>
         <!-- A segmented meter: app.js sizes the fill in whole 8px steps. -->
         <div class="qd-bar" aria-hidden="true"><i id="qd-bar-fill"></i></div>

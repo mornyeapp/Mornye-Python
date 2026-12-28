@@ -550,10 +550,7 @@ async function downloadMissingAlbumSongs(btn) {
   });
   if (!added) { showToast('Those songs are already in the Queue', 'info'); return; }
   renderQueue();
-  const emptyMsg = $('queue-empty');
-  if (emptyMsg) emptyMsg.style.display = 'none';
   startDownloadQueue();
-  $('queue-drawer')?.classList.add('open');
 }
 
 function loadAccentFromStorage() {

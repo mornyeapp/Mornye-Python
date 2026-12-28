@@ -6,16 +6,6 @@
    "html:root" opens every selector for the reason given at the top of
    controls.css. */
 
-html:root #view-queue #sq-list.is-empty > .empty-state {
-  flex-direction: row; justify-content: flex-start; gap: 12px; padding: 10px 12px; text-align: left;
-}
-html:root #view-queue #sq-list.is-empty > .empty-state .es-icon {
-  width: 28px; height: 28px; margin: 0; flex: none;
-}
-html:root #view-queue #sq-list.is-empty > .empty-state .es-icon svg { width: 15px; height: 15px; }
-html:root #view-queue #sq-list.is-empty > .empty-state .es-hint { max-width: none; }
-html:root #view-queue .queue-empty .q-icon,
-html:root #view-queue #sq-list .es-icon { border-radius: 12px; background: var(--m-fill); }
 /* Empty states: centred, a sentence-case title, a rounded tile. */
 html:root .empty-state { align-items: center; text-align: center; padding: 44px 24px; }
 html:root .empty-state .es-icon { border: 0; border-radius: 12px; background: var(--m-fill); color: var(--text-2); }

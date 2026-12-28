@@ -69,9 +69,7 @@ def _page(html: str, sheets: list[str]) -> str:
         '<div class="s-section"', html.index('id="view-settings"')
     )
     settings_sec = inert(outer(r'<div class="s-section"', html[first_section:]))
-    seg_tabs = inert(
-        outer(r'<div class="seg-tabs" role="tablist" aria-label="Queue by type">')
-    )
+    seg_tabs = inert(outer(r'<div class="seg-tabs" role="tablist" aria-label="Done">'))
     modal = inert(outer(r'<div id="login-modal"'))
     player = inert(outer(r'<div id="player-bar"'))
 

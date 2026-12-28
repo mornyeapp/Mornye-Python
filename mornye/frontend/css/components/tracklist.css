@@ -136,8 +136,6 @@ html:root .page-row.status-failed { box-shadow: none; }
 /* Fetches keep their two lines: what it was, and when. */
 html:root #hist-list .page-row.clickable { grid-template-columns: 48px minmax(0, 1fr) auto; }
 html:root #hist-list .page-row.clickable .pr-sub { display: block; }
-html:root #view-queue #sq-list .page-row { grid-template-columns: 48px minmax(0, 1fr) 130px auto; }
-html:root #view-queue #sq-list .pr-meta { font-size: 12px; color: var(--text-muted); }
 /* Songs: zebra rows, no rules, the format as a small outlined tag. */
 html:root .pt-colhead {
   font-size: 12px; font-weight: 600; letter-spacing: normal; text-transform: var(--list-header-case); color: var(--text-muted);

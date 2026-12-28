@@ -1192,14 +1192,11 @@ let queueStats     = { downloaded:'0.00 MB', speed:'0.0 MB/s', eta:'' };
 let isDownloading  = false;
 let queueStartTime = null;
 let queueDurationInterval = null;
-//: Queue view filters. A hundred-track playlist makes the queue a list you
-//: have to search rather than read — most often to find the handful that
-//: failed. null status = show everything.
 // One Set of queue-item ids per dispatched batch, oldest first. The backend
 // runs batches one at a time (see _await_download_slot), so the batch that
 // reports finished is the one at the front.
 let dispatchedBatches = [];
-let queueFilterStatus = null;   // null | 'waiting' | 'done' | 'skipped' | 'error'
+//: What the Downloads page's search field holds.
 let queueSearch = '';
 let previewAudio = null;
 let previewPlayingIndex = -1;

@@ -102,16 +102,14 @@ def test_the_download_finished_event_takes_the_batch_it_closed(client) -> None:
 
 def test_the_download_dock_lives_outside_the_views(client) -> None:
     """It used to sit inside #view-home, which cost it two things: .view is
-    display:none unless active, so the dock and its drawer vanished the
+    display:none unless active, so the dock vanished the
     moment the user opened another view mid-download; and #content is a
     stacking context (z-index: var(--z-content)), so --z-dock could not lift
-    it over the sidebar rail — the rail painted across its left edge, and the
-    drawer's backdrop stopped where the rail began.
+    it over the sidebar rail — the rail painted across its left edge.
     """
     html = client.get("/").text
     last_view = html.index('id="view-settings"')
     assert html.index('id="queue-dock"') > last_view
-    assert html.index('id="queue-drawer"') > last_view
 
     css = client.get("/css/layout.css").text
     # And it is a bar along the bottom that starts beside the sidebar

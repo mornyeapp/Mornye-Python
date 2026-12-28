@@ -923,7 +923,6 @@ const ARTIST_DL_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="non
 function downloadTrackIndices(indices) {
   addToQueue(indices);
   startDownloadQueue();
-  $('queue-drawer').classList.add('open');
 }
 
 // "Latest Release" beside "Top Songs", above the artist's tabs: the newest
@@ -1209,12 +1208,9 @@ async function downloadTrackLink(t, btn) {
     file_size_mb: 0,
   });
   renderQueue();
-  const emptyMsg = $('queue-empty');
-  if (emptyMsg) emptyMsg.style.display = 'none';
   setTaBtnState(btn, 'success');
   resetTaBtnAfter(btn, 1500);
   startDownloadQueue();
-  $('queue-drawer')?.classList.add('open');
 }
 
 function artistPickEl(pick) {
@@ -1457,8 +1453,7 @@ function injectArtistTabs(tracks) {
       e.stopPropagation();
       addToQueue(album.indices);
       startDownloadQueue();
-      $('queue-drawer').classList.add('open');
-    };
+        };
     albumsPanel.appendChild(card);
     });
   });

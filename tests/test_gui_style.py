@@ -57,26 +57,14 @@ def test_home_covers_use_consistent_square_centered_frames():
     assert 'class="m-featured-cover"' in APP_JS
 
 
-def test_queue_promotes_downloads_and_compacts_empty_states():
-    """Both styles (css/components/): what is downloading comes
-    first, and an empty queue takes no more room than it needs."""
-    pages = (FRONT / "css" / "components" / "pages.css").read_text(encoding="utf-8")
-    feedback = (FRONT / "css" / "components" / "feedback.css").read_text(
-        encoding="utf-8"
-    )
-    assert "html:root #view-queue #queue-counter { order: -1; }" in pages
-    assert "html:root #view-queue .queue-content:has(#queue-empty" in pages
-    assert "html:root #view-queue #sq-list.is-empty > .empty-state" in feedback
-
-
-def test_console_queue_promotes_downloads_and_compacts_empty_states():
-    css = (FRONT / "css" / "views" / "queue.css").read_text(encoding="utf-8")
-    assert (
-        "#view-queue .page-section-title,\n#view-queue #queue-drawer { order: -1; }"
-        in css
-    )
-    assert "#view-queue #sq-list.is-empty > .empty-state" in css
-    assert "#view-queue .queue-content:has(#queue-empty" in css
+def test_downloads_orders_its_sections_and_hides_the_empty_ones():
+    """What needs a decision comes first, then what is downloading, then
+    what is done; a section with nothing in it takes no room."""
+    html = (FRONT / "index.html").read_text(encoding="utf-8")
+    ids = ["dl-decide", "dl-now", "dl-done"]
+    places = [html.index(f'<section id="{i}" class="dl-section hidden"') for i in ids]
+    assert places == sorted(places)
+    assert 'id="dl-empty" class="empty-state hidden"' in html
 
 
 def _selectors(css):
