@@ -244,10 +244,12 @@
 
 /* ── Player page ── */
 #view-player #player-body { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
-.player-list { display: flex; flex-direction: column; min-height: 0; }
+/* Plain blocks, not a flex column: WebKit laid out every row of a flex list
+   again for each cover that arrived, so a long list scrolled in jerks. */
+.player-list { flex-shrink: 0; }
 .pl-row {
   display: grid; grid-template-columns: 36px 44px 1fr 56px 112px; align-items: center; gap: 12px;
-  cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 56px;
+  cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 35px; /* 44px with its padding and rule */
 }
 .pl-num { position: relative; text-align: center; }
 .pl-num .eq { display: none; align-items: flex-end; justify-content: center; gap: 2px; height: 14px; }
@@ -1101,9 +1103,6 @@
 /* An artist's shelves: one row of cards each, scrolling sideways. */
 .player-after.hidden { display: none; }
 .player-after { flex: none; padding-bottom: var(--space-5); }
-/* With shelves under the songs the page scrolls as a whole: the song list
-   keeps its full height instead of shrinking under them. */
-.player-scroll:has(> .player-after:not(.hidden)) > .player-list { flex-shrink: 0; }
 .pl-shelf { display: grid; gap: var(--space-3); min-width: 0; padding-top: var(--space-5); }
 .pl-shelf-row {
   display: grid; grid-auto-flow: column; grid-auto-columns: minmax(150px, 180px); gap: var(--space-4);

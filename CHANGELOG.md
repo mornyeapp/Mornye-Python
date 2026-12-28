@@ -131,7 +131,7 @@
 
 ### Fixed
 
-- **Scrolling fast through a long playlist** or the library no longer stops every 150 songs while the next ones are added.
+- **Scrolling fast through a long playlist** or the library is smooth to the end: it no longer stops every 150 songs while the next ones are added, nor gets jerkier the longer the list is in the desktop window on macOS.
 - **Adding some songs of a playlist to the queue downloads those songs**, not the whole playlist, also when the list is sorted; after an import, **Add to queue** no longer downloads the playlist opened before it.
 - **A song is shown as downloaded only when it was.** After **Stop all** or **Finish current**, songs that never started were marked as done, or later as failed, and could not be downloaded again from their page. They now go back to not downloaded, and a queued item keeps the songs still to do.
 - **Downloads survive a restart after an earlier Stop**: pressing Stop once made the next restart drop the running and waiting downloads without a word. A download you stopped, cancelled or paused does not start again by itself.
