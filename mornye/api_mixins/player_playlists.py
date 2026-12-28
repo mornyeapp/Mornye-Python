@@ -503,7 +503,9 @@ class PlayerPlaylistsMixin:
         key = (player_library.version(), self.owner, self.download_dir)
         cached = getattr(self, "_library_match_cache", None)
         if cached is None or cached[0] != key:
-            allowed = owner_filter(self.owner, self.download_dir)
+            allowed = owner_filter(
+                self.owner, self.download_dir, getattr(self, "account_roots", None)
+            )
             rows = [
                 {"title": "", "artist": "", "duration_s": 0, **row, "path": path}
                 for path, _size, row in player_library.all_rows()
@@ -602,7 +604,9 @@ class PlayerPlaylistsMixin:
 
     def get_player_playlists(self) -> dict:
         try:
-            smart_playlists.refresh(self.owner)
+            smart_playlists.refresh(
+                self.owner, roots=getattr(self, "account_roots", None)
+            )
         except Exception:
             # A list a little out of date is better than no playlists.
             logger.warning("refreshing the smart playlists failed", exc_info=True)
@@ -725,7 +729,9 @@ class PlayerPlaylistsMixin:
         """How many songs `spec` would choose now, and the first of them."""
         try:
             cleaned = smart_playlists.clean_spec(spec)
-            tracks = smart_playlists.evaluate(cleaned, self.owner)
+            tracks = smart_playlists.evaluate(
+                cleaned, self.owner, roots=getattr(self, "account_roots", None)
+            )
         except ValueError as exc:
             return {"status": "error", "error": str(exc)}
         return {
@@ -740,7 +746,10 @@ class PlayerPlaylistsMixin:
         an ordinary playlist again (keeping its songs) when `spec` is empty."""
         try:
             playlist = smart_playlists.set_rules(
-                playlist_id, self.owner, spec if spec else None
+                playlist_id,
+                self.owner,
+                spec if spec else None,
+                roots=getattr(self, "account_roots", None),
             )
         except (ValueError, TypeError) as exc:
             return {"status": "error", "error": str(exc)}
@@ -753,7 +762,9 @@ class PlayerPlaylistsMixin:
         spec = smart_playlists.smart_specs(self.owner).get(playlist_id)
         if spec is None:
             return {"status": "error", "error": "This is not a smart playlist."}
-        playlist = smart_playlists.refresh_one(playlist_id, self.owner, spec)
+        playlist = smart_playlists.refresh_one(
+            playlist_id, self.owner, spec, roots=getattr(self, "account_roots", None)
+        )
         if playlist is None:
             return {"status": "error", "error": "Playlist not found."}
         return {"status": "ok", "playlist": playlist}

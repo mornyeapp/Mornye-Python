@@ -305,9 +305,8 @@ ALLOWED_METHODS: set[str] = {
     "get_download_services",
     "get_trusted_keys",
     # Subscriptions (see core/subscriptions.py). Read and write, but every
-    # write here only edits a list of URLs to follow — the same category of
-    # operation as add_registry, and unlike add_trusted_key it grants no new
-    # ability to whoever can reach the port.
+    # write here only edits a list of URLs to follow, and unlike
+    # add_trusted_key it grants no new ability to whoever can reach the port.
     "get_subscriptions",
     "add_subscription",
     "remove_subscription",
@@ -449,6 +448,15 @@ ALLOWED_METHODS: set[str] = {
     # Probes the self-hosted endpoint typed in (or saved) for tidal-web /
     # qobuz-web: an outbound request to a user-chosen URL, so admin-only.
     "test_custom_endpoint",
+}
+
+#: A registry decides which extensions get installed on the server, for every
+#: account: the admin's call in multi-user mode. Listing them stays open.
+REGISTRY_ADMIN_METHODS = {
+    "add_registry",
+    "remove_registry",
+    "add_registry_directory",
+    "remove_registry_directory",
 }
 
 NETWORK_DESTINATION_ADMIN_METHODS = {
@@ -719,6 +727,31 @@ class ApiRegistry:
         #: this registry). Scheduled subscription downloads go through it so
         #: they are quota-checked and persisted like any other download.
         self.download_queue: Any = None
+        #: The operator's shared folders, worked out for the first account.
+        self._shared: list[str] | None = None
+
+    def _shared_folders(self) -> list[str]:
+        """The folders every account may use besides its own: the ones in the
+        MORNYE_LIBRARY_SCAN_DIRS environment variable. Not the setting of the
+        same name, which any account can edit."""
+        if self._shared is None:
+            base = Path(self._base).resolve()
+            self._shared = []
+            extra = env_value("MORNYE_LIBRARY_SCAN_DIRS", "") or ""
+            for folder in filter(None, (p.strip() for p in extra.split(","))):
+                shared = Path(folder).expanduser().resolve()
+                # samefile too: another letter case, on a disk that ignores it.
+                if base.is_relative_to(shared) or any(
+                    _same_file(shared, p) for p in (base, *base.parents)
+                ):
+                    logger.warning(
+                        "%s is not shared between accounts: it contains the "
+                        "download folder, so every account's own folder",
+                        folder,
+                    )
+                else:
+                    self._shared.append(folder)
+        return self._shared
 
     def get(self, username: str | None) -> MornyeAPI:
         key = username or ""
@@ -748,12 +781,27 @@ class ApiRegistry:
             api.download_dir = os.path.join(self._base, _safe_username(username))
             with contextlib.suppress(OSError):
                 os.makedirs(api.download_dir, exist_ok=True)
+            # Both as written and resolved: library rows keep the path as it
+            # was scanned, possibly through a symlink.
+            forms = (
+                form(os.path.expanduser(folder))
+                for folder in (api.download_dir, *self._shared_folders())
+                for form in (os.path.abspath, os.path.realpath)
+            )
+            api.account_roots = [Path(p) for p in dict.fromkeys(forms)]
         setattr(api, "_subscription_download_queue", self.download_queue)
         return api
 
     def known(self) -> list[str]:
         with self._lock:
             return [k for k in self._apis if k]
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
 
 
 def _safe_username(username: str) -> str:
@@ -1196,6 +1244,7 @@ def _register_method_dispatch(
             | STORAGE_ADMIN_METHODS
             | CONNECT_ADMIN_METHODS
             | BACKUP_ADMIN_METHODS
+            | REGISTRY_ADMIN_METHODS
         ):
             from .core.web_users import is_admin
 
@@ -1269,8 +1318,8 @@ def _register_file_routes(
     @app.get("/api/browse-folder")
     def browse_folder(request: Request, path: str | None = None) -> JSONResponse:
         target_api = api_for(request)
-        # In multi-user mode the only approved root is the caller's own
-        # download folder, and it is also where browsing starts — landing
+        # In multi-user mode the approved roots are the caller's account_roots,
+        # and browsing starts in its own download folder — landing
         # someone in $HOME would show them the other accounts by name.
         root = str(Path.home()) if not multiuser else target_api.download_dir
         try:
@@ -1279,7 +1328,10 @@ def _register_file_routes(
             # to touch the filesystem. Everything downstream operates on the
             # sanitized `safe_root` string, never on the raw `path` input.
             base = (Path(path).expanduser() if path else Path(root)).resolve()
-            approved_roots = [Path(target_api.download_dir).resolve()]
+            approved_roots = [
+                Path(r).resolve()
+                for r in target_api.account_roots or [Path(target_api.download_dir)]
+            ]
             if not multiuser:
                 approved_roots.append(Path.home().resolve())
             if not any(
@@ -1331,7 +1383,7 @@ def _register_file_routes(
     def media(request: Request, path: str):
         """Streams an audio file (or a player copy of it) with Range support,
         so the in-page player can seek. Same approved roots as the folder
-        browser: in multi-user mode only the caller's own download folder."""
+        browser: in multi-user mode only the caller's account_roots."""
         from .core.media_server import content_type_for
         from .core.paths import cache_path
 
@@ -1339,7 +1391,10 @@ def _register_file_routes(
         if not path or "\x00" in path:
             return PlainTextResponse("Bad path", status_code=400)
         roots = [
-            os.path.realpath(target_api.download_dir),
+            *(
+                os.path.realpath(r)
+                for r in target_api.account_roots or [Path(target_api.download_dir)]
+            ),
             os.path.realpath(cache_path("playback")),
         ]
         if not multiuser:
@@ -1758,7 +1813,7 @@ def create_app(token: str | None = None, multiuser: bool = False) -> FastAPI:
                 config = queued_url_config(
                     payload.get("config") or {},
                     owner_api.download_dir,
-                    owner_api.load_settings(),
+                    owner_api.account_config(owner_api.load_settings()),
                 )
                 request = DownloadRequest(
                     sources=[payload["url"]],

@@ -8,7 +8,7 @@ import logging
 from typing import Any
 
 from .. import __version__
-from ..core import backup
+from ..core import backup, smart_playlists
 from ..core.atomic_io import write_json_atomic
 
 logger = logging.getLogger(__name__)
@@ -71,6 +71,10 @@ class BackupMixin:
                 "status": "error",
                 "error": f"The backup could not be restored: {exc}",
             }
+        # core/backup.py fills restored smart playlists from the whole library.
+        roots = getattr(self, "account_roots", None)
+        if roots is not None:
+            smart_playlists.refresh(self.owner, force=True, roots=roots)
         device = parsed["sections"]["device"] if "device" in restored else {}
         return {"status": "ok", "restored": restored, "device": device}
 

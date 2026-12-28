@@ -108,7 +108,9 @@ class PersonalMixin:
         if isinstance(record, dict):
             real = os.path.realpath(str(record.get("path") or ""))
             allowed = (
-                owner_filter(owner, self.download_dir)(real)
+                owner_filter(
+                    owner, self.download_dir, getattr(self, "account_roots", None)
+                )(real)
                 if owner
                 else self._is_approved_path(real)
             )
@@ -140,7 +142,7 @@ class PersonalMixin:
         }
         owner = self._personal_owner()
         try:
-            library = personal_home.library_songs()
+            library = personal_home.library_songs(getattr(self, "account_roots", None))
             seed = next((r for r in library if r["path"] == path), None)
             if seed is None:
                 return {"status": "ok", "songs": []}
@@ -183,6 +185,7 @@ class PersonalMixin:
                     self._personal_owner(),
                     session=str(session or ""),
                     recommend=bool(recommend),
+                    roots=getattr(self, "account_roots", None),
                 ),
             }
         except Exception as e:
@@ -198,7 +201,7 @@ class PersonalMixin:
         try:
             tracks = personal_home.recommended(
                 self._personal_owner(),
-                personal_home.library_songs(),
+                personal_home.library_songs(getattr(self, "account_roots", None)),
                 datetime.now(),
                 refresh=bool(refresh),
             )
@@ -228,7 +231,9 @@ class PersonalMixin:
         try:
             plans = run_sync(
                 album_completion.plan_missing_songs_async(
-                    personal_home.library_songs(), search, fetch
+                    personal_home.library_songs(getattr(self, "account_roots", None)),
+                    search,
+                    fetch,
                 ),
                 timeout=600,
             )
@@ -328,7 +333,11 @@ class PersonalMixin:
         )
         if pin is None:
             return {"status": "error", "error": "This pin is gone.", "songs": []}
-        songs = personal_home.pin_songs(owner, pin, personal_home.library_songs())
+        songs = personal_home.pin_songs(
+            owner,
+            pin,
+            personal_home.library_songs(getattr(self, "account_roots", None)),
+        )
         return {"status": "ok", "songs": songs}
 
     # ── Listener profile ────────────────────────────────────────────────────
@@ -340,7 +349,13 @@ class PersonalMixin:
         from ..core import listener_profile
 
         try:
-            return {"status": "ok", **listener_profile.profile(self._personal_owner())}
+            return {
+                "status": "ok",
+                **listener_profile.profile(
+                    self._personal_owner(),
+                    roots=getattr(self, "account_roots", None),
+                ),
+            }
         except Exception as e:
             self.log(f"[profile] could not read the listening record: {e}", "error")
             return {"status": "error", "error": str(e)}

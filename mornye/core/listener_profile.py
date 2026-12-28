@@ -26,6 +26,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from . import db, listening
@@ -605,7 +606,7 @@ def traits(
 # ── Collection ──────────────────────────────────────────────────────────────
 
 
-def collection(owner: str) -> dict:
+def collection(owner: str, roots: list[Path] | None = None) -> dict:
     """What the Library holds: songs, albums, artists, genres, playlists,
     total length, and the downloads Mornye made."""
     from . import player_library
@@ -615,7 +616,7 @@ def collection(owner: str) -> dict:
     artist_keys: set[str] = set()
     genre_keys: set[str] = set()
     seconds = 0.0
-    for _path, _size, row in player_library.all_rows():
+    for _path, _size, row in player_library.all_rows(roots):
         songs += 1
         seconds += float(row.get("duration_s") or 0)
         artist = (row.get("album_artist") or row.get("artist") or "").strip().lower()
@@ -676,7 +677,11 @@ def _summary(w: Window) -> dict:
 
 
 def profile(
-    owner: str, *, now: datetime | None = None, with_collection: bool = True
+    owner: str,
+    *,
+    now: datetime | None = None,
+    with_collection: bool = True,
+    roots: list[Path] | None = None,
 ) -> dict:
     """The whole profile of `owner` for the day of `now`."""
     now = now or datetime.now()
@@ -756,5 +761,5 @@ def profile(
         ),
     }
     if with_collection:
-        out["collection"] = collection(owner)
+        out["collection"] = collection(owner, roots)
     return out

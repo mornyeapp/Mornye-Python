@@ -8,7 +8,11 @@ everybody's browser saw everybody's progress and file paths.
 
 from __future__ import annotations
 
+import json
+import os
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -95,7 +99,7 @@ def test_names_that_sanitise_alike_still_get_separate_folders() -> None:
 # ── request routing ────────────────────────────────────────────────────────
 
 
-def test_a_request_reaches_its_own_accounts_instance(tmp_path) -> None:
+def test_a_request_reaches_its_own_accounts_instance() -> None:
     """End-to-end through HTTP. Asserted against the instances themselves,
     not the response body: `set_download_dir` echoes back whatever it was
     just given, so a shared instance would answer identically and the test
@@ -109,7 +113,7 @@ def test_a_request_reaches_its_own_accounts_instance(tmp_path) -> None:
     bob_api = app.state.api_registry.get("bob")
     bob_dir_before = bob_api.download_dir
 
-    alice_dir = tmp_path / "alice-music"
+    alice_dir = Path(alice_api.download_dir) / "alice-music"
     alice_dir.mkdir()
     alice.post("/api/set_download_dir", json=[str(alice_dir)])
 
@@ -388,3 +392,731 @@ def test_queued_bare_url_without_a_folder_runs_with_the_saved_settings(
         "url": "https://open.spotify.com/album/x",
         "overrides": {"quality": "HI_RES_LOSSLESS"},
     }
+
+
+# ── account folders ────────────────────────────────────────────────────────
+#
+# An account may use its own folder and the operator's MORNYE_LIBRARY_SCAN_DIRS,
+# nothing else: not the other accounts' folders, not $HOME, not network mounts.
+
+
+@pytest.fixture
+def folders(tmp_path, monkeypatch):
+    """A throwaway $HOME holding the download folder, a shared folder and a
+    folder nobody listed; a network mount outside it."""
+    home = tmp_path / "home"
+    paths = {
+        "home": home,
+        "base": home / "Music" / "Mornye",
+        "shared": tmp_path / "shared",
+        "unlisted": home / "unlisted",
+        "mount": tmp_path / "mount",
+    }
+    for path in paths.values():
+        path.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("MORNYE_LIBRARY_SCAN_DIRS", f" {paths['shared']} ,")
+    monkeypatch.setattr("mornye.app.DEFAULT_DOWNLOAD_DIR", str(paths["base"]))
+    monkeypatch.setattr(
+        "mornye.core.network_paths.network_roots", lambda: [paths["mount"]]
+    )
+    monkeypatch.setattr(
+        "mornye.api_mixins.library_tools._network_roots_cached",
+        lambda: [paths["mount"].resolve()],
+    )
+    return paths
+
+
+def _song(folder: Path, title: str, artist: str) -> str:
+    from mornye.core import player_library
+
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{title}.mp3"
+    path.write_bytes(b"ID3 not really audio")
+    row = {"title": title, "artist": artist, "album": title, "genre": "Rock"}
+    player_library.store([(str(path), 1, 20, row)])
+    return str(path)
+
+
+def _call(client, method: str, *args):
+    resp = client.post(f"/api/{method}", json=list(args))
+    assert resp.status_code == 200, resp.text
+    return resp.json()["result"]
+
+
+def _two_accounts(app):
+    alice = _login(app, "alice", "alice-password")
+    bob = _login(app, "bob", "bob-password")
+    registry = app.state.api_registry
+    return alice, bob, registry.get("alice"), registry.get("bob")
+
+
+_ROCK = {"match": "all", "rules": [{"field": "genre", "op": "is", "value": "Rock"}]}
+
+
+def _three_songs(app, folders):
+    alice, bob, alice_api, bob_api = _two_accounts(app)
+    own = _song(Path(alice_api.download_dir), "Mine", "Alice Artist")
+    shared = _song(folders["shared"], "Common", "Shared Artist")
+    theirs = _song(Path(bob_api.download_dir), "Theirs", "Bob Artist")
+    return alice, own, shared, theirs
+
+
+def test_the_library_readers_leave_out_other_accounts_songs(folders) -> None:
+    app = webapp.create_app(multiuser=True)
+    alice, own, shared, theirs = _three_songs(app, folders)
+
+    home = _call(alice, "get_personal_home")
+    assert home["library_size"] == 2
+    assert theirs not in json.dumps(home) and "Bob Artist" not in json.dumps(home)
+
+    similar = _call(alice, "get_similar_songs", own)
+    assert [s["path"] for s in similar["songs"]] == [shared]
+    assert _call(alice, "get_similar_songs", theirs)["songs"] == []
+
+    _call(alice, "pin_to_home", {"kind": "genre", "id": "rock", "title": "Rock"})
+    pinned = _call(alice, "get_home_pin_songs", "genre:rock")["songs"]
+    assert {s["path"] for s in pinned} == {own, shared}
+
+    preview = _call(alice, "preview_smart_playlist", _ROCK)
+    assert {t["path"] for t in preview["tracks"]} == {own, shared}
+
+    profile = _call(alice, "get_listener_profile")
+    assert profile["collection"]["songs"] == 2
+
+
+def test_smart_playlists_hold_only_the_accounts_songs(folders) -> None:
+    from mornye.core import web_users
+
+    web_users.set_role("alice", "admin")  # backups are admin-only
+    app = webapp.create_app(multiuser=True)
+    alice, own, shared, _theirs = _three_songs(app, folders)
+
+    def paths(playlist):
+        return {t["path"] for t in playlist["tracks"]}
+
+    made = _call(alice, "create_player_playlist", "Rock")["playlist"]
+    smart = _call(alice, "set_player_playlist_smart", made["id"], _ROCK)
+    assert paths(smart["playlist"]) == {own, shared}
+    again = _call(alice, "refresh_smart_playlist", made["id"])
+    assert paths(again["playlist"]) == {own, shared}
+
+    backup = _call(alice, "export_backup")["text"]
+    assert _call(alice, "restore_backup", backup, ["playlists"])["status"] == "ok"
+    listed = _call(alice, "get_player_playlists")["playlists"]
+    assert [paths(p) for p in listed] == [{own, shared}]
+
+
+def test_a_shared_folder_listed_through_a_symlink_shows_its_songs(
+    folders, tmp_path, monkeypatch
+) -> None:
+    link = tmp_path / "shared-link"
+    try:
+        link.symlink_to(folders["shared"], target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks are not available")
+    monkeypatch.setenv("MORNYE_LIBRARY_SCAN_DIRS", str(link))
+    app = webapp.create_app(multiuser=True)
+    alice, *_ = _two_accounts(app)
+    _song(link, "Common", "Shared Artist")
+
+    assert _call(alice, "get_personal_home")["library_size"] == 1
+
+
+def test_the_download_folder_cannot_leave_the_accounts_folders(folders) -> None:
+    app = webapp.create_app(multiuser=True)
+    alice, _bob, alice_api, bob_api = _two_accounts(app)
+    before = alice_api.download_dir
+    escapes = [
+        bob_api.download_dir,
+        f"{before}/../{Path(bob_api.download_dir).name}",
+        str(folders["home"]),
+        str(folders["base"]),
+        str(folders["unlisted"]),
+        str(folders["mount"]),
+        str(folders["home"] / "does-not-exist"),
+    ]
+    for escape in escapes:
+        result = _call(alice, "set_download_dir", escape)
+        assert result["ok"] is False, escape
+        assert result["error"].startswith("Access denied"), escape
+    assert alice_api.download_dir == before
+
+
+def test_a_symlink_cannot_lead_out_of_the_accounts_folders(folders) -> None:
+    app = webapp.create_app(multiuser=True)
+    alice, _bob, alice_api, bob_api = _two_accounts(app)
+    theirs = _song(Path(bob_api.download_dir), "Theirs", "Bob Artist")
+    link = Path(alice_api.download_dir) / "link"
+    try:
+        link.symlink_to(bob_api.download_dir, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks are not available")
+
+    assert _call(alice, "set_download_dir", str(link))["ok"] is False
+    assert (
+        alice.get("/api/browse-folder", params={"path": str(link)}).status_code == 403
+    )
+    media = alice.get("/api/media", params={"path": str(link / Path(theirs).name)})
+    assert media.status_code == 404
+
+
+def test_a_listed_shared_folder_serves_every_account(folders) -> None:
+    app = webapp.create_app(multiuser=True)
+    alice, bob, _alice_api, _bob_api = _two_accounts(app)
+    shared = _song(folders["shared"], "Common", "Shared Artist")
+    for client in (alice, bob):
+        assert client.get("/api/media", params={"path": shared}).status_code == 200
+        listing = client.get(
+            "/api/browse-folder", params={"path": str(folders["shared"])}
+        )
+        assert listing.json()["files"] == ["Common.mp3"]
+        assert _call(client, "set_download_dir", str(folders["shared"]))["ok"]
+
+
+def test_the_other_approval_checks_refuse_another_accounts_file(folders) -> None:
+    """The download folder sits under $HOME here, which used to approve it."""
+    app = webapp.create_app(multiuser=True)
+    alice, _bob, alice_api, bob_api = _two_accounts(app)
+    theirs = _song(Path(bob_api.download_dir), "Theirs", "Bob Artist")
+    shared = _song(folders["shared"], "Common", "Shared Artist")
+
+    for path in (theirs, str(folders["home"] / "nothing"), str(folders["mount"])):
+        for method in ("read_file_tags", "scan_library_duplicates", "scan_local"):
+            result = _call(alice, method, path)
+            assert result["status"] == "error", (method, path)
+            error = result["error"].lower()
+            assert "outside approved directories" in error, (method, path)
+        assert not alice_api._is_path_safe(path), path
+    assert alice.get("/api/media", params={"path": theirs}).status_code == 404
+    assert alice_api._is_path_safe(shared)
+    assert alice_api._approved_path(shared) == (shared, "")
+
+
+@pytest.mark.parametrize("listed", ["base", "home"])
+def test_a_listed_folder_containing_the_download_folder_is_not_shared(
+    folders, monkeypatch, caplog, listed
+) -> None:
+    monkeypatch.setenv("MORNYE_LIBRARY_SCAN_DIRS", str(folders[listed]))
+    app = webapp.create_app(multiuser=True)
+    alice, _bob, _alice_api, bob_api = _two_accounts(app)
+    theirs = _song(Path(bob_api.download_dir), "Theirs", "Bob Artist")
+
+    assert alice.get("/api/media", params={"path": theirs}).status_code == 404
+    assert caplog.text.count("is not shared between accounts") == 1
+
+
+_REGISTRY_CHANGES = (
+    "add_registry",
+    "remove_registry",
+    "add_registry_directory",
+    "remove_registry_directory",
+)
+
+
+@pytest.fixture
+def registry_calls(monkeypatch):
+    from mornye.app import MornyeAPI
+
+    calls: list[str] = []
+    for name in _REGISTRY_CHANGES:
+
+        def stub(self, url, name=name):
+            calls.append(name)
+            return {"ok": True}
+
+        monkeypatch.setattr(MornyeAPI, name, stub)
+    return calls
+
+
+def test_only_an_admin_changes_the_registries(registry_calls) -> None:
+    from mornye.core import web_users
+
+    web_users.set_role("alice", "admin")
+    app = webapp.create_app(multiuser=True)
+    alice = _login(app, "alice", "alice-password")
+    bob = _login(app, "bob", "bob-password")
+
+    for name in _REGISTRY_CHANGES:
+        resp = bob.post(f"/api/{name}", json=["https://example.test/r.json"])
+        assert resp.status_code == 404, name
+    assert registry_calls == []
+    for name in _REGISTRY_CHANGES:
+        assert _call(alice, name, "https://example.test/r.json") == {"ok": True}
+    assert registry_calls == list(_REGISTRY_CHANGES)
+
+
+def test_single_user_mode_has_no_account_limits(folders, registry_calls) -> None:
+    app = webapp.create_app()
+    client = TestClient(app)
+    paths = {
+        _song(folders[name], name, f"{name} artist")
+        for name in ("base", "unlisted", "shared", "mount")
+    }
+
+    assert _call(client, "set_download_dir", str(folders["unlisted"]))["ok"]
+    assert _call(client, "get_personal_home")["library_size"] == 4
+    preview = _call(client, "preview_smart_playlist", _ROCK)
+    assert {t["path"] for t in preview["tracks"]} == paths
+    home_file = str(folders["unlisted"] / "unlisted.mp3")
+    assert client.get("/api/media", params={"path": home_file}).status_code == 200
+    assert app.state.shared_api._is_path_safe(home_file)
+    for name in _REGISTRY_CHANGES:
+        assert _call(client, name, "https://example.test/r.json") == {"ok": True}
+
+
+# ── folders named by a download config ─────────────────────────────────────
+
+
+def _rock_track(title: str, artist: str):
+    from mornye.core.models import TrackMetadata
+
+    return TrackMetadata(
+        id=title, title=title, artists=artist, album=title, album_artist=artist
+    )
+
+
+def _playlist_of(api, *tracks) -> None:
+    api.current_tracks = list(tracks)
+    api.current_playlist_name = "Mix"
+
+
+def _files_in(folder: str) -> str:
+    """The text of every playlist file under `folder`, and the names there."""
+    found = sorted(Path(folder).rglob("*"))
+    return "\n".join(
+        [p.name for p in found]
+        + [p.read_text(encoding="utf-8") for p in found if p.suffix == ".m3u8"]
+    )
+
+
+@pytest.mark.parametrize("listed", ["config", "environment"])
+def test_a_playlist_file_cannot_link_another_accounts_song(
+    folders, monkeypatch, listed
+) -> None:
+    if listed == "environment":  # the whole download folder, listed by mistake
+        monkeypatch.setenv("MORNYE_LIBRARY_SCAN_DIRS", str(folders["base"]))
+    app = webapp.create_app(multiuser=True)
+    alice, _bob, alice_api, bob_api = _two_accounts(app)
+    _song(Path(bob_api.download_dir), "Theirs - Bob Artist", "Bob Artist")
+    _playlist_of(alice_api, _rock_track("Theirs", "Bob Artist"))
+    config = _call(alice, "load_settings")
+    if listed == "config":
+        config["library_scan_dirs"] = [bob_api.download_dir]
+
+    result = _call(alice, "save_playlist_m3u", config)
+
+    assert result["ok"] is False, result
+    assert "Theirs" not in _files_in(alice_api.download_dir)
+
+
+def test_a_playlist_file_links_a_shared_folders_song(folders) -> None:
+    app = webapp.create_app(multiuser=True)
+    alice, _bob, alice_api, _bob_api = _two_accounts(app)
+    _song(folders["shared"], "Common - Shared Artist", "Shared Artist")
+    _playlist_of(alice_api, _rock_track("Common", "Shared Artist"))
+    config = {"library_scan_dirs": str(folders["shared"])}
+
+    assert _call(alice, "save_playlist_m3u", config)["found"] == 1
+
+
+def _outside_config(folder: str) -> dict:
+    return {
+        "services": ["tidal"],
+        "output_path": f"{folder}/evil.flac",
+        "lrc_library_dir": folder,
+        "canvas_library_dir": folder,
+        "library_scan_dirs": [folder],
+        "filename_format": f"../{Path(folder).name}/{{title}}",
+    }
+
+
+def _queued_download_options(app, client, config, monkeypatch) -> dict:
+    """What DownloadOptions gets for a download submitted over HTTP."""
+    seen: list[dict] = []
+
+    def spy(**options):
+        seen.append(options)
+        raise RuntimeError("far enough")
+
+    monkeypatch.setattr("mornye.downloader.DownloadOptions", spy)
+    resp = client.post(
+        "/api/queue/submit-download",
+        json={"selected_indices": [0], "config": config},
+    )
+    assert resp.status_code == 200, resp.text
+    deadline = time.monotonic() + 30
+    while not seen and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert seen, "the download never built its options"
+    return seen[0]
+
+
+def test_a_download_drops_folders_outside_the_accounts_own(
+    folders, monkeypatch
+) -> None:
+    app = webapp.create_app(multiuser=True)
+    alice, _bob, alice_api, bob_api = _two_accounts(app)
+    alice_api.current_tracks = [_rock_track("Theirs", "Bob Artist")]
+
+    options = _queued_download_options(
+        app, alice, _outside_config(bob_api.download_dir), monkeypatch
+    )
+
+    assert options["output_path"] is None
+    assert options["lrc_library_dir"] is None
+    assert options["canvas_library_dir"] is None
+    # The environment's own list wins over the request's (merge_gui_settings).
+    assert options["library_scan_dirs"] == [str(folders["shared"])]
+    assert options["filename_format"] == "{title} - {artist}"
+
+
+def test_a_download_keeps_the_operators_lyrics_and_canvas_folders(
+    folders, monkeypatch, tmp_path
+) -> None:
+    lrc, canvas = str(tmp_path / "lrc"), str(tmp_path / "canvas")
+    monkeypatch.setenv("MORNYE_LRC_LIBRARY_DIR", lrc)
+    monkeypatch.setenv("MORNYE_CANVAS_LIBRARY_DIR", canvas)
+    app = webapp.create_app(multiuser=True)
+    alice, _bob, alice_api, _bob_api = _two_accounts(app)
+    alice_api.current_tracks = [_rock_track("Mine", "Alice Artist")]
+
+    options = _queued_download_options(app, alice, {"services": ["tidal"]}, monkeypatch)
+
+    assert options["lrc_library_dir"] == lrc
+    assert options["canvas_library_dir"] == canvas
+
+
+@pytest.mark.parametrize(
+    "fmt",
+    [
+        "/srv/{title}",
+        "~/{title}",
+        "C:/{title}",
+        "\\\\nas\\music\\{title}",
+        "../{title}",
+        "{album}/../../{title}",
+        "a\\..\\{title}",
+    ],
+)
+def test_a_filename_format_cannot_leave_the_folder(folders, fmt) -> None:
+    app = webapp.create_app(multiuser=True)
+    *_, alice_api, _bob_api = _two_accounts(app)
+
+    cleaned = alice_api.account_config({"filename_format": fmt})
+
+    assert cleaned["filename_format"] == "{title} - {artist}"
+
+
+@pytest.mark.parametrize(
+    ("fmt", "tags", "name"),
+    [
+        ("{album}/{artist}/{title}", {"album": ".."}, "_/bob/Song.mp3"),
+        ("{year}{title}", {"release_date": "../x"}, "..xSong.mp3"),
+        (".{year}./{title}", {}, "_/Song.mp3"),
+        ("{track}../{title}", {}, "Song.mp3"),
+        ("..{explicit}/{title}", {}, "_/Song.mp3"),
+        ("{year}/{title}", {}, "Song.mp3"),
+        ("{explicit}/ /srv/{title}", {}, "srv/Song.mp3"),
+        ("{year} / / {title}", {}, "Song.mp3"),
+        ("{year}/{title}", {"release_date": "2020"}, "2020/Song.mp3"),
+        # What a format says on purpose is kept, for desktop use.
+        ("../{title}", {}, "../Song.mp3"),
+        ("/srv/{title}", {}, "/srv/Song.mp3"),
+        ("./{title}", {}, "./Song.mp3"),
+    ],
+)
+def test_tags_cannot_take_a_filename_out_of_the_folder(fmt, tags, name) -> None:
+    from mornye.core.models import TrackMetadata, build_filename
+
+    fields = {"id": "1", "title": "Song", "artists": "bob", "album": "Album"}
+    fields |= {"album_artist": "bob", "isrc": "", "release_date": "", **tags}
+    track = TrackMetadata(**fields)
+
+    assert build_filename(track, fmt, extension=".mp3") == name
+
+
+@pytest.mark.parametrize(
+    ("method", "cover_type"),
+    [("_download_cover_task_typed_async", "ALBUM")]
+    + [("_download_cover_task_typed_async", "ARTIST")]
+    + [("_download_album_cover_task_async", "ALBUM")],
+)
+def test_a_cover_cannot_be_written_into_another_accounts_folder(
+    folders, monkeypatch, method, cover_type
+) -> None:
+    import asyncio
+
+    import httpx
+
+    async def get(self, url, **kwargs):
+        return httpx.Response(200, content=b"img", request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", get)
+    # The real one comes with the optional utilities extension.
+    monkeypatch.setattr(
+        "mornye.api_mixins.covers_lyrics._maximize_cover_url", lambda url: url
+    )
+    app = webapp.create_app(multiuser=True)
+    *_, alice_api, bob_api = _two_accounts(app)
+    cover = {
+        "artist": "..",
+        "title": Path(bob_api.download_dir).name,
+        "cover": "https://example.com/c.jpg",
+        "type": cover_type,
+    }
+
+    asyncio.run(getattr(alice_api, method)(cover))
+
+    written = list(folders["base"].rglob("cover.jpg"))
+    assert len(written) == 1
+    assert written[0].is_relative_to(alice_api.download_dir)
+
+
+def test_a_missing_tag_cannot_leave_a_drive_letter_first(monkeypatch) -> None:
+    from mornye.core import models
+
+    monkeypatch.setattr(models, "os", type("nt", (), {"name": "nt"}))
+    track = models.TrackMetadata(
+        id="1", title="Song", artists="bob", album="A", album_artist="bob", isrc=""
+    )
+
+    name = models.build_filename(track, "{explicit}C:/bob/{title}", extension=".mp3")
+
+    assert name == "C_/bob/Song.mp3"
+
+
+def test_saved_books_and_old_edits_outside_the_folders_are_hidden(folders) -> None:
+    import json
+
+    from mornye.core import db, spoken
+
+    app = webapp.create_app(multiuser=True)
+    alice, _bob, alice_api, bob_api = _two_accounts(app)
+    state = spoken.load("alice")
+    state["books"] = [
+        {"id": who, "title": who, "parts": [{"path": f"{api.download_dir}/b.mp3"}]}
+        for who, api in (("mine", alice_api), ("theirs", bob_api))
+    ]
+    spoken.save("alice", state)
+    own = f"{alice_api.download_dir}/own.mp3"
+    with db.transaction() as conn:
+        for path in [own] + [f"{bob_api.download_dir}/{n}.mp3" for n in range(3)]:
+            conn.execute(
+                "INSERT INTO library_edits (owner, path, at, source, summary, before,"
+                " after) VALUES ('alice', ?, 1, 'tags', 'x', ?, ?)",
+                (path, json.dumps({}), json.dumps({})),
+            )
+
+    assert [b["id"] for b in _call(alice, "spoken_status")["books"]] == ["mine"]
+    assert "parts" not in str(_call(alice, "audiobook_book", "theirs"))
+    edits = _call(alice, "get_library_edits", "", 2)["edits"]
+    assert [e["path"] for e in edits] == [own]
+
+
+def test_an_audiobook_folder_with_a_tilde_is_checked_expanded(
+    folders, monkeypatch
+) -> None:
+    app = webapp.create_app(multiuser=True)
+    alice, _bob, _alice_api, bob_api = _two_accounts(app)
+    monkeypatch.chdir(folders["shared"])
+    theirs = Path(bob_api.download_dir).relative_to(folders["home"]).as_posix()
+
+    result = _call(alice, "audiobook_set_folders", [f"~/{theirs}"])
+
+    assert "outside the folders" in str(result)
+
+
+def test_an_ordinary_config_is_kept(folders) -> None:
+    app = webapp.create_app(multiuser=True)
+    *_, alice_api, _bob_api = _two_accounts(app)
+    own = alice_api.download_dir
+    for fmt in (
+        "{track}. {title}",
+        "{position}. {artist} - {title}",
+        "{album_artist}/{album}/{track} {title}",
+        "{artist}/{year} - {album}/{title}...",
+        "{year}/{title}",
+        "artist-title",
+    ):
+        config = {
+            "filename_format": fmt,
+            "output_path": f"{own}/one.flac",
+            "lrc_library_dir": str(folders["shared"]),
+            "library_scan_dirs": [own],
+        }
+        assert alice_api.account_config(config) == config, fmt
+    # Relative folders resolve against the working directory, as downstream.
+    relative = {"output_path": "one.flac", "lrc_library_dir": "lyrics"}
+    assert alice_api.account_config(relative) == {}
+
+
+def test_single_user_config_passes_through(folders) -> None:
+    api = webapp.create_app().state.shared_api
+    config = _outside_config(str(folders["unlisted"]))
+
+    assert api.account_config(config) is config
+
+
+def test_a_queued_url_job_uses_the_cleaned_saved_settings(folders, monkeypatch) -> None:
+    from mornye.app import MornyeAPI
+
+    seen: list = []
+
+    async def download(self, request):
+        seen.append(request.config.output.filename_format)
+
+    monkeypatch.setattr("mornye.application.DownloadService.download", download)
+    monkeypatch.setattr(
+        MornyeAPI, "load_settings", lambda self: {"filename_format": "../{title}"}
+    )
+    app = webapp.create_app(multiuser=True)
+
+    app.state.job_queue._handler(
+        {
+            "owner": "alice",
+            "url": "https://open.spotify.com/track/x",
+            "config": {"output_dir": "/music"},
+        }
+    )
+
+    assert seen == ["{title} - {artist}"]
+
+
+# ── other ways in ──────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("listed", ["base", "home"])
+def test_a_listed_folder_in_another_letter_case_is_not_shared(
+    folders, monkeypatch, listed
+) -> None:
+    folder = folders[listed]
+    variant = folder.parent / folder.name.upper()
+    if not os.path.exists(variant):
+        pytest.skip("this disk tells letter cases apart")
+    monkeypatch.setenv("MORNYE_LIBRARY_SCAN_DIRS", str(variant))
+    app = webapp.create_app(multiuser=True)
+    alice, _bob, _alice_api, bob_api = _two_accounts(app)
+    theirs = _song(Path(bob_api.download_dir), "Theirs", "Bob Artist")
+    under = variant / Path(theirs).relative_to(folder)
+
+    for path in (theirs, str(under)):
+        assert alice.get("/api/media", params={"path": path}).status_code == 404
+
+
+def test_edit_history_stops_at_the_accounts_folders(folders, monkeypatch) -> None:
+    from mornye.core import edit_history
+
+    undone: list[str] = []
+    monkeypatch.setattr(
+        edit_history, "_undo_lyrics", lambda path, values: undone.append(path)
+    )
+    app = webapp.create_app(multiuser=True)
+    alice, _bob, alice_api, bob_api = _two_accounts(app)
+    own = _song(Path(alice_api.download_dir), "Mine", "Alice Artist")
+    theirs = _song(Path(bob_api.download_dir), "Theirs", "Bob Artist")
+    # Recorded under alice before her account was limited.
+    ids = [
+        edit_history.record_lyrics("alice", path, "Tag editor", ["a"], ["b"])
+        for path in (own, theirs)
+    ]
+
+    edits = _call(alice, "get_library_edits")["edits"]
+    assert [e["path"] for e in edits] == [own]
+    assert _call(alice, "undo_library_edit", ids[1])["status"] == "error"
+    assert _call(alice, "undo_library_edit", ids[0])["status"] == "ok"
+    assert undone == [own]
+
+
+def test_saved_audiobook_folders_are_checked_again(folders) -> None:
+    from mornye.core import spoken
+
+    app = webapp.create_app(multiuser=True)
+    alice, _bob, alice_api, bob_api = _two_accounts(app)
+    theirs = _song(Path(bob_api.download_dir) / "Book", "Theirs", "Bob Artist")
+    shared = _song(folders["shared"] / "Book", "Common", "Shared Artist")
+    state = spoken.load(alice_api._spoken_owner())
+    state["audiobook_folders"] = [bob_api.download_dir, str(folders["shared"])]
+    spoken.save(alice_api._spoken_owner(), state)
+
+    books = json.dumps(_call(alice, "audiobook_scan"))
+
+    assert Path(shared).name in books and Path(theirs).name not in books
+
+
+def test_a_subscription_cannot_name_another_accounts_folder(folders) -> None:
+    app = webapp.create_app(multiuser=True)
+    alice, _bob, _alice_api, bob_api = _two_accounts(app)
+    url = "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
+
+    refused = _call(alice, "add_subscription", url, "n", None, bob_api.download_dir)
+    assert refused["ok"] is False and refused["error"].startswith("Access denied")
+    shared = str(folders["shared"])
+    assert _call(alice, "add_subscription", url, "n", None, shared)["ok"]
+
+
+def test_phone_songs_are_compared_with_the_accounts_library_only(
+    folders, monkeypatch
+) -> None:
+    from mornye.app import MornyeAPI
+
+    row = {"title": "Theirs", "artist": "Bob Artist", "path": "phone://x"}
+    connect = SimpleNamespace(phone_library_rows=lambda: [row])
+    monkeypatch.setattr(MornyeAPI, "_phone_link_connect", staticmethod(lambda: connect))
+    app = webapp.create_app(multiuser=True)
+    *_, alice_api, bob_api = _two_accounts(app)
+    _song(Path(bob_api.download_dir), "Theirs", "Bob Artist")
+
+    assert alice_api._phone_library_rows() == [row]
+
+
+@pytest.mark.parametrize("route", ["scan", "duplicates"])
+def test_the_rest_library_routes_reach_shared_folders_only(folders, route) -> None:
+    app = webapp.create_app(multiuser=True)
+    alice, _bob, _alice_api, bob_api = _two_accounts(app)
+    _song(folders["shared"], "Common", "Shared Artist")
+
+    def status(client, path) -> int:
+        url = f"/api/v1/library/{route}"
+        return client.post(url, json={"path": str(path)}).status_code
+
+    assert status(alice, folders["shared"]) == 200
+    assert status(alice, ".") == 200
+    assert status(alice, bob_api.download_dir) == 400
+    assert status(alice, folders["unlisted"]) == 400
+    assert status(TestClient(webapp.create_app()), folders["shared"]) == 400
+
+
+def test_the_new_pages_show_own_and_shared_songs_only(folders) -> None:
+    app = webapp.create_app(multiuser=True)
+    alice, own, shared, theirs = _three_songs(app, folders)
+
+    assert _call(alice, "get_upkeep_summary")["total"] == 2
+
+    for path, kept in ((own, True), (shared, True), (theirs, False)):
+        record = {"path": path, "title": "T", "position_s": 5, "duration_s": 60}
+        _call(alice, "save_resume_state", record)
+        state = _call(alice, "get_resume_state").get("state") or {}
+        assert (state.get("path") == path) is kept, path
+
+    scanned = _call(
+        alice,
+        "scan_library_duplicates",
+        [str(folders["shared"]), str(Path(theirs).parent)],
+    )
+    assert scanned["status"] == "error"
+    assert "outside approved directories" in scanned["error"].lower()
+
+
+def test_the_path_filter_knows_the_shared_folders(folders) -> None:
+    from mornye.core.owner_scope import owner_filter
+
+    app = webapp.create_app(multiuser=True)
+    _alice, _bob, alice_api, bob_api = _two_accounts(app)
+    allowed = owner_filter("alice", alice_api.download_dir, alice_api.account_roots)
+
+    assert allowed(str(Path(alice_api.download_dir) / "a.mp3"))
+    assert allowed(str(folders["shared"] / "b.mp3"))
+    assert not allowed(str(Path(bob_api.download_dir) / "c.mp3"))
+    assert not allowed(str(folders["shared"]) + "-other/d.mp3")

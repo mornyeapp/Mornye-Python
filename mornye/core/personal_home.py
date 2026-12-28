@@ -26,6 +26,7 @@ import zlib
 from collections import Counter
 from collections.abc import Callable, Iterable
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from . import db, listening
@@ -282,12 +283,13 @@ def song(row: dict) -> dict:
     }
 
 
-def library_songs() -> list[dict]:
-    """Every Player library row, with its path."""
+def library_songs(roots: list[Path] | None = None) -> list[dict]:
+    """Every Player library row, with its path; only those under `roots`
+    when given."""
     from . import player_library
 
     out = []
-    for path, _size, row in player_library.all_rows():
+    for path, _size, row in player_library.all_rows(roots):
         out.append({**row, "path": row.get("path") or path})
     return out
 
@@ -1484,12 +1486,13 @@ def home(
     session: str = "",
     fetch: FetchJson | None = None,
     recommend: bool = True,
+    roots: list[Path] | None = None,
 ) -> dict:
     """Every section Home shows, in the person's order, with the layout.
     `recommend=False` leaves out the one section that asks the network."""
     now = now or datetime.now()
     layout = load_layout(owner)
-    library = library_songs()
+    library = library_songs(roots)
     day = now.date().isoformat()
     shows = {s: layout_shows(layout, s) for s in SECTIONS}
     sections: dict[str, Any] = {}

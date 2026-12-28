@@ -60,6 +60,7 @@ from .core.paths import (
     cache_dir,
     cache_path,
     default_download_dir,
+    inside_roots,
 )
 from .core.url_utils import url_host_matches
 
@@ -374,6 +375,9 @@ class MornyeAPI(
         # is what the download log is written under, which is what per-account
         # quotas count and what the dashboard reads back.
         self.owner = ""
+        # The only folders a `--web-multiuser` account may use (webapp.py's
+        # ApiRegistry). None means no limit: desktop and single-user web.
+        self.account_roots: list[Path] | None = None
         self._update_lock = threading.Lock()
         self._update_running = False
         self.current_tracks = []
@@ -1783,6 +1787,52 @@ class MornyeAPI(
         self._warn_unavailable_dir()
         return {"download_dir": self.download_dir}
 
+    def account_config(self, config: dict) -> dict:
+        """A copy of a download config without the folders this account may
+        not use. `config` itself for an account with no limit."""
+        roots = getattr(self, "account_roots", None)
+        if roots is None or not isinstance(config, dict):
+            return config
+        from .core.env_settings import gui_env_defaults
+        from .core.models import leaves_folder
+        from .core.playlist_sync import library_scan_dirs_from
+
+        cleaned = dict(config)
+        dropped = []
+        operator = gui_env_defaults()
+        listed = library_scan_dirs_from(cleaned.get("library_scan_dirs"))
+        if listed:
+            kept = [d for d in listed if inside_roots(d, roots)]
+            cleaned["library_scan_dirs"] = kept
+            # The operator's own list is no news: the server log has said so.
+            if kept != listed and listed != operator.get("library_scan_dirs"):
+                dropped.append("library_scan_dirs")
+        for key in ("output_path", "lrc_library_dir", "canvas_library_dir"):
+            value = cleaned.get(key)
+            if not value:
+                continue
+            path = str(value)
+            if key != "output_path":
+                # The operator's own lyrics and Canvas folders stay.
+                if value == operator.get(key):
+                    continue
+                # These two are expanded downstream, output_path is not.
+                path = os.path.expanduser(path)
+            if not isinstance(value, str) or not inside_roots(path, roots):
+                del cleaned[key]
+                dropped.append(key)
+        fmt = cleaned.get("filename_format")
+        if fmt and (not isinstance(fmt, str) or leaves_folder(fmt)):
+            cleaned["filename_format"] = "{title} - {artist}"
+            dropped.append("filename_format")
+        if dropped:
+            self.log(
+                "Not using what points outside this account's folders: "
+                + ", ".join(dropped),
+                "warn",
+            )
+        return cleaned
+
     def set_download_dir(self, path: str) -> dict:
         """Web-mode equivalent of choose_folder(): sets the download
         directory to a path chosen via the server-side folder browser
@@ -1790,6 +1840,13 @@ class MornyeAPI(
         exists and is a directory on the server before accepting it.
         """
         p = Path(path).expanduser()
+        # Before is_dir: the answer must not say whether an outside path exists.
+        roots = getattr(self, "account_roots", None)
+        if roots is not None and not inside_roots(p, roots):
+            return {
+                "ok": False,
+                "error": "Access denied: path is outside approved directories",
+            }
         if not p.is_dir():
             return {"ok": False, "error": f"Not a directory: {path}"}
         self.download_dir = str(p)
@@ -2427,6 +2484,8 @@ class MornyeAPI(
         playlist leaves its M3U too (issue #280). `quiet` keeps a scheduled
         check's success out of the toasts.
         """
+        if getattr(self, "account_roots", None) is not None:
+            config = self.account_config(config)
         fmt = str(config.get("m3u_format") or "m3u8").lower()
         if fmt == "none":
             return {
@@ -2903,6 +2962,8 @@ class MornyeAPI(
                 from .core.env_settings import merge_gui_settings
 
                 config = merge_gui_settings(config)
+                if getattr(self, "account_roots", None) is not None:
+                    config = self.account_config(config)
             from .core.progress import batch_tag
 
             batch_id = config.get("batch_id") if isinstance(config, dict) else None

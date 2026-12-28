@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from . import db
-from .paths import data_path
+from .paths import data_path, inside_roots
 
 logger = logging.getLogger(__name__)
 
@@ -318,19 +318,30 @@ def _blocker(row: Any, latest: dict[str, int]) -> str:
     return ""
 
 
-def entries(owner: str = "", path: str = "", limit: int = 200) -> list[dict[str, Any]]:
+def entries(
+    owner: str = "",
+    path: str = "",
+    limit: int = 200,
+    *,
+    roots: list[Path] | None = None,
+) -> list[dict[str, Any]]:
     """The edits, newest first (only those of `path` when given), each with
-    its changes and whether it can be undone now."""
+    its changes and whether it can be undone now. With `roots`, only those of
+    files inside them."""
     sql = "SELECT * FROM library_edits WHERE owner = ?"
     params: list[Any] = [owner or ""]
     if path:
         sql += " AND path = ?"
         params.append(path)
-    sql += " ORDER BY id DESC LIMIT ?"
-    params.append(max(1, min(int(limit), MAX_ENTRIES)))
+    sql += " ORDER BY id DESC"
+    limit = max(1, min(int(limit), MAX_ENTRIES))
     latest = _latest_open(owner)
-    out = []
+    out: list[dict[str, Any]] = []
     for row in db.connection().execute(sql, params):
+        if len(out) >= limit:
+            break
+        if roots is not None and not inside_roots(row["path"], roots):
+            continue
         blocker = _blocker(row, latest)
         out.append(
             {
@@ -360,7 +371,13 @@ def _undo_lyrics(path: str, values: list[str]) -> None:
         af.mark_fixed(path)
 
 
-def undo(owner: str, edit_id: int, run: Runner = asyncio.run) -> dict[str, Any]:
+def undo(
+    owner: str,
+    edit_id: int,
+    run: Runner = asyncio.run,
+    *,
+    roots: list[Path] | None = None,
+) -> dict[str, Any]:
     """Puts back what the file had before edit `edit_id`. Raises UndoError
     with the reason when it cannot be undone. `run` runs the write (the
     API's own runner, which works from any thread)."""
@@ -374,7 +391,7 @@ def undo(owner: str, edit_id: int, run: Runner = asyncio.run) -> dict[str, Any]:
         )
         .fetchone()
     )
-    if row is None:
+    if row is None or (roots is not None and not inside_roots(row["path"], roots)):
         raise UndoError("That change is no longer in the history.")
     blocker = _blocker(row, _latest_open(owner))
     if blocker:

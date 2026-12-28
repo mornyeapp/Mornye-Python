@@ -189,7 +189,9 @@ class SetupMixin:
         by choosing a folder that had music."""
         from ..core import player_library
 
-        allowed = owner_filter(self.owner, self.download_dir)
+        allowed = owner_filter(
+            self.owner, self.download_dir, getattr(self, "account_roots", None)
+        )
         return any(allowed(path) for path, _size, _row in player_library.all_rows())
 
     def _configured_before(self) -> bool:

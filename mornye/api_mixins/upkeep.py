@@ -31,7 +31,11 @@ class UpkeepMixin:
         _push: Any
 
     def _upkeep_songs(self) -> list[upkeep.Song]:
-        return upkeep.songs(owner_filter(self.owner, self.download_dir))
+        return upkeep.songs(
+            owner_filter(
+                self.owner, self.download_dir, getattr(self, "account_roots", None)
+            )
+        )
 
     def _duplicate_paths(self) -> set[str] | None:
         stored = db.loads(db.get_meta(duplicates_key(self.owner)), None)
@@ -145,7 +149,11 @@ class UpkeepMixin:
         unreachable = 0
         try:
             reached, unreachable = upkeep.check(
-                owner_filter(self.owner, self.download_dir), cancel.is_set, progress
+                owner_filter(
+                    self.owner, self.download_dir, getattr(self, "account_roots", None)
+                ),
+                cancel.is_set,
+                progress,
             )
             if unreachable:
                 error = f"{unreachable} file(s) could not be read."

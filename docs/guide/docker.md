@@ -122,7 +122,7 @@ To put everything on paths of your own choosing, change both sides together — 
       - /srv/mornye/config:/config
 ```
 
-In `--web-multiuser` mode each account gets its own subfolder of `MORNYE_DOWNLOAD_DIR`.
+In `--web-multiuser` mode each account gets its own subfolder of `MORNYE_DOWNLOAD_DIR` and can use, besides it, only the folders in `MORNYE_LIBRARY_SCAN_DIRS` (read and write, for every account). A listed folder that contains `MORNYE_DOWNLOAD_DIR` is not shared.
 
 For SMB shares, choose either a host-mounted volume or the built-in native
 backend. WebDAV destinations connect directly over HTTP(S). The exact volume
