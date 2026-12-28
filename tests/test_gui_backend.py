@@ -580,6 +580,7 @@ def test_patch_keeps_other_keys_and_env_values_out(tmp_path, monkeypatch):
         ("transcode_to", "doc"),
         ("filename_format", " "),
         ("lyrics", "false"),
+        ("start_page", "settings"),
     ],
 )
 def test_patch_is_all_or_nothing(tmp_path, key, value):
@@ -589,6 +590,15 @@ def test_patch_is_all_or_nothing(tmp_path, key, value):
 
     assert result["status"] == "error" and list(result["fields"]) == [key]
     assert not (tmp_path / "cache" / "gui-settings.json").exists()
+
+
+@pytest.mark.parametrize("page", ["home", "downloads", "last"])
+def test_patch_stores_the_start_page(tmp_path, page):
+    api = _api(tmp_path)
+
+    assert api.patch_settings({"start_page": page})["status"] == "ok"
+
+    assert _stored()["start_page"] == page
 
 
 def test_patch_checks_a_delay_against_the_stored_other_half(tmp_path):
@@ -650,6 +660,7 @@ def test_patch_accepts_every_key_the_page_builds(tmp_path):
         "density",
         "font",
         "preview_volume",
+        "start_page",
     }
 
 

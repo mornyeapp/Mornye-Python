@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Open Mornye on** (Settings › App): **Home**, **Downloads** or **Last page** (#331).
+
 ### Changed
 
 - **Settings save themselves, in six groups**: **Sources**, **Downloads**, **Files**, **Sound**, **Devices** and **App** replace the eight tabs, and **Save Changes** is gone: each change is stored as you make it, answered by a quiet *Saved* or by what was wrong, next to the control. Each group shows the essentials first and the rest under **Show more**; **Find a setting** looks through all of them. Options that delete files ask first (choosing an output format or AC-3 copies while originals are not kept offers to keep them), nothing can be changed until your settings have loaded, **Reset to Default** asks and then really stores the defaults, and a setting fixed by a `MORNYE_*` variable is shown locked.

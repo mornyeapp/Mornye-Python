@@ -116,6 +116,7 @@
  "config-redownload-fake-hires",
  "config-retries",
  "config-sound-enabled",
+ "config-start-page",
  "config-theme",
  "config-track-numbers",
  "config-transcode",

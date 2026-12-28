@@ -18,6 +18,7 @@ const TABLE = [
   ['config-theme', 'auto', 'dark', { theme: 'dark' }],
   ['config-accent', 'amber', 'blue', { accent: 'blue' }],
   ['config-density', 'comfortable', 'compact', { density: 'compact' }],
+  ['config-start-page', 'home', 'downloads', { start_page: 'downloads' }],
   ['config-sound-enabled', true, false, { sound_enabled: false, notification_sound: false }],
   ['config-preview-volume', '100', '40', { preview_volume: 40 }],
   ['config-provider-fallback', true, false, { fallback_services: false }],

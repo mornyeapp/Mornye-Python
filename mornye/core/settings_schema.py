@@ -205,5 +205,6 @@ def schema(accents: Sequence[str], densities: Sequence[str]) -> dict[str, Valida
         "accent": _one_of(tuple(accents)),
         "density": _one_of(tuple(densities)),
         "font": _text(300, empty=False),
+        "start_page": _one_of(("home", "downloads", "last")),
         "preview_volume": _int(0, 100),
     }

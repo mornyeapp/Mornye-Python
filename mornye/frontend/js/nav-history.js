@@ -95,6 +95,13 @@ function navGo(step) {
   return true;
 }
 
+// The window opened here (js/boot.js, the start page): nothing to go Back to.
+function navStartHere() {
+  nav.stack = [navHere()];
+  nav.at = 0;
+  navMarkButtons();
+}
+
 function navBack() { return navGo(-1); }
 function navForward() { return navGo(1); }
 

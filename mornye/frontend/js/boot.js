@@ -226,6 +226,39 @@ function renderHomeSections(sections) {
 }
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
+// Pure, for tests: the page to open Mornye on, null to stay where it opened.
+// Anything the person or the address already asked for wins.
+function startView({ setting, last, exists, radioOff, navigated, typed, setup, elsewhere }) {
+  if (navigated || typed || setup || elsewhere) return null;
+  const name = setting === 'downloads' ? 'queue' : setting === 'last' ? last : null;
+  if (!name || name === 'home' || !exists(name) || (name === 'radio' && radioOff)) return null;
+  return name;
+}
+
+let startTyped = false;
+$('urlInput').addEventListener('input', () => { startTyped = true; });
+
+async function openStartPage() {
+  const setting = $('config-start-page')?.value;
+  // Whether Radio is on is only known once its status is in.
+  if (setting === 'last' && lastPage === 'radio') await loadSpokenStatus();
+  await (typeof setupLoading !== 'undefined' ? setupLoading : null);
+  const name = startView({
+    setting,
+    last: lastPage,
+    exists: (view) => !!$('view-' + view),
+    radioOff: radioOff(),
+    navigated: nav.stack.length > 1,
+    // A link opened by code (a Recent card) counts as typed.
+    typed: startTyped || isFetchingData || !!currentUrl,
+    setup: $('setup')?.classList.contains('hidden') === false,
+    elsewhere: location.hash.length > 1 || /[?&]scene=/.test(location.search),
+  });
+  if (!name) return;
+  switchView(name);
+  navStartHere();
+}
+
 window.addEventListener('pywebviewready', async () => {
   // No "backend connected" line here: the backend logs its own as soon as it
   // is ready (_on_loaded() in app.py, and webapp.py in --web mode), so
@@ -242,7 +275,8 @@ window.addEventListener('pywebviewready', async () => {
     .then((res) => { if (res?.download_dir) window.updateFolderLabel(res.download_dir); })
     .catch(() => {});
 
-  await loadStoredSettings();
+  const loaded = await loadStoredSettings();
+  if (loaded) await openStartPage();
   initPasteButton();
   loadSearchSources();
   // The music look's Home carries the recommendations; now the backend is

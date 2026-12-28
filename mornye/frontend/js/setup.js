@@ -6,6 +6,7 @@
 var setupState = null;
 var setupList = []; // the steps shown, in order
 var setupAt = 0;
+var setupLoading = null;
 
 // The steps of a first run: what may not be done is left out, and with
 // nothing left to ask there is no setup.
@@ -115,7 +116,8 @@ function setupShowNotice() {
 (function initSetup() {
   const page = $('setup');
   if (!page) return;
-  window.addEventListener('pywebviewready', loadSetup);
+  // openStartPage (js/boot.js) waits to know whether setup is showing.
+  window.addEventListener('pywebviewready', () => { setupLoading = loadSetup(); });
   // Tab stays on this page, round and round.
   page.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.id === 'setup-source-url') { e.preventDefault(); setupAddSource(); return; }

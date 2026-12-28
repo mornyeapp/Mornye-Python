@@ -165,6 +165,15 @@ function askConfirm(question, { title = 'Are you sure?', ok = 'OK', cancel = 'Ca
 })();
 
 // ── View switching ───────────────────────────────────────────────────────────
+// Kept per browser for "Open Mornye on: Last page". Read before anything moves.
+const LAST_PAGE_KEY = 'mornye-last-page';
+let lastPage = null;
+try { lastPage = localStorage.getItem(LAST_PAGE_KEY); } catch (e) { /* private mode */ }
+
+function rememberPage(name) {
+  try { localStorage.setItem(LAST_PAGE_KEY, name); } catch (e) { /* private mode */ }
+}
+
 // `then` runs once the window is there.
 function switchView(name, then) {
   if (name === 'explore') { switchView('home', then); return; }
@@ -182,6 +191,7 @@ function switchView(name, then) {
   if (name === 'settings') { loadSettingsGroup(currentSettingsGroup()); reloadStoredSettings(); }
   else stopLinkPolling();
   // The signed sessions' countdown only runs while their page is on screen.
+  rememberPage(name);
   if (name !== 'extensions' && typeof signedSessionsTimer !== 'undefined') clearInterval(signedSessionsTimer);
   // Here, not only on the sidebar buttons: every other way in (the command
   // palette, the mobile nav) left these pages on "Loading…".
