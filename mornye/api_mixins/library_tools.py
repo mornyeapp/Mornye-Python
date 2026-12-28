@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..core.loop_runner import run_sync
+from ..core.paths import inside_roots
 
 logger = logging.getLogger(__name__)
 
@@ -161,6 +162,9 @@ class LibraryToolsMixin:
             return not getattr(self, "owner", "") and network_library.is_known(
                 str(candidate)
             )
+        roots = getattr(self, "account_roots", None)
+        if roots is not None:
+            return inside_roots(candidate, roots)
         try:
             resolved = Path(candidate).resolve()
         except Exception:
@@ -394,7 +398,10 @@ class LibraryToolsMixin:
 
         try:
             edits = edit_history.entries(
-                getattr(self, "owner", "") or "", str(path or ""), int(limit or 200)
+                getattr(self, "owner", "") or "",
+                str(path or ""),
+                int(limit or 200),
+                roots=getattr(self, "account_roots", None),
             )
         except (TypeError, ValueError) as e:
             return {"status": "error", "error": str(e)}
@@ -409,6 +416,7 @@ class LibraryToolsMixin:
                 getattr(self, "owner", "") or "",
                 int(edit_id),
                 lambda coro: run_sync(coro),
+                roots=getattr(self, "account_roots", None),
             )
         except edit_history.UndoError as e:
             return {"status": "error", "error": str(e)}
@@ -1210,7 +1218,12 @@ class LibraryToolsMixin:
         try:
             from ..core import player_library
 
-            local = [row for _path, _size, row in player_library.all_rows()]
+            local = [
+                row
+                for _path, _size, row in player_library.all_rows(
+                    getattr(self, "account_roots", None)
+                )
+            ]
 
             def key(value: str) -> str:
                 return "".join(c for c in value.casefold() if c.isalnum())

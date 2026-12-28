@@ -585,6 +585,8 @@ def _similar_songs(params: dict[str, list[str]], view: _View) -> list[dict[str, 
         return []
     seed = max(seeds, key=lambda s: view.plays.get(s.id, (0, 0.0))[0])
 
+    # Not limited to account folders: Subsonic has one operator credential and
+    # serves the operator's whole library by design.
     rows = {r["path"]: r for r in personal_home.library_songs()}
     by_path = {s.path: s for s in idx.songs.values()}
     favorites: set[str] = set()

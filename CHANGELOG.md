@@ -97,6 +97,7 @@
 
 ### Fixed
 
+- **Accounts in `--web-multiuser` no longer see each other's files**: an account could pick another's folder as its download folder and play what was in it, Home and smart playlists listed everyone's songs, and any account could add an extension registry. Now an account uses only its own folder and the folders in the `MORNYE_LIBRARY_SCAN_DIRS` environment variable, and only an admin adds or removes registries. Download settings that point elsewhere (existing library folders, exact output path, lyrics and Canvas folders, a filename format that climbs out of the folder) are ignored for that account; the operator's `MORNYE_LRC_LIBRARY_DIR` and `MORNYE_CANVAS_LIBRARY_DIR` still apply. If your accounts shared a folder that is not listed there, add it; a listed folder that contains the download folder is not shared.
 - **A track's tags can no longer put its file outside the download folder**: an album called `..`, or a missing year in a `{year}/{title}` format, made the path climb out of the folder or start from the disk's root. Saved covers had the same problem.
 - **Reopening the window right away keeps its settings** (Linux and macOS): within about a minute of closing it, Mornye opened on another local port, with a separate copy of the style, accent colour, lyrics blur, recent plays and searches.
 - **Smoother lyrics on weak graphics chips**: moving to the next line in Now Playing dropped frames on a PC with older integrated graphics. The blur of the other lines now changes at once instead of being animated.

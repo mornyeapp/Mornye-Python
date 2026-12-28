@@ -90,8 +90,9 @@ def _owner(deps: ApiDeps, request: Request) -> str:
     return (deps.username_for(request) or "") if deps.multiuser else ""
 
 
-def _confined_path(path: str, download_dir: str) -> str:
-    """A request's path, resolved, or a 400 if it escapes the download folder.
+def _confined_path(path: str, download_dir: str, account_roots: Any = None) -> str:
+    """A request's path, resolved, or a 400 if it escapes the download folder
+    and, for a limited account, its `account_roots`.
 
     The path comes from a request, so it is confined the same way
     /api/browse-folder confines its own: a caller must not be able to
@@ -123,8 +124,10 @@ def _confined_path(path: str, download_dir: str) -> str:
     # both. `os.path.join(root, "")` is root with exactly one trailing
     # separator, which is what stops "/musicians" passing for "/music" and
     # still does the right thing when root is "/".
-    prefix = os.path.join(root, "")
-    if not (resolved == root or resolved.startswith(prefix)):
+    allowed = [root, *(os.path.realpath(r) for r in account_roots or ())]
+    if not any(
+        resolved == r or resolved.startswith(os.path.join(r, "")) for r in allowed
+    ):
         raise _fail(
             400,
             "That path is outside this instance's download folder.",
@@ -768,7 +771,9 @@ def _library_routes(router: APIRouter, deps: ApiDeps) -> None:
         from ..core.library_upgrade import scan_library
 
         api = deps.api_for(request)
-        resolved = _confined_path(payload.path, api.download_dir)
+        resolved = _confined_path(
+            payload.path, api.download_dir, getattr(api, "account_roots", None)
+        )
 
         report = await run_in_threadpool(
             scan_library,
@@ -801,7 +806,9 @@ def _library_routes(router: APIRouter, deps: ApiDeps) -> None:
         from ..core.library_dedup import TRASH_DIRNAME, export_sqlite, scan_duplicates
 
         api = deps.api_for(request)
-        resolved = _confined_path(payload.path, api.download_dir)
+        resolved = _confined_path(
+            payload.path, api.download_dir, getattr(api, "account_roots", None)
+        )
 
         report = await run_in_threadpool(
             scan_duplicates,

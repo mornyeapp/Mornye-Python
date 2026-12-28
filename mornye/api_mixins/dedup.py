@@ -26,6 +26,8 @@ import threading
 from typing import TYPE_CHECKING, Any
 from pathlib import Path
 
+from ..core.paths import inside_roots
+
 #: Groups pushed to the frontend in one message. A library can produce
 #: thousands, and a browser handed all of them at once has to parse and lay
 #: out megabytes before it can show the first one. The report keeps the lot;
@@ -58,8 +60,15 @@ class DedupMixin:
         path, share_error = resolve_library_path(path)
         if share_error:
             return "", share_error
+        # A limited account is checked first, so the answer does not say
+        # whether an outside path exists.
+        roots = getattr(self, "account_roots", None)
+        if roots is not None and not inside_roots(path, roots):
+            return "", "Access denied: path is outside approved directories"
         if not os.path.exists(path):
             return "", f"Path does not exist: {path}"
+        if roots is not None:
+            return path, ""
         try:
             resolved = Path(path).resolve()
             approved_roots = [
