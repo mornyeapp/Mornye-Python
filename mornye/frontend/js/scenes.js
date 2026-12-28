@@ -303,7 +303,7 @@
       window.showTracklist(songs(12));
     },
   };
-  const scene = new Map(Object.entries(scenes)).get(name);
+  const scene = Object.entries(scenes).find(([key]) => key === name)?.[1];
   if (!api || !scene) return;
   const start = () => {
     document.documentElement.setAttribute('data-scene', name);
@@ -387,7 +387,7 @@
     stats: () => stats(profile()),
     'stats-empty': () => stats({ status: 'ok', empty: true }),
   };
-  const scene = new Map(Object.entries(scenes)).get(name);
+  const scene = Object.entries(scenes).find(([key]) => key === name)?.[1];
   if (!api || !scene) return;
   const start = () => {
     document.documentElement.setAttribute('data-scene', name);
