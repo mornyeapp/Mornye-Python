@@ -191,6 +191,10 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
   // A receiver is sent the file as stored (native: no local copy is made).
   const res = await apiSafe(window.pywebview?.api?.prepare_playback?.(item.path, !window.__mornyeWeb, wantNative || cast, wantNative));
   if (token !== playerToken) return; // another track was chosen meanwhile
+  if (remote && res?.status !== 'ok') { // it plays there: only the file here is out of reach
+    connectShowRemoteTrack(item);
+    return;
+  }
   if (!res || res.status !== 'ok') {
     $('pl-quality').textContent = 'Cannot play this file';
     toastMgr.error(res?.error || 'Could not play the file.');

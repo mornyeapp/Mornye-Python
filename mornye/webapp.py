@@ -434,6 +434,7 @@ ALLOWED_METHODS: set[str] = {
     "connect_command",
     "connect_transfer",
     "connect_resolve",
+    "connect_song_info",
     "connect_speaker_status",
     "connect_speaker_set",
     "connect_web_players_set",

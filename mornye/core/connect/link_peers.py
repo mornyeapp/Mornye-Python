@@ -18,6 +18,7 @@ paired computers and their keys.
 
 from __future__ import annotations
 
+import base64
 import concurrent.futures
 import contextlib
 import hashlib
@@ -454,6 +455,36 @@ def local_target(hub: Any) -> str | None:
     return str(ranked[0]["id"]) if ranked else None
 
 
+def _lrc(lyrics: dict[str, Any]) -> str:
+    """OpenSubsonic ``structuredLyrics`` as the LRC text the player reads,
+    with its words' times when it has them (``cueLine``)."""
+
+    def stamp(ms: int) -> str:
+        return f"{ms // 60000:02d}:{ms % 60000 / 1000:06.3f}"
+
+    words = {cue["index"]: cue for cue in lyrics.get("cueLine") or []}
+    out = []
+    for i, line in enumerate(lyrics.get("line") or []):
+        text = line.get("value") or ""
+        if not lyrics.get("synced"):
+            out.append(text)
+            continue
+        if i in words:
+            # Each word runs up to the next one's first byte, spaces included;
+            # what comes before the first one ("v2:") is kept too.
+            raw, cues = text.encode(), words[i]["cue"]
+            text = raw[: cues[0]["byteStart"]].decode()
+            for cue, after in zip(cues, [*cues[1:], None], strict=True):
+                stop = after["byteStart"] if after else len(raw)
+                text += f"<{stamp(cue['start'])}>"
+                text += raw[cue["byteStart"] : stop].decode()
+                end = cue.get("end")
+                if end is not None and (after is None or end != after["start"]):
+                    text += f"<{stamp(end)}>"
+        out.append(f"[{stamp(line.get('start') or 0)}]{text}")
+    return "\n".join(out)
+
+
 @dataclass
 class PeerLink:
     """The connection to one paired computer, kept open (reconnecting with
@@ -758,6 +789,54 @@ class PeerLink:
                 str(out.get("error") or "unavailable"), str(out.get("message") or "")
             )
         return out
+
+    def song_info(self, song_id: str) -> dict[str, Any]:
+        """What the player shows of a song in the other computer's library
+        (as prepare_playback answers for one here): tags, cover, quality and
+        lyrics, from its Subsonic API, which every version has."""
+        import httpx
+
+        from ..playback import quality_label
+
+        root = self.base.removesuffix("/mornye/v1")
+
+        def ask(http: Any, method: str, **params: str) -> Any:
+            # In the body: a key in the address would end up in logs.
+            sent = {"apiKey": self.peer.apiKey, "v": "1.16.1", "c": "mornye"}
+            sent |= {"f": "json", "id": song_id, **params}
+            answer = http.post(f"{root}/rest/{method}", data=sent)
+            answer.raise_for_status()
+            return answer
+
+        with self._client() as http:
+            body = ask(http, "getSong").json()["subsonic-response"]
+            song = body.get("song")
+            if not song:
+                raise CommandError("unavailable", "That song is not in its library")
+            # Either can be slow or fail there: the rest still shows.
+            cover = ""
+            lyrics: dict[str, Any] = {}
+            with contextlib.suppress(httpx.HTTPError):
+                picture = ask(http, "getCoverArt", size="600")
+                mime = picture.headers.get("content-type", "")
+                if mime.startswith("image/"):
+                    data = base64.b64encode(picture.content).decode()
+                    cover = f"data:{mime};base64,{data}"
+            with contextlib.suppress(httpx.HTTPError):
+                answer = ask(http, "getLyricsBySongId", enhanced="true").json()
+                found = answer["subsonic-response"].get("lyricsList", {})
+                lyrics = next(iter(found.get("structuredLyrics") or []), {})
+        suffix = song.get("suffix") or ""
+        bitrate = (song.get("bitRate") or 0) * 1000
+        return {
+            "title": song.get("title") or "",
+            "artist": song.get("artist") or "",
+            "album": song.get("album") or "",
+            "cover": cover,
+            "quality": quality_label({"bitrate": bitrate}, "original", suffix),
+            "info": {"format": suffix, "bitrate": bitrate},
+            "lyrics": _lrc(lyrics),
+        }
 
     def hand_off(self, args: dict[str, Any]) -> None:
         """``play_queue`` for the other computer: the songs it lacks near

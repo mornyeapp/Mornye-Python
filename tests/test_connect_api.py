@@ -189,3 +189,32 @@ def test_web_pages_out_of_play_on_cannot_be_played_on(monkeypatch, tmp_path):
 
 def test_the_web_players_switch_is_for_web_only():
     assert Page().connect_web_players_set(False)["status"] == "error"
+
+
+def test_song_info_is_asked_only_of_a_computer_this_account_sees(monkeypatch):
+    asked = []
+
+    class Link:
+        def song_info(self, song_id):
+            asked.append(song_id)
+            return {"title": "Zed", "album": "Z"}
+
+    class Peers:
+        def connection(self, server_id):
+            return Link()
+
+    monkeypatch.setattr(
+        "mornye.core.connect.link_peers.get_link_peers", lambda: Peers()
+    )
+    ann, bob = Page("ann"), Page("bob")
+    ann._connect_hub().register("mornye:srv-b", "MediaCenter", "mornye")
+    track = {"title": "Zed", "songId": "so-1", "serverId": "srv-b"}
+    assert ann.connect_song_info("mornye:srv-b", track)["album"] == "Z"
+    assert bob.connect_song_info("mornye:srv-b", track)["status"] == "error"
+    bob.connect_register("mornye:srv-b", "x")  # nor by taking its name
+    assert bob.connect_song_info("mornye:srv-b", track)["status"] == "error"
+    # An id of another library, or a song without one, is not asked about.
+    other = {**track, "serverId": "srv-c"}
+    assert ann.connect_song_info("mornye:srv-b", other)["status"] == "error"
+    assert ann.connect_song_info("mornye:srv-b", {"title": "Zed"})["status"] == "error"
+    assert asked == ["so-1"]
