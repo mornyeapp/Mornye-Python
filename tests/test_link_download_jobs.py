@@ -704,3 +704,17 @@ def test_mornye_link_status_says_it(capsys, status, line):
 
     link_cli._print_status({"name": "NAS", "port": 1, "devices": [], **status})
     assert f"Accept downloads from phones: {line}\n" in capsys.readouterr().out
+
+
+def test_dropped_songs_are_left_out_of_the_job_and_the_list(setup) -> None:
+    connect, queue, handler = setup.bridge, setup.queue, setup.handler
+    queue.submit(OWNER, {"tracks": []})
+    assert handler.running.wait(5)
+    tracks = [dict(t, id=str(n)) for n, t in enumerate(_tracks("One", "Two"))]
+    job = queue.submit(OWNER, {"tracks": tracks})
+    queue.drop_tracks(job.id, OWNER, {"0"})
+
+    listed = download_job_json(queue.get(job.id))
+    assert (listed["total"], listed["title"]) == (1, "Album")
+    flat = connect._download_snapshot(OWNER)["items"]
+    assert [(e["id"], e["title"]) for e in flat] == [(f"{job.id}:1", "Two")]

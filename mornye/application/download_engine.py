@@ -321,6 +321,11 @@ class DownloadOptions:
     # The gentle stop: once set, no further track is started, while the ones
     # already downloading finish normally. stop_event is the hard one.
     finish_event: threading.Event | None = None
+    #: Asked with a track's id just before it starts; False leaves it out
+    #: (the user dropped it, core/job_queue.py).
+    claim_track: Callable[[str, str], bool] | None = None
+    #: (id, url): True for a dropped track, before it is even looked up.
+    leave_out: Callable[[str, str], bool] | None = None
     post_download_action: str = "none"
     post_download_command: str = ""
     tidal_custom_api: str | None = None
@@ -2986,6 +2991,8 @@ class LegacyDownloadWorker:
         self._results: dict[str, DownloadResult] = {}
         self._providers: list[BaseProvider] = self._build_providers()
         self._base_out: str | None = None
+        #: Ids of the tracks dropped by the user: not run, not failed.
+        self.dropped: list[str] = []
 
     @property
     def completed_paths(self) -> dict[str, str]:
@@ -3179,12 +3186,17 @@ class LegacyDownloadWorker:
         report = await worker.run(self._opts)
         self._completed.update(report.completed)
         self._results.update(report.results)
+        self.dropped = report.dropped
+        for track_id in self.dropped:
+            # Off the live list of what is waiting.
+            await manager.skip_download(track_id)
+            ProgressManager.increment_master()
         await BatchFinalizer(
             self._opts,
             self._completed,
             self._failed,
             self._skipped,
-            total,
+            total - len(self.dropped),
         ).finalize(base_out)
         self._print_summary(time.perf_counter() - start)
         return self._failed
@@ -3233,10 +3245,11 @@ class LegacyDownloadWorker:
         return await asyncio.to_thread(_do_track_dir)
 
     def _print_summary(self, elapsed: float) -> None:
-        succeeded = len(self._tracks) - len(self._failed) - len(self._skipped)
+        total = len(self._tracks) - len(self.dropped)
+        succeeded = total - len(self._failed) - len(self._skipped)
         skipped_count = len(self._skipped)
         display = [(t, a, e) for _, t, a, e in self._failed]
-        print_summary(len(self._tracks), succeeded, skipped_count, display, elapsed)
+        print_summary(total, succeeded, skipped_count, display, elapsed)
 
 
 # Public compatibility name. Batch orchestration lives in the application
@@ -3313,6 +3326,8 @@ class MornyeDownloader:
         # and playlist operations that inject their own metadata source.
         self._client: SpotifyMetadataClient | None = None
         self._last_results: dict[str, DownloadResult] = {}
+        #: How many tracks the runs so far left out as dropped by the user.
+        self._dropped = 0
 
     def _metadata_client(self) -> SpotifyMetadataClient:
         if self._client is None:
@@ -3410,6 +3425,17 @@ class MornyeDownloader:
         resolved_any = False
         position = 0
         seen_ids: set[str] = set()
+        if self._opts.leave_out is not None:
+            known = prefetched or {}
+            asked, urls = urls, []
+            for url in asked:
+                track = known.get(url)
+                if self._opts.leave_out(track.id if track else "", url):
+                    self._dropped += 1
+                else:
+                    urls.append(url)
+            if not urls:
+                return
         try:
             for start in range(0, len(urls), chunk):
                 tracks = [
@@ -4462,6 +4488,13 @@ class MornyeDownloader:
 
         failed_tuples = await worker.run_async()
         self._last_results = worker.results
+        dropped = getattr(worker, "dropped", [])
+        self._dropped += len(dropped)
+        # A dropped song already on disk stays in the playlist file.
+        ids = set(dropped)
+        on_disk = {i: p for i, p in (existing_paths or {}).items() if i in ids}
+        if on_disk:
+            playlist_existing_paths = {**on_disk, **(playlist_existing_paths or {})}
         if playlist_file is not None:
             await self._write_run_playlist_file_async(
                 effective,
@@ -4550,7 +4583,8 @@ class MornyeDownloader:
                     if not exists:
                         return None
                     mode = "append"
-            if not entries and mode != "rewrite":
+            # Every song dropped: the file there is not emptied.
+            if not entries and (mode != "rewrite" or getattr(worker, "dropped", None)):
                 return None
             if mode == "append":
                 existing = ""

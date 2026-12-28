@@ -88,6 +88,8 @@ class WorkerReport:
     #: Tracks never started because a "finish current downloads" stop was
     #: requested before their turn came.
     not_started: list[tuple[str, str]] = field(default_factory=list)
+    #: Ids of the tracks the user dropped before their turn came.
+    dropped: list[str] = field(default_factory=list)
 
 
 class ApplicationDownloadWorker:
@@ -127,6 +129,7 @@ class ApplicationDownloadWorker:
         semaphore = asyncio.Semaphore(self._max_concurrent)
         finish_event = getattr(options, "finish_event", None)
         announced_finish = False
+        claim = getattr(options, "claim_track", None)
 
         async def process(index: int, track: TrackMetadata) -> None:
             nonlocal announced_finish
@@ -141,6 +144,10 @@ class ApplicationDownloadWorker:
                             "the batch will not be started."
                         )
                     report.not_started.append((track.id, track.title))
+                    return
+                # No await from here to the download: claimed is started.
+                if claim is not None and not claim(track.id, track.external_url):
+                    report.dropped.append(track.id)
                     return
                 if self._on_start is not None:
                     await self._on_start(track, index)

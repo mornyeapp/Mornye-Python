@@ -216,6 +216,13 @@ ALLOWED_METHODS: set[str] = {
     "download_tracks",
     "stop_all_downloads",
     "get_download_queue",
+    # The caller's own queued downloads only (api_mixins/queue_history.py).
+    # Accounts of --web-multiuser have no queue for their page's downloads, so
+    # only staged items move there.
+    "pause_downloads",
+    "resume_downloads",
+    "move_downloads_first",
+    "drop_download_tracks",
     "get_update_info",
     "start_update",
     "finish_current_downloads",

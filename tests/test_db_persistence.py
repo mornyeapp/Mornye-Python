@@ -156,13 +156,29 @@ def test_persistence_is_off_by_default():
 def test_evicted_jobs_are_dropped_from_the_store():
     q = JobQueue(handler=lambda _p: None, persist=True, max_history=2)
     ids = [q.submit("alice", {"i": i}).id for i in range(5)]
-    _wait_until(
-        lambda: all(q.get(i) is None or q.get(i).status is JobStatus.DONE for i in ids)
-    )
+    q._queue.join()  # every worker write and eviction is over
     _wait_until(lambda: len(q.list_all()) <= 2)
 
-    stored = db.connection().execute("SELECT COUNT(*) AS n FROM jobs").fetchone()["n"]
-    assert stored <= 2
+    def stored() -> set[str]:
+        return {r["id"] for r in db.connection().execute("SELECT id FROM jobs")}
+
+    _wait_until(lambda: len(stored()) == 2)
+    assert set(ids) >= stored() == {job.id for job in q.list_all()}
+
+
+def test_a_late_write_does_not_bring_back_an_evicted_job():
+    """The worker's last write can come after submit() evicted the job."""
+    q = JobQueue(handler=lambda _p: None, persist=True, max_history=1)
+    first = q.submit("alice", {}).id
+    q._queue.join()
+    job = q._jobs[first]
+    second = q.submit("alice", {}).id
+    q._queue.join()
+
+    q._save([job])
+
+    rows = db.connection().execute("SELECT id FROM jobs").fetchall()
+    assert [r["id"] for r in rows] == [second]
 
 
 def test_quota_check_can_refuse_a_submission():

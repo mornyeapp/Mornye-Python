@@ -321,6 +321,13 @@ def _covers_whole_list(indices: list[int], listed: list) -> bool:
     return chosen == {identity(i) for i in range(len(listed))}
 
 
+def _ended_without_running(job: Any) -> bool:
+    """A job over while it waited (or was paused): its handler reports nothing."""
+    status = job.status.value
+    emptied = status == "done" and "_emptied" in job.payload
+    return job.started_at is None and (status in ("failed", "cancelled") or emptied)
+
+
 class MornyeAPI(
     SearchMixin,
     LocalTaggingMixin,
@@ -386,8 +393,9 @@ class MornyeAPI(
         # Set by webapp.py in --web mode: a persisted JobQueue that
         # download_tracks() writes each batch into instead of starting a bare
         # thread, so a restart resumes it (see run_download_job). None
-        # everywhere else, the desktop window included — nothing should start
-        # downloading by itself because the app was opened.
+        # everywhere else. The desktop window gets an in-memory one in
+        # run_gui(): nothing should start downloading by itself because the
+        # app was opened.
         self._download_queue = None
         # Tells this process's own download jobs from ones a queue restored
         # from an earlier process — see run_download_job().
@@ -2822,7 +2830,7 @@ class MornyeAPI(
             self._ended_jobs: set[str] = {
                 j.id
                 for j in self._download_queue.list_for(getattr(self, "owner", "") or "")
-                if j.status.value in ("failed", "cancelled")
+                if _ended_without_running(j)
             }
             listen(self._on_download_job)
 
@@ -2830,19 +2838,29 @@ class MornyeAPI(
         if owner != (getattr(self, "owner", "") or ""):
             return
         for job in self._download_queue.list_for(owner):
+            if job.id in self._ended_jobs and job.status.value in (
+                "queued",
+                "running",
+                "paused",
+            ):
+                # Brought back (a drop undone, a retry): its batch is open
+                # again and its next end is news.
+                self._ended_jobs.discard(job.id)
+                batch = (job.payload.get("config") or {}).get("batch_id")
+                if batch:
+                    self._open_batches.add(str(batch))
+                    self._recent_batches.pop(str(batch), None)
             # Cancelled while it waited: its handler never runs, so nothing
             # else would report it.
-            if (
-                job.status.value in ("failed", "cancelled")
-                and job.started_at is None
-                and job.id not in self._ended_jobs
-            ):
+            if _ended_without_running(job) and job.id not in self._ended_jobs:
                 self._ended_jobs.add(job.id)
                 config = job.payload.get("config") or {}
                 self._end_batch(
                     config.get("batch_id"),
                     job.id,
-                    {},
+                    dict.fromkeys(
+                        self._download_queue.dropped_results(job.id)[0], "dropped"
+                    ),
                     "dropped",
                     # A Stop's cancel_pending, not one job's Cancel.
                     stopped=job.status.value == "failed",
@@ -2867,8 +2885,21 @@ class MornyeAPI(
         finally:
             if retry_keys:
                 self._retries_in_flight().difference_update(retry_keys)
+            from .core.job_queue import current_job
+
+            job = current_job()
+            gone, unsure = job.dropped_results() if job else (set(), set())
+            for key in gone:
+                report["results"].setdefault(key, "dropped")
+            if unsure:
+                self.log(
+                    f"{len(unsure)} dropped song(s) could not be matched with "
+                    "what the link returned; they may have been downloaded.",
+                    "warn",
+                )
+            over = job is not None and job.paused_too_late()
             rest = self._finish_batch_report(report, payload.get("config"), retry_keys)
-            if rest == "dropped" and payload.get("staged_id"):
+            if rest == "dropped" and payload.get("staged_id") and not over:
                 self._keep_unstarted(payload, report["results"])
 
     def download_link_with_settings(
@@ -3034,7 +3065,16 @@ class MornyeAPI(
             finish_event = threading.Event()
             self._active_download_events.add(stop_event)
             self._active_finish_events.add(finish_event)
-        from .core.job_queue import current_job
+        from .core.job_queue import current_job, track_names
+
+        # The page knows each track by the job's name for it, not by the id
+        # the downloader may have looked up (a player playlist sends none).
+        names = track_names(
+            [
+                {"id": t.id, "external_url": t.external_url}
+                for t in (batch.get("tracks_by_index") or {}).values()
+            ]
+        )
 
         def outcomes(result: Any, metadata: Any) -> None:
             if result.skipped:
@@ -3045,7 +3085,8 @@ class MornyeAPI(
                 return  # cut off, not a failure of the track
             else:
                 state = "failed"
-            results[metadata.id or metadata.external_url] = state
+            key = names.get(metadata.id) or names.get(metadata.external_url)
+            results[key or metadata.id or metadata.external_url] = state
 
         job = current_job()
         if job is not None:
@@ -3108,7 +3149,7 @@ class MornyeAPI(
         holds the download config, which the page has no use for here.
         """
         # Read first: a batch ending meanwhile is then in both, not in neither.
-        state = {
+        state: dict[str, Any] = {
             key: value
             for key, value in (
                 ("open", list(getattr(self, "_open_batches", ()))),
@@ -3117,16 +3158,25 @@ class MornyeAPI(
             if value
         }
         queue = self._download_queue
+        # Whether pause, order and drop work on these downloads.
+        state["controls"] = callable(getattr(queue, "drop_tracks", None))
         if queue is None:
             return {"jobs": [], **state}
         self._follow_download_jobs()
         jobs = []
-        for job in queue.list_for(getattr(self, "owner", "") or ""):
+        listed = getattr(queue, "in_run_order", queue.list_for)
+        pause_requested = getattr(queue, "pause_requested", None)
+        for job in listed(getattr(self, "owner", "") or ""):
             if job.status.value not in ("queued", "running", "paused"):
                 continue
+            # Dropped or already over: neither is waiting.
+            left_out = set(job.payload.get("_dropped") or ())
+            left_out.update(job.payload.get("_finished") or ())
             tracks = []
-            for raw in job.payload.get("tracks") or []:
+            for n, raw in enumerate(job.payload.get("tracks") or []):
                 if not isinstance(raw, dict):
+                    continue
+                if str(raw.get("id") or raw.get("external_url")) in left_out:
                     continue
                 artists = raw.get("artists") or raw.get("artist") or ""
                 if isinstance(artists, list):
@@ -3137,12 +3187,17 @@ class MornyeAPI(
                         "title": str(raw.get("title") or ""),
                         "artist": str(artists),
                         "album": str(raw.get("album") or ""),
+                        # Its place in the job, the ones left out included.
+                        "n": n,
                     }
                 )
             jobs.append(
                 {
                     "id": job.id,
                     "status": job.status.value,
+                    "pausing": job.status.value == "running"
+                    and callable(pause_requested)
+                    and pause_requested(job.id),
                     "batch": (job.payload.get("config") or {}).get("batch_id"),
                     "tracks": tracks,
                 }
@@ -3565,6 +3620,10 @@ class MornyeAPI(
                     [int(i) for i in selected_indices], self.current_tracks
                 )
             )
+            from .core.job_queue import current_job
+
+            queued_job = current_job()
+            left_out = 0
             if from_a_link and whole_list:
                 urls_to_download = [collection_url]
                 self.log("Downloading entire album/playlist…", "debug")
@@ -3584,6 +3643,13 @@ class MornyeAPI(
                         if tracks_by_index is not None
                         else self.current_tracks[i]
                     )
+                    # Dropped before the batch got here: not looked up at all.
+                    if queued_job is not None and queued_job.leave_out(
+                        str(getattr(t, "id", "") or ""),
+                        str(getattr(t, "external_url", "") or ""),
+                    ):
+                        left_out += 1
+                        continue
                     t_url = track_url(t, source)
                     if described and isinstance(t, TrackMetadata):
                         # Its own link, or none: track_url() would read an
@@ -3614,6 +3680,18 @@ class MornyeAPI(
                         "link — see the Logs view for which.",
                         "warn",
                     )
+
+            if not urls_to_download and left_out and not unresolved:
+                # Every song dropped: over, with nothing wrong.
+                if staging_dir is not None:
+                    shutil.rmtree(staging_dir, ignore_errors=True)
+                if announce:
+                    self._push("app_download_finished", True, list(selected_indices))
+                else:
+                    self._push(
+                        "app_background_download_finished", True, len(selected_indices)
+                    )
+                return
 
             if not urls_to_download:
                 self.log("No valid URLs to download.", "error")
@@ -3687,9 +3765,6 @@ class MornyeAPI(
                 unless_cut_off(log_hook),
                 unless_cut_off(failed_hook),
             ]
-            from .core.job_queue import current_job
-
-            queued_job = current_job()
             if outcomes is not None:
                 post_delivery_hooks.append(outcomes)
             if queued_job is not None:
@@ -3798,6 +3873,8 @@ class MornyeAPI(
                 timeout_s=timeout_s,
                 stop_event=stop_event,
                 finish_event=finish_event,
+                claim_track=queued_job.claim_track if queued_job else None,
+                leave_out=queued_job.leave_out if queued_job else None,
                 metadata_delay_min_s=metadata_delay[0],
                 metadata_delay_max_s=metadata_delay[1],
                 provider_delay_min_s=provider_delay[0],
@@ -3923,7 +4000,11 @@ class MornyeAPI(
             nothing_saved = (
                 report is not None
                 and report.success_count == 0
-                and (report.failed or report.total == 0)
+                and (
+                    report.failed
+                    # Nothing tried because every song was dropped is not it.
+                    or (report.total == 0 and not (queued_job and queued_job.dropped()))
+                )
             )
             if nothing_saved:
                 # Say so: "All tracks saved" after zero downloads read as
@@ -4209,6 +4290,19 @@ def _activate_macos_app() -> None:
         AppHelper.callAfter(_activate)
 
 
+def _attach_desktop_queue(api: MornyeAPI) -> None:
+    """The window's download queue: in memory, so closing the window still
+    loses what was waiting, and one batch at a time, as _download_lock has it.
+    It gives Pause, Cancel and order the same path as --web. Not handed to the
+    phone link, which offers its download ops only on --web."""
+    from .core.job_queue import JobQueue
+
+    api._download_queue = JobQueue(
+        handler=api.run_download_job, workers=1, max_pending_per_owner=None
+    )
+    api._download_queue_in_memory = True
+
+
 def run_gui() -> None:
     configure_console_logging(saved_log_level())
     _enable_macos_first_click()
@@ -4221,6 +4315,7 @@ def run_gui() -> None:
     _purge_webview_http_cache()
     api = MornyeAPI()
     api._restore_download_dir()
+    _attach_desktop_queue(api)
 
     # Try several candidate locations for the frontend files to be robust
     candidates = []

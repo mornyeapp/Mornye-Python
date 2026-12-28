@@ -590,6 +590,8 @@ class DownloadService:
                         "Quality tiers require a legacy download adapter"
                     )
                 quality_adapter.use_quality(None)
+            if getattr(provider_executor, "all_dropped", False) is True:
+                continue  # Dropped by the user: no outcome to report.
             structured_result = getattr(provider_executor, "last_result", None)
             if partial is not None and (
                 last_error is not None

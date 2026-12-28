@@ -41,11 +41,26 @@ finish, and the job ends cancelled or paused instead of done. The same
 handle counts the tracks finished, failed and skipped, so a client sees
 "7 of 12" rather than a job that is only running or done. A handler that
 binds nothing still works: its job just runs to the end.
+
+Order and dropped tracks
+------------------------
+Waiting jobs run by `Job.rank` (submission order until move_first() changes
+it). Tracks dropped from a job (drop_tracks()) are written in its payload; the
+handler asks claim_track() before starting each one. Both survive a restart,
+in the payload's `_rank` and `_dropped`. The tracks a job has finished are
+written there too (`_finished`, with the same write that counts them), so they
+are still known after a pause or a restart.
+
+pause_all() also holds what its owner submits from then on, until resume_all(),
+a Stop, one job resumed or retried, or the owner having nothing unfinished
+left. That hold is not
+persisted: after a restart paused jobs stay paused and new ones run.
 """
 
 from __future__ import annotations
 
 import logging
+import math
 import queue
 import threading
 import time
@@ -55,6 +70,20 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 
 logger = logging.getLogger(__name__)
+
+
+def track_names(tracks: list) -> dict[str, str]:
+    """Id and URL of each of a job's tracks -> the name the job gives it: its
+    id, or else its external URL."""
+    listed = [t for t in tracks if isinstance(t, dict)]
+    keys = [str(t.get("id") or t.get("external_url")) for t in listed]
+    names = {
+        str(t["external_url"]): key
+        for t, key in zip(listed, keys, strict=True)
+        if t.get("external_url")
+    }
+    names.update((key, key) for key in keys)
+    return names
 
 
 class JobStatus(str, Enum):
@@ -115,6 +144,8 @@ class Job:
     completed: int = 0
     failed: int = 0
     skipped: int = 0
+    #: Place in line: the waiting job with the lowest runs next.
+    rank: float = 0.0
 
     def progress(self) -> dict[str, int]:
         return {
@@ -159,7 +190,27 @@ class JobControl:
         is called at once."""
         self._queue._bind(self.job_id, stop=stop, finish=finish)
 
-    def track_finished(self, result: object, _metadata: object = None) -> None:
+    def claim_track(self, track_id: str, url: str = "") -> bool:
+        """Asked just before a track starts: False when it was dropped."""
+        return self._queue._claim(self.job_id, track_id, url)
+
+    def leave_out(self, track_id: str, url: str = "") -> bool:
+        """True when this track was dropped, so it need not even be looked
+        up; unlike claim_track(), a False does not start it."""
+        return self._queue._leave_out(self.job_id, track_id, url)
+
+    def paused_too_late(self) -> bool:
+        """Asked to pause with nothing left to do: the job just ends."""
+        return self._queue._paused_too_late(self.job_id)
+
+    def dropped_results(self) -> tuple[set[str], set[str]]:
+        return self._queue.dropped_results(self.job_id)
+
+    def dropped(self) -> set[str]:
+        job = self._queue.get(self.job_id)
+        return set(job.payload.get("_dropped") or ()) if job else set()
+
+    def track_finished(self, result: object, metadata: object = None) -> None:
         """One track is over. Shaped as a post-download hook (core/hooks.py),
         so it can be appended to a batch's hooks as it is."""
         if getattr(result, "skipped", False):
@@ -168,7 +219,12 @@ class JobControl:
             outcome = "completed"
         else:
             outcome = "failed"
-        self._queue._count(self.job_id, outcome)
+        self._queue._count(
+            self.job_id,
+            outcome,
+            str(getattr(metadata, "id", "") or ""),
+            str(getattr(metadata, "external_url", "") or ""),
+        )
 
 
 class JobQueue:
@@ -228,6 +284,20 @@ class JobQueue:
         # its handler bound to act on that (see JobControl.bind).
         self._requested: dict[str, str] = {}
         self._switches: dict[str, dict[str, Callable[[], None]]] = {}
+        # Tracks a job has started, and dropped ones whose turn went by in
+        # the run going on: too late to drop, or to take the drop back.
+        self._started: dict[str, set[str]] = {}
+        self._passed: dict[str, set[str]] = {}
+        # Dropped tracks ever left out of a run, and the jobs that asked for
+        # a track their payload does not name (see dropped_results()).
+        self._left_out: dict[str, set[str]] = {}
+        self._unmatched: set[str] = set()
+        # Lookups built once per job: claims come once per track.
+        self._aliases: dict[str, dict[str, str]] = {}
+        self._dropped_sets: dict[str, tuple[object, set[str]]] = {}
+        # Owners pause_all() holds: what they submit waits too.
+        self._held_owners: set[str] = set()
+        self._last_rank = 0.0
 
         # Restore before the workers start, so a recovered job cannot be
         # picked up while the rest of the backlog is still being read.
@@ -325,7 +395,16 @@ class JobQueue:
                 job.status = JobStatus.QUEUED
                 job.started_at = None
                 to_run.append(job.id)
+            job.rank = float(job.payload.get("_rank") or job.created_at)
+            if job.payload.get("_finished"):
+                self._started[job.id] = set(job.payload["_finished"])
             self._jobs[job.id] = job
+
+        # Two rows of one clock tick still need two places.
+        for job in sorted(self._jobs.values(), key=lambda j: j.rank):
+            if job.rank <= self._last_rank:
+                job.rank = math.nextafter(self._last_rank, math.inf)
+            self._last_rank = job.rank
 
         if to_run:
             logger.info("[JobQueue] Restored %d unfinished job(s)", len(to_run))
@@ -335,8 +414,14 @@ class JobQueue:
         return to_run
 
     def _write(self, job: Job) -> None:
-        """Mirrors one job's current state into the store. Never raises."""
-        if not self._persist:
+        """Mirrors one job's current state into the store. Never raises.
+
+        Called holding `_persist_lock`, except by _restore() before the
+        workers start. A job evicted meanwhile is not written: eviction comes
+        before _forget() takes that lock, so writing it would leave a row
+        nothing deletes.
+        """
+        if not self._persist or job.id not in self._jobs:
             return
         from . import db
 
@@ -440,10 +525,19 @@ class JobQueue:
 
         job = Job(id=uuid.uuid4().hex, owner=owner, payload=payload)
         with self._lock:
+            if owner in self._held_owners and not any(
+                j.owner == owner and j.status not in _FINISHED_STATUSES
+                for j in self._jobs.values()
+            ):
+                self._held_owners.discard(owner)
+            waiting: tuple[JobStatus, ...] = (JobStatus.QUEUED,)
+            if owner in self._held_owners:
+                job.status = JobStatus.PAUSED
+                waiting = (JobStatus.QUEUED, JobStatus.PAUSED)
             pending = sum(
                 1
                 for j in self._jobs.values()
-                if j.owner == owner and j.status is JobStatus.QUEUED
+                if j.owner == owner and j.status in waiting
             )
             limit = self._max_pending_per_owner
             if enforce_pending_limit and limit is not None and pending >= limit:
@@ -452,12 +546,14 @@ class JobQueue:
                     f"(limit {limit}); wait for some to finish."
                 )
                 raise QueueFullError(msg, pending=pending, limit=limit)
+            job.rank = self._next_rank_locked()
             self._jobs[job.id] = job
             evicted = self._evict_finished_locked()
         with self._persist_lock:
             self._write(job)
             self._forget(evicted)
-        self._queue.put(job.id)
+        if job.status is JobStatus.QUEUED:
+            self._queue.put(job.id)
         self._notify_changed(owner)
         return job
 
@@ -478,6 +574,9 @@ class JobQueue:
         evicted: list[str] = []
         for job in finished[: len(self._jobs) - self._max_history]:
             self._jobs.pop(job.id, None)
+            self._forget_tracks_locked(job.id)
+            self._aliases.pop(job.id, None)
+            self._dropped_sets.pop(job.id, None)
             evicted.append(job.id)
         return evicted
 
@@ -505,19 +604,30 @@ class JobQueue:
         return [j for j in self.list_all() if j.owner == owner]
 
     def cancel_pending(self, owner: str = "") -> int:
-        """Mark queued jobs for `owner` terminal so workers will skip them."""
+        """A Stop: mark queued and paused jobs for `owner` terminal so workers
+        will skip them. A running one asked to pause, or to resume after it,
+        ends with its run instead, and no dropped job can be brought back."""
         now = time.time()
         with self._lock:
-            cancelled = []
+            self._held_owners.discard(owner)
+            cancelled, changed = [], []
             for job in self._jobs.values():
-                if job.owner == owner and job.status is JobStatus.QUEUED:
+                if job.owner != owner:
+                    continue
+                if "_emptied" in job.payload:
+                    self._forget_emptied_locked(job)
+                    changed.append(job)
+                if job.status is JobStatus.RUNNING:
+                    if self._requested.get(job.id) in ("pause", "resume"):
+                        del self._requested[job.id]
+                        self._ask_locked(job, None)
+                        changed.append(job)
+                elif job.status in (JobStatus.QUEUED, JobStatus.PAUSED):
                     job.status = JobStatus.FAILED
                     job.error = "Cancelled before starting."
                     job.finished_at = now
                     cancelled.append(job)
-        with self._persist_lock:
-            for job in cancelled:
-                self._write(job)
+        self._save(cancelled + changed)
         for job in cancelled:
             self._notify_changed(job.owner)
         return len(cancelled)
@@ -534,7 +644,7 @@ class JobQueue:
             for job in running:
                 job.payload = {**job.payload, "_stopped": True}
                 # A job paused and resumed while finishing would go straight
-                # back in line: a Stop takes that back. A pause stays.
+                # back in line: a Stop takes that back.
                 if self._requested.get(job.id) == "resume":
                     del self._requested[job.id]
         with self._persist_lock:
@@ -548,7 +658,27 @@ class JobQueue:
     def will_run_again(self, job_id: str) -> bool:
         """Whether a running job ends paused, or goes back in line."""
         with self._lock:
-            return self._requested.get(job_id) in ("pause", "resume")
+            job = self._jobs.get(job_id)
+            return (
+                job is not None
+                and self._requested.get(job_id) in ("pause", "resume")
+                and not self._over_locked(job)
+            )
+
+    def _paused_too_late(self, job_id: str) -> bool:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            return (
+                job is not None
+                and self._requested.get(job_id) in ("pause", "resume")
+                and self._over_locked(job)
+            )
+
+    def _over_locked(self, job: Job) -> bool:
+        """Every track of the job finished or dropped (False without tracks)."""
+        tracks = set(self._aliases_locked(job).values())
+        finished = job.payload.get("_finished") or {}
+        return bool(tracks) and tracks <= self._dropped_locked(job) | set(finished)
 
     def _ask_locked(self, job: Job, request: str | None) -> None:
         """Remembers what a running job was asked, in the store too (the
@@ -569,6 +699,7 @@ class JobQueue:
         """Holds a waiting job back; a running one finishes the tracks in
         flight, starts no more, and ends paused."""
         finish = None
+        moved: list[Job] = []
         with self._lock:
             job = self._owned_locked(job_id, owner)
             if job is None:
@@ -580,22 +711,34 @@ class JobQueue:
                     self._requested[job_id] = "pause"
                     self._ask_locked(job, "pause")
                     finish = self._switches.get(job_id, {}).get("finish")
+                    # Ahead of what it was ahead of, for resume_all().
+                    unfinished = [
+                        j
+                        for j in self._jobs.values()
+                        if j.owner == owner and j.status not in _FINISHED_STATUSES
+                    ]
+                    moved = self._reorder_locked(unfinished, {job_id})
             elif job.status is not JobStatus.PAUSED:
                 raise ValueError(f"A {job.status.value} download cannot be paused")
+        self._save(moved)
         return self._changed(job, finish)
 
     def resume(self, job_id: str, owner: str) -> Job | None:
-        """Queues a paused job again, at the back of the queue."""
+        """Queues a paused job again, at the back of the queue. It also ends
+        pause_all()'s hold on what the owner submits."""
         with self._lock:
             job = self._owned_locked(job_id, owner)
             if job is None:
                 return None
+            if job.status not in _FINISHED_STATUSES:
+                self._held_owners.discard(owner)
             if job.status in (JobStatus.QUEUED, JobStatus.RUNNING):
                 if self._requested.get(job_id) == "pause":
                     # Too late to take back the finish switch; the job still
                     # ends paused, but is queued again as soon as it does.
                     self._requested[job_id] = "resume"
                     self._ask_locked(job, None)
+                    self._to_back_locked(job)
                     queue_again = False
                 else:
                     return replace(job)
@@ -604,6 +747,7 @@ class JobQueue:
             else:
                 queue_again = True
                 self._requeue_locked(job)
+                self._to_back_locked(job)
         if queue_again:
             self._queue.put(job.id)
         return self._changed(job)
@@ -615,6 +759,7 @@ class JobQueue:
             job = self._owned_locked(job_id, owner)
             if job is None:
                 return None
+            self._forget_emptied_locked(job)
             if job.status in (JobStatus.QUEUED, JobStatus.PAUSED):
                 job.status = JobStatus.CANCELLED
                 job.error = "Cancelled."
@@ -639,9 +784,253 @@ class JobQueue:
             )
             if not retryable:
                 raise ValueError(f"A {job.status.value} download cannot be retried")
+            self._held_owners.discard(owner)
             self._requeue_locked(job)
+            self._to_back_locked(job)
+            self._forget_tracks_locked(job_id)
+            # It runs them again: none counts as finished.
+            job.payload = {k: v for k, v in job.payload.items() if k != "_finished"}
         self._queue.put(job.id)
         return self._changed(job)
+
+    # ── All of an owner's jobs, order and dropped tracks ──────────────────
+
+    def pause_all(self, owner: str) -> int:
+        """pause() on every queued or running job of `owner`."""
+        with self._lock:
+            if any(
+                j.owner == owner and j.status in (JobStatus.QUEUED, JobStatus.RUNNING)
+                for j in self._jobs.values()
+            ):
+                self._held_owners.add(owner)
+            # Waiting ones first, so none starts as the running one ends.
+            ids = [
+                j.id
+                for j in sorted(
+                    self._jobs.values(), key=lambda j: j.status is JobStatus.RUNNING
+                )
+                if j.owner == owner
+                and (
+                    j.status is JobStatus.QUEUED
+                    or (
+                        j.status is JobStatus.RUNNING
+                        and self._requested.get(j.id) not in ("pause", "cancel")
+                    )
+                )
+            ]
+        paused = 0
+        for job_id in ids:
+            try:
+                paused += self.pause(job_id, owner) is not None
+            except ValueError:  # ended meanwhile
+                pass
+        return paused
+
+    def resume_all(self, owner: str) -> int:
+        """Every paused job of `owner` back in line, each in its own place."""
+        with self._lock:
+            self._held_owners.discard(owner)
+            paused, finishing = [], []
+            for job in self._jobs.values():
+                if job.owner != owner:
+                    continue
+                if job.status is JobStatus.PAUSED:
+                    self._requeue_locked(job)
+                    paused.append(job)
+                elif (
+                    job.status is JobStatus.RUNNING
+                    and self._requested.get(job.id) == "pause"
+                ):
+                    self._requested[job.id] = "resume"
+                    self._ask_locked(job, None)
+                    finishing.append(job)
+        self._save(paused + finishing)
+        for job in paused:
+            self._queue.put(job.id)
+        if paused or finishing:
+            self._notify_changed(owner)
+        return len(paused) + len(finishing)
+
+    def move_first(self, owner: str, job_ids: set[str]) -> int:
+        """The given queued or paused jobs before `owner`'s other ones, only
+        `owner`'s places changing hands. Returns how many jobs moved."""
+        with self._lock:
+            waiting = [
+                j
+                for j in self._jobs.values()
+                if j.owner == owner and j.status in (JobStatus.QUEUED, JobStatus.PAUSED)
+            ]
+            moved = self._reorder_locked(waiting, job_ids)
+        self._save(moved)
+        if moved:
+            self._notify_changed(owner)
+        return len(moved)
+
+    def in_run_order(self, owner: str) -> list[Job]:
+        """`owner`'s jobs, the running one first, then as they will run."""
+        return sorted(
+            self.list_for(owner),
+            key=lambda j: (j.status is not JobStatus.RUNNING, j.rank),
+        )
+
+    def drop_tracks(
+        self, job_id: str, owner: str, track_ids: set[str], drop: bool = True
+    ) -> set[str]:
+        """Takes tracks out of a job, or with `drop=False` puts them back.
+
+        Returns the ids it did that for; the others are too late (started, or
+        their turn went by) or not in an unfinished job of `owner`'s. A waiting
+        job left with nothing to download ends (done if it had started some,
+        else cancelled); putting a track back then brings it back as it was,
+        in its place.
+        """
+        revived = False
+        with self._lock:
+            job = self._owned_locked(job_id, owner)
+            if job is None or (
+                job.status in _FINISHED_STATUSES
+                and (drop or "_emptied" not in job.payload)
+            ):
+                return set()
+            tracks = set(self._aliases_locked(job).values())
+            gone = (self._started if drop else self._passed).get(job_id, set())
+            changed = (track_ids & tracks) - gone
+            if not changed:
+                return set()
+            dropped = self._dropped_locked(job)
+            dropped = dropped | changed if drop else dropped - changed
+            job.payload = {**job.payload, "_dropped": sorted(dropped)}
+            started = self._started.get(job_id, set())
+            if job.status in _FINISHED_STATUSES:
+                job.status = JobStatus(job.payload["_emptied"])
+                if owner in self._held_owners:
+                    job.status = JobStatus.PAUSED
+                job.error = job.finished_at = None
+                self._forget_emptied_locked(job)
+                revived = job.status is JobStatus.QUEUED
+            elif job.status is not JobStatus.RUNNING and tracks <= dropped | started:
+                job.payload = {**job.payload, "_emptied": job.status.value}
+                if tracks & started:
+                    job.status, job.error = JobStatus.DONE, None
+                else:
+                    job.status, job.error = JobStatus.CANCELLED, "Cancelled."
+                job.finished_at = time.time()
+        self._changed(job)
+        if revived:
+            self._queue.put(job_id)
+        return changed
+
+    def dropped_results(self, job_id: str) -> tuple[set[str], set[str]]:
+        """The dropped tracks that were really not downloaded, and those that
+        cannot be told: the run asked for tracks the payload does not name,
+        and these were not among the ones it was refused."""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None:
+                return set(), set()
+            dropped = self._dropped_locked(job) - self._started.get(job_id, set())
+            unsure: set[str] = set()
+            if job_id in self._unmatched:
+                unsure = dropped - self._left_out.get(job_id, set())
+            return dropped - unsure, unsure
+
+    def _aliases_locked(self, job: Job) -> dict[str, str]:
+        """Id and URL of each payload track -> the name it goes by here."""
+        aliases = self._aliases.get(job.id)
+        if aliases is None:
+            aliases = track_names(job.payload.get("tracks") or [])
+            self._aliases[job.id] = aliases
+        return aliases
+
+    def _dropped_locked(self, job: Job) -> set[str]:
+        listed = job.payload.get("_dropped")
+        cached = self._dropped_sets.get(job.id)
+        if cached is None or cached[0] is not listed:
+            cached = self._dropped_sets[job.id] = (listed, set(listed or ()))
+        return cached[1]
+
+    def _key_locked(self, job: Job, track_id: str, url: str) -> str | None:
+        aliases = self._aliases_locked(job)
+        return aliases.get(track_id) or aliases.get(url)
+
+    def _leave_out_locked(self, job_id: str, key: str) -> None:
+        self._passed.setdefault(job_id, set()).add(key)
+        self._left_out.setdefault(job_id, set()).add(key)
+
+    def _leave_out(self, job_id: str, track_id: str, url: str) -> bool:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None:
+                return False
+            key = self._key_locked(job, track_id, url)
+            if key is None or key not in self._dropped_locked(job):
+                return False
+            self._leave_out_locked(job_id, key)
+            return True
+
+    def _claim(self, job_id: str, track_id: str, url: str = "") -> bool:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            key = None
+            if job is not None:
+                key = self._key_locked(job, track_id, url)
+                if key is None:
+                    self._unmatched.add(job_id)
+                elif key in self._dropped_locked(job):
+                    self._leave_out_locked(job_id, key)
+                    return False
+                finished = job.payload.get("_finished") or {}
+                if finished.get(key) == "failed":
+                    # Being tried again, so no longer over.
+                    finished = {k: v for k, v in finished.items() if k != key}
+                    job.payload = {**job.payload, "_finished": finished}
+            self._started.setdefault(job_id, set()).add(key or track_id or url)
+            return True
+
+    def _forget_tracks_locked(self, job_id: str) -> None:
+        for sets in (self._started, self._passed, self._left_out):
+            sets.pop(job_id, None)
+        self._unmatched.discard(job_id)
+
+    def _next_rank_locked(self) -> float:
+        self._last_rank = max(time.time(), math.nextafter(self._last_rank, math.inf))
+        return self._last_rank
+
+    def _to_back_locked(self, job: Job) -> None:
+        if not any(
+            j.rank > job.rank and j.status not in _FINISHED_STATUSES
+            for j in self._jobs.values()
+        ):
+            return  # Nothing to get behind.
+        job.rank = self._next_rank_locked()
+        job.payload = {**job.payload, "_rank": job.rank}
+
+    @staticmethod
+    def _reorder_locked(jobs: list[Job], first: set[str]) -> list[Job]:
+        """Hands the places `jobs` hold back out, those in `first` ahead.
+        Returns the ones that changed place."""
+        jobs = sorted(jobs, key=lambda j: j.rank)
+        places = [j.rank for j in jobs]
+        moved = []
+        for job, rank in zip(
+            sorted(jobs, key=lambda j: j.id not in first), places, strict=True
+        ):
+            if job.rank != rank:
+                job.rank = rank
+                job.payload = {**job.payload, "_rank": rank}
+                moved.append(job)
+        return moved
+
+    def _save(self, jobs: list[Job]) -> None:
+        with self._persist_lock:
+            for job in jobs:
+                self._write(job)
+
+    @staticmethod
+    def _forget_emptied_locked(job: Job) -> None:
+        """A job cancelled by drop_tracks() stays cancelled from now on."""
+        if "_emptied" in job.payload:
+            job.payload = {k: v for k, v in job.payload.items() if k != "_emptied"}
 
     def _owned_locked(self, job_id: str, owner: str) -> Job | None:
         job = self._jobs.get(job_id)
@@ -654,7 +1043,7 @@ class JobQueue:
         # A Stop bumped the generation the job was queued under; carried over,
         # it would cancel this run before it started (see app.py's
         # _run_download_job).
-        marks = ("_stop_generation", "_stopped", "_asked")
+        marks = ("_stop_generation", "_stopped", "_asked", "_emptied")
         if set(marks) & job.payload.keys():
             job.payload = {k: v for k, v in job.payload.items() if k not in marks}
         job.status = JobStatus.QUEUED
@@ -669,8 +1058,7 @@ class JobQueue:
         the running job's switch, if one was asked for, outside it."""
         with self._lock:
             snapshot = replace(job)
-        with self._persist_lock:
-            self._write(snapshot)
+        self._save([job])
         if switch is not None:
             try:
                 switch()
@@ -697,25 +1085,40 @@ class JobQueue:
         if due is not None:
             due()
 
-    def _count(self, job_id: str, outcome: str) -> None:
+    def _count(
+        self, job_id: str, outcome: str, track_id: str = "", url: str = ""
+    ) -> None:
         with self._lock:
             job = self._jobs.get(job_id)
             if job is None or job.status is not JobStatus.RUNNING:
                 return
             setattr(job, outcome, getattr(job, outcome) + 1)
-            snapshot = replace(job)
-        with self._persist_lock:
-            self._write(snapshot)
-        self._notify_changed(snapshot.owner)
+            key = self._key_locked(job, track_id, url)
+            if key is not None:
+                finished = {**(job.payload.get("_finished") or {}), key: outcome}
+                job.payload = {**job.payload, "_finished": finished}
+        self._save([job])
+        self._notify_changed(job.owner)
 
     def _worker_loop(self) -> None:
         while True:
-            job_id = self._queue.get()
+            # A token per job that became queued; which one runs is decided
+            # now, so that the order can change while they wait.
+            self._queue.get()
             try:
                 with self._lock:
-                    job = self._jobs.get(job_id)
-                    if job is None or job.status is not JobStatus.QUEUED:
+                    job = min(
+                        (
+                            j
+                            for j in self._jobs.values()
+                            if j.status is JobStatus.QUEUED
+                        ),
+                        key=lambda j: j.rank,
+                        default=None,
+                    )
+                    if job is None:
                         continue
+                    job_id = job.id
                     job.status = JobStatus.RUNNING
                     job.started_at = time.time()
                     # A job run again (restored, resumed, retried) counts
@@ -723,7 +1126,7 @@ class JobQueue:
                     job.completed = job.failed = job.skipped = 0
                     self._requested.pop(job_id, None)
                     self._switches.pop(job_id, None)
-                self._write(job)
+                self._save([job])
                 self._notify_changed(job.owner)
 
                 result = error = None
@@ -748,6 +1151,7 @@ class JobQueue:
                 with self._lock:
                     asked = self._requested.pop(job_id, None)
                     bound = self._switches.pop(job_id, {})
+                    self._passed.pop(job_id, None)
                     self._ask_locked(job, None)
                     job.result = result
                     job.error = error
@@ -758,7 +1162,9 @@ class JobQueue:
                     # end, and saying "cancelled" or "paused" would be false.
                     if asked == "cancel" and "stop" not in bound:
                         asked = None
-                    elif asked in ("pause", "resume") and "finish" not in bound:
+                    elif asked in ("pause", "resume") and (
+                        "finish" not in bound or self._over_locked(job)
+                    ):
                         asked = None
                     if asked == "cancel":
                         job.status = JobStatus.CANCELLED
@@ -766,7 +1172,8 @@ class JobQueue:
                     elif asked == "pause":
                         job.status = JobStatus.PAUSED
                         job.error = None
-                        job.finished_at = None
+                        # Waiting again: a Stop or Cancel announces its end.
+                        job.started_at = job.finished_at = None
                     elif asked == "resume":
                         # Paused and resumed while its tracks in flight were
                         # finishing: straight back in line.

@@ -40,7 +40,7 @@ def test_only_live_jobs_come_back_without_their_config():
     res = MornyeAPI.get_download_queue(api)
     assert [j["id"] for j in res["jobs"]] == ["a", "b"]
     assert res["jobs"][0]["tracks"] == [
-        {"id": "1", "title": "Song", "artist": "Artist", "album": "Al"}
+        {"id": "1", "title": "Song", "artist": "Artist", "album": "Al", "n": 0}
     ]
     assert res["jobs"][1]["tracks"][0]["artist"] == "X, Y"
     assert "secret" not in repr(res)
@@ -48,7 +48,7 @@ def test_only_live_jobs_come_back_without_their_config():
 
 def test_no_queue_means_nothing_to_restore():
     api = SimpleNamespace(owner="", _download_queue=None)
-    assert MornyeAPI.get_download_queue(api) == {"jobs": []}
+    assert MornyeAPI.get_download_queue(api) == {"jobs": [], "controls": False}
 
 
 def test_the_web_page_may_call_it():
