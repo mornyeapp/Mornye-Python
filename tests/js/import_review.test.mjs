@@ -16,7 +16,8 @@ const payload = {
     { row: 8, line: 10, input: 'Net', reason: 'search_error', url: '', candidates: [] },
   ],
 };
-const state = `reviewState(${JSON.stringify(payload)})`;
+ctx.payload = payload;
+const state = 'reviewState(payload)';
 
 test('rows to choose come first and the counts add up', () => {
   const s = run(`(({ picks, ...rest }) => ({ ...rest, picks: [...picks] }))(${state})`);
@@ -34,7 +35,10 @@ test('choices go by row, and the sure ones alone skip the rest', () => {
 });
 
 test('the reason is said in plain words', () => {
-  const why = (entry) => run(`reviewWhy(${JSON.stringify(entry)})`);
+  const why = (entry) => {
+    ctx.entry = entry;
+    return run('reviewWhy(entry)');
+  };
   assert.equal(why(payload.uncertain[1]), 'The best match is a live version');
   assert.equal(why({ ...payload.uncertain[1], input: 'Song (Remix)', url: 'u1' }), 'The best match is not the remix version');
   assert.equal(why(payload.uncertain[0]), 'Not found');

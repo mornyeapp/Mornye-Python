@@ -8,7 +8,7 @@ function detectUrlType(url) {
   const u = url.toLowerCase();
   if (isSongUrl(u)) return 'track';
   if (u.includes('spotify:album:') || u.includes('/album/') || u.includes('/albums/') || (u.includes('playlist') && u.includes('olak5uy_'))) return 'album';
-  if ((u.includes('soundcloud.com/') && u.includes('/sets/')) || u.includes('spotify:playlist:') || u.includes('/playlist/') || u.includes('/playlists/') || (u.includes('list=') && !u.includes('olak5uy_'))) return 'playlist';
+  if (/^(?:https?:\/\/)?(?:[\w-]+\.)*soundcloud\.com\/.*\/sets\//.test(u) || u.includes('spotify:playlist:') || u.includes('/playlist/') || u.includes('/playlists/') || (u.includes('list=') && !u.includes('olak5uy_'))) return 'playlist';
   if (u.includes('spotify:artist:') || u.includes('/artist/') || u.includes('/artists/') || u.includes('/browse/artist')) return 'artist';
   return '';
 }

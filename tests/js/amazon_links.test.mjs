@@ -11,3 +11,11 @@ test('Amazon Music links are typed like the others', () => {
   assert.equal(detectUrlType('https://music.amazon.com/albums/B009295M44?trackAsin=B009295MJ4'), 'track');
   assert.equal(detectUrlType('https://music.amazon.com/tracks/B009295MJ4'), 'track');
 });
+
+test('a SoundCloud set is a playlist only on SoundCloud itself', () => {
+  const { detectUrlType } = pick(['detectUrlType', 'isSongUrl']);
+  assert.equal(detectUrlType('https://soundcloud.com/artist/sets/mix'), 'playlist');
+  assert.equal(detectUrlType('m.soundcloud.com/artist/sets/mix'), 'playlist');
+  assert.equal(detectUrlType('https://example.com/soundcloud.com/a/sets/mix'), '');
+  assert.equal(detectUrlType('https://soundcloud.com.example.com/a/sets/mix'), '');
+});

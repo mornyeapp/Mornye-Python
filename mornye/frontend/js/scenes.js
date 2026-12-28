@@ -303,10 +303,11 @@
       window.showTracklist(songs(12));
     },
   };
-  if (!api || !Object.hasOwn(scenes, name)) return;
+  const scene = new Map(Object.entries(scenes)).get(name);
+  if (!api || !scene) return;
   const start = () => {
     document.documentElement.setAttribute('data-scene', name);
-    scenes[name]();
+    scene();
     setTimeout(() => document.documentElement.setAttribute('data-scene-ready', ''), 800);
   };
   if (document.readyState === 'complete') setTimeout(start, 300);
@@ -386,10 +387,11 @@
     stats: () => stats(profile()),
     'stats-empty': () => stats({ status: 'ok', empty: true }),
   };
-  if (!api || !Object.hasOwn(scenes, name)) return;
+  const scene = new Map(Object.entries(scenes)).get(name);
+  if (!api || !scene) return;
   const start = () => {
     document.documentElement.setAttribute('data-scene', name);
-    scenes[name]();
+    scene();
     setTimeout(() => document.documentElement.setAttribute('data-scene-ready', ''), 800);
   };
   if (document.readyState === 'complete') setTimeout(start, 300);
