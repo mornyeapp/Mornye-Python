@@ -26,7 +26,9 @@ Scans and tags any format that Mornye can write: FLAC, MP3, M4A/AAC, OGG Vorbis,
 
 ### Using the GUI / Web Interface
 
-Open the **"Fix Local Files"** tab and follow the wizard:
+**Upkeep › Overview** says how many of your songs are in good shape, checks the
+whole library, and lists what can be fixed. For a single folder, open
+**Upkeep › Fix Local Files** and follow the wizard:
 
 1. **Choose a folder** — browse to your music directory (or drag & drop a folder onto the interface)
 2. **Review matches** — Mornye scans, matches, and displays each file with up to 5 candidate matches, sorted by confidence (0–100)
@@ -364,7 +366,9 @@ redundant copy (which ones to act on) — every duplicate ticked by default,
 the kept copy never selectable. Change the radio and the copy it replaces
 becomes selectable in its place. Then **Move to quarantine** (undoable, and
 an **Undo** button appears with the manifest) or **Delete permanently**,
-both behind a confirmation.
+both behind a confirmation. **Undo last clean-up**, there and on the Upkeep
+Overview, puts the files back later too, also after a restart. **Look for
+duplicates** on the Overview compares all your library folders with each other.
 
 A library can produce thousands of groups; the panel is handed the first 500
 and says how many it is not showing — resolve those, scan again for the rest.
