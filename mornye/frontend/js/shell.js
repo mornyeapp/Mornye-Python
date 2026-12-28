@@ -8,11 +8,11 @@
 // one view with its own pages, whose tabs are the Player's (.player-tabs).
 
 const SECTIONS = {
-  listen: ['home', 'following', 'radio'],
+  listen: ['home', 'following', 'radio', 'stats'],
   library: ['player'],
   downloads: ['queue'],
-  upkeep: ['local', 'stats'],
-  settings: ['settings', 'logs'],
+  upkeep: ['upkeep', 'local'],
+  settings: ['settings', 'extensions', 'logs'],
 };
 const sectionLast = {};
 

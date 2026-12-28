@@ -26,6 +26,9 @@ document.write('<link rel="stylesheet" href="css/views/explore.css?_=' + Date.no
 document.write('<link rel="stylesheet" href="css/views/stats.css?_=' + Date.now() + '">');
 document.write('<link rel="stylesheet" href="css/views/player.css?_=' + Date.now() + '">');
 document.write('<link rel="stylesheet" href="css/views/logs.css?_=' + Date.now() + '">');
+document.write('<link rel="stylesheet" href="css/views/upkeep.css?_=' + Date.now() + '">');
+document.write('<link rel="stylesheet" href="css/views/album.css?_=' + Date.now() + '">');
+document.write('<link rel="stylesheet" href="css/views/radio.css?_=' + Date.now() + '">');
 // css/utilities.css: the u-* classes and the status tones, last so they win.
 document.write('<link rel="stylesheet" href="css/utilities.css?_=' + Date.now() + '">');
 // The look: its token values (css/presets/music.css) and, last, the shell

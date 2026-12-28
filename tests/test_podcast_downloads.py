@@ -216,3 +216,28 @@ def test_the_methods_reach_the_page():
         "podcast_set_download_limits",
         "podcast_download_now",
     } <= ALLOWED_METHODS
+
+
+@pytest.mark.parametrize("how", ["unfollow", "off"])
+def test_the_files_go_at_once_even_while_a_run_is_on(tmp_path, monkeypatch, how):
+    class Api(SpokenMixin):
+        download_dir = str(tmp_path)
+
+    episode = pd.folder(tmp_path) / "Show A" / "5.mp3"
+    episode.parent.mkdir(parents=True)
+    episode.write_bytes(b"x")
+    state = _state()
+    state["downloads"] = {
+        _episode("a", 5)["key"]: {"path": str(episode), "bytes": 1, "show_id": "a"}
+    }
+    spoken.save("", state)
+    # A run is on: the background removal cannot start.
+    monkeypatch.setattr(Api, "_podcast_running", lambda self: True)
+    if how == "unfollow":
+        Api().podcast_unfollow("a")
+    else:
+        Api().podcast_set_auto_download("a", False)
+    saved = spoken.load("")
+    assert not episode.exists()
+    assert saved["downloads"] == {}
+    assert pd.settings(saved)["shows"] == []

@@ -398,3 +398,18 @@ def test_the_chosen_radio_country_is_kept(api):
     assert api.radio_set_country("AUTO")["radio_country"] == "auto"
     assert api.radio_set_country("Italia")["status"] == "error"
     assert api.spoken_status()["radio_country"] == "auto"
+
+
+def test_a_new_episode_says_where_it_was_left(api):
+    # The Radio page resumes it there instead of saving over the place.
+    state = spoken.load()
+    state["podcasts"] = {
+        "s": {
+            "id": "s",
+            "title": "S",
+            "episodes": [{"key": "podcast:s:1", "published_ms": spoken.now_ms()}],
+        }
+    }
+    spoken.save("", state)
+    api.spoken_save_progress("podcast:s:1", 120, 600)
+    assert api.spoken_status()["new_episodes"][0]["progress"]["position"] == 120

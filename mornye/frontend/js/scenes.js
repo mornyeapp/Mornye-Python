@@ -269,3 +269,170 @@
   if (document.readyState === 'complete') setTimeout(start, 300);
   else window.addEventListener('load', () => setTimeout(start, 300));
 })();
+
+// Upkeep's Overview, the import review and a list you partly have.
+(function () {
+  'use strict';
+  const name = new URLSearchParams(location.search).get('scene');
+  const api = window.pywebview?.api;
+  const songs = n => Array.from({ length: n }, (_, i) => ({
+    index: i, list_id: 1, title: `Road Song ${i + 1}`, artist: 'Saint Ivory', album: 'Northern Velvet', duration_ms: 180000,
+  }));
+  const candidate = (url, title) => ({ url, title, artist: 'Saint Ivory', album: 'Northern Velvet', duration_ms: 214000, cover: '' });
+  const scenes = {
+    upkeep: () => {
+      api.get_upkeep_summary = async () => ({
+        status: 'ok', total: 2000, checked: 1200, good: 1100, running: false,
+        jobs: [{ id: 'missing_artist_album', count: 34 }, { id: 'low_quality', count: 61 },
+          { id: 'missing_cover', count: 12 }, { id: 'missing_lyrics', count: 0 }, { id: 'duplicates', count: null }],
+      });
+      switchView('upkeep');
+    },
+    'import-review': () => window.app_csv_loaded({
+      file: 'road-trip.csv', list_id: 1, rows: 48, tracks: 44, search_errors: 0, uncertain: [
+        { row: 1, line: 3, input: 'Glass River — Saint Ivory', reason: 'version_mismatch', url: 'a',
+          candidates: [candidate('a', 'Glass River - Live'), candidate('b', 'Glass River')] },
+        { row: 2, line: 9, input: 'Paper Moon — Saint Ivory', reason: 'low_score', url: '', candidates: [candidate('c', 'Paper Moonlight')] },
+        { row: 3, line: 12, input: 'Untitled demo', reason: 'not_found', url: '', candidates: [] },
+      ],
+    }),
+    'link-owned': () => {
+      api.match_list_library = async () => ({ status: 'ok', scanned: true, total: 12, owned: [0, 1, 2, 3, 4, 5, 6, 7, 8], missing: [9, 10, 11] });
+      currentUrl = 'https://open.spotify.com/album/scene';
+      window.setAlbumCard('Northern Velvet', 'Saint Ivory', '', 'Album — 12 tracks');
+      window.showTracklist(songs(12));
+    },
+  };
+  if (!api || !Object.hasOwn(scenes, name)) return;
+  const start = () => {
+    document.documentElement.setAttribute('data-scene', name);
+    scenes[name]();
+    setTimeout(() => document.documentElement.setAttribute('data-scene-ready', ''), 800);
+  };
+  if (document.readyState === 'complete') setTimeout(start, 300);
+  else window.addEventListener('load', () => setTimeout(start, 300));
+})();
+
+// The page of an album, a playlist, an artist and a song, and Stats.
+(function () {
+  'use strict';
+  const name = new URLSearchParams(location.search).get('scene');
+  const api = window.pywebview?.api;
+  const art = () => `${location.origin}/assets/icons/logo-transparent.png`;
+  const LONG = 'An Extraordinarily Long Title That Keeps Going Well Past Where Any Column Could Hold It (Deluxe Anniversary Remaster)';
+  const tracks = (n, extra = {}) => Array.from({ length: n }, (_, i) => ({
+    id: `s${i}`, list_id: 1, title: i === 2 ? LONG : `Road Song ${i + 1}`, artists: 'Saint Ivory',
+    album: `Northern Velvet ${1 + (i % 4)}`, duration_ms: 180000 + i * 1000, playcount: 1000000 - i * 977,
+    external_url: `https://open.spotify.com/track/s${i}`, cover: i % 3 ? art() : '',
+    release_date: '2024-05-17', publisher: 'Harbour Records', upc: '036000291452', copyright: '℗ 2024 Harbour Records',
+    ...extra,
+  }));
+  // [url, setAlbumCard's arguments, tracks]
+  const open = (url, card, list) => {
+    currentUrl = url;
+    window.setAlbumCard(...card);
+    window.showTracklist(list);
+  };
+  const minutes = m => m * 60000;
+  const profile = () => ({
+    status: 'ok', empty: false, since: '2026-01-04',
+    all_time: { milliseconds: minutes(24600), plays: 5210, songs: 840, artists: 96, active_days: 214,
+      current_streak: 6, longest_streak: 31, peak_day: '2026-03-14', peak_day_ms: minutes(412),
+      replay: { title: 'Glass River', plays: 14, day: '2026-06-02' } },
+    last_30_days: { milliseconds: minutes(2470), songs: 212, active_days: 24, new_artist_count: 3,
+      new_artists: ['Kei Morita', 'Odd Weather', 'Hollow Pines'], change_percent: 12 },
+    habits: { months: [900, 1100, 1500, 1300, 2000, 2600, 2400, 1900, 2100, 2700, 3630, 2470].map(minutes),
+      month_labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map(m => `${m} 2026`),
+      recent: Array.from({ length: 30 }, (_, i) => minutes((i * 37) % 140)),
+      weekdays: [300, 280, 350, 310, 500, 720, 610].map(minutes), average_ms: minutes(115) },
+    genres: ['Indie Pop', 'Folk', 'Electronic', 'Jazz', 'Ambient'].map((g, i) => ({ name: g, milliseconds: minutes(5000 - i * 800) })),
+    genre_count: 14, genre_ms: minutes(14000),
+    sound: { decades: [1990, 2000, 2010, 2020].map((d, i) => ({ decade: d, milliseconds: minutes(1000 + i * 1500) })),
+      decade_ms: minutes(13000), quality: { hiRes: minutes(9000), lossless: minutes(12000), lossy: minutes(3600) },
+      quality_ms: minutes(24600), formats: [{ name: 'FLAC', milliseconds: minutes(21000) }, { name: 'MP3', milliseconds: minutes(3600) }] },
+    rhythm: { hours: Array.from({ length: 24 }, (_, h) => (h > 6 ? (h * 13) % 47 : 1)), played_through: 640, skipped: 120,
+      enough: true, daypart: 'evening', peak_hour: 21, dayparts: { morning: 90, afternoon: 180, evening: 290, night: 80 } },
+    traits: [{ name: 'Night owl', text: '31% of your songs play late at night' }, { name: 'Explorer', text: '96 artists so far' }],
+    top_artists: ['Saint Ivory', 'Nadia Velez', 'Low Tide Club', 'Aurora Fields', 'Somebody With A Very Long Name feat. Another Person & The Orchestra of Everybody']
+      .map((a, i) => ({ name: a, milliseconds: minutes(3000 - i * 500) })),
+    top_albums: ['Northern Velvet', 'Harbour Lines', LONG, 'Glass Orchard', 'Paper Moon']
+      .map((a, i) => ({ album: a, artist: 'Saint Ivory', milliseconds: minutes(900 - i * 120), plays: 40 - i })),
+    top_tracks: ['Glass River', 'Honey Moon', LONG, 'Signal Fire', 'Low Tide']
+      .map((t, i) => ({ title: t, artist: 'Nadia Velez', path: i === 4 ? '' : `/Scene/${i}.flac`, plays: 60 - i * 7 })),
+    collection: { songs: 2000, albums: 180, artists: 96, genres: 14, playlists: 7, duration_ms: minutes(8940), downloads: 640 },
+  });
+  const libraryStats = () => ({
+    totals: { tracks: 1204, artists: 96, albums: 180, bytes: 48e9, listening_ms: minutes(4800), listening_known: 1204 },
+    top_artists: [{ name: 'Saint Ivory', tracks: 84 }, { name: 'Nadia Velez', tracks: 51 }],
+    top_albums: [{ name: 'Northern Velvet', artist: 'Saint Ivory', tracks: 12 }],
+    top_genres: { entries: [{ name: 'Indie Pop', tracks: 300 }], known: 900, unknown: 304 },
+    providers: [{ name: 'qobuz', tracks: 700 }, { name: 'tidal', tracks: 504 }], formats: [{ name: 'flac', tracks: 1204 }],
+  });
+  const stats = (doc) => {
+    api.get_listener_profile = async () => doc;
+    api.get_stats = async () => libraryStats();
+    api.list_network_destinations = async () => [];
+    switchView('stats');
+  };
+  const scenes = {
+    'page-album': () => open('https://open.spotify.com/album/scene',
+      ['Northern Velvet', 'Saint Ivory', art(), '', '', null, '', '', '', null, null, false, '', '2024-05-17', 12], tracks(12)),
+    'page-playlist': () => open('https://open.spotify.com/playlist/scene',
+      [LONG, 'Kei Morita', '', '', 'Songs for the drive home, collected over one long summer.', 1240, 'Kei Morita', '', 'Spotify'], tracks(130)),
+    'page-artist': () => open('https://open.spotify.com/artist/scene',
+      ['Saint Ivory', '', art(), '', '', 88000, '', '', '', 412000, 320, true, 'A band from the north.', '', 48, '', [], art()], tracks(48)),
+    'page-track': () => open('https://open.spotify.com/track/s0',
+      ['Road Song 1', 'Saint Ivory', '', '', '', null, '', '', '', null, null, false, '', '2024-05-17', 1], tracks(1, { isrc: 'XX0000000001', genre: 'Folk' })),
+    stats: () => stats(profile()),
+    'stats-empty': () => stats({ status: 'ok', empty: true }),
+  };
+  if (!api || !Object.hasOwn(scenes, name)) return;
+  const start = () => {
+    document.documentElement.setAttribute('data-scene', name);
+    scenes[name]();
+    setTimeout(() => document.documentElement.setAttribute('data-scene-ready', ''), 800);
+  };
+  if (document.readyState === 'complete') setTimeout(start, 300);
+  else window.addEventListener('load', () => setTimeout(start, 300));
+})();
+
+// Radio: its three tabs, full (`?scene=radio`) and empty (`radio-empty`).
+(function () {
+  'use strict';
+  const name = new URLSearchParams(location.search).get('scene');
+  const api = window.pywebview?.api;
+  if (!api || !['radio', 'radio-empty'].includes(name)) return;
+  const full = name === 'radio';
+  const LONG = 'An Extraordinarily Long Title That Keeps Going Well Past Where Any Column Could Hold It (Deluxe Anniversary Remaster)';
+  const station = (n, i) => ({ uuid: `u${i}`, name: n, url: `https://radio.invalid/${i}`, country: 'Italy', tags: ['jazz', 'news'], bitrate: 128, codec: 'MP3', favicon: '' });
+  const stations = ['Jazz Harbour', 'Radio Orchard', LONG, 'Northern Signal', 'Paper Moon FM', 'Slow Fire'].map(station);
+  const episode = (n, i, progress = {}) => ({
+    key: `podcast:s1:${i}`, url: `https://radio.invalid/e${i}.mp3`, title: n, show: 'The Quiet Hours', show_id: 's1',
+    published_ms: 1768400000000 - i * 86400000, duration_s: 1800, progress, description: 'A walk through the records of the week, with the stories behind them.',
+  });
+  const episodes = [episode('Glass River', 0), episode(LONG, 1), episode('Echoes of summer', 2, { position: 1080 }), episode('Honey Moon', 3, { position: 1800, played: true })];
+  const book = (id, title, author, progress) => ({ id, title, author, cover_path: '', duration_s: 30000, progress });
+  const books = [book('b1', 'The Harbour', 'Nadia Velez', {}), book('b2', 'Night Ferry', 'Marco Bellini', { position: 29280, updated_ms: 1 }), book('b3', LONG, 'Kei Morita', {})];
+  api.spoken_status = async () => ({
+    status: 'ok', enabled: true, radio_country: 'IT', stations: full ? stations : [],
+    podcasts: full ? [{ id: 's1', title: 'The Quiet Hours', author: 'Saint Ivory', episode_count: 4, auto_download: true }] : [],
+    new_episodes: full ? episodes.slice(0, 3) : [], audiobook_folders: full ? ['/Scene/Audiobooks'] : [], books: full ? books : [],
+  });
+  api.radio_top = async () => ({ status: 'ok', stations: stations.slice(1, 4) });
+  api.radio_countries = async () => ({ status: 'ok', countries: [{ code: 'IT' }, { code: 'FR' }] });
+  api.get_track_thumbs = async () => ({});
+  api.podcast_downloads_status = async () => ({ status: 'error' });
+  api.podcast_show = async () => ({ status: 'ok', show: { id: 's1', title: 'The Quiet Hours', author: 'Saint Ivory', description: 'Records, and the stories behind them.', auto_download: true, episodes } });
+  api.audiobook_book = async () => ({ status: 'ok', book: {
+    ...books[1], parts: [{ path: '/Scene/1.m4b', title: 'Night Ferry', duration_s: 30000 }],
+    chapters: ['Departure', 'The crossing', LONG, 'Arrival'].map((title, i) => ({ title, part: 0, start: i * 7500, book_start: i * 7500 })),
+    bookmarks: [{ id: 'm1', part: 0, position: 4000, label: 'Night Ferry · 1:06:40' }],
+  } });
+  const start = () => {
+    document.documentElement.setAttribute('data-scene', name);
+    switchView('radio');
+    setTimeout(() => document.documentElement.setAttribute('data-scene-ready', ''), 800);
+  };
+  if (document.readyState === 'complete') setTimeout(start, 300);
+  else window.addEventListener('load', () => setTimeout(start, 300));
+})();

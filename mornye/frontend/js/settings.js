@@ -77,8 +77,9 @@ function makeSortable(el) {
     renumberList(el);
     if (el.id === 'services-list') {
       refreshServicePriorityIndicators();
-      const currentOrder = [...el.querySelectorAll('.sort-item')].map(item => item.dataset.value);
-      if (currentOrder.some((value, i) => value !== startingOrder[i])) markSettingsDirty();
+    }
+    if ([...el.querySelectorAll('.sort-item')].some((item, i) => item.dataset.value !== startingOrder[i])) {
+      saveSettingList(el.id);
     }
   }
   function onDO(e) {
@@ -430,6 +431,7 @@ function buildSortItem(item, index) {
     <span class="svc-name">${item.label}</span>
     ${item.badge ? `<span class="svc-badge">${item.badge}</span>` : ''}
   `;
+  d.querySelector('input')?.setAttribute('aria-label', `Use ${d.querySelector('.svc-name')?.textContent || item.id}`);
   return d;
 }
 
@@ -460,12 +462,8 @@ function buildServiceSortItem(item, index) {
         <span>${item.on ? 'On' : 'Off'}</span>
       </label>
     </div>`;
+  d.querySelector('input')?.setAttribute('aria-label', `Use ${d.querySelector('.svc-name')?.textContent || item.id}`);
   return d;
-}
-
-function markSettingsDirty() {
-  isDirty = true;
-  updateSaveButtonVisual();
 }
 
 function refreshServicePriorityIndicators() {
@@ -493,6 +491,8 @@ function refreshServicePriorityIndicators() {
   const count = el.querySelectorAll('input[type="checkbox"]:checked').length;
   const summary = $('services-summary');
   if (summary) summary.textContent = `${count} enabled · first enabled source is tried first`;
+  // Lists are drawn once while this file loads, before settings-save.js.
+  if (typeof applyLockedSettings === 'function') applyLockedSettings();
 }
 
 function moveService(button, direction) {
@@ -503,19 +503,20 @@ function moveService(button, direction) {
   if (direction < 0) list.insertBefore(item, target);
   else list.insertBefore(target, item);
   refreshServicePriorityIndicators();
-  markSettingsDirty();
+  saveSettingList('services-list');
 }
 
 function onServiceEnabledChange(input) {
   const item = input.closest('.service-sort-item');
   if (item) item.classList.toggle('inactive', !input.checked);
   refreshServicePriorityIndicators();
-  markSettingsDirty();
+  saveSettingList('services-list');
 }
 
 function toggleItemActive(cb) {
   const item = cb.closest('.sort-item');
   item.classList.toggle('inactive', !cb.checked);
+  saveSettingList(item.parentElement.id);
 }
 
 function populateList(id, items) {
@@ -525,6 +526,7 @@ function populateList(id, items) {
   ));
   makeSortable(el);
   if (id === 'services-list') refreshServicePriorityIndicators();
+  if (typeof applyLockedSettings === 'function') applyLockedSettings();
 }
 function getChecked(id) {
   return [...$(id).querySelectorAll('.sort-item')]
@@ -540,7 +542,7 @@ function showServicesPlaceholder(message, withLink = false) {
   const el = $('services-list');
   if (!el) return;
   const link = withLink
-    ? ` <a href="#" data-onclick="openExtensionsSettings(); return false;">Settings → Extensions</a>.`
+    ? ` <a href="#" data-onclick="openExtensionsSettings(); return false;">Extensions</a>.`
     : '';
   el.innerHTML = `<div class="s-label u-fs-11_5 u-p-6-2">${escHtml(message)}${link}</div>`;
 }
@@ -561,10 +563,11 @@ window.app_extensions_changed = function () {
   refreshInstalledServices();
   refreshLyricsExtensions();
   refreshEnrichExtensions();
-  if ($('tc-extensions')?.classList.contains('active')) {
+  if ($('view-extensions')?.classList.contains('active')) {
     loadExtensionSettings?.();
     loadExtensionHealth?.();
   }
+  if ($('view-settings')?.classList.contains('active')) loadExtensionCount?.();
 };
 
 // The lyrics providers saved last, so an extension's entry ("ext:jellyfin")
@@ -585,6 +588,8 @@ async function refreshLyricsExtensions() {
   } catch (e) {
     return;
   }
+  // Not from before a save that is changing this list.
+  if (typeof settingsSettled === 'function') await settingsSettled();
   const el = $('lyrics-list');
   const shown = [...el.querySelectorAll('.sort-item')].map((x) => x.dataset.value);
   const wanted = getChecked('lyrics-list');
@@ -614,6 +619,8 @@ async function refreshEnrichExtensions() {
   } catch (e) {
     return;
   }
+  // Not from before a save that is changing this list.
+  if (typeof settingsSettled === 'function') await settingsSettled();
   const el = $('enrich-list');
   const shown = [...el.querySelectorAll('.sort-item')].map((x) => x.dataset.value);
   const wanted = getChecked('enrich-list');
@@ -647,6 +654,8 @@ async function refreshInstalledServices() {
     showServicesPlaceholder('Could not read the installed extensions.');
     return;
   }
+  // Not from before a save that is changing this list.
+  if (typeof settingsSettled === 'function') await settingsSettled();
   // Nothing installed: say so instead of offering sources that cannot work.
   if (!Array.isArray(services) || !services.length) {
     installedServiceRows = [];
@@ -736,6 +745,7 @@ function renderExtensionQualityRows() {
       <select aria-label="Quality for ${regEscapeHtml(svc.label || svc.id)}" data-service="${regEscapeHtml(svc.id)}" data-onchange="onExtensionQualityChange(this)">${opts}</select>
     </div>`;
   }).join('');
+  if (typeof applyLockedSettings === 'function') applyLockedSettings();
 }
 
 function onExtensionQualityChange(select) {
@@ -743,7 +753,7 @@ function onExtensionQualityChange(select) {
   if (!service) return;
   if (select.value) extensionQualityChoices[service] = select.value;
   else delete extensionQualityChoices[service];
-  markSettingsDirty();
+  saveSettingKeys(['extension_quality']);
 }
 
 function collectExtensionQuality() {
@@ -1192,10 +1202,6 @@ let queueStats     = { downloaded:'0.00 MB', speed:'0.0 MB/s', eta:'' };
 let isDownloading  = false;
 let queueStartTime = null;
 let queueDurationInterval = null;
-// One Set of queue-item ids per dispatched batch, oldest first. The backend
-// runs batches one at a time (see _await_download_slot), so the batch that
-// reports finished is the one at the front.
-let dispatchedBatches = [];
 //: What the Downloads page's search field holds.
 let queueSearch = '';
 let previewAudio = null;

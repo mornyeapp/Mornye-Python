@@ -112,6 +112,9 @@
 #queue-list .queue-item { padding: var(--space-3); border-top: 1px solid var(--rule); }
 .dl-note { margin: 0; padding: var(--space-2) var(--space-3); font-size: 13px; color: var(--text-2); }
 .dl-show-more { display: block; margin: var(--space-3) auto 0; }
+#dl-skipped { display: flex; align-items: center; gap: var(--space-3); }
+/* Heard, not seen. */
+.dl-live { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .dl-page > .empty-state { gap: var(--space-4); }
 
 /* "Show more" under a long queue (QUEUE_RENDER_STEP, issue #302). */

@@ -77,7 +77,7 @@ SECTION_ABOUT = {
     "unfinished": "Playlist songs not downloaded, albums missing songs and failed downloads",
     "recommended": "Songs outside your Library, picked from what you play and add",
     "onRepeat": "Your most played songs, or Library albums while nothing is recorded",
-    "newEpisodes": "The latest episodes of the podcasts you follow (Settings > Podcasts and audiobooks)",
+    "newEpisodes": "The latest episodes of the podcasts you follow (Settings > Sources)",
 }
 
 

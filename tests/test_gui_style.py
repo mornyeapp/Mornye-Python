@@ -140,7 +140,6 @@ def test_music_only_parts_are_hidden_in_the_console_look():
         "musicSearch",
         "placeQueueDock",
         "renderMusicRecentSongs",
-        "tintPickCard",
     ):
         assert f"function {name}(" in APP_JS or f"async function {name}(" in APP_JS
 
@@ -347,3 +346,13 @@ def test_settings_sections_do_not_clip_rings() -> None:
     pages = (FRONT / "css" / "components" / "pages.css").read_text(encoding="utf-8")
     rule = pages[pages.index("html:root #view-settings .s-section {") :]
     assert "overflow: visible;" in rule[: rule.index("}")]
+
+
+def test_now_playing_still_clips_where_overflow_clip_is_unknown():
+    """Older WebKit drops `overflow: clip`: a `hidden` must stand before it."""
+    css = (
+        Path(__file__).resolve().parent.parent / "mornye/frontend/css/layout.css"
+    ).read_text(encoding="utf-8")
+    block = css[css.index("#np-view {") :]
+    block = block[: block.index("}")]
+    assert 0 <= block.find("overflow: hidden;") < block.find("overflow: clip;")

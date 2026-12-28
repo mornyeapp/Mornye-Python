@@ -22,32 +22,8 @@ html:root .search-container { gap: 10px; }
 html:root #status-bar { margin: 8px var(--page-x) 0; border-radius: 10px; }
 html:root .recent-card,
 html:root .recent-card:hover { border: 0; background: transparent; }
-html:root #album-cover {
-  width: 238px; height: 238px; border: 0; border-radius: 6px;
-  box-shadow: var(--m-shadow-art);
-}
-html:root #album-type-badge {
-  font-size: 11px; font-weight: 600; color: var(--m-meta);
-  letter-spacing: normal; text-transform: none;
-}
-html:root #album-title {
-  font-family: var(--font-display); font-size: 26px; line-height: 30px; font-weight: 700; letter-spacing: -.01em;
-}
-html:root #album-meta,
-html:root #album-artist { font-size: 26px; line-height: 30px; font-weight: 400; color: var(--text); }
-html:root body.light-theme #album-artist { color: var(--signal-text); }
 html:root .album-meta-details { font-size: 11px; font-weight: 600; color: var(--m-meta); }
 html:root .album-description { font-size: 13px; line-height: 16px; color: var(--text); max-width: 520px; }
-html:root #album-actions { gap: 10px; }
-/* The facts column: a frosted panel over the cover's tint (a grey fill
-   read as dirty on it), with the same margin on every side; the barcode
-   keeps its white paper, rounded, inside that margin. */
-html:root #album-tech {
-  box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--m-pill-edge); border-left-width: 1px;
-  border-radius: 12px; background: var(--m-panel);
-  -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4);
-}
-html:root #album-tech .tech-barcode { box-sizing: border-box; border-radius: 8px; }
 /* Track list: zebra rows, no rules between them. */
 html:root #track-controls { margin-top: 18px; }
 html:root .track-table-header {
@@ -58,7 +34,6 @@ html:root .track-row { min-height: 46px; border: 0; border-radius: 6px; }
 html:root #track-rows > .track-row:nth-child(even) { background: var(--m-zebra); }
 html:root #track-rows > .track-row:hover { background: var(--m-fill-2); }
 html:root .tr-thumb { border-radius: 4px; }
-html:root #view-settings .s-body { padding-left: var(--page-x); padding-right: var(--page-x); }
 html:root .s-title {
   margin: 0; padding: 12px 0 6px;
   font-size: 13px; font-weight: 600; color: var(--text-2);
@@ -69,13 +44,6 @@ html:root .s-section > .s-row + .s-row { border-top: 1px solid var(--rule); }
 html:root .s-label small { color: var(--text-2); }
 html:root .m-fetch-label { display: inline; }
 html:root .m-shelf-link { cursor: pointer; }
-/* Top Picks: a label above each card, the artwork, then a panel in the
-   artwork's colour (--pick-bg, from tintPickCard) with the name. */
-html:root .m-pick-why {
-  display: block; margin-bottom: 6px;
-  font-size: 11px; font-weight: 600; color: var(--text-2);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
 html:root .m-songs {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, auto);
   grid-auto-flow: column; column-gap: 28px;
@@ -95,13 +63,6 @@ html:root .m-song-q {
   flex: none; padding: 1px 5px; border: 1px solid var(--rule); border-radius: 4px;
   font-size: 11px; font-weight: 600; color: var(--text-muted);
 }
-/* Settings: one column, the sections as a segmented control on top (the
-   phone layout's arrangement), the search field at its end. */
-html:root #view-settings.active {
-  grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr);
-}
-html:root #view-settings > .s-body { grid-row: 3; grid-column: 1; padding: 6px var(--page-x) var(--page-x); }
-html:root #view-settings > .s-body > .tc { max-width: none; }
 /* Fix Local Files: the drop zone is a dashed tile, as in the mockup. */
 html:root #local-drop-zone {
   border: 2px dashed var(--rule-strong); border-radius: 14px; background: transparent;
@@ -125,12 +86,12 @@ html:root .m-only.m-alt { display: inline; }
 html:root .m-hide { display: none; }
 /* Page heads: the big title, a line under it, the actions at the right,
    centred on the title as in Settings (the one head without a line). */
-html:root :is(#view-local, #view-following, #view-stats) > .s-header {
+html:root :is(#view-local, #view-following) > .s-header {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: 16px;
   padding: var(--space-8) var(--page-x) 22px;
 }
-html:root :is(#view-local, #view-following, #view-stats) > .s-header > h1 { grid-column: 1; grid-row: 1; margin: 0; }
-html:root :is(#view-local, #view-following, #view-stats) > .s-header > .s-actions {
+html:root :is(#view-local, #view-following) > .s-header > h1 { grid-column: 1; grid-row: 1; margin: 0; }
+html:root :is(#view-local, #view-following) > .s-header > .s-actions {
   grid-column: 2; grid-row: 1; align-self: center; display: flex; gap: var(--space-2); align-items: center;
 }
 html:root .s-header > .m-sub {
@@ -141,7 +102,7 @@ html:root .s-header > .m-sub:empty { display: none; }
 html:root .player-heading p { font-size: 15px; color: var(--text-2); }
 /* Page bodies line up with the page margin (--page-x) of the heads. */
 html:root #view-queue > .page-body { padding: var(--space-8) var(--page-x) var(--page-x); }
-html:root :is(#view-local, #view-following, #view-stats) > .s-body { padding: 0 var(--page-x) var(--page-x); }
+html:root :is(#view-local, #view-following) > .s-body { padding: 0 var(--page-x) var(--page-x); }
 /* Logs has no head: its panel keeps the same page margins as every view. */
 html:root #view-logs { padding: var(--space-8) var(--page-x) var(--page-x); }
 html:root #view-player > .s-header { padding: var(--space-8) var(--page-x) 18px; }
@@ -206,45 +167,6 @@ html:root .local-badge.err { color: var(--text-muted); background: var(--m-fill)
 html:root .local-convert-btn { border-radius: 10px; background: var(--m-fill); border: 0; }
 html:root #view-local .local-tools,
 html:root #view-local #dedup-results-wrap { border: 1px solid var(--rule); border-radius: 12px; background: var(--m-fill); }
-html:root #view-stats .stats-intro { display: none; }
-html:root #stats-body {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start;
-}
-html:root #stats-body > :is(.stat-tiles, .stats-source-note, .s-label) { grid-column: 1 / -1; }
-html:root #stats-body > .s-section:only-child { grid-column: 1 / -1; }
-html:root .stat-tiles {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px;
-  margin: 0 0 10px; border: 0; border-radius: 0;
-}
-html:root .stat-tile {
-  display: flex; flex-direction: column; padding: 14px 16px;
-  border: 1px solid var(--rule); border-radius: 12px; background: var(--m-fill);
-}
-html:root .stat-tile:last-child { border-right: 1px solid var(--rule); }
-html:root .stat-tile-label {
-  order: -1; margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--text-2);
-  letter-spacing: normal; text-transform: none;
-}
-html:root .stat-tile-label::first-letter { text-transform: uppercase; }
-html:root .stat-tile-value {
-  font-family: var(--font-display); font-size: 26px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em;
-}
-html:root .stat-tile-hint { font-size: 12px; color: var(--text-muted); }
-html:root #view-stats #stats-body > .s-section {
-  margin: 0; padding: 18px 20px; border: 1px solid var(--rule); border-radius: 12px; background: var(--m-fill);
-}
-html:root #view-stats #stats-body > .s-section > .s-title {
-  position: static; margin: 0 0 14px; padding: 0;
-  font-family: var(--font-display); font-size: 17px; font-weight: 700; letter-spacing: -.01em; color: var(--text);
-}
-html:root .stat-bar-row { display: grid; grid-template-columns: minmax(0, 150px) 1fr 40px; gap: 10px; padding: 5px 0; min-height: 0; }
-html:root .stat-bar-label { max-width: none; font-size: 14px; }
-html:root .stat-bar-value { font-size: 14px; color: var(--text-2); }
-html:root .stat-bar-track {
-  height: 8px; border-radius: 4px;
-  background: linear-gradient(90deg, var(--signal) 0 calc(var(--v) * 100%), var(--m-fill-2) calc(var(--v) * 100%) 100%);
-  -webkit-mask-image: none; mask-image: none;
-}
 /* The follow form first, as one card: no paragraphs, the bulk form behind
    a plain button; then New This Week; then who you follow. */
 html:root #view-following > .s-body { display: flex; flex-direction: column; }
@@ -316,14 +238,11 @@ html:root .sub-facts,
 html:root .sub-meta { font-size: 12px; color: var(--text-2); white-space: normal; }
 html:root .sub-meta { color: var(--text-muted); }
 html:root .sub-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
-@media (max-width: 1100px) {
-  html:root #stats-body { grid-template-columns: minmax(0, 1fr); }
-}
 @media (max-width: 700px) {
-  html:root :is(#view-local, #view-following, #view-stats) > .s-header { padding: 20px 16px 14px; grid-template-columns: minmax(0, 1fr); }
-  html:root :is(#view-local, #view-following, #view-stats) > .s-header > .s-actions { grid-column: 1; grid-row: 3; margin-top: 10px; flex-wrap: wrap; }
+  html:root :is(#view-local, #view-following) > .s-header { padding: 20px 16px 14px; grid-template-columns: minmax(0, 1fr); }
+  html:root :is(#view-local, #view-following) > .s-header > .s-actions { grid-column: 1; grid-row: 3; margin-top: 10px; flex-wrap: wrap; }
   html:root #view-queue > .page-body { padding: 20px 16px 32px; }
-  html:root :is(#view-local, #view-following, #view-stats) > .s-body,
+  html:root :is(#view-local, #view-following) > .s-body,
   html:root #view-player #player-body { padding: 0 16px 32px; }
   html:root #view-local .local-drop-zone { flex-direction: column; align-items: stretch; }
   html:root #view-following .m-follow-card > .s-row { flex-wrap: wrap; }
@@ -333,87 +252,85 @@ html:root .player-grid:has(> .pl-card.artist) { grid-template-columns: repeat(au
 /* Each list is its own panel under a section title; the run button and
    the overall readout sit on the first title's line as plain text; each
    source is a row with its logo, its name and a coloured dot + word. */
-html:root #tc-system .status-panel {
+html:root #tc-app .status-panel {
   padding: 0; border: 0; background: transparent; margin-top: 30px;
 }
-html:root #tc-system .status-panel-header {
+html:root #tc-app .status-panel-header {
   position: absolute; top: -6px; right: 4px; margin: 0;
 }
-html:root #tc-system .status-panel-header > div:first-child { display: none; }
-html:root #tc-system .status-toolbar { gap: 12px; flex-wrap: nowrap; }
-html:root #tc-system .status-check-all {
+html:root #tc-app .status-panel-header > div:first-child { display: none; }
+html:root #tc-app .status-toolbar { gap: 12px; flex-wrap: nowrap; }
+html:root #tc-app .status-check-all {
   height: auto; padding: 0; border: 0; background: transparent;
   color: var(--text); font-size: 13px; font-weight: 600;
 }
-html:root #tc-system .status-check-all:hover { background: transparent; color: var(--signal-text, var(--signal)); }
-html:root #tc-system .status-overall,
-html:root #tc-system .status-overall.online,
-html:root #tc-system .status-overall.offline {
+html:root #tc-app .status-check-all:hover { background: transparent; color: var(--signal-text, var(--signal)); }
+html:root #tc-app .status-overall,
+html:root #tc-app .status-overall.online,
+html:root #tc-app .status-overall.offline {
   order: -1; height: auto; padding: 0; border: 0;
   color: var(--text-muted); font-size: 12px; font-weight: 400;
   letter-spacing: normal; text-transform: none;
 }
-html:root #tc-system .status-overall-icon { display: none; }
-html:root #tc-system .status-section-title {
+html:root #tc-app .status-overall-icon { display: none; }
+html:root #tc-app .status-section-title {
   margin: 22px 4px 8px; padding: 0; border: 0;
   font-size: 13px; font-weight: 600; color: var(--text-2);
 }
-html:root #tc-system .status-panel-header + .status-section-title { margin-top: 0; }
-html:root #tc-system .status-section-hint { font-size: 12px; color: var(--text-muted); }
-html:root #tc-system .status-grid {
+html:root #tc-app .status-panel-header + .status-section-title { margin-top: 0; }
+html:root #tc-app .status-section-hint { font-size: 12px; color: var(--text-muted); }
+html:root #tc-app .status-grid {
   display: block; margin: 0; padding: 0 16px;
   border: 1px solid var(--rule); border-radius: 12px; background: var(--m-fill);
 }
-html:root #tc-system .status-grid > .s-label { padding: 13px 0; color: var(--text-2); }
-html:root #tc-system .status-card {
+html:root #tc-app .status-grid > .s-label { padding: 13px 0; color: var(--text-2); }
+html:root #tc-app .status-card {
   padding: 9px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
 }
-html:root #tc-system .status-card + .status-card { border-top: 1px solid var(--rule); }
-html:root #tc-system .status-card-left { gap: 12px; }
-html:root #tc-system .status-card-name { font-size: 13px; font-weight: 500; }
-html:root #tc-system .status-card .svc-icon {
+html:root #tc-app .status-card + .status-card { border-top: 1px solid var(--rule); }
+html:root #tc-app .status-card-left { gap: 12px; }
+html:root #tc-app .status-card-name { font-size: 13px; font-weight: 500; }
+html:root #tc-app .status-card .svc-icon {
   width: 28px; height: 28px; border-radius: 7px; font-size: 12px;
 }
-html:root #tc-system .status-card > .s-label {
+html:root #tc-app .status-card > .s-label {
   padding: 2px 0 0 40px; font-size: 12px; color: var(--text-muted);
 }
-html:root #tc-system .status-icon-dot {
+html:root #tc-app .status-icon-dot {
   display: inline-flex; align-items: center; gap: 6px;
   width: auto; height: auto; padding: 0; border: 0; background: transparent;
   font-size: 0; color: var(--text-muted);
 }
-html:root #tc-system .status-icon-dot::before {
+html:root #tc-app .status-icon-dot::before {
   content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor;
 }
-html:root #tc-system .status-icon-dot::after { content: "Not checked"; font-size: 12px; color: var(--text-2); }
-html:root #tc-system .status-icon-dot.online { color: var(--ok); }
-html:root #tc-system .status-icon-dot.online::after { content: "Online"; }
-html:root #tc-system .status-icon-dot.offline { color: var(--error); }
-html:root #tc-system .status-icon-dot.offline::after { content: "Offline"; }
-html:root #tc-system .status-icon-dot.checking { color: var(--text-2); }
-html:root #tc-system .status-icon-dot.checking::after { content: "Checking…"; }
+html:root #tc-app .status-icon-dot::after { content: "Not checked"; font-size: 12px; color: var(--text-2); }
+html:root #tc-app .status-icon-dot.online { color: var(--ok); }
+html:root #tc-app .status-icon-dot.online::after { content: "Online"; }
+html:root #tc-app .status-icon-dot.offline { color: var(--error); }
+html:root #tc-app .status-icon-dot.offline::after { content: "Offline"; }
+html:root #tc-app .status-icon-dot.checking { color: var(--text-2); }
+html:root #tc-app .status-icon-dot.checking::after { content: "Checking…"; }
 /* The list leads each panel, its rows split by hairlines; Refresh and the
    like move up to the section title's line as plain text buttons; the
    explanation drops to a small footnote at the bottom of the panel. */
-html:root #tc-extensions .s-section { display: flex; flex-direction: column; padding: 0 16px; }
-html:root #tc-extensions .s-section > .sort-list { order: 1; margin: 0; gap: 0; }
-html:root #tc-extensions .s-section > .s-row { order: 2; border-top: 1px solid var(--rule); }
-html:root #tc-extensions .s-section > p {
-  order: 3; margin: 0; padding: 10px 0 12px; border-top: 1px solid var(--rule);
+html:root :is(#view-settings, #view-extensions) .ext-panel { position: relative; }
+html:root :is(#view-settings, #view-extensions) .ext-panel > .sort-list { margin: 0; gap: 0; }
+html:root :is(#view-settings, #view-extensions) .ext-panel > p {
   font-size: 12px; line-height: 1.45; color: var(--text-muted);
 }
-html:root #tc-extensions .s-section > p + .s-row:not(:has(input)) {
-  position: absolute; top: -30px; right: 4px;
+html:root :is(#view-settings, #view-extensions) .ext-panel > p + .s-row:not(:has(input)) {
+  position: absolute; top: 0; right: 0;
   min-height: 0; padding: 0; gap: 14px; border: 0;
 }
-html:root #tc-extensions .sort-list > .sort-item {
+html:root :is(#view-settings, #view-extensions) .ext-panel .sort-list > .sort-item {
   margin: 0; padding: 10px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
 }
-html:root #tc-extensions .sort-list > .sort-item:hover { background: transparent; }
-html:root #tc-extensions .sort-list > * + * { border-top: 1px solid var(--rule); }
-html:root #tc-extensions .sort-list > .s-label { padding: 13px 0; font-size: 13px; color: var(--text-2); }
-html:root #tc-extensions .sort-list:empty { display: none; }
-html:root #tc-extensions .reg-url { font-size: 13px; }
+html:root :is(#view-settings, #view-extensions) .ext-panel .sort-list > .sort-item:hover { background: transparent; }
+html:root :is(#view-settings, #view-extensions) .ext-panel .sort-list > * + * { border-top: 1px solid var(--rule); }
+html:root :is(#view-settings, #view-extensions) .ext-panel .sort-list > .s-label { padding: 13px 0; font-size: 13px; color: var(--text-2); }
+html:root :is(#view-settings, #view-extensions) .ext-panel .sort-list:empty { display: none; }
+html:root :is(#view-settings, #view-extensions) .ext-panel .reg-url { font-size: 13px; }
 /* Playlist / album head: Play, Shuffle, Edit and Export as separate pills. */
 html:root .pl-detail-actions { gap: 8px; flex-wrap: wrap; }
 html:root .pl-detail-actions .pl-more-btn {
@@ -487,16 +404,14 @@ html:root .fl-label { font-size: 13px; font-weight: 500; }
   /* Page heads and bodies: 16px margins instead of the desktop's 40. */
   html:root,
   html:root body { --page-x: 16px; }
-  html:root :is(#view-local, #view-following, #view-stats) > .s-header {
+  html:root :is(#view-local, #view-following) > .s-header {
     padding: 20px 16px 16px; column-gap: 10px;
   }
   html:root #view-queue > .page-body { padding: 20px 16px 24px; }
-  html:root :is(#view-local, #view-following, #view-stats) > .s-body { padding: 0 16px 24px; }
+  html:root :is(#view-local, #view-following) > .s-body { padding: 0 16px 24px; }
   html:root .s-header,
   html:root #view-player > .s-header { padding: 20px 16px 14px; }
   html:root #status-bar { margin: 8px 16px 0; }
-  html:root #view-settings .s-body,
-  html:root #view-settings > .s-body { padding-left: 16px; padding-right: 16px; }
   html:root #view-player #player-body { padding: 0 16px 24px; }
   html:root #view-local #local-footer { margin: 0 16px 14px; }
   html:root #view-player.is-artist-page #player-scroll { margin: 0 -16px; padding: 0 16px; }
@@ -528,10 +443,6 @@ html:root .pl-detail-title { font-size: 26px; line-height: 1.15; }
 html:root :is(.pl-detail-artists, .pl-detail-artist) { font-size: 20px; font-weight: 500; color: var(--signal-text); }
 html:root .pl-detail-meta { font-size: 12px; color: var(--text-2); }
 html:root .pl-detail-actions { margin-top: 10px; }
-/* A fetched album: the same cover and the artist in the accent. */
-html:root #album-cover { width: 264px; height: 264px; border-radius: 8px; }
-html:root #album-artist { color: var(--signal-text); font-size: 20px; font-weight: 500; }
-html:root #album-type-badge { font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); }
 /* The library toolbar (Play, Shuffle, search) on no band of its own: its
    flat --ground covered the page's cover tint and read as a black strip.
    It stays put (player.css: position static) and the rows scroll in their
@@ -581,68 +492,131 @@ html:root .mo-tool-go { width: 16px; height: 16px; color: var(--text-2); flex-sh
   html:root .mo-tools { grid-template-columns: 1fr; margin-inline: 16px; }
 }
 
-/* Settings. Each tab is two columns split by a hairline, with no panels: a section
-   is its title and its rows. A switch sits left of its label; a select,
-   a field or the accent picker sits under it. Two columns only where
-   each gets 340px, so one on a phone or beside Music's sidebar. */
-html:root #view-settings > .s-body { padding-top: 18px; }
-html:root #view-settings .tc-intro {
-  max-width: none; margin: 0 0 24px; font-size: 14px; color: var(--text-2);
+/* Settings: the groups in a column at the left, one group's rows beside it:
+   label and a line of help on the left, the control on the right. On a
+   phone the groups become a row that wraps, above the content. */
+html:root #view-settings.active {
+  display: grid; grid-template-columns: 200px minmax(0, 840px);
+  grid-template-rows: auto minmax(0, 1fr); align-content: stretch;
 }
-html:root #view-settings .tc.active {
-  display: block; max-width: none;
-  columns: 340px 2; column-gap: 64px; column-rule: 1px solid var(--rule);
+html:root #view-settings > .s-header {
+  grid-column: 1 / -1; width: 100%; max-width: calc(1040px + 2 * var(--page-x));
 }
-html:root #view-settings .tc.active > .tc-intro { column-span: all; }
+html:root #view-settings .s-search {
+  display: flex; align-items: center; gap: 8px; flex: 0 1 280px;
+  height: var(--control-md); margin: 0; padding: 0 10px;
+  border: 1px solid var(--rule); border-radius: var(--radius-2); background: var(--m-fill);
+  color: var(--text-muted);
+}
+html:root #view-settings .s-search svg { width: 15px; height: 15px; flex: none; }
+html:root #view-settings > .tab-bar {
+  grid-row: 2; grid-column: 1; display: flex; flex-direction: column; gap: 2px;
+  padding: 0 0 var(--space-4) var(--page-x); overflow-y: auto;
+}
+html:root #view-settings .stab {
+  flex: none; min-height: 36px; padding: 0 var(--space-3); text-align: left;
+  border: 0; border-radius: var(--radius-2); background: transparent;
+  color: var(--text-2); font-family: var(--font-ui); font-size: var(--text-md); font-weight: 500; cursor: pointer;
+}
+html:root #view-settings .stab:hover { color: var(--text); background: var(--m-fill); }
+html:root #view-settings .stab.active { color: var(--text); background: var(--m-fill-2); }
+html:root #view-settings > .s-body {
+  grid-row: 2; grid-column: 2; max-width: none;
+  padding: 0 var(--page-x) var(--page-x) var(--space-6);
+}
+html:root #view-settings .s-load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+  color: var(--error);
+}
+html:root #view-settings .s-load-error.hidden { display: none; }
+html:root #view-settings .tc { display: none; }
+html:root #view-settings .tc.active { display: block; }
+html:root #view-settings .s-extra { display: none; }
+html:root #view-settings .s-extra.open { display: block; }
+html:root #view-settings .s-more { margin: 0 0 24px; }
+html:root #view-extensions .s-section,
 html:root #view-settings .s-section {
-  display: inline-block; width: 100%; vertical-align: top;
-  break-inside: avoid; -webkit-column-break-inside: avoid;
-  margin: 0 0 24px; padding: 0;
+  display: block; margin: 0 0 24px; padding: 0;
   border: 0; border-radius: 0; background: transparent; box-shadow: none;
   /* No panel to trim (legacy.css's overflow:hidden was for its corners):
      a ring drawn outside a control at the edge, the picked accent swatch
      or a focus ring, stays whole instead of losing its left side. */
   overflow: visible;
 }
-html:root #view-settings .s-section:is(.s-wide, .source-priority-section) { column-span: all; display: block; }
-html:root #view-settings .s-title {
-  margin: 0 0 12px; padding: 0;
+html:root :is(#view-settings, #view-extensions) .s-title {
+  margin: 0 0 4px; padding: 0;
   font-family: var(--font-ui); font-size: 14px; font-weight: 600; color: var(--text);
   letter-spacing: normal; text-transform: none;
 }
-html:root #view-settings .s-section > .s-title + p { margin: -6px 0 8px; }
-html:root #view-settings .s-row { min-height: 0; margin: 0; padding: 8px 0; gap: 12px; border: 0; }
-html:root #view-settings .s-label {
+html:root :is(#view-settings, #view-extensions) .s-section > .s-title + p { margin: 0 0 8px; }
+html:root :is(#view-settings, #view-extensions) .s-subhead { margin: 0 0 12px; font-size: var(--text-lg); color: var(--text); }
+html:root :is(#view-settings, #view-extensions) :is(.s-row, .source-routing-option) {
+  position: relative; display: flex; flex-direction: row; flex-wrap: wrap;
+  align-items: center; justify-content: space-between; gap: 8px 16px;
+  min-height: 0; margin: 0; padding: 12px 0; border: 0; border-top: 1px solid var(--rule);
+}
+html:root :is(#view-settings, #view-extensions) .s-title + .s-row { border-top: 0; }
+html:root :is(#view-settings, #view-extensions) :is(.s-row, .source-routing-option) > .s-label { flex: 1 1 260px; }
+/* A section whose rows are all hidden for now has no heading either. */
+html:root #view-settings #link-more > .s-section:not(:has(> .s-row:not(.hidden))) { display: none; }
+html:root :is(#view-settings, #view-extensions) .s-label {
   font-size: 14px; font-weight: 500; line-height: 20px; color: var(--text);
   letter-spacing: normal; text-transform: none;
 }
-html:root #view-settings .s-label small {
+html:root :is(#view-settings, #view-extensions) .s-label small {
   margin-top: 2px; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--text-2);
 }
-html:root #view-settings .s-row:has(> .toggle) {
-  display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: flex-start;
+html:root :is(#view-settings, #view-extensions) .s-row > :is(select, input[type="text"], input[type="password"]) {
+  flex: 0 1 300px; min-width: 180px; max-width: 100%;
 }
-html:root #view-settings .s-row:has(> .toggle) > .s-label { flex: 1; }
-html:root #view-settings .s-row:has(> select, > input[type="text"], > input[type="number"], > .accent-picker, > .volume-control) {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+html:root :is(#view-settings, #view-extensions) .s-row > input.u-w-100pct { flex-basis: 100%; }
+html:root :is(#view-settings, #view-extensions) .s-row > .toggle { margin-left: auto; }
+/* The quiet line a setting answers with (js/settings-save.js). */
+html:root :is(#view-settings, #view-extensions) .set-note { font-size: 12px; line-height: 16px; color: var(--text-2); }
+html:root :is(#view-settings, #view-extensions) .set-note.ok { position: absolute; top: -2px; right: 0; }
+html:root :is(#view-settings, #view-extensions) .set-note.error { flex: 1 0 100%; color: var(--error); }
+html:root :is(#view-settings, #view-extensions) .set-note.locked { flex: 1 0 100%; }
+/* Searching shows every group that has a hit, each under its own name, with
+   what "Show more" hides. */
+html:root #view-settings .s-body.searching .tc { display: none; }
+html:root #view-settings .s-body.searching .tc.search-hit { display: block; }
+html:root #view-settings .s-body.searching .s-extra { display: block; }
+html:root #view-settings .s-body.searching :is(.s-more, .s-subhead) { display: none; }
+html:root #view-settings .s-body.searching .s-filtered { display: none !important; }
+html:root #view-settings .s-body.searching .tc.search-hit::before {
+  content: attr(data-title); display: block; margin: 0 0 12px;
+  font-size: var(--text-xl); font-weight: 600; color: var(--text);
+}
+html:root #view-settings:has(#settings-search:not(:placeholder-shown)) .stab.active { background: transparent; }
+@media (max-width: 700px) {
+  html:root #view-settings.active { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
+  html:root #view-settings .s-search { flex: 1 1 100%; height: 44px; }
+  html:root #view-settings > .tab-bar {
+    grid-column: 1; grid-row: 2; flex-direction: row; gap: 0;
+    padding: 0 8px 8px; overflow: auto hidden; scrollbar-width: none;
+  }
+  html:root #view-settings .stab { padding: 0 var(--space-2); }
+  html:root #view-settings > .s-body { grid-column: 1; grid-row: 3; padding: 4px 16px 24px; }
+  /* Touch: 44px targets. The switch keeps its look; its hit area grows. */
+  html:root :is(#view-settings, #view-extensions) :is(.stab, .act-btn, select, input[type="text"], input[type="password"], input[type="number"], input[type="url"]),
+  html:root #view-settings .np-spdif label { min-height: 44px; }
+  html:root :is(#view-settings, #view-extensions) .ext-panel > p + .s-row:not(:has(input)) { position: static; justify-content: flex-start; }
+  html:root :is(#view-settings, #view-extensions) .ext-panel > p + .s-row:not(:has(input)) .act-btn { min-height: 44px; }
+  html:root #view-settings .m-swatches button { position: relative; }
+  html:root #view-settings .m-swatches button::after { content: ''; position: absolute; inset: -11px -4px; }
+  html:root :is(#view-settings, #view-extensions) .toggle::after { content: ''; position: absolute; inset: -12px -8px; cursor: pointer; }
+  html:root :is(#view-settings, #view-extensions) .s-row > :is(select, input[type="text"], input[type="password"]) { flex: 1 1 100%; }
+  html:root :is(#view-settings, #view-extensions) :is(.s-row, .source-routing-option) > .s-label { flex: 1 1 55%; }
+  html:root #view-settings .service-row-actions { grid-column: 3 / -1; grid-row: 3; }
+  html:root #view-settings :is(.service-move, .mp-move) { width: 44px; height: 44px; }
+  html:root #view-settings .service-enable { min-height: 44px; }
 }
 
 html:root #main-split { padding: 0 var(--page-x); }
-/* The page takes the cover's colour (--album-glow, sampled in app.js) and
-   lets it fade into the page, instead of a bordered card. */
-html:root #album-card {
-  margin: 18px 0 0; padding: 26px 26px 22px; gap: 34px;
-  border: 0; border-radius: 14px;
-  background: linear-gradient(180deg, var(--album-glow, var(--m-fill)) 0%, transparent 100%);
-}
-html:root #album-card::before { display: none; }
-/* The playlist header is a grid of seven rows (home.css): the 34px gap above
-   is meant for the flex card's columns, and as a row gap it opened every
-   empty row too, pushing the text apart and the cover to the bottom. */
-html:root #album-card.playlist-mode { row-gap: 0; column-gap: var(--space-5); }
-html:root #album-card:not(.artist-mode) #album-tech { margin-top: 18px; }
-/* An artist's page is its photo banner: no tinted card behind it. */
-html:root #album-card.artist-mode { padding: 0; border-radius: 0; background: none; }
 html:root .m-swatches { display: flex; align-items: center; gap: 8px; }
 html:root .m-swatches ~ .accent-dot,
 html:root .m-swatches ~ #config-accent { display: none; }
@@ -653,4 +627,52 @@ html:root #content { transition: background-color var(--motion) ease, background
 }
 @media (prefers-reduced-motion: no-preference) {
   html:root #content { transition: background-color var(--motion) ease, background var(--motion) ease, --page-tint .45s ease; }
+}
+
+/* ── Extensions (js/extensions-page.js) ─────────────────────────────────── */
+html:root #view-extensions > .s-body { max-width: calc(880px + 2 * var(--page-x)); padding: 0 var(--page-x) var(--page-x); }
+html:root #view-extensions .ext-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+html:root #view-extensions .ext-head .s-title { margin: 0; }
+html:root #view-extensions .ext-rows { margin-top: var(--space-3); }
+html:root #view-extensions .ext-row { border-top: 1px solid var(--rule); }
+html:root #view-extensions .ext-row > summary {
+  display: grid; grid-template-columns: minmax(0, 2fr) 70px minmax(0, 1.4fr) 170px;
+  align-items: center; gap: var(--space-3); min-height: 52px; padding: var(--space-2) 0;
+  list-style: none; cursor: pointer;
+}
+html:root #view-extensions .ext-row > summary::-webkit-details-marker { display: none; }
+html:root #view-extensions :is(.ext-main, .ext-state) { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+html:root #view-extensions .ext-main strong { font-size: var(--text-md); font-weight: 600; color: var(--text); }
+html:root #view-extensions :is(.ext-main small, .ext-state small, .ext-version, .ext-health, .ext-none) { font-size: var(--text-sm); color: var(--text-muted); }
+html:root #view-extensions .ext-state { font-size: var(--text-sm); color: var(--text-2); }
+html:root #view-extensions .ext-state[data-tone="error"] { color: var(--error); }
+html:root #view-extensions .ext-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+html:root #view-extensions .ext-more {
+  width: var(--control-md); height: var(--control-md); border: 0; border-radius: var(--radius-2);
+  background: transparent; color: var(--text-muted); cursor: pointer;
+}
+html:root #view-extensions .ext-more:hover { background: var(--m-fill); color: var(--text); }
+html:root #view-extensions .ext-body { padding: 0 0 var(--space-4) var(--space-4); }
+html:root #view-extensions .ext-form-actions { justify-content: flex-end; gap: var(--space-2); }
+html:root #view-extensions .ext-advanced > summary { min-height: 44px; display: flex; align-items: center; gap: var(--space-3); list-style: none; cursor: pointer; font-weight: 600; color: var(--text-2); }
+html:root #view-extensions .ext-advanced > summary::-webkit-details-marker { display: none; }
+html:root #view-extensions .ext-advanced > summary::before {
+  content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg);
+}
+html:root #view-extensions .ext-advanced[open] > summary::before { transform: rotate(45deg); }
+html:root #view-extensions .ext-advanced > summary:hover { color: var(--text); }
+html:root #view-extensions .ext-advanced > summary:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+html:root #view-settings .s-search-ext { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-5); }
+html:root #view-settings .s-search-ext .s-title { flex: 1 0 100%; }
+html:root #view-settings .s-search-ext.hidden { display: none; }
+@media (max-width: 900px) {
+  html:root #view-extensions .ext-row > summary { grid-template-columns: minmax(0, 1fr) auto; }
+  html:root #view-extensions .ext-state { grid-column: 1; grid-row: 2; }
+  html:root #view-extensions .ext-version { grid-column: 2; grid-row: 1; justify-self: end; }
+  html:root #view-extensions .ext-actions { grid-column: 2; grid-row: 2; }
+}
+@media (max-width: 700px) {
+  html:root #view-extensions > .s-body { padding: 4px 16px 24px; }
+  html:root #view-extensions .ext-more { width: 44px; height: 44px; }
+  html:root #view-extensions .ext-body { padding-left: 0; }
 }

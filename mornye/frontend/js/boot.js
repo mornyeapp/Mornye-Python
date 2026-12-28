@@ -128,15 +128,16 @@ async function loadExploreData({ quiet = false } = {}) {
       
       if (homeData && homeData.success) {
         if (greetingEl) greetingEl.textContent = homeData.greeting || 'Explore';
+        showFeedResult(null);
         renderHomeSections(homeData.sections);
       } else {
         const error = homeData?.error || '';
         if (error && !quiet) logMessage('Failed to load explore feed: ' + error, 'error');
-        sectionsContainer.innerHTML = errorStateHTML(describeError(error, 'The Explore feed'), 'loadExploreData()');
+        showFeedResult(error);
       }
     } catch (e) {
       if (!quiet) logMessage('Failed to load explore feed: ' + e, 'error');
-      sectionsContainer.innerHTML = errorStateHTML(describeError(String(e), 'The Explore feed'), 'loadExploreData()');
+      showFeedResult(String(e));
     }
   } else {
     // Demo Mode
@@ -150,7 +151,6 @@ function renderHomeSections(sections) {
   rescueRecentSongs();
   container.innerHTML = '';
 
-  const KIND = { album: 'Album', playlist: 'Playlist', artist: 'Artist', track: 'Song', station: 'Station' };
   let shelfIndex = 0;
   sections.forEach(section => {
     if (!section.items || section.items.length === 0) return;
@@ -193,11 +193,7 @@ function renderHomeSections(sections) {
       const cover = artSized(featuredCover || item.cover_url, isFirstShelf ? 260 : 220);
       const subText = item.description || item.artists || item.type;
 
-      // The first shelf is the music look's Top Picks: a label above each
-      // card and a tinted panel.
-      const why = KIND[String(item.type || '').toLowerCase()] || section.title || '';
       card.innerHTML = `
-        ${isFirstShelf ? `<div class="m-only m-pick-why">${escHtml(why)}</div>` : ''}
         ${cover
           ? `<img${featuredCover ? ' class="m-featured-cover"' : ''} src="${escHtml(cover)}" alt="" loading="lazy" data-onerror="this.outerHTML='${blank.replace(/"/g, '&quot;')}'">`
           : blank}
@@ -220,7 +216,6 @@ function renderHomeSections(sections) {
         }
       };
 
-      if (isFirstShelf) tintPickCard(card, cover);
       gridEl.appendChild(card);
     });
 
@@ -247,16 +242,7 @@ window.addEventListener('pywebviewready', async () => {
     .then((res) => { if (res?.download_dir) window.updateFolderLabel(res.download_dir); })
     .catch(() => {});
 
-  await loadNetworkDestinations();
-  await loadSettingsFromStorage();
-  // After the settings, so the saved order is known and can be restored on
-  // top of the narrowed list — and outside them, because a machine with no
-  // saved settings yet never calls applySettings() at all, which is exactly
-  // the fresh install that most needs to be told what it can download from.
-  await refreshInstalledServices();
-  await refreshLyricsExtensions();
-  await refreshEnrichExtensions();
-  initSettingsTracking();
+  await loadStoredSettings();
   initPasteButton();
   loadSearchSources();
   // The music look's Home carries the recommendations; now the backend is
@@ -265,13 +251,6 @@ window.addEventListener('pywebviewready', async () => {
 });
 
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', syncSystemTheme);
-
-window.addEventListener('beforeunload', function (e) {
-    if (isDirty) {
-        e.preventDefault();
-        e.returnValue = '';
-    }
-});
 
 // ── Real-time search on keystroke ────────────────────────────────────────────
 let _searchDebounceTimer = null;

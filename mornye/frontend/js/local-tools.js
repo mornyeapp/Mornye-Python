@@ -1218,21 +1218,6 @@ async function loadWeeklyReleases(refresh) {
 // ── Artist concerts ─────────────────────────────────────────────────────────
 let g_artistConcerts = [];
 
-function renderConcertsButton(artistName) {
-  document.getElementById('concerts-btn')?.remove();
-  if (!g_artistConcerts.length) return;
-  const actions = $('album-actions');
-  if (!actions) return;
-  const btn = document.createElement('button');
-  btn.id = 'concerts-btn';
-  btn.type = 'button';
-  btn.className = 'act-btn secondary';
-  btn.title = 'Upcoming concerts';
-  btn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Concerts (${g_artistConcerts.length})`;
-  btn.onclick = () => openConcerts($('album-title')?.textContent?.trim());
-  actions.appendChild(btn);
-}
-
 // The venue's own wall-clock date and time, not the viewer's.
 function concertWhen(c) {
   const hasZone = c.has_time && c.time_zone && /(Z|[+-]\d{2}:?\d{2})$/.test(c.start_at);

@@ -132,8 +132,7 @@ function addPlayerPhoneLibrary() {
   if (addPlayerFolder('phone://catalog')) playerFoldersChanged();
 }
 
-// The folders are edited in Settings ▸ Player and saved at once (not with
-// Save Changes). A library already open scans again, once the edits settle;
+// The folders are edited in Settings ▸ Files and saved at once. A library already open scans again, once the edits settle;
 // one not opened yet scans when the Library is first shown.
 let playerFoldersTimer = 0;
 function playerFoldersChanged() {
@@ -159,17 +158,10 @@ function clearPlayerLibrary() {
 
 // The Library's Folders button and its empty state open the folder list.
 function openMusicFolderSettings() {
-  switchView('settings');
-  switchTab('playback');
-  // The folders are the tab's first section: show it from the top, so the
-  // sticky tab strip does not cover its title.
-  for (let el = $('player-source'); el; el = el.parentElement) {
-    if (el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY !== 'visible') el.scrollTop = 0;
-  }
-  $('player-path-input')?.focus({ preventScroll: true });
+  openSetting('player-path-input');
 }
 
-// Called by switchTab('playback'): the list as it is now, and a share mounted
+// Called when Settings › Files opens: the list as it is now, and a share mounted
 // since the page opened.
 function renderPlayerFolderSettings() {
   renderPlayerFolders();

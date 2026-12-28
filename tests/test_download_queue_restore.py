@@ -33,7 +33,9 @@ def test_only_live_jobs_come_back_without_their_config():
         _job("c", JobStatus.DONE, [{"id": "3", "title": "Done"}]),
     ]
     api = SimpleNamespace(
-        owner="", _download_queue=SimpleNamespace(list_for=lambda owner: jobs)
+        owner="",
+        _download_queue=SimpleNamespace(list_for=lambda owner: jobs),
+        _follow_download_jobs=lambda: None,
     )
     res = MornyeAPI.get_download_queue(api)
     assert [j["id"] for j in res["jobs"]] == ["a", "b"]

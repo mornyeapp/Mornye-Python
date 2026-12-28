@@ -59,7 +59,7 @@ html:root #np-view > #np-bg {
 html:root #np-bg::after { content: ""; position: absolute; inset: 0; background: rgba(var(--shade-rgb), .28); }
 /* Close: a round translucent button with a chevron down. */
 html:root .np-close {
-  top: 22px; left: 24px; width: 34px; height: 34px; padding: 0; border-radius: 50%;
+  top: 18px; left: 20px; width: 44px; height: 44px; padding: 0; border-radius: 50%;
   display: grid; place-items: center; font-size: 0;
   background: rgba(var(--media-ink-rgb), .14);
 }
@@ -72,7 +72,7 @@ html:root .np-close::before {
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
           mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-/* Volume, Lyrics sync and the Lyrics / Queue switch stay, without panels. */
+/* Volume and Lyrics sync, without panels. */
 html:root .np-volume { top: 22px; right: 28px; padding: 6px 0; background: transparent; opacity: .7; }
 html:root .np-volume:hover { opacity: 1; }
 html:root .np-sync-controls > summary {
@@ -81,13 +81,8 @@ html:root .np-sync-controls > summary {
 html:root .np-sync-controls > summary:hover,
 html:root .np-sync-controls[open] > summary { opacity: 1; }
 html:root .np-sync-panel { border-radius: 12px; }
-html:root .np-tabs { gap: 2px; padding: 4px; border-radius: 22px; background: rgba(var(--media-ink-rgb), .1); }
-html:root .np-tab { width: 34px; height: 34px; border-radius: 50%; }
-/* The cover's halo, and the column under it as wide as the cover. */
+/* The cover's halo. */
 html:root .np-cover-wrap { box-shadow: 0 30px 60px rgba(var(--shade-rgb), .45); }
-html:root :is(.np-meta, .np-seek-wrap, .np-times, .np-controls) {
-  width: min(100%, max(160px, 100dvh - 340px)); align-self: center;
-}
 html:root .np-sep::before { content: " \2014  "; }
 /* Seek: a thin white line. */
 html:root .np-seek {
@@ -109,9 +104,8 @@ html:root #np-tech.is-lossless {
   padding: 3px 10px; border-color: transparent; background: rgba(var(--media-ink-rgb), .14);
 }
 html:root #np-title { font-family: var(--font-display); }
-/* Transport: bare glyphs, Shuffle and Repeat on the cover's edges; a mode
-   that is on is full white with a dot under it. */
-html:root .np-controls { justify-content: space-between; gap: 0; margin-top: 10px; }
+/* Transport: bare glyphs; a mode that is on is full white with a dot under
+   it. */
 html:root .np-btn,
 html:root .np-btn.np-play { padding: 6px; border-radius: 50%; background: transparent; color: var(--media-ink); }
 html:root .np-btn:hover { background: rgba(var(--media-ink-rgb), .1); }
@@ -171,7 +165,6 @@ html:root #player-bar .pl-quality {
 }
 html:root #player-bar .pl-quality:empty { display: none; }
 /* Now Playing: the "…" sits at the title's right. */
-html:root .np-more { border-radius: 50%; }
 @media (max-width: 700px) {
   /* The display takes the row, then previous / play / next and close.
      Shuffle, repeat, lyrics, Up Next and volume are in the full player, a

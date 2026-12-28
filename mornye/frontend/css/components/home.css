@@ -60,21 +60,6 @@ html:root .explore-card-subtitle { font-size: 13px; color: var(--text-2); }
 html:root #recent-wrap #explore-feed { margin-top: 18px; }
 html:root #recent-wrap .explore-head { margin-bottom: 0; }
 html:root #recent-wrap #explore-greeting { font-size: 22px; }
-/* …and its first shelf drawn as Top Picks: taller cards, the artwork on
-   top and a panel under it with what the item is. */
-html:root #recent-wrap #explore-sections > div:first-child .explore-grid {
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-}
-html:root #recent-wrap #explore-sections > div:first-child .explore-card {
-  overflow: hidden; border-radius: 10px;
-  background: var(--surface); box-shadow: 0 0 0 1px var(--rule);
-}
-html:root #recent-wrap #explore-sections > div:first-child .explore-card img,
-html:root #recent-wrap #explore-sections > div:first-child .explore-cover-blank {
-  margin: 0; border-radius: 0; box-shadow: none;
-}
-html:root #recent-wrap #explore-sections > div:first-child .explore-card-title { padding: 10px 12px 0; font-weight: 600; }
-html:root #recent-wrap #explore-sections > div:first-child .explore-card-subtitle { padding: 2px 12px 14px; }
 /* Home: the title row with the feed's source beside it. */
 html:root .m-home-head {
   display: flex; align-items: flex-end; justify-content: space-between; gap: 16px;
@@ -92,26 +77,8 @@ html:root .m-feed-pick { display: flex; align-items: center; gap: 8px; font-size
 html:root #recent-wrap .explore-head { display: none !important; }
 /* A Fetch pill with its word. */
 html:root #fetchBtn > svg { display: none; }
-/* Shelf titles carry the music app's chevron. */
-html:root .explore-section-title::after,
-html:root .recent-label::after { content: " \203A"; color: var(--text-2); font-weight: 600; }
-html:root #recent-wrap #explore-sections > div:first-child .explore-card {
-  overflow: visible; border-radius: 0; background: transparent; box-shadow: none;
-}
-html:root #recent-wrap #explore-sections > div:first-child .explore-card img,
-html:root #recent-wrap #explore-sections > div:first-child .explore-cover-blank {
-  border-radius: 10px 10px 0 0; box-shadow: none;
-}
-html:root #recent-wrap #explore-sections > div:first-child .explore-card-title,
-html:root #recent-wrap #explore-sections > div:first-child .explore-card-subtitle {
-  background: var(--pick-bg, var(--surface));
-}
-html:root #recent-wrap #explore-sections > div:first-child .explore-card-subtitle {
-  min-height: 46px; border-radius: 0 0 10px 10px; font-size: 12px; line-height: 16px;
-  white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-}
-html:root #recent-wrap #explore-sections > div:first-child .explore-card.m-tinted .explore-card-title { color: var(--m-glass-ink); }
-html:root #recent-wrap #explore-sections > div:first-child .explore-card.m-tinted .explore-card-subtitle { color: color-mix(in srgb, var(--m-glass-ink) 82%, transparent); }
+/* A title that opens something carries a chevron; the others are plain. */
+html:root .explore-section-title.m-shelf-link::after { content: " \203A"; color: var(--text-2); font-weight: 600; }
 /* No red hover outline on artwork in the music style. */
 html:root .explore-card img,
 html:root .explore-cover-blank,
@@ -120,8 +87,7 @@ html:root .explore-card:hover .explore-cover-blank { outline: 0; }
 /* Recently Added: three columns of three songs. */
 html:root #m-recent-songs { display: block; }
 html:root #m-recent-songs.hidden { display: none; }
-/* Shelves are one row that scrolls sideways, six across (Top Picks five),
-   as on a music app's Home. */
+/* Shelves are one row that scrolls sideways, six across. */
 html:root #recent-wrap .explore-grid {
   grid-template-columns: none; grid-auto-flow: column;
   grid-auto-columns: max(150px, calc((100% - 5 * 20px) / 6));
@@ -134,53 +100,17 @@ html:root #recent-wrap #explore-sections > .show-all .explore-grid {
   grid-auto-flow: row; grid-auto-columns: auto; overflow-x: visible;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
 }
-html:root #recent-wrap #explore-sections > .show-all:first-child .explore-grid {
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-}
 html:root .explore-section-title.m-shelf-link::after {
   /* inline-block (so it can turn) drops the content's leading space:
      the gap comes from the margin instead. */
   content: "\203A"; display: inline-block; margin-left: 0.3em; transition: transform var(--motion) var(--ease); }
 html:root .show-all > .explore-section-title::after { transform: rotate(90deg); }
-html:root #recent-wrap #explore-sections > div:first-child .explore-grid {
-  grid-template-columns: none; grid-auto-columns: max(180px, calc((100% - 4 * 20px) / 5));
-}
 /* Recent fetches line up with the shelves above them. */
 html:root #recent-wrap .recent-container { padding-left: 0; padding-right: 0; }
-/* Top Picks, one continuous panel under the artwork: no gaps between the
-   artwork, the name and the description, the name on one line, the
-   description held to two whole lines. */
-html:root #recent-wrap #explore-sections > div:first-child .explore-card-title {
-  margin: 0; height: auto; padding: 10px 12px 2px;
-  font-size: 13px; line-height: 18px; font-weight: 600;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-html:root #recent-wrap #explore-sections > div:first-child .explore-card-subtitle {
-  /* The space under the text is a border in the panel's colour, not
-     padding: overflow clips at the padding edge, so a clamped third line
-     would still show through padding. */
-  margin: 0; height: auto; min-height: 32px; max-height: none; padding: 0 12px; box-sizing: content-box;
-  border-bottom: 12px solid var(--pick-bg, var(--surface));
-  font-size: 12px; line-height: 16px;
-  display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-  white-space: normal;
-}
 html:root .search-container > #pasteBtn { order: 0; flex: none; width: var(--control-lg); height: var(--control-lg); border: 0; border-radius: var(--radius-2); background: var(--m-fill); }
 html:root .search-container > #fetchBtn { order: 0; flex: none; }
 @media (max-width: 700px) {
   html:root .search-container > #fetchBtn { flex: 1 1 auto; }
-}
-html:root[data-artist-tint]:has(#view-home.active #album-card.artist-mode:not(.hidden)) #sidebar {
-  background: color-mix(in srgb, var(--artist-tint) 55%, var(--m-sidebar));
-}
-html:root[data-artist-tint]:has(#view-home.active #album-card.artist-mode:not(.hidden)) #content {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--artist-tint) 60%, var(--ground)) 0, var(--ground) 720px);
-}
-html:root[data-artist-tint]:has(#view-home.active #album-card.artist-mode:not(.hidden)) body.light-theme #sidebar {
-  background: color-mix(in srgb, var(--artist-tint) 12%, var(--m-sidebar));
-}
-html:root[data-artist-tint]:has(#view-home.active #album-card.artist-mode:not(.hidden)) body.light-theme #content {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--artist-tint) 14%, var(--ground)) 0, var(--ground) 720px);
 }
 @media (max-width: 700px) {
   html:root .m-home-head { padding: 20px 16px 0; }
@@ -196,3 +126,94 @@ html:root #fetchBtn {
   background: var(--m-key); color: var(--m-key-ink);
 }
 html:root #fetchBtn { font: 600 var(--text-lg) var(--font); }
+
+/* A card says two things, one line each. */
+html:root #recent-wrap .explore-card-title,
+html:root #recent-wrap .explore-card-subtitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ── Listen (js/listen.js, js/setup.js) ───────────────────────────────── */
+html:root #recent-wrap.m-personal > .listen-notice { order: -3; }
+html:root #recent-wrap.m-personal > .listen-hero { order: -2; }
+html:root #recent-wrap.m-personal > .listen-empty { order: -1; }
+html:root #recent-wrap.m-personal > .feed-note { order: 1001; }
+html:root .listen-hero {
+  display: flex; align-items: center; gap: var(--space-6); margin-top: var(--space-4);
+  padding: var(--space-6); border-radius: 12px; background: var(--field); color: var(--field-ink);
+}
+html:root .lh-cover {
+  width: clamp(120px, 20vw, 220px); aspect-ratio: 1; flex: none; display: grid; place-items: center;
+  border-radius: 6px; overflow: hidden; font-size: 48px;
+  background: color-mix(in srgb, var(--field-ink) 12%, transparent);
+}
+html:root .lh-cover img { width: 100%; height: 100%; object-fit: cover; }
+html:root .lh-text { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+html:root .lh-text p, html:root .lh-title { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html:root .lh-kicker { font-size: var(--text-md); opacity: .75; }
+html:root .lh-title { font-family: var(--font-display); font-size: clamp(22px, 3vw, 34px); line-height: 1.15; }
+html:root .lh-artist { font-size: var(--text-lg); }
+html:root .lh-time { font-size: var(--text-md); opacity: .75; font-variant-numeric: tabular-nums; }
+html:root .lh-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+html:root .lh-btn {
+  min-height: 44px; padding: 0 var(--space-5); border: 0; border-radius: 8px; cursor: pointer;
+  font: 600 var(--text-lg) var(--font); color: var(--field-ink);
+  background: color-mix(in srgb, var(--field-ink) 16%, transparent);
+}
+html:root .lh-btn.lh-resume { background: var(--field-ink); color: var(--field); }
+html:root .lh-btn:hover { filter: brightness(.92); }
+html:root .lh-btn:focus-visible { outline: 2px solid var(--field-ink); outline-offset: 2px; }
+body.in-setup #player-bar { display: none; }
+html:root .listen-notice {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3);
+  margin-top: var(--space-4); padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--rule-strong); border-radius: 8px; color: var(--text);
+}
+html:root .listen-notice p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+html:root .listen-empty { padding: var(--space-8) 0; }
+html:root .listen-empty h2 { margin: 0 0 var(--space-2); font-size: var(--text-2xl); color: var(--text); }
+html:root .listen-empty p { margin: 0 0 var(--space-4); color: var(--text-2); }
+html:root .listen-empty-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+html:root .listen-empty-actions .act-btn { min-height: 44px; }
+/* Its empty state replaces the empty "Recent fetches". */
+html:root #recent-wrap:has(> #listen-empty:not(.hidden)) > .recent-container:has(.empty-state) { display: none; }
+html:root .feed-note { margin: var(--space-6) 0 0; font-size: var(--text-md); color: var(--text-muted); }
+html:root #explore-sections > .error-state { padding: var(--space-4); margin: var(--space-4) 0 0; min-height: 0; }
+html:root #explore-sections > .error-state .es-icon { display: none; }
+@media (max-width: 560px) {
+  /* Compact: the cover beside the text, the buttons under both. */
+  html:root .listen-hero { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-1) var(--space-3); padding: var(--space-3); }
+  html:root .lh-cover { grid-column: 1; grid-row: 1 / span 4; width: 96px; align-self: start; }
+  html:root .lh-text { display: contents; }
+  html:root .lh-text > * { grid-column: 2; min-width: 0; }
+  html:root .lh-title { font-size: var(--text-2xl); }
+  html:root .lh-actions { grid-column: 1 / -1; margin-top: var(--space-2); }
+  html:root .lh-btn { flex: 1; }
+}
+
+/* ── First run (js/setup.js) ──────────────────────────────────────────── */
+.setup {
+  position: fixed; inset: 0; z-index: calc(var(--z-modal) - 1); overflow: auto;
+  display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr);
+  background: var(--ground); color: var(--text);
+}
+/* The desktop window keeps its titlebar, to be moved and closed by. */
+body:not(.web-mode) .setup { top: var(--titlebar); }
+.su-main { display: flex; flex-direction: column; justify-content: center; gap: var(--space-6); padding: clamp(24px, 6vw, 80px); min-width: 0; }
+.su-count { margin: 0; font-size: var(--text-md); color: var(--text-muted); }
+.su-step { display: flex; flex-direction: column; gap: var(--space-4); max-width: 34em; }
+.su-step h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 4vw, 44px); line-height: 1.1; outline: none; }
+.su-step p { margin: 0; color: var(--text-2); }
+.su-step .su-path { color: var(--text); overflow-wrap: anywhere; }
+.su-label { font-size: var(--text-md); color: var(--text-2); }
+html:root #setup-source-url { width: 100%; height: 44px; }
+.su-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+html:root .su-actions .act-btn { min-height: 44px; padding: 0 var(--space-5); }
+.su-skip { align-self: flex-start; min-height: 44px; padding: 0; border: 0; background: none; color: var(--text-muted); font: inherit; text-decoration: underline; cursor: pointer; }
+.su-skip:hover { color: var(--text); }
+.su-art {
+  background: var(--field) radial-gradient(circle at 70% 50%, transparent 0 8%, color-mix(in srgb, var(--field-ink) 30%, transparent) 8% 22%, transparent 22% 34%, color-mix(in srgb, var(--field-ink) 14%, transparent) 34% 35%, transparent 35% 48%, color-mix(in srgb, var(--field-ink) 14%, transparent) 48% 49%, transparent 49%);
+}
+@media (max-width: 700px) {
+  .setup { grid-template-columns: minmax(0, 1fr); }
+  .su-art { display: none; }
+  .su-main { justify-content: flex-start; }
+}

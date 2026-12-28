@@ -13,7 +13,7 @@
 
 .pl-title { font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-time { font-family: var(--font); font-size: 11px; color: var(--text-muted); min-width: 36px; text-align: center; }
-#np-view > .np-close, #np-view > .np-volume, #np-view > .np-tabs { position: absolute; }
+#np-view > .np-close, #np-view > .np-volume { position: absolute; }
 .np-close {
   position: absolute; top: 16px; left: 16px; width: 40px; height: 40px; border: 0;
   background: rgba(var(--media-ink-rgb), .14); color: var(--media-ink); font-size: 18px; cursor: pointer;
@@ -24,18 +24,25 @@
   padding: 14px 22px; background: rgba(var(--media-ink-rgb), .12);
 }
 .np-volume input { width: 190px; accent-color: var(--media-ink); }
-.np-left { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-/* The cover gives way to the window's height: #np-view clips (overflow
-   hidden) and centres this column, so on a shorter window — a Windows
-   laptop at 125% scaling — a full 420px cover pushed the transport buttons
-   half off the bottom edge. ~340px is everything below the cover plus the
-   view's vertical padding. */
+/* The cover and the pane beside it take what the deck below leaves. */
+.np-stage {
+  flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr); column-gap: clamp(32px, 6vw, 96px);
+}
+.np-art { container-type: size; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: flex-end; }
 /* --np-cover-scale is Settings › Player › Cover size (js/now-playing.js). */
-.np-cover-wrap { aspect-ratio: 1; width: calc(min(100%, max(160px, 100dvh - 340px)) * var(--np-cover-scale, 1)); align-self: center; overflow: hidden; background: rgba(var(--shade-rgb), .25); }
+.np-cover-wrap { aspect-ratio: 1; flex: none; width: min(100cqw, 100cqh, calc(min(100cqw, 100cqh, 520px) * var(--np-cover-scale, 1))); overflow: hidden; background: rgba(var(--shade-rgb), .25); }
 .np-cover-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .np-cover-empty { display: none; width: 100%; height: 100%; align-items: center; justify-content: center; font-size: 80px; }
 .np-cover-wrap.empty img { display: none; }
 .np-cover-wrap.empty .np-cover-empty { display: flex; }
+#np-view.np-solo .np-stage { grid-template-columns: minmax(0, 1fr); }
+#np-view.np-solo .np-art { justify-content: center; }
+#np-view.np-solo .np-right { display: none; }
+.np-deck {
+  flex: none; align-self: center; width: min(100%, 1040px); min-width: 0;
+  display: flex; flex-direction: column; gap: 8px; padding-top: var(--space-4);
+}
 .np-title-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .np-title { font-size: 22px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .np-e { font-size: 11px; font-weight: 700; padding: 1px 6px; background: rgba(var(--media-ink-rgb), .28); }
@@ -68,7 +75,7 @@
 }
 .np-seek:focus-visible { box-shadow: 0 0 0 2px rgba(var(--media-ink-rgb), .5); }
 .np-times { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: rgba(var(--media-ink-rgb), .6); font-variant-numeric: tabular-nums; transition: color var(--motion) var(--ease); }
-.np-left:has(.np-seek.dragging) .np-times > span:not(.np-tech) { color: var(--media-ink); }
+.np-deck:has(.np-seek.dragging) .np-times > span:not(.np-tech) { color: var(--media-ink); }
 @media (prefers-reduced-motion: reduce) { .np-seek { transition: none; } }
 .np-tech { font-size: 12px; font-weight: 600; letter-spacing: .02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 10px; }
 /* "Hi-Res Lossless" / "Lossless": the wave mark, then the words. */
@@ -82,19 +89,19 @@
 }
 .np-route span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .np-route.hidden { display: none; }
-.np-controls { display: flex; justify-content: center; align-items: center; gap: clamp(28px, 5vw, 64px); margin-top: 6px; }
-.np-btn { border: 0; background: transparent; color: var(--media-ink); cursor: pointer; padding: 8px; line-height: 0; }
+.np-controls { display: flex; justify-content: center; align-items: center; gap: clamp(12px, 4vw, 48px); }
+.np-btn { min-width: 44px; min-height: 44px; border: 0; background: transparent; color: var(--media-ink); cursor: pointer; padding: 8px; line-height: 0; }
 .np-btn:hover { background: rgba(var(--media-ink-rgb), .12); }
 .np-btn.np-play { padding: 10px; }
 .np-right {
-  height: 100%; max-height: calc(100vh - 150px); min-height: 0; position: relative;
+  min-height: 0; min-width: 0; max-width: 680px; position: relative;
   display: flex; flex-direction: column;
 }
-.np-lyrics-toolbar {
-  position: relative; z-index: 3; display: flex; justify-content: flex-end;
-  align-items: flex-start; flex: 0 0 auto; min-height: 46px; padding: 0 28px 12px;
-}
-.np-sync-controls { position: relative; color: var(--media-ink); }
+/* Above the pane, never over its rows. */
+.np-lyrics-toolbar { flex: none; display: flex; justify-content: flex-end; }
+.np-sync-controls { position: relative; color: var(--media-ink); margin-bottom: 8px; }
+/* Opened from More › Lyrics Timing; its summary closes it again. */
+.np-sync-controls:not([open]) { display: none; }
 .np-sync-controls > summary {
   list-style: none; cursor: pointer; padding: 8px 11px;
   background: rgba(var(--media-ink-rgb), .12); font-size: 12px; font-weight: 600;
@@ -128,7 +135,11 @@
    under the top fade. */
 .np-lyrics { position: relative; }
 .np-queue { flex: 1 1 auto; min-height: 0; }
-.np-queue { padding-top: 30vh; padding-bottom: 30vh; }
+.np-queue { padding-top: 24px; padding-bottom: 90px; }
+.np-info { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-top: 24px; }
+.np-info dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px 24px; }
+.np-info dt { color: rgba(var(--media-ink-rgb), .6); }
+.np-info dd { margin: 0; overflow-wrap: anywhere; }
 .np-lyrics::-webkit-scrollbar, .np-queue::-webkit-scrollbar { display: none; }
 /* One row of lyrics. Defocus (--b) is set per row by the engine; the sung row
    is sharp, the rest are blurred by their distance from it. --np-lyrics-size
@@ -160,13 +171,59 @@
   text-decoration: underline transparent; text-underline-offset: 3px; transition: text-decoration-color var(--motion) var(--ease), color var(--motion) var(--ease);
 }
 .np-link:hover, .np-link:focus-visible { color: var(--media-ink); text-decoration-color: currentColor; outline: none; }
-.np-tabs { position: absolute; right: 28px; bottom: 24px; display: flex; gap: 4px; padding: 6px; background: rgba(var(--media-ink-rgb), .12); }
-.np-tab { width: 38px; height: 38px; border: 0; background: transparent; color: var(--media-ink); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.np-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.np-actions-gap { flex: 1; }
+.np-tab {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 44px; height: 44px; padding: 0 14px;
+  border: 0; background: rgba(var(--media-ink-rgb), .12); color: var(--media-ink); font: 600 14px var(--font); cursor: pointer;
+}
+.np-tab svg { flex: none; width: 18px; height: 18px; }
+.np-tab:hover { background: rgba(var(--media-ink-rgb), .2); }
 .np-tab.active { background: var(--media-ink); color: var(--media-ink-inverse); }
+.np-tab:disabled { opacity: .4; cursor: default; }
 
 @media (max-width: 860px) {
-  .np-right { max-height: 60vh; height: 60vh; }
   .np-volume { display: none; }
+}
+/* A phone: one column, the pane in the cover's place, the controls at the
+   foot where the thumb is. */
+@media (max-width: 700px) {
+  #np-view { padding: 64px 16px calc(12px + env(safe-area-inset-bottom)); }
+  .np-stage, #np-view.np-solo .np-stage { grid-template-columns: minmax(0, 1fr); }
+  .np-art { justify-content: center; }
+  #np-view:not(.np-solo) .np-art { display: none; }
+  .np-actions { flex-wrap: nowrap; }
+  .np-actions-gap { display: none; }
+  .np-tab { flex: 1 1 0; flex-direction: column; gap: 3px; height: 52px; padding: 0; font-size: 11px; }
+  /* A thin line in a 44px touch target. */
+  html:root #np-view .np-seek { height: 44px; padding: 20px 0; background-clip: content-box; }
+  .np-seek-wrap { height: 44px; margin: 0; }
+}
+/* A short window (a phone on its side): everything closer. */
+@media (max-height: 500px) {
+  #np-view { padding-top: 20px; padding-bottom: 8px; }
+  .np-deck { gap: 2px; padding-top: 4px; }
+  .np-artist, .np-times { font-size: 12px; }
+  .np-tab { flex-direction: row; height: 44px; }
+}
+/* A phone on its side: the cover or the pane on the left, at full height, and
+   the controls beside it. */
+@media (max-height: 500px) and (orientation: landscape) {
+  #np-view {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+    column-gap: var(--space-4); padding: 64px 16px calc(8px + env(safe-area-inset-bottom));
+  }
+  #np-view.hidden, #np-view .np-volume { display: none; }
+  .np-stage, #np-view.np-solo .np-stage { grid-column: 1; grid-row: 1; grid-template-columns: minmax(0, 1fr); }
+  .np-art { justify-content: center; }
+  #np-view:not(.np-solo) .np-art { display: none; }
+  .np-deck { grid-column: 2; grid-row: 1; align-self: center; width: 100%; padding-top: 0; }
+  .np-controls { gap: var(--space-1); justify-content: space-between; }
+  .np-actions { flex-wrap: nowrap; }
+  .np-actions-gap { display: none; }
+  .np-tab { flex: 1 1 0; flex-direction: column; gap: 2px; height: 48px; padding: 0; font-size: 11px; }
+  html:root #np-view .np-seek { height: 44px; padding: 20px 0; background-clip: content-box; }
+  .np-seek-wrap { height: 44px; margin: 0; }
 }
 
 .np-line.v2 { text-align: right; }
@@ -499,8 +556,9 @@
 .pl-mode.on { color: var(--signal-text); }
 
 /* ── Now Playing: square shapes on the artwork's tint ────────────────── */
-.np-close, .np-btn, .np-tab { border-radius: var(--radius-1); }
-.np-volume, .np-tabs { border-radius: var(--radius-2); }
+.np-close, .np-btn { border-radius: var(--radius-1); }
+.np-tab { border-radius: 8px; }
+.np-volume { border-radius: var(--radius-2); }
 .np-cover-wrap, .np-cover-wrap img, #np-cover { border-radius: 0; }
 /* Artwork without a halo (redesign §2). */
 .np-cover-wrap { box-shadow: none; }
@@ -1026,23 +1084,17 @@
   border: 0; border-radius: var(--radius-1); background: transparent; color: var(--text-muted); cursor: pointer;
 }
 .pl-top-more:hover, .pl-top-more[aria-expanded="true"] { color: var(--text); background: var(--raised); }
-.np-meta { position: relative; padding-right: 84px; }
+.np-meta { position: relative; padding-right: 56px; }
 /* The star: outlined, filled once the song is a favorite. */
 .np-fav {
-  position: absolute; right: 40px; top: 50%; transform: translateY(-50%);
-  width: 34px; height: 34px; display: grid; place-items: center; padding: 0;
+  position: absolute; right: 0; top: 50%; transform: translateY(-50%);
+  width: 44px; height: 44px; display: grid; place-items: center; padding: 0;
   border: 0; border-radius: 50%; background: transparent; color: var(--media-ink); opacity: .8; cursor: pointer;
 }
 .np-fav:hover { opacity: 1; background: rgba(var(--media-ink-rgb), .12); }
 .np-fav:disabled { opacity: .3; cursor: default; background: transparent; }
 .np-fav.on { opacity: 1; }
 .np-fav.on svg { fill: currentColor; }
-.np-more {
-  position: absolute; right: 0; top: 50%; transform: translateY(-50%);
-  width: 34px; height: 34px; display: grid; place-items: center; padding: 0;
-  border: 0; border-radius: var(--radius-1); background: transparent; color: var(--media-ink); opacity: .8; cursor: pointer;
-}
-.np-more:hover, .np-more[aria-expanded="true"] { opacity: 1; background: rgba(var(--media-ink-rgb), .12); }
 .pl-sec-link { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .pl-sec-link:hover { color: var(--signal-text); }
 
@@ -1064,7 +1116,8 @@
 /* Cast and Mornye Connect (openCastPicker in js/connect.js): the button lights in
    the signal colour while the music plays somewhere else, as Spotify's does.
    The music look's player bar greys its buttons; this one stays lit. */
-#pl-cast-btn.on, .np-cast.on,
+.np-tab.np-cast.on { box-shadow: inset 0 0 0 2px var(--media-ink); }
+#pl-cast-btn.on,
 html:root #player-bar #pl-cast-btn.on { color: var(--signal); }
 html:root #player-bar #pl-cast-btn.on:hover { color: var(--signal); }
 
@@ -1110,78 +1163,12 @@ html:root #player-bar #pl-cast-btn.on:hover { color: var(--signal); }
 .cp-bars i:nth-child(3) { animation-delay: -.6s; }
 @keyframes cp-bar { to { height: 100%; } }
 @media (prefers-reduced-motion: reduce) { .cp-bars i { animation: none; height: 70%; } }
-.np-cast {
-  display: inline-grid; place-items: center; width: 28px; height: 28px; margin-right: 6px;
-  padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer;
-}
-.np-cast:hover { background: rgba(var(--media-ink-rgb), .12); }
-.np-cast.hidden { display: none; }
-
 /* A playlist's "48 not downloaded": a link that lists those songs. */
 .pl-missing-btn {
   padding: 0; border: 0; background: none; font: inherit; color: var(--signal-text);
   cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px;
 }
 .pl-missing-btn:hover, .pl-missing-btn[aria-pressed="true"] { text-decoration-color: currentColor; }
-
-/* ── The Radio tab (js/radio.js) ─────────────────────────────────────── */
-.radio-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; padding-bottom: var(--space-6); }
-.radio-search { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 6px; }
-.radio-search input { flex: 1 1 200px; width: auto; min-width: 0; }
-/* The Radio page's fields and buttons, as on the Library page: one height,
-   one text size. A search field had none of the text field's styles and
-   was drawn by the system, small and outlined. */
-#view-radio .radio-search input,
-#view-radio .radio-search .act-btn {
-  box-sizing: border-box;
-  height: var(--row);
-  min-height: var(--row);
-  font-size: var(--text-sm);
-}
-#view-radio .radio-search .act-btn { padding: 0 18px; white-space: nowrap; }
-#view-radio .radio-search input {
-  -webkit-appearance: none; appearance: none;
-  padding: 0 14px;
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-1);
-  background-color: var(--raised);
-  color: var(--text);
-  font-family: var(--font);
-  cursor: text;
-}
-#view-radio .radio-search input::-webkit-search-cancel-button { -webkit-appearance: none; }
-.radio-sec { margin: 18px 0 6px; font-size: var(--text-md); font-weight: 600; color: var(--text); }
-.radio-sec-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.radio-sec-row .radio-sec { flex: 1 1 auto; min-width: 0; }
-#view-radio .radio-country { flex: none; max-width: 220px; height: 32px; padding: 0 28px 0 12px; border-radius: 999px; border: 1px solid var(--rule); background-color: var(--m-fill); color: var(--text); font: inherit; font-size: var(--text-sm); cursor: pointer; }
-#view-radio .radio-country:focus-visible { border-color: var(--signal-strong); outline: none; }
-.radio-empty { margin: 4px 0; color: var(--text-muted); font-size: 13px; }
-.radio-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
-.radio-row { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: 8px; }
-.radio-row:hover { background: var(--m-fill); }
-.radio-row.played .radio-title { color: var(--text-muted); }
-.radio-play { flex: none; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 6px; }
-.radio-art, .radio-art-blank { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; background: var(--rule); color: var(--text-muted); }
-.radio-text { flex: 1; min-width: 0; }
-.radio-title { font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.radio-sub { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.radio-desc { margin: 4px 0 0; font-size: 12px; color: var(--text-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.radio-save { flex: none; }
-.radio-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; }
-.radio-card { cursor: pointer; min-width: 0; }
-.radio-card-art { width: 100%; aspect-ratio: 1; height: auto; border-radius: 8px; object-fit: cover; display: flex; align-items: center; justify-content: center; font-size: 34px; background: var(--rule); }
-.radio-card-title { margin-top: 6px; font-weight: 600; font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.radio-card-sub { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.radio-head { display: flex; gap: 20px; align-items: flex-end; margin: 8px 0 12px; }
-.radio-head-art { width: 168px; height: 168px; flex: none; border-radius: 10px; object-fit: cover; display: flex; align-items: center; justify-content: center; font-size: 52px; background: var(--rule); }
-.radio-chapter { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.radio-chapter:hover { background: var(--m-fill); }
-.radio-chapter-n { width: 24px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.radio-chapter-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.radio-chapter-d { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.radio-folders { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.radio-folders li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--text-muted); }
-@media (max-width: 640px) { .radio-head { flex-direction: column; align-items: flex-start; } .radio-head-art { width: 120px; height: 120px; } }
 
 /* ── Radio, podcasts and audiobooks in the player ([data-spoken], set by
    npApplySpokenMode in js/now-playing.js) ── No lyrics: the lyrics pane,

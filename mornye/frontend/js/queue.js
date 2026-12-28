@@ -8,7 +8,7 @@ function detectUrlType(url) {
   const u = url.toLowerCase();
   if (isSongUrl(u)) return 'track';
   if (u.includes('spotify:album:') || u.includes('/album/') || u.includes('/albums/') || (u.includes('playlist') && u.includes('olak5uy_'))) return 'album';
-  if (u.includes('spotify:playlist:') || u.includes('/playlist/') || u.includes('/playlists/') || (u.includes('list=') && !u.includes('olak5uy_'))) return 'playlist';
+  if ((u.includes('soundcloud.com/') && u.includes('/sets/')) || u.includes('spotify:playlist:') || u.includes('/playlist/') || u.includes('/playlists/') || (u.includes('list=') && !u.includes('olak5uy_'))) return 'playlist';
   if (u.includes('spotify:artist:') || u.includes('/artist/') || u.includes('/artists/') || u.includes('/browse/artist')) return 'artist';
   return '';
 }
@@ -192,6 +192,12 @@ function addToQueue(indices, { requeueFinished = false } = {}) {
         if (requeueFinished && ['done', 'skipped', 'error'].includes(duplicate.status)) {
           // A playlist rerun also repairs its M3U; the downloader skips audio
           // already in the library and fetches only tracks that are missing.
+          // This page's row again, not a background job's.
+          delete duplicate.job;
+          delete duplicate.batch;
+          delete duplicate.paused;
+          delete duplicate.config;
+          delete duplicate.keepFolder;
           duplicate.list = t.list_id ?? null;
           duplicate.index = realIndex;
           duplicate.title = t.title;
@@ -380,7 +386,7 @@ function paintQueueItem(el, item, qi) {
     : (item.artist || '');
   // Nothing below depends on anything outside this signature, so an item
   // whose signature is unchanged needs no DOM write at all.
-  const sig = [item.status, item.progress, item.title, artistAlbum].join('\u0000');
+  const sig = [item.status, item.paused, item.progress, item.title, artistAlbum].join('\u0000');
   if (el._sig === sig) return;
   el._sig = sig;
 
@@ -391,7 +397,7 @@ function paintQueueItem(el, item, qi) {
   p.title.textContent  = item.title || '';
   p.artist.textContent = artistAlbum;
   p.pill.className = `qi-pill ${item.status}`;
-  p.pill.textContent = active ? `${pct}%` : 'Waiting';
+  p.pill.textContent = active ? `${pct}%` : item.paused ? 'Paused' : 'Waiting';
   p.bar.classList.toggle('hidden', !active);
   if (active) {
     p.fill.style.width = `${pct}%`;
@@ -405,7 +411,7 @@ function paintQueueItem(el, item, qi) {
 function updateQueueRing() {
   const ring = $('nav-queue-ring');
   if (!ring) return;
-  const downloading = queue.some(q => q.status === 'active' || q.status === 'waiting');
+  const downloading = queue.some(q => q.status === 'active' || (q.status === 'waiting' && !q.paused));
   ring.classList.toggle('hidden', !downloading);
   if (!downloading) return;
   const sum = queue.reduce((n, q) =>
@@ -419,6 +425,13 @@ function renderQueueNow() {
   updateQueueRing();
   const list = $('queue-list');
   if (!list) return;
+
+  // Which staged items are listed depends on which jobs have rows.
+  const jobRows = [...new Set(queue.map(q => q.job).filter(Boolean))].join();
+  if (jobRows !== dlJobRows) {
+    dlJobRows = jobRows;
+    renderStaged();
+  }
 
   // A track that just finished, one way or another, is now in the history
   // (and, if it failed, in the backend's list): read both again.
@@ -457,9 +470,11 @@ function renderQueueNow() {
   }
 
   // Closed with its ×: out of sight until the next download starts.
-  if (dock) dock.classList.toggle('visible', !queueDockDismissed);
+  // Not on the Downloads page, which says the same.
+  const showDock = !queueDockDismissed && !$('view-queue')?.classList.contains('active');
+  if (dock) dock.classList.toggle('visible', showDock);
   // Drives the bottom padding of #content (css/layout.css) under the bar.
-  document.body.classList.toggle('has-dock', !queueDockDismissed);
+  document.body.classList.toggle('has-dock', showDock);
 
   // Only what is still to do is listed here: failures are under "Needs a
   // decision", finished tracks under "Done".
@@ -585,12 +600,38 @@ function dlMatches(query, ...parts) {
   return !q || parts.filter(Boolean).join(' ').toLowerCase().includes(q);
 }
 
-// Pure, for tests: whether a row of the backend's failed list is this live
-// row (core/failed_tracks.py track_key, then failure_key).
-function dlSameTrack(failed, item) {
-  if (item.spotify_id && String(failed.key).split('|')[0] === `id:${item.spotify_id}`) return true;
+// The id a live row shares with the backend's key, "" when it has none: a
+// link stands in for one (addToQueue), and so do made-up row ids.
+function dlLiveId(item) {
+  const id = String(item.spotify_id || '');
+  return /:\/\/|^spotify:|^(queue|job)-/.test(id) ? '' : id;
+}
+
+// Pure, for tests: finds the backend's failed entry a live row stands for
+// (core/failed_tracks.py track_key, then failure_key). Two ids that differ are
+// two songs; title and artist decide only when one side has no id. Indexed
+// once: a list of thousands is matched in one pass.
+function dlMatcher(backend) {
   const norm = (s) => String(s || '').trim().toLowerCase();
-  return norm(failed.title) === norm(item.title) && norm(failed.artists) === norm(item.artist);
+  const name = (title, artist) => `${norm(title)}\u0000${norm(artist)}`;
+  const byId = new Map(), byName = new Map(), unidentified = new Map();
+  for (const t of backend) {
+    const key = String(t.key).split('|')[0];
+    const id = key.startsWith('id:') ? key.slice(3) : '';
+    const n = name(t.title, t.artists);
+    if (id && !byId.has(id)) byId.set(id, t);
+    if (!id && !unidentified.has(n)) unidentified.set(n, t);
+    if (!byName.has(n)) byName.set(n, t);
+  }
+  return (item) => byId.get(item.spotify_id)
+    || (dlLiveId(item) ? unidentified : byName).get(name(item.title, item.artist))
+    || null;
+}
+
+// The key that names this entry alone: without a collection, the bare track
+// key would name the track in every one (core/failed_tracks.py).
+function dlExactKey(failed) {
+  return failed.source_url ? failed.key : `${failed.key}|`;
 }
 
 // Pure, for tests: everything waiting for a decision. A failed live row the
@@ -602,8 +643,9 @@ function dlFailures(backend, liveFailed, stagedFailed) {
     artist: t.artists || '', error: t.error || 'No error message',
     attempts: t.attempts || 1, canRetry: true,
   }));
+  const listed = dlMatcher(backend);
   for (const item of liveFailed) {
-    if (backend.some(t => dlSameTrack(t, item))) continue;
+    if (listed(item)) continue;
     out.push({
       id: `live:${item.id}`, kind: 'live', key: item.id, title: item.title || '',
       artist: item.artist || '', error: 'The download failed. Logs has the details.',
@@ -623,17 +665,33 @@ function dlFailures(backend, liveFailed, stagedFailed) {
 }
 
 // ── Downloads page: state ───────────────────────────────────────────────────
-const DL_DECIDE_STEP = 5;
+const DL_DECIDE_STEP = 3;
 let dlDecideAll = false;
 let dlFinishedSeen = 0;
 let dlReloadTimer = null;
 let dlScrollPending = false;
+let dlSkippedOpen = false;
+//: startDownloadQueue is choosing its source; a second call asked meanwhile;
+//: Stop all or Finish current is being asked.
+let dlStarting = false;
+let dlAgain = false;
+let dlStopping = false;
+//: Failed tracks a retry was asked for, with the attempts they had: they read
+//: "Retrying" until the backend lists them as tried again, or not at all.
+const dlRetrying = new Map();
+let dlFailCache = null;
+//: The background jobs that had rows when the staged list was last drawn.
+let dlJobRows = '';
+// What the live region has already said: null until the page has loaded.
+let dlSaid = null;
 
 const downloadsPageOpen = () => !!$('view-queue')?.classList.contains('active');
 
 function loadDownloadsPage() {
+  dlSaid = null;
   renderQueue();
   Promise.all([loadStaged(), loadFailedTracks(), loadHistory()]).then(() => {
+    dlSaid = { failures: dlAllFailures().length, busy: dlBusy() };
     if (dlScrollPending) setTimeout(scrollToDone, 150);
   });
 }
@@ -659,9 +717,18 @@ function scrollToDone() {
   }
 }
 
+// Built again only when one of its three sources changed.
 function dlAllFailures() {
-  return dlFailures(failedTracks, dlSplit(queue).failed.map(([item]) => item),
-    (stagedState.items || []).filter(i => i.status === 'failed'));
+  const items = stagedState.items;
+  // A failed staged item stands for the failed rows of its job.
+  const staged = new Set((items || []).filter(i => i.status === 'failed' && i.job_id).map(i => i.job_id));
+  const errors = queue.filter(q => q.status === 'error' && !staged.has(q.job));
+  const c = dlFailCache;
+  if (c && c.backend === failedTracks && c.items === items && c.errors.length === errors.length
+    && errors.every((e, i) => e === c.errors[i])) return c.out;
+  const out = dlFailures(failedTracks, errors, (items || []).filter(i => i.status === 'failed'));
+  dlFailCache = { backend: failedTracks, items, errors, out };
+  return out;
 }
 
 // What the filters leave of them: the Type select narrows staged items only.
@@ -672,15 +739,109 @@ function dlShownFailures() {
     && (f.kind !== 'staged' || !stagedKind || kinds.get(f.key) === stagedKind));
 }
 
+// The failed entries being tried again: asked for here, or with a row of a
+// background job still to do (after a reload only those are left).
+function dlRetryingKeys() {
+  const keys = new Set(dlRetrying.keys());
+  const rows = queue.filter(q => q.job && (q.status === 'waiting' || q.status === 'active'));
+  if (rows.length && failedTracks.length) {
+    const listed = dlMatcher(failedTracks);
+    for (const row of rows) {
+      const entry = listed(row);
+      if (entry) keys.add(entry.key);
+    }
+  }
+  return keys;
+}
+
+// The staged items submitted and not listed as rows: once a job has rows on the
+// page, they are what stands for its item.
+function dlStagedRunning(items) {
+  const jobs = new Set(queue.map(q => q.job).filter(Boolean));
+  return (items || []).filter(i => i.status === 'running' && !jobs.has(i.job_id));
+}
+
+// Something is downloading: a live row (a background job's included), a
+// staged item, or a retry that shows no row of its own (the desktop window).
+function dlBusy() {
+  return queue.some(q => (q.status === 'waiting' && !q.paused) || q.status === 'active')
+    || (stagedState.items || []).some(i => i.status === 'running')
+    || dlRetrying.size > 0;
+}
+
+function dlAnnounce(text) {
+  const region = $('dl-live');
+  if (region) region.textContent = text;
+}
+
+// Only what changed in a way worth hearing: not the progress.
+function announceDownloads() {
+  if (!dlSaid) return;
+  const failures = dlAllFailures().length;
+  const busy = dlBusy();
+  const fresh = failures - dlSaid.failures;
+  const said = [
+    fresh > 0 ? `${fresh} new ${fresh === 1 ? 'failure needs' : 'failures need'} a decision.` : '',
+    dlSaid.busy && !busy ? 'Downloads finished.' : '',
+  ].filter(Boolean).join(' ');
+  dlSaid = { failures, busy };
+  if (said) dlAnnounce(said);
+}
+
+// How much of the page the search field leaves.
+function dlSearchCount() {
+  return dlSplit(queue).now.filter(([i]) => dlMatches(queueSearch, i.title, i.artist, i.album)).length
+    + visibleStaged().filter(i => i.status === 'pending' || i.status === 'done').length
+    + dlStagedRunning(visibleStaged()).length
+    + dlShownFailures().length
+    + historyItems.length
+    + linkHistory.filter(h => dlMatches(queueSearch, h.label, h.artist, h.url)).length;
+}
+
+function announceSearch() {
+  if (!queueSearch.trim()) return;
+  const n = dlSearchCount();
+  dlAnnounce(n ? `${n} ${n === 1 ? 'result' : 'results'}.` : 'Nothing matches.');
+}
+
+// innerHTML that leaves unchanged content alone, and keeps the keyboard focus
+// on the same row and button (rows carry data-key). True when it redrew.
+function dlSetHTML(el, html) {
+  if (el._html === html) return false;
+  const active = document.activeElement;
+  let keep = null;
+  if (active && el.contains(active)) {
+    const row = active.closest('[data-key]');
+    if (row) {
+      keep = {
+        key: row.dataset.key,
+        at: [...el.querySelectorAll('[data-key]')].indexOf(row),
+        button: [...row.querySelectorAll('button')].indexOf(active),
+      };
+    }
+  }
+  el.innerHTML = html;
+  el._html = html;
+  if (keep) {
+    const rows = [...el.querySelectorAll('[data-key]')];
+    // The row itself may be gone (skipped, removed): the one in its place.
+    const row = rows.find(r => r.dataset.key === keep.key) || rows[Math.min(keep.at, rows.length - 1)];
+    const target = (keep.button >= 0 && row?.querySelectorAll('button')[keep.button]) || row;
+    target?.focus?.({ preventScroll: true });
+  }
+  return true;
+}
+
 function updateDownloadsHeader() {
   const title = $('dl-title');
   if (!title) return;
   const items = stagedState.items || [];
-  const running = items.filter(i => i.status === 'running');
-  const live = dlSplit(queue).now.length;
+  const running = dlStagedRunning(items);
+  const live = dlSplit(queue).now.filter(([item]) => !item.paused).length;
   const head = dlHeader({
-    // A queued item running in the background has no live rows of its own.
-    songs: live || running.reduce((n, i) => n + (i.track_count || 1), 0),
+    // The rows, and the submitted items that have none; a retry on desktop
+    // may show neither.
+    songs: live + running.reduce((n, i) => n + (i.track_count || 1), 0) || dlRetrying.size,
     ready: items.filter(i => i.status === 'pending').length,
     ...(live ? queueStats : {}),
     elapsed: live && queueStartTime ? (Date.now() - queueStartTime) / 1000 : 0,
@@ -691,14 +852,14 @@ function updateDownloadsHeader() {
   sub.classList.toggle('hidden', !head.sub);
 }
 
-// Which parts of the page there are.
+// Which parts of the page there are. Nothing to do while another is open.
 function syncDownloadsPage() {
-  if (!$('dl-title')) return;
+  if (!$('dl-title') || !downloadsPageOpen()) return;
   updateDownloadsHeader();
   const split = dlSplit(queue);
   const items = stagedState.items || [];
   const pending = items.filter(i => i.status === 'pending');
-  const downloading = split.now.length > 0 || items.some(i => i.status === 'running');
+  const downloading = dlBusy();
   $('sq-start-all').classList.toggle('hidden', !pending.length);
   $('dl-finish').classList.toggle('hidden', !downloading);
   $('dl-stop').classList.toggle('hidden', !downloading);
@@ -708,6 +869,8 @@ function syncDownloadsPage() {
   const hasDone = historyAny || linkHistory.length > 0 || split.skipped > 0
     || finished.length > 0 || !!historyError;
   const nothing = !hasNow && !hasDone && !dlAllFailures().length;
+  const unmatched = !nothing && historyLoaded && !!queueSearch.trim() && !dlSearchCount();
+  $('dl-nomatch').classList.toggle('hidden', !unmatched);
   $('dl-toolbar').classList.toggle('hidden', nothing);
   $('dl-more').classList.toggle('hidden', nothing);
   $('dl-empty').classList.toggle('hidden', !(nothing && historyLoaded));
@@ -716,12 +879,32 @@ function syncDownloadsPage() {
   const shownPending = shownStaged.filter(i => i.status === 'pending').length;
   $('dl-start-shown').classList.toggle('hidden', !shownPending || shownPending === pending.length);
   const shownLive = split.now.some(([i]) => dlMatches(queueSearch, i.title, i.artist, i.album));
-  $('dl-now').classList.toggle('hidden', !shownLive
-    && !shownStaged.some(i => i.status === 'running' || i.status === 'pending'));
-  $('dl-done').classList.toggle('hidden', !hasDone);
-  const skipped = $('dl-skipped');
-  skipped.textContent = split.skipped ? `${split.skipped} skipped, already in your library` : '';
-  skipped.classList.toggle('hidden', !split.skipped || historyTab !== 'downloads');
+  $('dl-now').classList.toggle('hidden', !shownLive && !shownPending
+    && !dlStagedRunning(shownStaged).length);
+  $('dl-done').classList.toggle('hidden', !hasDone || unmatched);
+  renderSkipped(split.skipped);
+  announceDownloads();
+}
+
+// "N skipped", and which ones on request.
+function renderSkipped(count) {
+  const hidden = !count || historyTab !== 'downloads';
+  $('dl-skipped').classList.toggle('hidden', hidden);
+  const text = count ? `${count} skipped, already in your library` : '';
+  if ($('dl-skipped-text').textContent !== text) $('dl-skipped-text').textContent = text;
+  const toggle = $('dl-skipped-show');
+  toggle.textContent = dlSkippedOpen ? 'Hide' : 'Show';
+  toggle.setAttribute('aria-expanded', String(dlSkippedOpen));
+  const list = $('dl-skipped-list');
+  list.classList.toggle('hidden', hidden || !dlSkippedOpen);
+  if (hidden || !dlSkippedOpen) return;
+  dlSetHTML(list, queue.filter(q => q.status === 'skipped').map(q =>
+    `<li>${escHtml([q.title, q.artist].filter(Boolean).join(' — '))}</li>`).join(''));
+}
+
+function toggleSkipped() {
+  dlSkippedOpen = !dlSkippedOpen;
+  syncDownloadsPage();
 }
 
 function dlRowHTML(item, actions, note = '') {
@@ -731,7 +914,7 @@ function dlRowHTML(item, actions, note = '') {
     : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${kind.icon}</svg>`;
   const tracks = `${item.track_count} track${item.track_count === 1 ? '' : 's'}`;
   const meta = [kind.label, tracks, `added ${timeAgo(item.added_at)}`, note].filter(Boolean).join(' · ');
-  return `<div class="dl-row">
+  return `<div class="dl-row" data-key="${escHtml(item.id)}">
       <div class="pr-cover">${cover}</div>
       <div class="pr-main">
         <div class="pr-title">${escHtml(item.title)}</div>
@@ -750,28 +933,37 @@ function dlButton(label, call, id) {
 // pass through here several times a second.
 function renderDecide() {
   const section = $('dl-decide');
-  if (!section) return;
+  if (!section || !downloadsPageOpen()) return;
+  const failures = dlAllFailures();
+  const retrying = dlRetryingKeys();
+  const sig = [failures, queueSearch, stagedKind, dlDecideAll, [...retrying].join('\n')];
+  if (section._sig && sig.every((v, i) => v === section._sig[i])) return;
+  section._sig = sig;
+
   const all = dlShownFailures();
   const shown = dlDecideAll ? all : all.slice(0, DL_DECIDE_STEP);
   section.classList.toggle('hidden', !all.length);
-  const sig = JSON.stringify([all.length, shown]);
-  if (section._sig === sig) return;
-  section._sig = sig;
   $('dl-decide-all').classList.toggle('hidden', all.length < 2);
-  $('dl-decide-list').innerHTML = shown.map(f => {
+  const retryable = all.filter(f => f.canRetry && !(f.kind === 'track' && retrying.has(f.key))).length;
+  $('dl-retry-all').textContent = `Retry all ${retryable}`;
+  $('dl-retry-all').classList.toggle('hidden', !retryable);
+  $('dl-skip-all').textContent = `Skip all ${all.length}`;
+  dlSetHTML($('dl-decide-list'), shown.map(f => {
     const tries = f.attempts ? `${f.attempts} ${f.attempts === 1 ? 'try' : 'tries'}` : '';
-    return `<div class="dl-row dl-failure">
+    const busy = f.kind === 'track' && retrying.has(f.key);
+    return `<div class="dl-row dl-failure" data-key="${escHtml(f.id)}">
       <div class="pr-main">
         <div class="pr-title">${escHtml(f.title)}</div>
         <div class="pr-sub">${escHtml(f.artist)}</div>
         <div class="dl-error">${escHtml(f.error)}${tries ? ` <span class="dl-tries">· ${tries}</span>` : ''}</div>
       </div>
       <div class="dl-row-actions">
-        ${f.canRetry ? dlButton('Retry', 'retryFailures([this.dataset.id])', f.id) : ''}
+        ${busy ? '<span class="dl-totals">Retrying…</span>'
+          : f.canRetry ? dlButton('Retry', 'retryFailures([this.dataset.id])', f.id) : ''}
         ${dlButton('Skip', 'skipFailures([this.dataset.id])', f.id)}
       </div>
     </div>`;
-  }).join('');
+  }).join(''));
   const more = $('dl-decide-more');
   more.classList.toggle('hidden', all.length <= shown.length);
   more.textContent = `Show all ${all.length}`;
@@ -782,55 +974,75 @@ function showAllFailures() {
   renderDecide();
 }
 
-// "Retry all" and "Skip all" act on what the filters leave on screen.
+// "Retry all" and "Skip all" act on what the filters leave.
 function retryShownFailures() {
-  return retryFailures(dlShownFailures().filter(f => f.canRetry).map(f => f.id));
+  const retrying = dlRetryingKeys();
+  return retryFailures(dlShownFailures()
+    .filter(f => f.canRetry && !(f.kind === 'track' && retrying.has(f.key)))
+    .map(f => f.id));
 }
 
-function skipShownFailures() {
-  return skipFailures(dlShownFailures().map(f => f.id));
+async function skipShownFailures() {
+  const all = dlShownFailures();
+  // More than the rows on screen: ask first.
+  if (!dlDecideAll && all.length > DL_DECIDE_STEP
+    && !(await askConfirm(`Skip all ${all.length} failures? They are removed from the list.`,
+      { title: 'Skip failures', ok: 'Skip all', danger: true }))) return;
+  await skipFailures(all.map(f => f.id));
 }
 
 // The live rows these backend entries stand for go with them, or they would
 // come back as failures of their own once the backend forgets the track.
 function dropLiveFailures(entries) {
-  const listed = failedTracks.filter(t => entries.some(f => f.kind === 'track' && f.key === t.key));
+  const listed = dlMatcher(failedTracks);
+  const keys = new Set(entries.filter(f => f.kind === 'track').map(f => f.key));
   const gone = new Set(entries.filter(f => f.kind === 'live').map(f => f.key));
   queue = queue.filter(item => item.status !== 'error'
-    || !(gone.has(item.id) || listed.some(t => dlSameTrack(t, item))));
+    || !(gone.has(item.id) || keys.has(listed(item)?.key)));
+}
+
+// A row about to run again: the batch it failed in must not close it.
+function dlForgetFailure(item) {
+  delete item.batch;
 }
 
 async function retryFailures(ids) {
   const picked = dlAllFailures().filter(f => ids.includes(f.id) && f.canRetry);
-  const keys = picked.filter(f => f.kind === 'track').map(f => f.key);
+  if (!picked.length) return;
+  // Asked once, before anything changes: cancelling leaves it all as it was.
+  const config = await chooseProviderForBatch(buildConfig());
+  if (!config) return;
+  const chosen = new Set(picked.map(f => f.id));
+  const tracks = picked.filter(f => f.kind === 'track');
   const staged = picked.filter(f => f.kind === 'staged').map(f => f.key);
   const live = new Set(picked.filter(f => f.kind === 'live').map(f => f.key));
-  if (keys.length || staged.length) {
-    const config = await chooseProviderForBatch(buildConfig());
-    if (!config) return;
-    if (keys.length) {
-      if (!await retryFailedTracks(keys, config)) return;
-      dropLiveFailures(picked.filter(f => f.kind === 'track'));
-    }
-    if (staged.length) {
-      await window.pywebview?.api?.retry_staged_items?.(staged);
-      const res = await apiSafe(window.pywebview?.api?.start_staged_items?.(staged, config));
-      if (res && !res.ok) showToast(res.error || 'Could not start it.', 'error');
-      loadStaged();
-    }
+  if (tracks.length) {
+    const byKey = new Map(failedTracks.map(t => [`track:${t.key}`, dlExactKey(t)]));
+    const keys = [...chosen].map(id => byKey.get(id)).filter(Boolean);
+    if (!await retryFailedTracks(keys, config)) return;
+  }
+  if (staged.length) {
+    await window.pywebview?.api?.retry_staged_items?.(staged);
+    const res = await apiSafe(window.pywebview?.api?.start_staged_items?.(staged, config));
+    if (res && !res.ok) showToast(res.error || 'Could not start it.', 'error');
+    loadStaged();
   }
   if (live.size) {
-    queue.forEach(item => {
-      if (live.has(item.id)) { item.status = 'waiting'; item.progress = 0; }
-    });
-    startDownloadQueue();
+    for (const item of queue) {
+      if (!live.has(item.id) || item.job) continue;
+      dlForgetFailure(item);
+      // Kept on the row: a later batch of the same retry must not ask again.
+      Object.assign(item, { status: 'waiting', progress: 0, config });
+    }
+    await startDownloadQueue();
   }
   renderQueue();
 }
 
 async function skipFailures(ids) {
   const picked = dlAllFailures().filter(f => ids.includes(f.id));
-  const keys = picked.filter(f => f.kind === 'track').map(f => f.key);
+  const wanted = new Set(picked.map(f => f.id));
+  const keys = failedTracks.filter(t => wanted.has(`track:${t.key}`)).map(dlExactKey);
   const staged = picked.filter(f => f.kind === 'staged').map(f => f.key);
   if (keys.length) {
     try {
@@ -841,44 +1053,52 @@ async function skipFailures(ids) {
     }
   }
   dropLiveFailures(picked);
+  for (const f of picked) if (f.kind === 'track') dlRetrying.delete(f.key);
   if (staged.length) await window.pywebview?.api?.remove_staged_items?.(staged);
   renderQueue();
   await Promise.all([loadFailedTracks(), loadStaged()]);
 }
 
+// What "Clear finished" and "Remove everything queued" would take away.
+function dlClearable() {
+  const items = stagedState.items || [];
+  return {
+    finished: queue.filter(q => q.status === 'done' || q.status === 'skipped').length
+      + items.filter(i => i.status === 'done').length,
+    // A background job's rows stay: the server still has them to do.
+    queued: queue.filter(q => q.status === 'waiting' && !q.job).length
+      + items.filter(i => i.status === 'pending').length,
+  };
+}
+
 // The rare actions.
 function openDownloadsMenu(anchor) {
   const failures = dlAllFailures().length;
-  const items = stagedState.items || [];
-  const split = dlSplit(queue);
-  const finished = split.done + split.skipped + split.failed.length
-    + items.filter(i => i.status === 'done' || i.status === 'failed').length;
+  const { finished, queued } = dlClearable();
   const links = historyTab === 'fetches';
   openActionMenu(anchor, [
     { label: 'Export failed list', disabled: !failures, action: exportFailures },
     { label: 'Clear finished', disabled: !finished, action: clearFinished },
     '-',
-    { label: 'Remove everything queued', danger: true,
-      disabled: !items.some(i => i.status !== 'running') && !queue.some(q => q.status === 'waiting' && !q.job),
-      action: removeQueued },
+    { label: 'Remove everything queued', danger: true, disabled: !queued, action: removeQueued },
     { label: links ? 'Clear opened links' : 'Clear history', danger: true,
       disabled: links ? !linkHistory.length : !historyAny, action: clearHistory },
   ]);
 }
 
+// What "Done" shows, never a failure.
 async function clearFinished() {
-  queue = queue.filter(q => q.status === 'waiting' || q.status === 'active');
+  queue = queue.filter(q => q.status !== 'done' && q.status !== 'skipped');
   renderQueue();
-  await window.pywebview?.api?.clear_staged_queue?.('finished');
+  await window.pywebview?.api?.clear_staged_queue?.('done');
   loadStaged();
 }
 
 async function removeQueued() {
   if (!(await askConfirm('Remove everything waiting in the queue? Downloads in progress keep going.', { title: 'Clear the queue', ok: 'Remove all', danger: true }))) return;
-  // A background job's rows stay: the server still has them to do.
   queue = queue.filter(q => q.status !== 'waiting' || q.job);
   renderQueue();
-  await window.pywebview?.api?.clear_staged_queue?.('all');
+  await window.pywebview?.api?.clear_staged_queue?.('pending');
   loadStaged();
 }
 
@@ -957,25 +1177,18 @@ function renderStaged() {
   const list = $('sq-list');
   if (!list) return;
   const shown = visibleStaged();
-  const running = shown.filter(i => i.status === 'running');
-  list.innerHTML = running.concat(shown.filter(i => i.status === 'pending')).map(item =>
+  const running = dlStagedRunning(shown);
+  dlSetHTML(list, running.concat(shown.filter(i => i.status === 'pending')).map(item =>
     dlRowHTML(item, item.status === 'running'
-      ? '<span class="dl-totals">Downloading</span>'
+      ? `<span class="dl-totals">${item.waiting ? 'Waiting' : 'Downloading'}</span>`
       : dlButton('Start', 'startStagedOne(this.dataset.id)', item.id)
-        + dlButton('Remove', 'removeStaged(this.dataset.id)', item.id))).join('');
-  $('dl-finished').innerHTML = shown.filter(i => i.status === 'done').map(item =>
+        + dlButton('Remove', 'removeStaged(this.dataset.id)', item.id))).join(''));
+  dlSetHTML($('dl-finished'), shown.filter(i => i.status === 'done').map(item =>
     dlRowHTML(item, dlButton('Queue again', 'retryStaged(this.dataset.id)', item.id)
-      + dlButton('Remove', 'removeStaged(this.dataset.id)', item.id), 'finished')).join('');
+      + dlButton('Remove', 'removeStaged(this.dataset.id)', item.id), 'finished')).join(''));
   renderDecide();
   syncDownloadsPage();
 }
-
-// N2: the album/track card's "CLI" action (copyCliCommand below).
-const CLI_BUTTON_HTML = `
-    <button class="act-btn secondary" type="button" id="copy-cli-btn" data-onclick="copyCliCommand()" data-tip="Copy as CLI command" aria-label="Copy as CLI command">
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-      CLI
-    </button>`;
 
 // ── Copy as CLI command (N2) ────────────────────────────────────────────────
 // The TUI has a Command panel; here the album card copies the same thing:
@@ -1012,6 +1225,7 @@ async function copyCliCommand() {
     toastMgr.error('This build cannot build the command.', { title: 'Copy as CLI command' });
     return;
   }
+  if (!(await settingsReady())) return;
   const res = await apiSafe(api.get_cli_command(url, buildConfig()));
   if (!res || res.status !== 'ok') {
     toastMgr.error(res?.error || 'Could not build the command.', { title: 'Copy as CLI command' });
@@ -1028,8 +1242,12 @@ async function copyCliCommand() {
 async function addToStagedQueue() {
   if (!window.pywebview?.api?.add_to_staged_queue) return;
   const checked = [...document.querySelectorAll('.track-cb:checked')].map(cb => parseInt(cb.value));
-  const indices = checked.length ? checked : currentTracks.map((_, i) => i);
-  if (!indices.length) { setStatus('No tracks loaded.'); return; }
+  const shown = checked.length ? checked : currentTracks.map((_, i) => i);
+  if (!shown.length) { setStatus('No tracks loaded.'); return; }
+  // Rows can be sorted: the server is told each song's place in its list.
+  // Ticks over several pages arrive with the current page first.
+  const indices = shown.map(i => currentTracks[i]?._originalIndex ?? i).sort((a, b) => a - b);
+  const listId = currentTracks[0]?.list_id ?? null;
   const coverImg = document.querySelector('#album-cover img');
   const bg = $('album-cover')?.style.backgroundImage || '';
   const info = {
@@ -1040,7 +1258,7 @@ async function addToStagedQueue() {
     source_url: currentUrl || '',
   };
   try {
-    const res = await window.pywebview.api.add_to_staged_queue(indices, info);
+    const res = await window.pywebview.api.add_to_staged_queue(indices, info, listId);
     if (res?.ok) {
       showToast(`Added "${res.item.title}" to the queue (${res.item.track_count} track${res.item.track_count === 1 ? '' : 's'}).`);
       // Into the Logs panel only: the toast above already says it, and an
@@ -1072,6 +1290,7 @@ async function stopAllDownloads() {
     showToast('Stop all is unavailable in this client.', 'error');
     return;
   }
+  dlStopping = true;
   try {
     const result = await stop();
     if (!result?.ok) throw new Error(result?.error || 'The stop request failed.');
@@ -1080,9 +1299,11 @@ async function stopAllDownloads() {
       'info',
     );
     logMessage('Stop-all requested.', 'warning');
+    await dlAfterStop();
   } catch (error) {
     showToast(`Could not stop downloads: ${error}`, 'error');
   }
+  dlStopping = false;
 }
 
 async function finishCurrentDownloads() {
@@ -1091,6 +1312,7 @@ async function finishCurrentDownloads() {
     showToast('Finish current is unavailable in this client.', 'error');
     return;
   }
+  dlStopping = true;
   try {
     const result = await finish();
     if (!result?.ok) throw new Error(result?.error || 'The request failed.');
@@ -1101,9 +1323,20 @@ async function finishCurrentDownloads() {
       'info',
     );
     logMessage('Finish-current requested: no further tracks will start.', 'warning');
+    await dlAfterStop();
   } catch (error) {
     showToast(`Could not finish downloads: ${error}`, 'error');
   }
+  dlStopping = false;
+}
+
+// Retries are cancelled with everything else, and what was never sent will
+// not be. What was sent is reported batch by batch (app_download_batch_ended).
+async function dlAfterStop() {
+  dlRetrying.clear();
+  queue = queue.filter(q => !(q.status === 'waiting' && !q.job));
+  await restoreDownloadQueue();
+  renderQueue();
 }
 
 async function startStagedOne(id) {
@@ -1134,6 +1367,7 @@ let historyLimit = HISTORY_FIRST;
 let historyRead = 0;
 let historyLoaded = false;
 let historyError = '';
+let linkError = '';
 let historyAny = false;
 let historyItems = [];
 let historyTotals = {};
@@ -1162,7 +1396,7 @@ function onDownloadsSearch(value) {
   renderQueue();
   renderStaged();
   clearTimeout(historySearchTimer);
-  historySearchTimer = setTimeout(loadHistory, 180);
+  historySearchTimer = setTimeout(() => loadHistory().then(announceSearch), 180);
 }
 
 function onHistorySort() {
@@ -1175,24 +1409,30 @@ function showMoreHistory() {
   renderHistory();
 }
 
+// The two lists are read side by side: one failing leaves the other.
 async function loadHistory() {
   if (!$('hist-list') || !window.pywebview?.api) return;
   const read = ++historyRead;
   const q = queueSearch.trim();
-  try {
-    const [res, links] = await Promise.all([
-      window.pywebview.api.get_download_history(q, $('hist-sort')?.value || 'newest', 500),
-      window.pywebview.api.get_history(),
-    ]);
-    if (read !== historyRead) return;
-    historyItems = res?.items || [];
-    historyTotals = res?.totals || {};
+  const api = window.pywebview.api;
+  const [songs, links] = await Promise.allSettled([
+    (async () => api.get_download_history(q, $('hist-sort')?.value || 'newest', 500))(),
+    (async () => api.get_history())(),
+  ]);
+  if (read !== historyRead) return;
+  if (songs.status === 'fulfilled') {
+    historyItems = songs.value?.items || [];
+    historyTotals = songs.value?.totals || {};
     historyAny = historyItems.length > 0 || historyTotals.tracks > 0 || (!!q && historyAny);
-    linkHistory = links || [];
     historyError = '';
-  } catch (e) {
-    if (read !== historyRead) return;
-    historyError = String(e);
+  } else {
+    historyError = String(songs.reason);
+  }
+  if (links.status === 'fulfilled') {
+    linkHistory = links.value || [];
+    linkError = '';
+  } else {
+    linkError = String(links.reason);
   }
   historyLoaded = true;
   renderHistory();
@@ -1203,8 +1443,10 @@ function renderHistory() {
   const list = $('hist-list');
   if (!list) return;
   const more = $('hist-more');
-  if (historyError) {
-    list.innerHTML = errorStateHTML(describeError(historyError, 'History'), 'loadHistory()');
+  const error = historyTab === 'downloads' ? historyError : linkError;
+  if (error) {
+    dlSetHTML(list, errorStateHTML(describeError(error, 'History'), 'loadHistory()'));
+    $('hist-totals').textContent = '';
     more.classList.add('hidden');
     return;
   }
@@ -1226,9 +1468,9 @@ function renderDownloadHistory(items, totals, q) {
   const tot = $('hist-totals');
   if (tot) tot.textContent = totals.tracks ? `${totals.tracks} tracks · ${formatSize(totals.bytes)}` : '';
   if (!items.length) {
-    list.innerHTML = q
+    dlSetHTML(list, q
       ? '<p class="dl-note">No downloads match.</p>'
-      : '<p class="dl-note">No downloads yet.</p>';
+      : '<p class="dl-note">No downloads yet.</p>');
     return;
   }
   // The rows group by day (Today, Yesterday…) when they are in date order,
@@ -1236,13 +1478,13 @@ function renderDownloadHistory(items, totals, q) {
   // (css/components/tracklist.css shows them).
   const byDate = ['newest', 'oldest'].includes($('hist-sort')?.value || 'newest');
   let lastGroup = '';
-  list.innerHTML = items.map(r => {
+  const drawn = dlSetHTML(list, items.map(r => {
     const meta = [r.provider, r.format ? r.format.toUpperCase() : '', formatSize(r.bytes), timeAgo(r.downloaded_at)]
       .filter(Boolean).join(' · ');
     const day = historyDay(r.downloaded_at);
     const head = byDate && day.group !== lastGroup ? `<div class="m-only m-group-label">${escHtml(day.group)}</div>` : '';
     lastGroup = day.group;
-    return `${head}<div class="page-row${r.success ? '' : ' status-failed'}">
+    return `${head}<div class="page-row${r.success ? '' : ' status-failed'}" data-key="${Number(r.id)}">
       <div class="pr-cover" data-thumb="${escHtml(r.success ? r.file_path || '' : '')}">${historyThumbs.has(r.file_path) && r.success
         ? `<img src="${escHtml(historyThumbs.get(r.file_path))}" alt="">`
         : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${KIND_META.track.icon}</svg>`}</div>
@@ -1261,8 +1503,8 @@ function renderDownloadHistory(items, totals, q) {
         <button type="button" class="row-btn" title="Remove from history" data-onclick="removeDownloadHistory(${Number(r.id)})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
     </div>`;
-  }).join('');
-  fillHistoryCovers(list);
+  }).join(''));
+  if (drawn) fillHistoryCovers(list);
 }
 
 // The day a download belongs to, for the music look's History: its group
@@ -1275,10 +1517,10 @@ function historyDay(seconds) {
   const clock = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   if (days <= 0) return { group: 'Today', when: clock };
   if (days === 1) return { group: 'Yesterday', when: clock };
-  if (days < 7) return { group: 'Earlier This Week', when: d.toLocaleDateString([], { weekday: 'short' }) };
+  if (days < 7) return { group: 'Earlier This Week', when: d.toLocaleDateString('en-GB', { weekday: 'short' }) };
   return {
-    group: d.toLocaleDateString([], { month: 'long', year: 'numeric' }),
-    when: d.toLocaleDateString([], { day: 'numeric', month: 'short' }),
+    group: d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }),
+    when: d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
   };
 }
 
@@ -1304,19 +1546,19 @@ function renderFetchHistory(items, q, total) {
   const tot = $('hist-totals');
   if (tot) tot.textContent = total ? `${total} link${total === 1 ? '' : 's'}` : '';
   if (!items.length) {
-    list.innerHTML = q
+    dlSetHTML(list, q
       ? '<p class="dl-note">No links match.</p>'
-      : '<p class="dl-note">Links you open on Home show up here.</p>';
+      : '<p class="dl-note">Links you open on Home show up here.</p>');
     return;
   }
-  list.innerHTML = items.map((h, idx) => {
+  const drawn = dlSetHTML(list, items.map((h, idx) => {
     const kind = h.url_type || detectUrlType(h.url || '');
     const km = KIND_META[kind] || KIND_META.album;
     const cover = h.cover
       ? `<img src="${escHtml(h.cover)}" alt="" loading="lazy">`
       : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${km.icon}</svg>`;
     const meta = [km.label, h.track_count ? `${h.track_count} tracks` : '', timeAgo(h.at)].filter(Boolean).join(' · ');
-    return `<div class="page-row clickable" role="button" tabindex="0" data-activate data-idx="${idx}" title="Open this link again">
+    return `<div class="page-row clickable" role="button" tabindex="0" data-activate data-idx="${idx}" data-key="${escHtml(h.url || '')}" title="Open this link again">
       <div class="pr-cover">${cover}</div>
       <div class="pr-main">
         <div class="pr-title">${escHtml(h.label || h.url || '—')}</div>
@@ -1327,7 +1569,8 @@ function renderFetchHistory(items, q, total) {
         <button type="button" class="row-btn" title="Remove from history" data-remove="${idx}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
     </div>`;
-  }).join('');
+  }).join(''));
+  if (!drawn) return;
   list.querySelectorAll('.page-row.clickable').forEach(row => {
     const h = items[Number(row.dataset.idx)];
     row.addEventListener('click', (ev) => {
@@ -1371,6 +1614,11 @@ async function loadFailedTracks() {
   try {
     const doc = await window.pywebview.api.get_failed_tracks();
     failedTracks = Array.isArray(doc?.tracks) ? doc.tracks : [];
+    // Tried again, or gone: no longer "Retrying".
+    const attempts = new Map(failedTracks.map(t => [t.key, t.attempts]));
+    for (const [key, before] of dlRetrying) {
+      if (!attempts.has(key) || attempts.get(key) > before) dlRetrying.delete(key);
+    }
   } catch (e) {
     console.warn('[failed-tracks] could not load the list:', e);
     return;
@@ -1388,54 +1636,117 @@ function renderFailedTracks() {
 // persisted job queue keeps running (issue #309). Rows carry their job id;
 // a row whose job is no longer queued or running is closed here, as
 // app_background_download_finished cannot tell which rows were its own.
-async function restoreDownloadQueue(success = true) {
+// The connection was down, and what was said meanwhile is gone: apply the ends
+// the server kept. A row it knows nothing about any more is a failure to look
+// at, never one that stays downloading or just disappears.
+function dlSettleLost(jobs, open, ended) {
+  const unfinished = (q) => (q.status === 'waiting' || q.status === 'active') && !!(q.batch || q.job);
+  const of = (news) => (q) => (news.batch && q.batch === news.batch) || (news.job && q.job === news.job);
+  const listed = (q) => jobs.some(j => j.id === q.job || (q.batch && j.batch === q.batch));
+  const known = new Set();
+  for (const news of ended) {
+    const rows = queue.filter(q => unfinished(q) && of(news)(q));
+    if (!rows.length) continue;
+    rows.forEach(q => known.add(q));
+    // A job still listed (paused, or queued again) has not ended for good.
+    window.app_download_batch_ended(rows.some(listed) ? { ...news, rest: 'running' } : news);
+  }
+  for (const q of queue) {
+    if (unfinished(q) && !known.has(q) && !listed(q) && !open.includes(q.batch)) q.status = 'error';
+  }
+  if (!queue.some(q => q.status === 'active')) isDownloading = false;
+}
+
+async function restoreDownloadQueue(lost = false) {
   const api = window.pywebview?.api;
   if (!api?.get_download_queue) return;
-  let jobs;
+  let jobs, open, ended;
   try {
-    jobs = (await api.get_download_queue())?.jobs;
+    ({ jobs, open = [], ended = [] } = (await api.get_download_queue()) || {});
   } catch (e) {
     console.warn('[queue] could not restore the download queue:', e);
     return;
   }
   if (!Array.isArray(jobs)) return;
-  const live = new Set(jobs.map(j => j.id));
+  if (lost) dlSettleLost(jobs, open, ended);
+  const live = new Map(jobs.map(j => [j.id, j]));
+  const batches = new Map(jobs.filter(j => j.batch).map(j => [j.batch, j.id]));
+  const gone = new Set();
   for (const q of queue) {
-    if (q.job && !live.has(q.job) && (q.status === 'waiting' || q.status === 'active')) {
-      q.status = success ? 'done' : 'error';
-      if (success) q.progress = 100;
+    // A row this page sent turns out to be a job's.
+    if (!q.job && q.batch && batches.has(q.batch) && (q.status === 'waiting' || q.status === 'active')) {
+      q.job = batches.get(q.batch);
+    }
+    if (!q.job) continue;
+    const job = live.get(q.job);
+    if (job) {
+      q.paused = job.status === 'paused';
+      if (q.paused && q.status === 'active') Object.assign(q, { status: 'waiting', progress: 0 });
+    } else if (q.status === 'waiting' || q.status === 'active') {
+      // Gone without a word about this track: not downloaded.
+      gone.add(q);
     }
   }
-  const known = new Set(queue.map(q => q.spotify_id).filter(Boolean));
+  if (gone.size) queue = queue.filter(q => !gone.has(q));
+  // A track already on its way, or already a row of this job, is not added.
+  // A finished or failed row of it gives way to the job that runs it again.
+  const byTrack = new Map();
+  for (const q of queue) {
+    if (!q.spotify_id) continue;
+    if (!byTrack.has(q.spotify_id)) byTrack.set(q.spotify_id, []);
+    byTrack.get(q.spotify_id).push(q);
+  }
+  const stale = new Set();
+  const added = [];
   for (const job of jobs) {
     job.tracks.forEach((t, n) => {
       const id = t.id || `job-${job.id}-${n}`;
-      if (known.has(id)) return;
-      known.add(id);
-      queue.push({
+      const rows = byTrack.get(id) || [];
+      if (rows.some(q => q.job === job.id || q.status === 'waiting' || q.status === 'active')) return;
+      // A downloaded row stays; a failed one gives way to the new run.
+      if (rows.some(q => q.status === 'done')) return;
+      rows.forEach(q => stale.add(q));
+      const row = {
         id, spotify_id: id, source: '', list: null, index: n,
         title: t.title, artist: t.artist, album: t.album,
         status: 'waiting', progress: 0, file_path: '', file_size_mb: 0,
-        job: job.id,
-      });
+        job: job.id, paused: job.status === 'paused',
+      };
+      byTrack.set(id, [row]);
+      added.push(row);
     });
   }
+  if (stale.size) queue = queue.filter(q => !stale.has(q));
+  for (const row of added) queue.push(row);
   if (jobs.length) isDownloading = true;
   renderQueue();
 }
 
-// `keys` null is every listed track. False when nothing was asked for.
+// `keys` null is every listed track. False when nothing was asked for. The
+// retried entries read "Retrying", and their background job, where there is
+// one, shows its rows.
 async function retryFailedTracks(keys = null, chosen = null) {
   if (!window.pywebview?.api?.retry_failed_tracks) return false;
   try {
     const config = chosen || await chooseProviderForBatch(buildConfig());
     if (!config) return false;
     const res = await window.pywebview.api.retry_failed_tracks(config, keys);
-    if (!res?.queued) {
-      showToast(res?.already_queued
-        ? 'These tracks are already being retried.'
-        : 'Nothing left to retry.', 'info');
+    if (!res?.queued && !res?.already_queued) {
+      showToast('Nothing left to retry.', 'info');
+      return true;
     }
+    if (!res.queued) showToast('These tracks are already being retried.', 'info');
+    const wanted = keys && new Set(keys);
+    const picked = failedTracks.filter(t => !wanted || wanted.has(dlExactKey(t)));
+    const listed = dlMatcher(failedTracks);
+    const retried = new Set(picked.map(t => t.key));
+    for (const item of queue) {
+      if (item.status === 'error' && retried.has(listed(item)?.key)) dlForgetFailure(item);
+    }
+    dropLiveFailures(picked.map(t => ({ kind: 'track', key: t.key })));
+    for (const t of picked) dlRetrying.set(t.key, t.attempts);
+    renderQueue();
+    await restoreDownloadQueue();
     return true;
   } catch (e) {
     logMessage('Could not retry the missing tracks: ' + e, 'error');
@@ -1499,7 +1810,8 @@ function downloadAll() {
 }
 
 function downloadSelected() {
-  const sel = [...document.querySelectorAll('.track-cb:checked')].map(cb => parseInt(cb.value));
+  // In list order: the ticks of other pages sit apart from the rows.
+  const sel = [...document.querySelectorAll('.track-cb:checked')].map(cb => parseInt(cb.value)).sort((a, b) => a - b);
   console.log('[downloadSelected] Selected tracks:', sel.length);
   if (!sel.length) { setStatus('No tracks selected.'); return; }
   addToQueue(sel);
@@ -1525,6 +1837,10 @@ function youTubeOnlyConfig(config) {
 }
 
 function chooseProviderForBatch(config) {
+  // Started before the settings arrived: wait, and read them again.
+  if (typeof settingsLoaded !== 'undefined' && !settingsLoaded) {
+    return settingsReady().then(ok => (ok ? chooseProviderForBatch(buildConfig()) : null));
+  }
   const activeServices = (config.services || []).filter(Boolean);
   if (!config.ask_provider_before_download) return Promise.resolve(config);
   if (providerPickerResolve) return Promise.resolve(null);
@@ -1636,29 +1952,59 @@ document.addEventListener('keydown', (event) => {
 
 // Execute downloads immediately without waiting for previous batches
 async function startDownloadQueue() {
-  
-  // One tracklist per batch: its positions only mean something against the
-  // list they came from (issue #277). The oldest waiting item's list goes
-  // now; the others stay waiting and start when this batch ends (see
-  // app_download_finished), which also keeps the batches in order.
-  const pending = queue.filter(q => q.status === 'waiting');
-  const list = pending.length ? (pending[0].list ?? null) : null;
-  const waiting = pending.filter(q => (q.list ?? null) === list);
-  console.log('[startDownloadQueue] Waiting items:', waiting.length);
-  
-  if (!waiting.length) {
-    console.warn('[startDownloadQueue] No waiting items, returning');
+  // One at a time: two calls would both see the same rows as not yet sent.
+  if (dlStarting) {
+    dlAgain = true;
     return false;
   }
+  // The picker is already asking about something else (a retry).
+  if (providerPickerResolve) return false;
+
+  // Never a background job's rows: the server is already running those, and
+  // their positions point into the job, not into any list on screen.
+  const unsent = () => queue.filter(q => q.status === 'waiting' && !q.job);
+  const first = unsent()[0];
+  if (!first) return false;
+  // One tracklist per batch: its positions only mean something against the
+  // list they came from (issue #277). The oldest waiting item's list goes
+  // now; the others stay waiting and start when this batch ends. Rows of
+  // "Download N missing" (`keepFolder`, js/link-owned.js) go on their own:
+  // only they ask for the playlist's folder.
+  const list = first.list ?? null;
+  const keepFolder = !!first.keepFolder;
+  const inList = (q) => (q.list ?? null) === list && !!q.keepFolder === keepFolder;
 
   // A song found through the YouTube search downloads through YouTube only
   // (core/source_services.py enforces it): no picker offering the others.
-  let config = isYouTubeLink(waiting[0].source)
-    ? youTubeOnlyConfig(buildConfig())
-    : await chooseProviderForBatch(buildConfig());
-  if (!config) return false;
+  // `config` on a row is what was already chosen for its retry.
+  let config;
+  dlStarting = true;
+  try {
+    if (isYouTubeLink(first.source)) {
+      config = (await settingsReady()) ? youTubeOnlyConfig(buildConfig()) : null;
+    } else {
+      config = first.config || await chooseProviderForBatch(buildConfig());
+    }
+  } finally {
+    dlStarting = false;
+  }
+  const again = dlAgain;
+  dlAgain = false;
+  const waiting = unsent().filter(inList);
+  if (!config) {
+    // Cancelled: rows nobody can stop, and the next download would send them.
+    queue = queue.filter(q => !waiting.includes(q));
+    renderQueue();
+    return false;
+  }
+  if (!waiting.length) return false;
+  const batch = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  config = { ...config, batch_id: batch };
+  if (keepFolder) config.keep_playlist_folder = true;
+  for (const item of waiting) item.batch = batch;
+  // Something else was asked for while the source was being chosen.
+  if (again) setTimeout(startDownloadQueue);
 
-  console.log('[startDownloadQueue] Proceeding with download for:', waiting.length, 'items');
   queueDockDismissed = false;
 
 
@@ -1682,17 +2028,12 @@ async function startDownloadQueue() {
   setStatus(`Downloading track(s)…`, true);
 
   const indices = waiting.map(w => w.index);
-  // The ids, not the indices, are what identifies these rows later: `index`
-  // is a position in the fetched tracklist, and a second fetch puts a
-  // different track at index 0 — the same trap the dedup above sidesteps.
+  // The ids, not the indices, identify these rows: `index` is a position in
+  // the fetched tracklist, and a second fetch puts another track at it.
   const batchIds = new Set(waiting.map(w => w.id));
   console.log('[startDownloadQueue] pywebview available:', !!window.pywebview?.api);
 
   if (window.pywebview?.api) {
-    // Recorded only on the path that actually produces an
-    // app_download_finished callback, or the demo fallback below would leave
-    // a batch queued up for the next real one to consume.
-    dispatchedBatches.push(batchIds);
     try {
       // Send the tracks directly to the Python backend
       const op = window.pywebview.api.download_tracks(indices, config, list);
@@ -1700,7 +2041,6 @@ async function startDownloadQueue() {
       if (op && typeof op.catch === 'function') {
         op.catch(e => {
           console.error('[startDownloadQueue] Download error:', e);
-          dispatchedBatches = dispatchedBatches.filter(b => b !== batchIds);
           queue.forEach((item, qi) => {
             if (batchIds.has(item.id) && item.status === 'active') updateQueueItem(qi, 'error', 0);
           });
@@ -1775,7 +2115,8 @@ function setFetchingState(state, customMsg = null) {
   }
   else if (state === 'success') {
     if (currentFetchToastId) toastMgr.dismiss(currentFetchToastId);
-    toastMgr.success('Tracklist loaded.', { title: 'Done', position: 'bottom-left', duration: 2500 });
+    // Heard, not shown: a toast covered the first songs.
+    announce('Tracklist loaded.');
     currentFetchToastId = null;
   }
   else if (state === 'error') {

@@ -29,6 +29,7 @@ from ..core.loop_runner import run_sync
 class SubscriptionsMixin:
     if TYPE_CHECKING:
         download_dir: str
+        _follow_dir: Any
         log: Any
         _push: Any
         _start_download_job: Any
@@ -102,7 +103,7 @@ class SubscriptionsMixin:
                 # Falls back to whatever folder this Api instance downloads
                 # into, which in multi-user mode is the caller's own — a
                 # subscription must not write into someone else's directory.
-                output_dir=output_dir or self.download_dir,
+                output_dir=output_dir or self._follow_dir(),
                 owner=self._subscription_owner(),
                 interval_minutes=interval_minutes,
                 download_config=config,

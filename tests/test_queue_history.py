@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from pathlib import Path
 
 import pytest
 
 from mornye.core import download_log, staged_queue
+from mornye.core.job_queue import JobQueue
 
 
 @pytest.fixture(autouse=True)
@@ -77,7 +80,7 @@ def test_start_runs_each_pending_item_as_a_download_job(monkeypatch) -> None:
         "tracks": len(payload["tracks"])
     }
     first = staged_queue.add(
-        kind="album", title="One", tracks=[_track("a"), _track("b")]
+        kind="album", title="One", tracks=[_track("a"), _track("b")], whole=True
     )
     second = staged_queue.add(kind="track", title="Two", tracks=[_track("c")])
 
@@ -148,3 +151,136 @@ def test_download_history_search_sort_delete_clear() -> None:
     assert [r["title"] for r in api.get_download_history()["items"]] == ["Night Drive"]
     assert api.clear_download_history()["removed"] == 1
     assert api.get_download_history()["items"] == []
+
+
+def _add(title: str) -> str:
+    return staged_queue.add(kind="track", title=title, tracks=[_track(title)])["id"]
+
+
+def _wait(condition) -> None:
+    deadline = time.monotonic() + 5
+    while not condition():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.01)
+
+
+def _statuses() -> list[str]:
+    return [i["status"] for i in staged_queue.list_items()]
+
+
+def test_starting_one_more_keeps_the_rest_of_the_run(monkeypatch) -> None:
+    api = _api()
+    ran: list[str] = []
+    gate = threading.Event()
+
+    def run(payload):
+        ran.append(payload["tracks"][0]["title"])
+        gate.wait(5)
+
+    monkeypatch.setattr(api, "run_download_job", run, raising=False)
+    _add("a"), _add("b"), _add("c")
+    failed = _add("d")
+    staged_queue.set_status(failed, "failed", "x")
+    api.start_staged_items()
+    _wait(lambda: ran == ["a"])
+    api.retry_staged_items([failed])
+    api.start_staged_items([failed])
+    gate.set()
+    api._staged_runner.join(timeout=5)
+    assert sorted(ran) == ["a", "b", "c", "d"]
+    assert _statuses() == ["done"] * 4
+
+
+def test_stop_all_ends_the_staged_run(monkeypatch) -> None:
+    api = _api()
+    api._stop_generation = 0
+    ran: list[str] = []
+
+    def run(payload):
+        ran.append(payload["tracks"][0]["title"])
+        api._stop_generation += 1
+
+    monkeypatch.setattr(api, "run_download_job", run, raising=False)
+    _add("a"), _add("b")
+    api.start_staged_items()
+    api._staged_runner.join(timeout=5)
+    assert ran == ["a"]
+    assert _statuses() == ["done", "pending"]
+
+
+def _queued_api(handler):
+    api = _api()
+    api._download_queue = JobQueue(handler, max_pending_per_owner=None)
+    api._stop_generation = 0
+    api._active_download_events_lock = threading.Lock()
+    return api
+
+
+def test_a_queued_item_is_running_until_its_job_ends() -> None:
+    gate = threading.Event()
+
+    def handler(payload):
+        gate.wait(5)
+        if payload["tracks"][0]["title"] == "bad":
+            raise RuntimeError("no provider")
+
+    api = _queued_api(handler)
+    _add("good"), _add("bad")
+    api.start_staged_items()
+    api._staged_runner.join(timeout=5)
+    assert _statuses() == ["running", "running"]
+
+    # A restart keeps them: their jobs are persisted and run again.
+    staged_queue.recover_interrupted()
+    assert _statuses() == ["running", "running"]
+
+    gate.set()
+    _wait(lambda: _statuses() == ["done", "failed"])
+    assert staged_queue.list_items()[1]["error"] == "no provider"
+
+
+def test_a_job_the_queue_no_longer_knows_puts_its_item_back() -> None:
+    api = _queued_api(lambda payload: None)
+    item = _add("a")
+    staged_queue.set_status(item, "running")
+    staged_queue.set_job(item, "gone")
+    assert [i["status"] for i in api.get_staged_queue()["items"]] == ["pending"]
+
+
+@pytest.mark.parametrize(
+    ("scope", "left"),
+    [
+        ("done", ["pending", "failed", "running"]),
+        ("pending", ["done", "failed", "running"]),
+        ("finished", ["pending", "running"]),
+        ("all", ["running"]),
+    ],
+)
+def test_clear_drops_only_its_scope(scope: str, left: list[str]) -> None:
+    for status in ("pending", "done", "failed", "running"):
+        staged_queue.set_status(_add(status), status)
+    _api().clear_staged_queue(scope)
+    assert _statuses() == left
+
+
+def test_a_submitted_item_is_waiting_until_its_job_starts() -> None:
+    gate = threading.Event()
+    api = _queued_api(lambda payload: gate.wait(5))
+    pushed: list = []
+    api._push = lambda *args: pushed.append(args)
+    _add("a"), _add("b")
+    api.start_staged_items()
+    api._staged_runner.join(timeout=5)
+
+    def waiting() -> list:
+        return [i.get("waiting") for i in api.get_staged_queue()["items"]]
+
+    _wait(lambda: waiting() == [False, True])
+    items = api.get_staged_queue()["items"]
+    assert all(i["job_id"] for i in items)
+    gate.set()
+    _wait(lambda: _statuses() == ["done", "done"])
+    # A finished item still names its job; one put back does not.
+    assert staged_queue.list_items()[0]["job_id"]
+    api.retry_staged_items([items[0]["id"]])
+    assert "job_id" not in staged_queue.list_items()[0]

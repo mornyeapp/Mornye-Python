@@ -27,6 +27,7 @@ VIEWS = (
     "player",
     "queue",
     "history",
+    "upkeep",
     "local",
     "following",
     "stats",
@@ -34,16 +35,7 @@ VIEWS = (
     "settings",
     "home",
 )
-TABS = (
-    "Appearance",
-    "Playback",
-    "Downloads",
-    "Library & Files",
-    "Metadata & Lyrics",
-    "Connections",
-    "Extensions",
-    "System",
-)
+TABS = ("Sources", "Downloads", "Files", "Sound", "Devices", "App")
 
 
 def test_every_view_opens_without_errors():

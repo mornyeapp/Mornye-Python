@@ -41,100 +41,9 @@
 
 /* ══════════ SETTINGS VIEW ══════════ */
 #view-settings { padding: 0; overflow: hidden; }
-/* The settings header buttons follow the same 36px control height as the
-   rest now; they were 44, which made that one row noticeably chunkier
-   than every other button in the app. */
 
 .folder-pill { display: inline-flex; align-items: center; gap: var(--space-2); background: var(--surface); border: 1px solid var(--rule); color: var(--text-2); padding: 9px 14px; border-radius: 999px; font-size: var(--text-md); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folder-pill::before { content: '📁'; display: inline-block; }
-.tab-bar {
-  display: flex; padding: 0 18px;
-  border-bottom: 1px solid var(--rule);
-  flex-shrink: 0; gap: var(--space-1); margin-top: 0; overflow-x: auto;
-}
-.tab-bar::-webkit-scrollbar { display: none; }
-.stab {
-  display: inline-flex; align-items: center; gap: var(--space-2);
-  padding: 7px var(--space-4); background: transparent; border: 1px solid transparent;
-  color: var(--text-2);
-  cursor: pointer; white-space: nowrap;
-  transition: background var(--motion) var(--ease), color var(--motion) var(--ease), border-color var(--motion) var(--ease); margin-bottom: 10px;
-}
-.stab svg { width: 18px; height: 18px; stroke-width: 2.2; }
-.stab:hover {
-  background: var(--raised);
-  color: var(--text);
-}
-.stab.active {
-  box-shadow: none;
-}
-
-/* ── Settings: category list + page (System Settings style) ──
-   The tab bar becomes a column of categories with a search on top; the
-   page sits to its right and scrolls on its own. */
-#view-settings.active {
-  display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
-}
-#view-settings > .s-header { grid-column: 1 / -1; }
-#view-settings > .tab-bar {
-  grid-row: 2; grid-column: 1;
-  flex-direction: column; align-items: stretch; gap: 2px;
-  padding: var(--space-1) var(--space-3) var(--space-4);
-  border-bottom: none; border-right: 1px solid var(--rule);
-  overflow-y: auto; overflow-x: hidden;
-}
-#view-settings > .tab-bar .stab {
-  width: 100%; justify-content: flex-start;
-  border-radius: var(--radius-1); margin-bottom: 0;
-  padding: 8px 12px; font-weight: var(--weight-medium);
-}
-#view-settings > .tab-bar .stab.active { border-color: transparent; color: var(--text); font-weight: 600; }
-#view-settings > .tab-bar .stab.active svg { color: var(--signal-text); }
-#view-settings > .s-body {
-  grid-row: 2; grid-column: 2;
-  padding: var(--space-1) var(--space-6) var(--space-8);
-}
-.s-search {
-  display: flex; align-items: center; gap: 8px;
-  height: 34px; padding: 0 10px; margin: 0 0 var(--space-2);
-  background: var(--raised); border: 1px solid var(--control-border);
-  border-radius: var(--radius-1); color: var(--text-muted);
-  transition: border-color var(--motion) var(--ease), box-shadow var(--motion) var(--ease);
-}
-.s-search:focus-within { border-color: var(--signal-strong); box-shadow: 0 0 0 3px var(--signal-strong); }
-.s-search svg { width: 15px; height: 15px; flex-shrink: 0; }
-/* One line under each tab's name saying what belongs there. */
-.tc-intro {
-  margin: 0 0 var(--space-3); max-width: 70ch;
-  font-size: var(--text-sm, 13px); line-height: 1.5; color: var(--text-muted);
-}
-.s-body.searching .tc-intro { display: none; }
-/* Searching shows every page that has a hit, each under its own name. */
-.s-body.searching .tc { display: none; }
-.s-body.searching .tc.search-hit { display: block; columns: auto; }
-.s-body.searching .s-filtered { display: none !important; }
-.s-no-match { padding: var(--space-8) 0; color: var(--text-muted); text-align: center; }
-.s-body.searching .tc.search-hit::before {
-  content: attr(data-title); display: block;
-  margin: var(--space-4) 0 var(--space-2);
-  font-family: var(--font); font-size: var(--text-xl); font-weight: 600;
-  color: var(--text);
-}
-.s-body.searching .tc.search-hit:first-of-type::before { margin-top: 0; }
-/* While searching no single category is "the" page. */
-.tab-bar:has(#settings-search:not(:placeholder-shown)) .stab.active { background: transparent; font-weight: var(--weight-medium); }
-
-/* Settings rows are label-left / control-right, so on a wide window the
-   two ends of one setting ended up 1200px apart with nothing between
-   them. Capped rather than centred: the heading, the tabs and the cards
-   all keep the same left edge, and only the empty middle stops growing. */
-#view-settings > .s-header,
-#view-settings > .s-body {
-  width: 100%;
-  max-width: none;  /* every tab fills the page, whatever the density */
-}
 /* Volume slider + its readout as one control. The native range input is
    themed rather than replaced: accent-color is enough to make it follow
    the app's accent, and a hand-built slider would be a lot of markup to
@@ -156,46 +65,6 @@
   flex-shrink: 0;
 }
 
-.tc { display: none; }
-.tc.active { display: block; }
-
-/* Two columns of setting cards once there is room for them. A settings
-   row is label-left / control-right and rarely more than ~500px of
-   actual content, so one column down the middle of a wide window meant
-   scrolling past a lot of air to reach things that could have been on
-   screen together.
-   CSS columns rather than a grid: the cards have very different heights
-   (a section with two toggles next to one with a dozen), and columns
-   fill by flowing, so the two sides stay roughly level instead of
-   leaving a grid row as tall as its tallest cell. break-inside stops a
-   card being split down the middle across the column boundary. */
-/* Measured on the page itself, not the window: the page is capped at
-   1180px and sits next to the sidebar and the category column, so a wide
-   window said nothing about how much room each column would really get
-   and split the cards into two ~420px strips the source list overflowed. */
-#view-settings > .s-body { container-type: inline-size; }
-@container (min-width: 1100px) {
-  /* One column: two columns flowed the cards top-to-bottom, so a tab's
-     sections no longer read in the order they are grouped. */
-  .tc.active { columns: 1; max-width: 920px; }
-  .tc.active .s-section {
-    break-inside: avoid;
-    -webkit-column-break-inside: avoid;
-    /* WebKit (the desktop app's engine) ignores break-inside on these
-       cards and split one across the two columns: its foot cut off on the
-       left, the rest at the top of the right column. An inline-block is
-       never fragmented, in any engine. */
-    display: inline-block; width: 100%; vertical-align: top;
-    /* A column box has no margin collapsing to rely on, and the last
-       card in a column still needs its gap to the next one below. */
-    margin-bottom: var(--space-3);
-  }
-  .tc.active .s-section:last-child { margin-bottom: var(--space-3); }
-  /* Sections that are a wide table or a grid of their own read badly at
-       half width — they keep the full row. */
-  .tc.active .s-section.s-wide,
-  .tc.active .s-section.source-priority-section { column-span: all; display: block; }
-}
 .s-row:last-child { margin-bottom: 0; }
 .s-section > .s-row + .s-row { border-top: 1px solid var(--rule); }
 .network-destination-layout {
@@ -515,7 +384,7 @@ input[type="password"].full { width: 100%; }
 
 /* Touch ergonomics: see the note in layout.css. */
 @media (hover: none) and (pointer: coarse) {
-  .stab, .toggle {
+  .toggle {
     touch-action: manipulation;
   }
 }
@@ -524,8 +393,6 @@ input[type="password"].full { width: 100%; }
   input[type="url"] {
     font-size: 16px;
   }
-  .tab-bar { padding: 0 var(--space-3); -webkit-overflow-scrolling: touch; }
-  .stab { min-height: 44px; padding: var(--space-2) var(--space-3); }
   .s-row > input[type="password"], .s-row > input[type="number"], .s-row > .accent-picker, .s-row > .volume-control {
     flex: 1 1 100%;
     min-width: 0;
@@ -539,93 +406,10 @@ input[type="password"].full { width: 100%; }
   .s-row > .toggle { margin-left: auto; }
 }
 
-/* Phone nav bar (--web only): see the note in layout.css. */
-@media (max-width: 700px) {
-  /* Settings fold back to one column: categories scroll sideways on top. */
-  body.web-mode #view-settings.active { grid-template-columns: minmax(0, 1fr); }
-  body.web-mode #view-settings > .tab-bar {
-    grid-column: 1; grid-row: 2;
-    flex-direction: row; overflow-x: auto; border-right: none;
-    border-bottom: 1px solid var(--rule); padding: 0 var(--space-2) var(--space-1);
-  }
-  body.web-mode #view-settings > .tab-bar .stab { width: auto; }
-  body.web-mode .s-search { min-width: 160px; margin: 0; }
-  body.web-mode #view-settings.active { grid-template-rows: auto auto minmax(0, 1fr); }
-  body.web-mode #view-settings > .s-body { grid-column: 1; grid-row: 3; padding: var(--space-2); }
-}
-
-.stab {
-  border-radius: 10px;
-  font-family: var(--font);
-  font-size: var(--text-md);
-  font-weight: 600;
-}
-
-.stab:hover {
-  transform: none;
-}
-
-.stab.active {
-  color: var(--signal-text);
-  background: var(--selected);
-  border-color: transparent;
-}
-
 /* Result line under a self-hosted endpoint's Test button (Settings → Extensions). */
 .ce-result { font-size: 12px; line-height: 1.5; color: var(--text-muted); padding: 0 0 10px; }
 .ce-result.good { color: var(--signal); }
 .ce-result.bad { color: var(--error); }
-
-/* The focus ring (layout.css) loads before this sheet now: restated at its
-   specificity for the controls above that draw their own radius or
-   outline, so focused they keep the ring's shape, as before. */
-:where(button, a, input, select, textarea, [tabindex]):where(.stab):focus-visible {
-  border-radius: var(--radius-1);
-}
-
-/* ── Category column: rail-like entries ──────────────────────────────── */
-/* Wide windows only: on a phone the rules above lay the categories out as a
-   horizontal strip, which these would undo. */
-@media (min-width: 701px) {
-  #view-settings.active { grid-template-columns: var(--rail) minmax(0, 1fr); }
-  #view-settings > .tab-bar {
-    gap: 0;
-    padding: var(--space-2) 0 var(--space-5);
-    border-right: 1px solid var(--rule);
-  }
-  .s-search {
-    height: var(--row);
-    margin: 0 var(--space-3) var(--space-2);
-    border: 1px solid var(--control-border);
-    border-radius: var(--radius-1);
-    background: var(--raised);
-    box-shadow: none;
-  }
-  .s-search:focus-within { border-color: var(--signal-strong); box-shadow: none; }
-  .s-search input { font-family: var(--font); font-size: var(--text-sm); }
-  #view-settings > .tab-bar .stab {
-    height: var(--row);
-    padding: 0 var(--space-4);
-    border: 0;
-    border-left: 2px solid transparent;
-    border-radius: 0;
-    background: transparent;
-    color: var(--text-2);
-    font-family: var(--font);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-regular);
-  }
-  #view-settings > .tab-bar .stab svg { width: 14px; height: 14px; color: var(--text-muted); }
-  #view-settings > .tab-bar .stab:hover { background: var(--raised); color: var(--text); }
-  #view-settings > .tab-bar .stab.active {
-    border-left-color: var(--signal-strong);
-    background: var(--raised);
-    color: var(--text);
-    font-weight: var(--weight-medium);
-  }
-  #view-settings > .tab-bar .stab.active svg { color: var(--signal-text); }
-  #view-settings > .s-body { max-width: none; padding: var(--space-4) var(--space-5) var(--space-8); }
-}
 
 /* ── Sections: flat panels, heading as a silk-screen label ──────────── */
 .s-section {
@@ -636,7 +420,6 @@ input[type="password"].full { width: 100%; }
   background: var(--surface);
   box-shadow: none;
 }
-.tc.active .s-section { border-radius: var(--radius-1); box-shadow: none; }
 .s-title {
   margin-bottom: var(--space-1);
   color: var(--text-muted);
@@ -661,7 +444,7 @@ input[type="password"].full { width: 100%; }
 .s-label { color: var(--text); font-family: var(--font); font-size: var(--text-sm); font-weight: var(--weight-regular); }
 .s-label small { color: var(--text-muted); font-family: var(--font); font-size: var(--text-xs); line-height: var(--leading); }
 
-#view-settings input[type="range"] { accent-color: var(--signal-strong); }
+:is(#view-settings, #view-extensions) input[type="range"] { accent-color: var(--signal-strong); }
 .volume-value { color: var(--text-2); font-family: var(--font); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 
 /* ── Switch: a square track, a square knob ───────────────────────────── */
@@ -883,8 +666,20 @@ input[type="password"].full { width: 100%; }
   accent-color: var(--signal);
   cursor: pointer;
 }
+.np-eq-band output { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.np-eq-curve { margin: var(--space-3) 0 0; }
+.np-eq-curve svg { display: block; width: 100%; height: 160px; background: var(--m-fill); border-radius: var(--radius-2); }
+.np-eq-curve line { stroke: var(--rule); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.np-eq-curve path { fill: none; stroke: var(--signal); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.np-eq-curve figcaption {
+  display: flex; justify-content: space-between; padding-top: var(--space-1);
+  font-size: var(--text-xs); color: var(--text-muted);
+}
+.np-web-details > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--text-2); }
 @media (max-width: 640px) {
   .np-eq { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .np-eq-track, .np-eq-slider { min-height: 44px; }
+  .np-eq-track { width: 44px; }
 }
 /* Parametric equalizer: one row per filter, exact numbers. */
 .np-peq { padding: var(--space-2) 0; }
@@ -918,8 +713,17 @@ input[type="password"].full { width: 100%; }
 .np-peq-text small { font-size: var(--text-xs); color: var(--text-muted); }
 .np-peq-text textarea { width: 100%; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: var(--text-xs); resize: vertical; }
 @media (max-width: 640px) {
-  .np-peq-head { display: none; }
-  .np-peq-row { grid-template-columns: 24px 1fr 1fr 32px; }
+  /* Two lines a filter: on, type, remove; then frequency, gain, Q. */
+  .np-peq-head { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .np-peq-head span:nth-child(-n+2), .np-peq-head span:last-child { display: none; }
+  .np-peq-row { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  html:root #view-settings .np-peq-row input { width: 100%; min-width: 0; padding-inline: 4px; }
+  .np-peq-row .np-peq-on { grid-column: 1; justify-self: start; width: auto; }
+  .np-peq-row .np-peq-type { grid-column: 2 / 6; }
+  .np-peq-row .np-peq-remove { grid-column: 6; grid-row: 1; min-height: 44px; }
+  .np-peq-row .np-peq-freq { grid-column: 1 / 3; }
+  .np-peq-row .np-peq-gain { grid-column: 3 / 5; }
+  .np-peq-row .np-peq-q { grid-column: 5 / 7; }
 }
 
 /* ── Playback statistics ─────────────────────────────────────────────────── */
@@ -994,7 +798,7 @@ input[type="password"].full { width: 100%; }
 /* Direct downloads (core/connect/link_direct.py): the help text takes the
    row's width and the fields go under it, so three fields fit. */
 .link-direct-row { flex-wrap: wrap; }
-.link-direct-row > .s-label { flex: 1 1 100%; }
+html:root :is(#view-settings, #view-extensions) .s-row.link-direct-row > .s-label { flex: 1 1 100%; }
 .link-direct-form { flex: 1 1 100%; justify-content: flex-end; flex-wrap: wrap; }
 .link-direct-form #link-source-url { width: 210px; }
 .link-direct-form #link-source-external-url { width: 280px; }
@@ -1005,19 +809,19 @@ input[type="password"].full { width: 100%; }
 /* Self-hosted endpoints: a fixed grid so every field and Test button lines
    up on the same columns, whatever the label's width. The API key row has
    no button and leaves the last column empty. */
-#custom-endpoints > .s-row:not(:last-child) {
+:is(#view-settings, #view-extensions) #custom-endpoints > .s-row:not(:last-child) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(180px, 320px) 72px;
   align-items: center;
 }
-#custom-endpoints > .s-row > input { width: 100%; max-width: none; min-width: 0; }
-#custom-endpoints > .s-row > .act-btn { justify-self: end; }
-#custom-endpoints > .s-row:last-child { justify-content: flex-start; }
+:is(#view-settings, #view-extensions) #custom-endpoints > .s-row > input { width: 100%; max-width: none; min-width: 0; }
+:is(#view-settings, #view-extensions) #custom-endpoints > .s-row > .act-btn { justify-self: end; }
+:is(#view-settings, #view-extensions) #custom-endpoints > .s-row:last-child { justify-content: flex-start; }
 @media (max-width: 700px) {
-  #custom-endpoints > .s-row:not(:last-child) { grid-template-columns: minmax(0, 1fr) auto; }
-  #custom-endpoints > .s-row > .s-label { grid-column: 1 / -1; }
-  #custom-endpoints > .s-row > input { grid-column: 1; }
-  #custom-endpoints > .s-row > input:last-child { grid-column: 1 / -1; }
+  :is(#view-settings, #view-extensions) #custom-endpoints > .s-row:not(:last-child) { grid-template-columns: minmax(0, 1fr) auto; }
+  :is(#view-settings, #view-extensions) #custom-endpoints > .s-row > .s-label { grid-column: 1 / -1; }
+  :is(#view-settings, #view-extensions) #custom-endpoints > .s-row > input { grid-column: 1; }
+  :is(#view-settings, #view-extensions) #custom-endpoints > .s-row > input:last-child { grid-column: 1 / -1; }
 }
 
 /* Settings › Storage & Memory: the size and the Clear button on the right. */

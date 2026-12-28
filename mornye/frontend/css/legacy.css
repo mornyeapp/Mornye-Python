@@ -316,32 +316,6 @@ input[type="checkbox"], input[type="radio"], progress {
   pointer-events: none;
 }
 
-/* =========================================
-   RESPONSIVITY ADJUSTMENTS
-   ========================================= */
-
-/* Track table column collapse: see the note in views/home.css. */
-/* Container query thresholds: see the note in views/home.css. */
-@container tracktable (max-width: 798px) {
-  /* Nascondi Playcount e Duration in modo forzato sia nell'header che nelle righe */
-  .track-table-header > div:nth-child(4), .track-row > div:nth-child(4) {
-    display: none !important;
-  }
-
-  /* Layout updated per le 4 colonne rimanenti (Checkbox, #, Titolo, Azioni) */
-  .track-table-header, .track-row {
-    grid-template-columns: 24px 30px 1fr 170px !important;
-  }
-}
-
-@container tracktable (max-width: 498px) {
-  /* Also hide the index (#) on smartphones */
-  .track-table-header > div:nth-child(2),
-  .track-row > div:nth-child(2) {
-    display: none !important;
-  }
-}
-
 /* Phone layout: see the note in layout.css. */
 
 /* Touch ergonomics: see the note in layout.css. */
@@ -407,14 +381,6 @@ input[type="checkbox"], input[type="radio"], progress {
   :root, :root[data-density] { --control-sm: 32px; --control-md: 40px; --control-lg: 44px; }
 }
 
-/* Track row action column: see the note in views/home.css. */
-@container tracktable (max-width: 498px) {
-  .track-table-header, .track-row {
-    grid-template-columns: 24px 1fr !important;
-    row-gap: var(--space-2);
-  }
-}
-
 .act-btn, .page-btn, .s-actions .act-btn {
   box-shadow: none;
 }
@@ -431,8 +397,6 @@ input[type="checkbox"], input[type="radio"], progress {
     transform: none;
   }
 }
-.s-actions .act-btn.primary[data-dirty="true"] { border-color: var(--error); }
-.s-actions .act-btn.primary[data-dirty="false"] { border-color: var(--signal-strong); }
 
 /* The focus ring (layout.css) loads before this sheet now: restated at its
    specificity for the controls above that draw their own radius or

@@ -10,14 +10,16 @@ gone after a restart), and failures stay listed until they download.
 
 from __future__ import annotations
 
+import threading
+import time
 from types import SimpleNamespace
 from typing import Any
 
-import time
 import pytest
 
 from mornye.app import MornyeAPI
-from mornye.core import db, failed_tracks
+from mornye.core import db, failed_tracks, staged_queue
+from mornye.core.job_queue import JobQueue
 from mornye.core.models import DownloadResult, TrackMetadata
 
 PLAYLIST = "https://open.spotify.com/playlist/p"
@@ -434,3 +436,427 @@ def test_multi_user_web_leaves_single_user_jobs_alone():
     assert app.state.job_queue.get("j1") is None
     row = db.connection().execute("SELECT status FROM jobs WHERE id = 'j1'").fetchone()
     assert row["status"] == "running", "left for single-user mode to resume"
+
+
+def test_a_key_ending_in_a_bar_names_only_the_failure_with_no_collection():
+    failed_tracks.record_failure("", _track(1), "e", "")
+    failed_tracks.record_failure("", _track(1), "e", "https://x/playlist/1")
+    listed = {t["source_url"]: t["key"] for t in failed_tracks.list_for("")}
+    exact = f"{listed['']}|"
+
+    assert [url for url, *_ in failed_tracks.retry_batches("", [exact])] == [""]
+    assert failed_tracks.clear("", [exact]) == 1
+    assert [t["source_url"] for t in failed_tracks.list_for("")] == [
+        "https://x/playlist/1"
+    ]
+
+
+# ── What the page is told about a batch ──────────────────────────────────
+
+
+def _batch_api(tmp_path, monkeypatch, run):
+    api = _api(tmp_path)
+    pushed: list = []
+    api._push = lambda name, *args: pushed.append((name, args))
+    monkeypatch.setattr(api, "_run_download_batch", run)
+
+    def ended() -> list:
+        return [a[0] for n, a in pushed if n == "app_download_batch_ended"]
+
+    return api, pushed, ended
+
+
+def _payload(n: int = 3, **extra) -> dict:
+    tracks = [_track(i).model_dump(mode="json") for i in range(n)]
+    return {
+        "indices": list(range(n)),
+        "tracks": tracks,
+        "config": {"batch_id": "b1"},
+        **extra,
+    }
+
+
+def test_a_finished_batch_reports_each_track_and_drops_the_unstarted(
+    tmp_path, monkeypatch
+):
+    def run(indices, config, *, outcomes, finish_event, **_):
+        outcomes(DownloadResult.ok("t", "/a"), _track(0))
+        finish_event.set()
+
+    api, _pushed, ended = _batch_api(tmp_path, monkeypatch, run)
+    api.run_download_job(_payload())
+    assert ended() == [
+        {"batch": "b1", "job": None, "results": {"sp0": "done"}, "rest": "dropped"}
+    ]
+
+
+def test_a_stopped_track_is_not_a_result_and_a_broken_batch_fails_the_rest(
+    tmp_path, monkeypatch
+):
+    def run(indices, config, *, outcomes, stop_event, **_):
+        outcomes(DownloadResult.fail("t", "x"), _track(0))
+        if config.get("stop"):
+            stop_event.set()
+        outcomes(DownloadResult.fail("t", "stopped"), _track(1))
+
+    api, _pushed, ended = _batch_api(tmp_path, monkeypatch, run)
+    api.run_download_job(_payload())
+    api.run_download_job(_payload(config={"batch_id": "b2", "stop": True}))
+    assert [(e["results"], e["rest"]) for e in ended()] == [
+        ({"sp0": "failed", "sp1": "failed"}, "failed"),
+        ({"sp0": "failed"}, "dropped"),
+    ]
+
+
+def test_a_batch_cancelled_before_it_started_is_reported(tmp_path, monkeypatch):
+    api, _pushed, ended = _batch_api(tmp_path, monkeypatch, lambda *a, **k: None)
+    with pytest.raises(RuntimeError, match="Cancelled before starting"):
+        api.run_download_job(_payload(_stop_generation=99))
+    assert [e["rest"] for e in ended()] == ["dropped"]
+
+
+def test_finishing_a_queued_item_leaves_the_songs_it_did_not_start(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "staged.json"
+    monkeypatch.setattr(staged_queue, "_file", lambda: path)
+
+    def run(indices, config, *, outcomes, finish_event, **_):
+        outcomes(DownloadResult.ok("t", "/a"), _track(0))
+        api.finish_current_downloads()
+
+    api, _pushed, _ended = _batch_api(tmp_path, monkeypatch, run)
+    api._download_queue = None
+    tracks = [_track(i).model_dump(mode="json") for i in range(3)]
+    staged_queue.add(kind="playlist", title="P", tracks=tracks, whole=True)
+    api.start_staged_items()
+    api._staged_runner.join(timeout=5)
+    [item] = staged_queue.list_items()
+    assert (item["status"], item["track_count"], item["whole"]) == ("pending", 2, False)
+    assert [t["id"] for t in item["tracks"]] == ["sp1", "sp2"]
+    # Still the playlist's folder and listing when started again.
+    assert item["playlist_name"] == "P"
+    assert [t["id"] for t in item["listing"]] == ["sp0", "sp1", "sp2"]
+
+
+def test_a_stop_before_a_restart_does_not_cancel_the_jobs_left(tmp_path) -> None:
+    release = threading.Event()
+    first = JobQueue(lambda p: release.wait(5), persist=True, kind="t")
+    running = first.submit("", {"_stop_generation": 3, "n": 1})
+    waiting = first.submit("", {"_stop_generation": 3, "n": 2})
+    seen: list = []
+    second = JobQueue(lambda p: seen.append(p), persist=True, kind="t")
+    deadline = time.monotonic() + 5
+    while len(seen) < 2 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    release.set()
+    assert [p["n"] for p in seen] == [1, 2]
+    assert all("_stop_generation" not in p for p in seen)
+    assert second.get(running.id) and second.get(waiting.id)
+
+
+def test_a_running_job_the_user_stopped_does_not_come_back(tmp_path) -> None:
+    release = threading.Event()
+    first = JobQueue(lambda p: release.wait(5), persist=True, kind="s")
+    job = first.submit("", {"n": 1})
+    deadline = time.monotonic() + 5
+    while first.get(job.id).status.value != "running":
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+    first.mark_stopped("")
+    seen: list = []
+    second = JobQueue(lambda p: seen.append(p), persist=True, kind="s")
+    time.sleep(0.2)
+    release.set()
+    assert seen == []
+    assert second.get(job.id).status.value == "cancelled"
+
+
+def test_a_song_cut_off_by_stop_is_not_a_failure(tmp_path, monkeypatch) -> None:
+    api = _api(tmp_path, 1)
+
+    class Stopped:
+        def __init__(self, *, provider_executor=None, stop_event=None, **_kwargs):
+            self.hooks = provider_executor._options.post_download_hooks
+            self.stop_event = stop_event
+
+        async def download(self, request):
+            self.stop_event.set()
+            for hook in self.hooks:
+                hook(DownloadResult.fail("t", "Download stopped."), _track(0))
+
+    monkeypatch.setattr("mornye.application.DownloadService", Stopped)
+    api.run_download_job(_payload(1))
+
+    assert failed_tracks.list_for("") == []
+    assert api.get_download_history()["items"] == []
+
+
+def test_a_job_paused_or_cancelled_elsewhere_reaches_the_page(tmp_path) -> None:
+    api = _api(tmp_path)
+    pushed: list = []
+    api._push = lambda name, *args: pushed.append((name, args))
+    release = threading.Event()
+    api._download_queue = queue = JobQueue(lambda p: release.wait(5))
+    api._submit_download_job(_payload(1))
+    api._submit_download_job(_payload(1, config={"batch_id": "b2"}))
+    second = queue.list_for("")[-1]
+    try:
+        queue.pause(second.id, "")
+        [_, waiting] = api.get_download_queue()["jobs"]
+        assert (waiting["status"], waiting["batch"]) == ("paused", "b2")
+        assert ("app_download_jobs_changed", ({},)) in pushed
+
+        queue.cancel(second.id, "")
+        ended = [a[0] for n, a in pushed if n == "app_download_batch_ended"]
+        assert ended == [
+            {"batch": "b2", "job": second.id, "results": {}, "rest": "dropped"}
+        ]
+    finally:
+        release.set()
+
+
+def test_a_background_batch_that_saves_nothing_still_ends(
+    tmp_path, monkeypatch
+) -> None:
+    api = _api(tmp_path, 1)
+    pushed: list = []
+    api._push = lambda name, *args: pushed.append(name)
+
+    class Nothing:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def download(self, request):
+            return SimpleNamespace(
+                success_count=0, failed=[], total=0, succeeded=[], skipped=[]
+            )
+
+    monkeypatch.setattr("mornye.application.DownloadService", Nothing)
+    api.run_download_job(_payload(1))
+
+    assert "app_background_download_finished" in pushed
+
+
+def _stats_of(pushed: list) -> list:
+    return [a[0] for n, a in pushed if n == "app_update_download_stats"]
+
+
+def test_each_account_is_sent_only_its_own_batches(tmp_path) -> None:
+    from mornye.core.loop_runner import run_sync
+    from mornye.core.progress import DownloadManager, batch_tag
+
+    manager = DownloadManager()
+
+    def add(owner: str, batch: str, item: str, title: str) -> None:
+        with batch_tag(owner, batch, None):
+            run_sync(manager.reset())
+            run_sync(manager.add_to_queue(item, title, "a", "b", item))
+            run_sync(manager.complete_download(item, f"/music/{owner}.flac", 2.0))
+
+    add("alice", "b1", "same", "Alice song")
+    add("bob", "b2", "same", "Bob song")
+    add("bob", "b3", "other", "Bob again")
+    api = _api(tmp_path)
+    pushed: list = []
+    api._push = lambda name, *args: pushed.append((name, args))
+    api.owner = "alice"
+    api._push_download_stats()
+
+    [stats] = _stats_of(pushed)
+    assert [(i["track_name"], i["batch"]) for i in stats["queue"]] == [
+        ("Alice song", "b1")
+    ]
+    assert stats["completed"] == 1
+    assert stats["total_downloaded"] == 2.0
+    assert [i["track_name"] for i in stats["latest_completed"]] == ["Alice song"]
+    run_sync(manager.reset())
+
+
+def test_a_running_batch_reports_each_track_as_it_finishes(
+    tmp_path, monkeypatch
+) -> None:
+    seen: list = []
+
+    def run(indices, config, *, outcomes, **_):
+        outcomes(DownloadResult.ok("t", "/a"), _track(0))
+        api._push_download_stats()
+        api._push_download_stats()
+        seen.extend(ended())
+
+    api, _pushed, ended = _batch_api(tmp_path, monkeypatch, run)
+    api.run_download_job(_payload(2))
+
+    assert seen == [
+        {"batch": "b1", "job": None, "results": {"sp0": "done"}, "rest": "running"}
+    ]
+
+
+def test_a_failed_network_upload_fails_the_tracks_and_lists_them(
+    tmp_path, monkeypatch
+) -> None:
+    from mornye import application
+    from mornye.core import network_destinations
+
+    hooks: list = []
+
+    class Backend:
+        def test_connection(self) -> None:
+            pass
+
+        def upload_tree(self, *args, **kwargs):
+            raise network_destinations.DestinationError("share is gone")
+
+    class Service:
+        def __init__(self, **_) -> None:
+            pass
+
+        async def download(self, request):
+            staged = tmp_path / "stage" / "a.flac"
+            staged.write_bytes(b"x")
+            for n, result in enumerate(
+                [
+                    DownloadResult.ok("t", str(staged)),
+                    DownloadResult.skipped_result("t", str(staged)),
+                ]
+            ):
+                for hook in hooks:
+                    await hook(result, _track(n))
+
+    def from_options(options, **_):
+        hooks.extend(options.post_download_hooks)
+
+    (tmp_path / "stage").mkdir()
+    profile = SimpleNamespace(username="u")
+    destinations = network_destinations.DESTINATIONS
+    monkeypatch.setattr(destinations, "get", lambda _id: profile)
+    monkeypatch.setattr(destinations, "credentials", lambda *a, **k: "p")
+    monkeypatch.setattr(network_destinations, "create_backend", lambda *a: Backend())
+    monkeypatch.setattr(
+        network_destinations,
+        "create_staging_directory",
+        lambda owner: tmp_path / "stage",
+    )
+    monkeypatch.setattr(application, "DownloadService", Service)
+    monkeypatch.setattr(application.LegacyDownloadAdapter, "from_options", from_options)
+    api = _api(tmp_path)
+    pushed: list = []
+    api._push = lambda name, *args: pushed.append((name, args))
+
+    api.run_download_job(
+        _payload(2, config={"batch_id": "b1", "network_destination_id": "d"})
+    )
+
+    [end] = [
+        a[0]
+        for n, a in pushed
+        if n == "app_download_batch_ended" and a[0]["rest"] != "running"
+    ]
+    assert end["results"] == {"sp0": "failed", "sp1": "skipped"}
+    [listed] = failed_tracks.list_for()
+    assert listed["title"] == "Song 0"
+    assert "share is gone" in listed["error"]
+
+
+def test_a_staged_item_resumed_while_finishing_is_not_put_back(
+    tmp_path, monkeypatch
+) -> None:
+    def run(indices, config, *, outcomes, **_):
+        queue = api._download_queue
+        [job] = queue.list_for("")
+        queue.pause(job.id, "")
+        queue.resume(job.id, "")
+
+    api, _pushed, ended = _batch_api(tmp_path, monkeypatch, run)
+    kept: list = []
+    monkeypatch.setattr(api, "_keep_unstarted", lambda *a: kept.append(a))
+    release = threading.Event()
+
+    def handler(payload):
+        result = api.run_download_job(payload)
+        release.set()
+        return result
+
+    api._download_queue = JobQueue(handler)
+    api._download_queue.submit("", _payload(1, staged_id="s1"))
+
+    assert release.wait(5)
+    time.sleep(0.1)
+    assert kept == []
+    assert ended()[0]["rest"] == "paused"
+
+
+def test_only_a_stop_is_told_apart_from_one_cancel(tmp_path, monkeypatch) -> None:
+    def run(indices, config, **_):
+        if config["batch_id"] == "stop":
+            api.stop_all_downloads()
+        else:
+            [job] = [j for j in queue.list_for("") if j.status.value == "running"]
+            queue.cancel(job.id, "")
+
+    api, _pushed, ended = _batch_api(tmp_path, monkeypatch, run)
+    api._download_queue = queue = JobQueue(api.run_download_job)
+    for name in ("cancel", "stop"):
+        api._submit_download_job(
+            _payload(1, config={"batch_id": name}, retry_keys=None)
+        )
+        count = 1 if name == "cancel" else 2
+        _wait_for(lambda count=count: len(ended()) == count)
+
+    assert [(e["rest"], e.get("stopped", False)) for e in ended()] == [
+        ("dropped", False),
+        ("dropped", True),
+    ]
+
+
+def test_a_page_that_lost_the_socket_can_ask_for_the_ends(
+    tmp_path, monkeypatch
+) -> None:
+    release = threading.Event()
+
+    def run(indices, config, *, outcomes, **_):
+        if config["batch_id"] == "held":
+            release.wait(5)
+        outcomes(DownloadResult.ok("t", "/a"), _track(0))
+
+    api, _pushed, ended = _batch_api(tmp_path, monkeypatch, run)
+    api.download_tracks([0], {"batch_id": "b1"})
+    _wait_for(lambda: "open" not in api.get_download_queue())
+    api.download_tracks([0], {"batch_id": "held"})
+    try:
+        state = api.get_download_queue()
+        assert state["jobs"] == []
+        assert state["open"] == ["held"]
+        assert state["ended"] == [e for e in ended() if e["rest"] != "running"]
+    finally:
+        release.set()
+    _wait_for(lambda: "open" not in api.get_download_queue())
+    assert "open" not in api.get_download_queue()
+    for n in range(200):
+        api._end_batch(f"x{n}", None, {}, "failed")
+    assert len(api.get_download_queue()["ended"]) == 100
+
+
+def test_jobs_ended_before_the_start_are_not_announced(tmp_path) -> None:
+    api = _api(tmp_path)
+    pushed: list = []
+    api._push = lambda name, *args: pushed.append((name, args))
+    release = threading.Event()
+    api._download_queue = queue = JobQueue(lambda p: release.wait(5))
+    queue.submit("", _payload(1))
+    old = queue.submit("", _payload(1, config={"batch_id": "old"}))
+    queue.cancel(old.id, "")
+    try:
+        api.get_download_queue()
+        queue.submit("", _payload(1, config={"batch_id": "b3"}))
+        queue.pause(queue.list_for("")[-1].id, "")
+        assert not [n for n, _ in pushed if n == "app_download_batch_ended"]
+    finally:
+        release.set()
+
+
+def _wait_for(predicate, timeout: float = 5.0) -> None:
+    end = time.time() + timeout
+    while time.time() < end and not predicate():
+        time.sleep(0.01)
+    assert predicate()

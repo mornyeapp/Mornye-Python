@@ -17,9 +17,24 @@ import threading
 from typing import TYPE_CHECKING, Any
 
 
+def _staged_whole(item: dict) -> bool:
+    """Whether the item is everything at its link. One stored without saying
+    so is, when its tracks are a whole album by their own count."""
+    if item.get("whole") is not None:
+        return bool(item["whole"])
+    tracks = item.get("tracks") or []
+    places = {(t.get("disc_number"), t.get("track_number")) for t in tracks}
+    return (
+        item.get("kind") == "album"
+        and len(places) == len(tracks)
+        and all(t.get("total_tracks") == len(tracks) for t in tracks)
+    )
+
+
 class QueueHistoryMixin:
     if TYPE_CHECKING:
         current_tracks: Any
+        _tracklists: Any
         current_url: Any
         _download_queue: Any
         _submit_download_job: Any
@@ -28,6 +43,10 @@ class QueueHistoryMixin:
         _push: Any
 
     _staged_runner: threading.Thread | None = None
+    _staged_active = False
+    _staged_following = False
+    # One for all accounts, as the staged list itself is.
+    _staged_lock = threading.RLock()
 
     # ── internals ──────────────────────────────────────────────────────
 
@@ -45,15 +64,104 @@ class QueueHistoryMixin:
     def get_staged_queue(self) -> dict:
         from ..core import staged_queue
 
+        self._follow_staged_jobs()
+        self._settle_staged_jobs()
         items = [staged_queue.public(i) for i in staged_queue.list_items()]
+        queue = getattr(self, "_download_queue", None)
+        get = getattr(queue, "get", None)
+        if callable(get):
+            for item in items:
+                if item.get("status") == "running":
+                    # Submitted, but the job may still be behind another.
+                    job = get(item.get("job_id") or "")
+                    item["waiting"] = job is None or job.status.value in (
+                        "queued",
+                        "paused",
+                    )
         counts = {k: 0 for k in staged_queue.KINDS}
         for item in items:
             counts[item["kind"]] = counts.get(item["kind"], 0) + 1
         running = self._staged_runner is not None and self._staged_runner.is_alive()
         return {"items": items, "counts": counts, "running": running}
 
-    def add_to_staged_queue(self, selected_indices, info: dict | None = None) -> dict:
-        """Write the selected tracks of the current tracklist down for later.
+    # An item handed to the persisted queue (--web) stays "running" until
+    # that job ends. The job outlives a restart, and so does its id on the item.
+
+    def _follow_staged_jobs(self) -> None:
+        listen = getattr(
+            getattr(self, "_download_queue", None), "add_change_listener", None
+        )
+        if callable(listen) and not self._staged_following:
+            self._staged_following = True
+            listen(self._on_staged_job)
+
+    def _on_staged_job(self, _owner: str) -> None:
+        from ..core import staged_queue
+
+        # A job started or ended: an item may have, or stopped waiting.
+        if self._settle_staged_jobs() or any(
+            i.get("status") == "running" and i.get("job_id")
+            for i in staged_queue.list_items()
+        ):
+            self._staged_changed()
+
+    def _settle_staged_jobs(self) -> bool:
+        """Give each running item its job's outcome. True if one changed."""
+        from ..core import staged_queue
+
+        queue = getattr(self, "_download_queue", None)
+        get = getattr(queue, "get", None)
+        changed = False
+        with self._staged_lock:
+            for item in staged_queue.list_items():
+                job_id = item.get("job_id")
+                if item.get("status") != "running" or not job_id:
+                    continue
+                job = get(job_id) if callable(get) else None
+                status, error = "pending", ""
+                if job is not None:
+                    state = job.status.value
+                    if state in ("queued", "running", "paused"):
+                        continue
+                    error = str(job.error or "")
+                    total = item.get("track_count") or 0
+                    if state == "done":
+                        status = "done"
+                        if total and job.failed >= total:
+                            status, error = "failed", "No track could be downloaded."
+                    elif state != "cancelled" and error != "Cancelled before starting.":
+                        # Stopped before it began: still waiting to be started.
+                        status = "failed"
+                staged_queue.set_status(
+                    item["id"], status, error if status == "failed" else ""
+                )
+                title = item.get("title")
+                if status == "done":
+                    self.log(f"Queue: finished '{title}'.", "ok")
+                elif status == "failed":
+                    self.log(f"Queue: '{title}' failed: {error}", "error")
+                changed = True
+        return changed
+
+    def _keep_unstarted(self, payload: dict, results: dict) -> None:
+        """After a Stop or "Finish current": the item waits to be started
+        again, with only the tracks it never got to."""
+        from ..core import staged_queue
+
+        left = [
+            t
+            for t in payload.get("tracks") or []
+            if str(t.get("id") or t.get("external_url")) not in results
+        ]
+        if left:
+            staged_queue.keep_only(str(payload["staged_id"]), left)
+            self._staged_changed()
+
+    def add_to_staged_queue(
+        self, selected_indices, info: dict | None = None, list_id=None
+    ) -> dict:
+        """Write the selected tracks of a tracklist down for later: the one
+        `list_id` names, as in download_tracks, or else the current one.
 
         `info` carries what the page knows and the tracklist does not: the
         kind (track/album/playlist/artist), the title and subtitle shown on
@@ -62,9 +170,27 @@ class QueueHistoryMixin:
         from ..core import staged_queue
 
         info = dict(info or {})
+        listed = self.current_tracks
+        source_url = str(info.get("source_url") or self.current_url or "")
+        if list_id is not None:
+            try:
+                context = self._tracklists.get(int(list_id))
+            except (TypeError, ValueError, OverflowError):
+                context = None
+            if context is None:
+                return {
+                    "ok": False,
+                    "error": "That list is no longer loaded: open it again.",
+                }
+            # The list's own link, not whatever the page's field still says.
+            listed, source_url = context[0], context[1]
+        from ..app import _covers_whole_list
+
         try:
             indices = [int(i) for i in selected_indices or []]
-            tracks = [self.current_tracks[i].model_dump(mode="json") for i in indices]
+            if len(set(indices)) != len(indices) or any(i < 0 for i in indices):
+                raise IndexError("not positions in the list")
+            tracks = [listed[i].model_dump(mode="json") for i in indices]
         except (AttributeError, IndexError, TypeError, ValueError):
             return {
                 "ok": False,
@@ -78,9 +204,9 @@ class QueueHistoryMixin:
                 title=str(info.get("title") or ""),
                 subtitle=str(info.get("subtitle") or ""),
                 cover=str(info.get("cover") or ""),
-                source_url=str(info.get("source_url") or self.current_url or ""),
+                source_url=source_url,
                 tracks=tracks,
-                whole=len(tracks) == len(self.current_tracks or []),
+                whole=_covers_whole_list(indices, listed),
             )
         except ValueError as e:
             return {"ok": False, "error": str(e)}
@@ -97,7 +223,7 @@ class QueueHistoryMixin:
     def clear_staged_queue(self, scope: str = "all") -> dict:
         from ..core import staged_queue
 
-        removed = staged_queue.clear("finished" if scope == "finished" else "all")
+        removed = staged_queue.clear(str(scope))
         self._staged_changed()
         return {"ok": True, "removed": removed}
 
@@ -128,55 +254,111 @@ class QueueHistoryMixin:
         ]
         if not pending:
             return {"ok": False, "error": "Nothing waiting to start."}
-        self._staged_config = dict(config or {})
-        self._staged_wanted = wanted
-        if self._staged_runner is None or not self._staged_runner.is_alive():
-            self._staged_runner = threading.Thread(target=self._run_staged, daemon=True)
-            self._staged_runner.start()
+        with self._staged_lock:
+            if not self._staged_active:
+                self._staged_all = False
+                self._staged_wanted: set[str] = set()
+                self._staged_taken: set[str] = set()
+            self._staged_config = dict(config or {})
+            self._staged_generation = getattr(self, "_stop_generation", 0)
+            self._staged_all = self._staged_all or not wanted
+            self._staged_wanted |= wanted
+            # Asked for again: a retried item runs again.
+            self._staged_taken -= {i["id"] for i in pending}
+            if not self._staged_active:
+                self._staged_active = True
+                self._staged_runner = threading.Thread(
+                    target=self._run_staged, daemon=True
+                )
+                self._staged_runner.start()
         return {"ok": True, "started": len(pending)}
 
-    def _run_staged(self) -> None:
+    def _next_staged(self) -> dict | None:
+        """The next item Start asked for, or None, which ends the runner."""
         from ..core import staged_queue
 
-        while True:
-            wanted: set[str] = getattr(self, "_staged_wanted", set())
-            item = next(
-                (
-                    i
-                    for i in staged_queue.list_items()
-                    if i.get("status") == "pending"
-                    and (not wanted or i["id"] in wanted)
-                ),
-                None,
-            )
+        with self._staged_lock:
+            item = None
+            # "Stop all" stops the run too: the rest stay waiting.
+            if getattr(self, "_stop_generation", 0) == self._staged_generation:
+                item = next(
+                    (
+                        i
+                        for i in staged_queue.list_items()
+                        if i.get("status") == "pending"
+                        and (
+                            i["id"] in self._staged_wanted
+                            or (self._staged_all and i["id"] not in self._staged_taken)
+                        )
+                    ),
+                    None,
+                )
             if item is None:
-                break
+                self._staged_active = False
+                return None
+            self._staged_wanted.discard(item["id"])
+            self._staged_taken.add(item["id"])
             staged_queue.set_status(item["id"], "running")
-            self._staged_changed()
-            tracks = item.get("tracks") or []
-            payload = {
-                "indices": list(range(len(tracks))),
-                "tracks": tracks,
-                "source_url": item.get("source_url") or "",
-                "whole": True,
-                "config": dict(getattr(self, "_staged_config", {}) or {}),
-                # Not this page's session: the live Downloading list is keyed
-                # by the tracklist on screen, and these tracks are not on it.
-                # It finishes as a background download instead.
-                "session": "",
-            }
-            try:
-                if self._download_queue is not None:
-                    self._submit_download_job(payload)
-                else:
-                    self.run_download_job(payload)
-                staged_queue.set_status(item["id"], "done")
-                self.log(f"Queue: finished '{item.get('title')}'.", "ok")
-            except Exception as e:  # one bad item must not stop the rest
-                staged_queue.set_status(item["id"], "failed", str(e))
-                self.log(f"Queue: '{item.get('title')}' failed: {e}", "error")
-            self._staged_changed()
+            return item
+
+    def _run_staged(self) -> None:
+        try:
+            while (item := self._next_staged()) is not None:
+                self._staged_changed()
+                self._run_staged_item(item)
+                self._staged_changed()
+        except BaseException:
+            self._staged_active = False
+            raise
         self._staged_changed()
+
+    def _run_staged_item(self, item: dict) -> None:
+        from ..core import staged_queue
+
+        tracks = item.get("tracks") or []
+        payload = {
+            "indices": list(range(len(tracks))),
+            "tracks": tracks,
+            "source_url": item.get("source_url") or "",
+            "whole": _staged_whole(item),
+            "config": dict(self._staged_config),
+            # Not this page's session: the live Downloading list is keyed
+            # by the tracklist on screen, and these tracks are not on it.
+            # It finishes as a background download instead.
+            "session": "",
+            "staged_id": item["id"],
+        }
+        if item.get("listing"):
+            payload["playlist_name"] = item.get("playlist_name") or ""
+            payload["playlist_tracks"] = item["listing"]
+        try:
+            if self._download_queue is not None:
+                self._follow_staged_jobs()
+                self._submit_download_job(payload)
+                list_for = getattr(self._download_queue, "list_for", None)
+                if callable(list_for):
+                    jobs = [
+                        j
+                        for j in list_for(self._owner())
+                        if j.payload.get("staged_id") == item["id"]
+                    ]
+                    if not jobs:
+                        msg = "The download queue did not take it; see the log."
+                        raise RuntimeError(msg)
+                    staged_queue.set_job(item["id"], jobs[-1].id)
+                    self._settle_staged_jobs()
+                    return
+            else:
+                self.run_download_job(payload)
+            if (staged_queue.get(item["id"]) or {}).get("status") != "running":
+                return  # stopped: run_download_job put it back
+            staged_queue.set_status(item["id"], "done")
+            self.log(f"Queue: finished '{item.get('title')}'.", "ok")
+        except Exception as e:  # one bad item must not stop the rest
+            if (staged_queue.get(item["id"]) or {}).get("status") != "running":
+                return
+            staged_queue.set_status(item["id"], "failed", str(e))
+            self.log(f"Queue: '{item.get('title')}' failed: {e}", "error")
 
     # ── History ────────────────────────────────────────────────────────
 

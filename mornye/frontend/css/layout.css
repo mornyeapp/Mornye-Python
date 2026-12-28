@@ -306,9 +306,10 @@ body {
 
 /* ── Now playing (full-screen player) ── */
 #np-view {
-  position: fixed; inset: 0; z-index: 1000; display: grid; overflow: hidden;
-  grid-template-columns: minmax(300px, 420px) 1fr; column-gap: clamp(32px, 7vw, 110px);
-  align-items: center; padding: 64px clamp(28px, 6vw, 90px) 40px; color: var(--media-ink);
+  position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column;
+  padding: 72px clamp(28px, 6vw, 90px) 24px; color: var(--media-ink);
+  overflow: hidden; /* older WebKit has no clip */
+  overflow: clip;
   background: var(--media-bg); font-family: inherit;
 }
 #np-view.hidden { display: none; }
@@ -358,9 +359,6 @@ body {
 }
 body.web-mode #np-view > .np-drag { display: none; }
 
-@media (max-width: 860px) {
-  #np-view { grid-template-columns: 1fr; align-items: start; overflow-y: auto; padding-top: 70px; }
-}
 .pl-main { min-width: 0; }
 .pl-btn.pl-mode { position: relative; }
 

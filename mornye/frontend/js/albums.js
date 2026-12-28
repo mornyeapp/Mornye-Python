@@ -6,35 +6,6 @@
 let g_albumReleaseDate = '';
 let g_albumTrackCount = 0;
 
-// Samples the cover's average colour into --album-glow on #album-card (see
-// css/views/home.css #album-card::before) for a soft artwork-derived tint instead of
-// a flat surface. Best-effort: a cover served without CORS headers taints
-// the canvas and getImageData() throws — caught silently, the card just
-// keeps its plain background. Never touches the <img> itself.
-function applyAlbumGlow(imgEl) {
-  const cardEl = $('album-card');
-  if (!cardEl) return;
-  try {
-    const SIZE = 24; // downsample hard — this is an average, not a picture
-    const canvas = document.createElement('canvas');
-    canvas.width = SIZE; canvas.height = SIZE;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(imgEl, 0, 0, SIZE, SIZE);
-    const { data } = ctx.getImageData(0, 0, SIZE, SIZE);
-    let r = 0, g = 0, b = 0, n = 0;
-    for (let i = 0; i < data.length; i += 4) {
-      if (data[i + 3] < 16) continue; // skip near-transparent pixels
-      r += data[i]; g += data[i + 1]; b += data[i + 2]; n++;
-    }
-    if (!n) { cardEl.style.removeProperty('--album-glow'); return; }
-    r = Math.round(r / n); g = Math.round(g / n); b = Math.round(b / n);
-    cardEl.style.setProperty('--album-glow', `rgba(${r}, ${g}, ${b}, .5)`);
-  } catch (err) {
-    // Cross-origin cover, unsupported canvas, whatever — no glow this time.
-    cardEl.style.removeProperty('--album-glow');
-  }
-}
-
 // Reads the clipboard into the fetch bar and runs the fetch — the paste and
 // the press, which are always done together for a link that was just copied
 // out of Spotify.
@@ -139,41 +110,6 @@ function artistsCreditHtml(artistsData, joinedNames, fallbackUrl) {
 let g_albumArtistUrl = '';
 let g_albumArtistsData = [];
 
-// "See more…" toggle for long artist bios. The bio is line-clamped in CSS; the
-// button only shows while the text is actually truncated (or already expanded),
-// and is re-evaluated on resize since the card may be hidden when this runs.
-let _bioObserver = null;
-function setupBioToggle(subtitle, enabled) {
-  let btn = document.getElementById('artist-bio-toggle');
-  if (_bioObserver) { _bioObserver.disconnect(); _bioObserver = null; }
-  if (!enabled) { btn?.remove(); return; }
-  if (!btn) {
-    btn = document.createElement('button');
-    btn.id = 'artist-bio-toggle';
-    btn.type = 'button';
-    btn.className = 'artist-bio-toggle';
-    subtitle.insertAdjacentElement('afterend', btn);
-  }
-  btn.onclick = () => {
-    const expanded = subtitle.classList.toggle('expanded');
-    btn.textContent = expanded ? 'See less' : 'See more…';
-    btn.setAttribute('aria-expanded', String(expanded));
-  };
-  btn.textContent = 'See more…';
-  btn.setAttribute('aria-expanded', 'false');
-  btn.hidden = true;
-  const update = () => {
-    if (!subtitle.clientHeight) return; // card not laid out yet
-    const expanded = subtitle.classList.contains('expanded');
-    btn.hidden = !(expanded || subtitle.scrollHeight > subtitle.clientHeight + 1);
-  };
-  if (typeof ResizeObserver !== 'undefined') {
-    _bioObserver = new ResizeObserver(update);
-    _bioObserver.observe(subtitle);
-  }
-  requestAnimationFrame(update);
-}
-
 // Providers join the © and ℗ lines with " · "; when both say the same thing
 // show it once (mirrors collapse_copyright in core/models.py).
 function collapseCopyright(value) {
@@ -219,11 +155,243 @@ function tidyOwnerRow() {
   }
 }
 
+// ── The page's actions ──────────────────────────────────────────────────────
+// The same for every type: Download, Add to queue, Select songs, and More
+// for the rest. link-owned.js finds [data-onclick="downloadAll()"].
+function albumActionsHtml(single = false) {
+  return `
+    <button type="button" class="act-btn primary" data-onclick="${single ? 'downloadSingle(0)' : 'downloadAll()'}" aria-label="${single ? 'Download' : 'Download all'}">Download</button>
+    <button type="button" class="act-btn secondary" data-onclick="addToStagedQueue()" title="Keep it in the Queue and download it later">Add to queue</button>
+    ${single ? '' : '<button type="button" class="act-btn secondary" id="select-songs-btn" aria-pressed="false" data-onclick="toggleSelecting()">Select songs</button>'}
+    <button type="button" class="act-btn secondary" id="check-quality-btn" style="display:none;" data-onclick="checkSelectedQuality()"><span id="check-quality-label">Check Quality</span></button>
+    <button type="button" class="act-btn secondary" id="album-more-btn" aria-haspopup="menu" aria-expanded="false" data-onclick="openAlbumMenu(this)">More</button>
+  `;
+}
+
+//: What More has started and not finished, by what its status line says.
+const albumJobs = new Set();
+
+// Runs one of More's jobs with a line beside the buttons, so More stays
+// itself. The jobs paint their progress on a button: they get a spare one.
+async function runAlbumJob(label, job) {
+  albumJobs.add(label);
+  const line = document.createElement('p');
+  line.textContent = label;
+  $('album-jobs').appendChild(line);
+  try {
+    await job(document.createElement('button'));
+  } finally {
+    // A new list has its own lines.
+    if (line.isConnected) {
+      albumJobs.delete(label);
+      line.remove();
+    }
+  }
+}
+
+function clearAlbumJobs() {
+  albumJobs.clear();
+  $('album-jobs').innerHTML = '';
+}
+
+// What More offers.
+function albumMenuItems(single) {
+  const job = (label, status, run) => ({ label, disabled: albumJobs.has(status), action: () => runAlbumJob(status, run) });
+  const items = single ? linkTrackItems(0) : [];
+  if (!single) {
+    const artist = currentItemType === 'ARTIST';
+    if (!isYouTubeLink(currentUrl)) items.push({ label: 'Check quality', action: () => checkSelectedQuality() });
+    const cover = $('cover-download-btn');
+    if (cover && !artist) items.push({ label: 'Save cover (.jpg)', action: () => cover.click() });
+    // An album has one cover, the one above.
+    if (currentItemType !== 'ALBUM') items.push(job('Save all covers (.jpg)', 'Saving covers…', downloadAllCovers));
+    items.push(job('Save all lyrics (.lrc)', 'Saving lyrics…', downloadAllLyrics));
+    if (detectUrlType(currentUrl) === 'playlist') {
+      items.push(
+        // Into the Player: cover, description and every song.
+        job('Import into the Player', 'Importing the playlist…', importFetchedPlaylist),
+        job('Save playlist file (.m3u8)', 'Saving the playlist file…', savePlaylistM3u),
+      );
+    }
+    if (artist && g_artistConcerts.length) {
+      items.push({ label: `Concerts (${g_artistConcerts.length})`, action: () => openConcerts($('album-title')?.textContent?.trim()) });
+    }
+  }
+  items.push('-', { label: 'Copy as CLI command', action: () => copyCliCommand() });
+  return items;
+}
+
+function openAlbumMenu(btn) {
+  openActionMenu(btn, albumMenuItems(!$('select-songs-btn')));
+}
+
+// A track's "…": the row's own buttons (hidden until they have something to
+// show) carry the progress of what is picked here.
+function linkTrackItems(i) {
+  const t = currentTracks[i];
+  if (!t) return [];
+  const playing = previewPlayingIndex === i;
+  const items = [{ label: playing ? 'Pause preview' : 'Play preview', action: () => playPreview(i) }];
+  // A YouTube song downloads through YouTube only (core/source_services.py).
+  if (!isYouTubeLink(currentUrl)) items.push({ label: 'Check quality', action: () => checkTrackQuality(i) });
+  items.push(
+    { label: 'Save lyrics (.lrc)', action: () => downloadLyrics(i) },
+    { label: 'Save cover (.jpg)', action: () => downloadCover(i) },
+  );
+  const url = t.external_url || t.externalUrl || t.link || t.url || '';
+  if (url) items.push({ label: `Open in ${externalSiteName(url)}`, action: () => openExternal(i) });
+  return items;
+}
+
+function openTrackMenu(btn, i) { openActionMenu(btn, linkTrackItems(i)); }
+
+// The row's buttons that only show while they work (css/views/album.css).
+function trackStateButtonsHtml(i, trackId, cls) {
+  return `<button type="button" class="${cls} ta-preview ta-quiet" data-preview-index="${i}" data-track-id="${escHtml(trackId)}" data-onclick="playPreview(${i})" aria-label="Preview"></button>
+    <button type="button" class="${cls} ta-lyrics ta-quiet" data-track-index="${i}" data-onclick="downloadLyrics(${i})" aria-label="Lyrics"></button>
+    <button type="button" class="${cls} ta-quality ta-quiet" data-track-index="${i}" data-onclick="checkTrackQuality(${i})" aria-label="Quality"></button>
+    <button type="button" class="${cls} ta-cover ta-quiet" data-track-index="${i}" data-onclick="downloadCover(${i})" aria-label="Cover"></button>`;
+}
+
+// ── Selecting songs ─────────────────────────────────────────────────────────
+function isSelecting() {
+  return !!document.querySelector('.list-container')?.classList.contains('selecting');
+}
+
+//: The tab of an artist's page that "Select songs" left.
+let g_tabBeforeSelecting = '';
+
+// The ticked songs of other pages wait in #kept-ticks as checkboxes of
+// their own, so everything that reads .track-cb:checked sees them.
+function keptTickHtml(i) {
+  return `<input type="checkbox" class="track-cb" value="${i}" checked>`;
+}
+
+// The boxes of the songs the list is showing: this page, through its filter.
+function shownTickBoxes() {
+  return [...$('track-rows').querySelectorAll('.track-cb')]
+    .filter(cb => cb.closest('.track-row').style.display !== 'none');
+}
+
+function tickedSongs() {
+  return new Set([...document.querySelectorAll('.track-cb:checked')].map(cb => currentTracks[cb.value]));
+}
+
+// Ticks exactly these positions of the list, on whatever page they are.
+function setTicked(indices) {
+  const wanted = new Set(indices);
+  $('track-rows').querySelectorAll('.track-cb').forEach(cb => {
+    cb.checked = wanted.delete(Number(cb.value));
+  });
+  $('kept-ticks').innerHTML = [...wanted].map(keptTickHtml).join('');
+  onCheckChange();
+}
+
+function selectAllTracks() {
+  setTicked(currentTracks.map((_, i) => i));
+}
+
+// Off, nothing stays ticked: "Add to queue" then takes the whole list.
+function setSelecting(on) {
+  document.querySelector('.list-container')?.classList.toggle('selecting', on);
+  $('select-songs-btn')?.setAttribute('aria-pressed', String(on));
+  if (!on) {
+    g_tabBeforeSelecting = '';
+    $('kept-ticks').innerHTML = '';
+    document.querySelectorAll('.track-cb').forEach(c => { c.checked = false; });
+  }
+  onCheckChange();
+}
+
+function enterSelecting() {
+  if (isSelecting()) return;
+  // An artist's page may be showing releases: the songs are in the list.
+  if (currentItemType === 'ARTIST') {
+    g_tabBeforeSelecting = artistTabChoice.tab;
+    switchArtistTab('tracks');
+  }
+  setSelecting(true);
+}
+
+// ...and back to what was on screen before.
+function leaveSelecting() {
+  const tab = g_tabBeforeSelecting;
+  setSelecting(false);
+  if (tab && tab !== 'tracks') switchArtistTab(tab);
+}
+
+function toggleSelecting() {
+  if (isSelecting()) leaveSelecting();
+  else enterSelecting();
+}
+
+function clearSelection() {
+  leaveSelecting();
+  $('select-songs-btn')?.focus();
+}
+
+// A new fetch starts, or one failed: what is on screen belongs to another
+// link and cannot be downloaded or queued any more.
+function clearLinkPage() {
+  closeActionMenu();
+  setSelecting(false);
+  stopQualityRun();
+  stopCurrentPreview();
+  clearAlbumJobs();
+  clearArtistPageParts();
+  trackRenderToken++;
+  currentTracks = [];
+  artistTabChoice = { url: '', tab: '' };
+  $('trackSearch').value = '';
+  $('album-actions').innerHTML = '';
+  $('album-card').classList.add('hidden');
+}
+
+// What the card on screen is: ALBUM, TRACK, PLAYLIST, ARTIST or SEARCH.
+function linkItemType() {
+  // A CSV file is a list of songs from anywhere.
+  if (g_albumSource === 'CSV') return 'PLAYLIST';
+  if (currentUrl && !isLinkInput(currentUrl)) return 'SEARCH';
+  return (detectUrlType(currentUrl) || 'album').toUpperCase();
+}
+
+// While selecting, the whole row ticks its song.
+document.addEventListener('click', (e) => {
+  const row = e.target.closest?.('#track-rows .track-row');
+  if (!row || !isSelecting() || e.target.closest('button, a, input, label, .artist-link')) return;
+  const cb = row.querySelector('.track-cb');
+  cb.checked = !cb.checked;
+  onCheckChange();
+});
+
+// ── The facts line ──────────────────────────────────────────────────────────
+function releaseYear(date) {
+  return String(date || '').match(/^\d{4}/)?.[0] || '';
+}
+
+function countSongs(n) {
+  return n > 0 ? `${n.toLocaleString('en-US')} song${n !== 1 ? 's' : ''}` : '';
+}
+
+function setAlbumFacts({ year = '', songs = '', duration = '', label = '' } = {}) {
+  $('album-year').textContent = year;
+  $('album-tracks-count').textContent = songs;
+  $('album-duration').textContent = duration;
+  $('album-label').textContent = label && label !== 'Unknown' ? label : '';
+}
+
 //: The collection on screen, for "Import playlist" (importFetchedPlaylist).
 let g_albumImport = { title: '', description: '', cover: '' };
+let g_albumSource = '';
 
 function setAlbumCard(title, artist, coverUrl, quality, description, followers, owner, ownerAvatar, source, artistListeners, artistRank, artistVerified, artistBiography, releaseDate, trackCount, artistUrl, artistsData, artistAvatar) {
   g_albumImport = { title: title || '', description: description || '', cover: coverUrl || '' };
+  g_albumSource = source || '';
+  // A CSV has no link (the backend blanks its own too).
+  if (source === 'CSV') currentUrl = '';
+  closeActionMenu();
+  clearAlbumJobs();
+  $('trackSearch').value = '';
   g_albumReleaseDate = releaseDate || '';
   g_albumTrackCount = trackCount || 0;
   g_albumArtistUrl = artistUrl || '';
@@ -238,57 +406,26 @@ function setAlbumCard(title, artist, coverUrl, quality, description, followers, 
   // showSingleTrackCard) — otherwise the previous fetch's sheet lingers
   // while the new one loads.
   renderAlbumTech([]);
-  $('album-cover').querySelector('.cover-duration')?.remove();
-  $('album-subtitle').style.display = '';
-  // showSingleTrackCard()'s quality/duration chip row is cleaned up from
+  setAlbumFacts();
+  // showSingleTrackCard()'s quality chip row is cleaned up from
   // renderTracks()'s own single-track-vs-not branch, not from here — see
   // the comment there for why (setAlbumCard and renderTracks run off two
   // separate, not-strictly-ordered backend callbacks).
 
   stopQualityRun();
-  $('album-actions').innerHTML = `
-    <button class="act-btn primary" data-onclick="downloadAll()" data-tip="Download all" aria-label="Download all">
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-      Download All
-    </button>
-    <button class="act-btn secondary" data-onclick="downloadSelected()" id="dl-selected-btn" style="display:none;" data-tip="Download selected" aria-label="Download selected">
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><polyline points="9 12 11 14 15 10"/></svg>
-      Download Selected
-    </button>
-    <button class="act-btn secondary" data-onclick="checkSelectedQuality()" id="check-quality-btn" style="display:none;" data-tip="Qobuz and TIDAL quality of the selected tracks" aria-label="Check quality of the selected tracks">
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4"/><path d="M8 6v12"/><path d="M12 3v18"/><path d="M16 7v10"/><path d="M20 10v4"/></svg>
-      <span id="check-quality-label">Check Quality</span>
-    </button>
-    <button class="act-btn secondary" id="save-all-covers-btn" data-tip="Save all covers as .jpg" data-onclick="downloadAllCovers(this)">
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-    </button>
-    <button class="act-btn secondary" id="save-all-lyrics-btn" data-tip="Save all lyrics as .lrc" data-onclick="downloadAllLyrics(this)">
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-    </button>
-    ${CLI_BUTTON_HTML}
-  `;
-  renderImportPlaylistButton();
+  setSelecting(false);
+  $('album-actions').innerHTML = albumActionsHtml();
   $('album-title').innerHTML = escHtml(title || '—') + (artistVerified
-    ? ` <span class="artist-verified-badge" title="Verified Artist"><svg width="20" height="20" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="12" fill="#1d9bf0"/><path d="M8 12.5l2.5 2.5 5.5-5.5" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`
+    ? ` <span class="artist-verified-badge" title="Verified Artist"><svg width="20" height="20" viewBox="0 0 24 24" role="img" aria-label="Verified Artist"><circle cx="12" cy="12" r="12" fill="currentColor"/><path d="M8 12.5l2.5 2.5 5.5-5.5" stroke="var(--ground)" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`
     : '');
-  const subtitle = $('album-subtitle');
-  
+
   // For artists, show rank or listeners; for playlists, show quality
   // An artist link is an artist page even when its provider sends none of
   // Spotify's extras (rank, listeners, verified, biography): Apple Music's
   // artists came without them and lost the photo banner and the name.
-  const isArtistUrl = /\/artists?\/|\/browse\/artist|spotify:artist:/i.test(currentUrl || '');
+  const isArtistUrl = detectUrlType(currentUrl) === 'artist';
   const isArtistCard = !!(artistRank || artistListeners || artistVerified || artistBiography || isArtistUrl);
-  setArtistHero(isArtistCard, coverUrl);
-  if (isArtistCard) {
-    // On the banner, Spotify-style: "Verified Artist" over the name, the
-    // monthly listeners under it.
-    const listenerCount = Number(artistListeners) || 0;
-    $('album-title').innerHTML = `
-      ${artistVerified ? `<span class="hero-verified"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#3d91f4"/><path d="M8 12.5l2.5 2.5 5.5-5.5" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Verified Artist</span>` : ''}
-      <span class="hero-name">${escHtml(title || '—')}</span>
-      ${listenerCount > 0 ? `<span class="hero-listeners">${listenerCount.toLocaleString('en-US')} monthly listeners</span>` : ''}`;
-  }
+  setArtistHero(isArtistCard);
   g_artistAbout = isArtistCard ? {
     name: title || '',
     avatar: artistAvatar || coverUrl || '',
@@ -298,26 +435,8 @@ function setAlbumCard(title, artist, coverUrl, quality, description, followers, 
     bio: artistBiography || description || '',
   } : null;
   if (!isArtistCard) setArtistOverviewMode(false);
-  $('album-card').classList.toggle('playlist-mode', !isArtistCard && /\/playlist\/|spotify:playlist:/i.test(currentUrl || ''));
+  $('album-card').classList.toggle('playlist-mode', !isArtistCard && linkItemType() === 'PLAYLIST');
   renderArtistAbout();
-
-  if (isArtistCard) {
-    const bio = artistBiography || description || '';
-    // textContent, not innerHTML: the bio comes from whichever metadata
-    // provider (or third-party extension) answered, and the server-side
-    // `re.sub(r"<[^>]+>", "", ...)` in spotify_metadata.py is a tag stripper,
-    // not a sanitiser — it doesn't cover every provider and doesn't survive
-    // an unterminated tag. Nothing renders differently here: .artist-bio is
-    // a -webkit-box line clamp, so markup never contributed anything anyway.
-    subtitle.textContent = bio;
-    subtitle.className = bio ? 'artist-bio' : '';
-    subtitle.style.display = bio ? '' : 'none';
-  } else {
-    subtitle.textContent = description || '';
-    subtitle.className = '';
-    subtitle.style.display = description ? '' : 'none';
-  }
-  setupBioToggle(subtitle, isArtistCard);
 
   const ownerEl = $('album-owner');
   const followersEl = $('album-followers');
@@ -418,7 +537,8 @@ function setAlbumCard(title, artist, coverUrl, quality, description, followers, 
   }
 
   const coverEl = $('album-cover');
-  const safeCover = httpUrlOrNull(coverUrl);
+  // An artist's cover is their picture, not the wide header image.
+  const safeCover = httpUrlOrNull((isArtistCard && artistAvatar) || coverUrl);
   if (safeCover) {
     const displayArtist = artist || title || 'Unknown';
     // Built with DOM calls rather than a template string: coverUrl is remote
@@ -426,35 +546,23 @@ function setAlbumCard(title, artist, coverUrl, quality, description, followers, 
     // attribute and a JS string literal inside onclick="" — one apostrophe in
     // a cover URL was enough to break out and run as script.
     coverEl.textContent = '';
-    $('album-card')?.style.removeProperty('--album-glow'); // don't carry the previous cover's tint while this one loads
 
     const img = document.createElement('img');
-    img.alt = 'cover';
-    img.className = 'cover-loading'; // blur-up: css/views/home.css clears it once decode() resolves
-    // Asked for with CORS so applyAlbumGlow can read its colour (Spotify's
-    // image host allows it); a host that refuses gets one retry without,
-    // which shows the cover and simply leaves the card untinted.
-    img.crossOrigin = 'anonymous';
+    img.alt = '';
+    img.className = 'cover-loading'; // blur-up, cleared once decode() resolves
     img.src = safeCover;
-    img.addEventListener('error', () => {
-      if (img.crossOrigin) {
-        img.removeAttribute('crossorigin');
-        img.src = safeCover;
-        return;
-      }
-      coverEl.textContent = '🎵';
-      $('album-card')?.style.removeProperty('--album-glow');
-    });
+    img.addEventListener('error', () => { coverEl.textContent = '🎵'; });
     (img.decode ? img.decode().catch(() => {}) : Promise.resolve()).then(() => {
       img.classList.remove('cover-loading');
-      applyAlbumGlow(img);
     });
     coverEl.appendChild(img);
 
     const btn = document.createElement('button');
     btn.id = 'cover-download-btn';
     btn.className = 'cover-download-btn';
+    btn.type = 'button';
     btn.title = 'Download cover';
+    btn.setAttribute('aria-label', 'Download cover');
     btn.style.cssText = 'left: 50%; top: 50%; transform: translate(-50%, -50%);';
     // Static markup, no interpolation.
     btn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
@@ -464,127 +572,47 @@ function setAlbumCard(title, artist, coverUrl, quality, description, followers, 
     coverEl.appendChild(btn);
   } else {
     coverEl.textContent = '🎵';
-    $('album-card')?.style.removeProperty('--album-glow');
   }
   $('album-card').classList.remove('hidden');
   $('text-search-container')?.classList.add('hidden');
 }
-// An artist page opens on a hero: the artist's picture, blurred, behind the
-// name and the round download controls (css/views/home.css, .artist-mode).
-function setArtistHero(on, coverUrl) {
+// An artist's page is laid out like an album's, with a round picture.
+function setArtistHero(on) {
   const card = $('album-card');
   if (!card) return;
   card.classList.toggle('artist-mode', !!on);
-  let bg = card.querySelector('.artist-hero-bg');
-  const safe = httpUrlOrNull(coverUrl);
-  if (!on) { bg?.remove(); return; }
-  // Kept without a picture too: the banner's dark gradient is what the
-  // white name is drawn on, and removing it left the name white on a white
-  // page for an artist with no photo (an Amazon Music artist, say).
-  if (!bg) {
-    bg = document.createElement('div');
-    bg.className = 'artist-hero-bg';
-    bg.setAttribute('aria-hidden', 'true');
-    bg.appendChild(document.createElement('img'));
-    card.prepend(bg);
-  }
-  const img = bg.querySelector('img');
-  img.alt = '';
-  if (safe) {
-    img.hidden = false;
-    img.src = safe;
-  } else {
-    img.hidden = true;
-    img.removeAttribute('src');
-  }
+  if (!on) card.querySelector('#album-cover video')?.remove();
 }
 
-// Apple Music's artist header, as music.apple.com draws it: the motion
-// video over its preview frame (the still setArtistHero already shows),
-// the artist's wordmark in place of the typed name, and the page tinted
-// in the colour the video was graded in. Every piece is optional — a
-// Spotify artist, or an Apple one without editorial art, keeps the plain
-// banner and the app's own colours.
-const HEX_COLOR = /^[0-9a-f]{6}$/i;
+// Apple Music's motion artwork plays where the artist's picture is. HLS
+// plays natively in WebKit (the desktop app) and Safari; elsewhere the
+// still picture stays.
 function setArtistExpression(d) {
-  const card = $('album-card');
-  const root = document.documentElement;
-  const on = !!card?.classList.contains('artist-mode');
-  const bg = card?.querySelector('.artist-hero-bg');
-
-  // Tint: the site sets --artist-joe-color from this same bgColor.
-  const tint = on && HEX_COLOR.test(d?.artist_bg_color || '') ? `#${d.artist_bg_color}` : '';
-  if (tint) {
-    root.style.setProperty('--artist-tint', tint);
-    root.dataset.artistTint = '';
-  } else {
-    root.style.removeProperty('--artist-tint');
-    delete root.dataset.artistTint;
-  }
-
-  // Video: HLS plays natively in WebKit (the desktop app) and Safari;
-  // elsewhere the still frame stays. It plays with Reduce Motion on too, as
-  // music.apple.com does: the still is only the video's poster frame, often
-  // a different shot, so without it the header did not look like the site's.
-  bg?.querySelector('video')?.remove();
-  const video = on ? httpUrlOrNull(d?.artist_video) : null;
-  if (bg && video) {
-    const v = document.createElement('video');
-    if (v.canPlayType('application/vnd.apple.mpegurl')) {
-      Object.assign(v, { muted: true, loop: true, autoplay: true, playsInline: true });
-      v.setAttribute('muted', '');
-      v.poster = bg.querySelector('img')?.src || '';
-      v.addEventListener('error', () => v.remove(), { once: true });
-      v.src = video;
-      bg.appendChild(v);
-      v.play?.().catch(() => {});
-    }
-  }
-
-  // Wordmark: a transparent PNG, drawn white by Apple, sized like the name.
-  const nameEl = card?.querySelector('.hero-name');
-  const logo = on ? httpUrlOrNull(d?.artist_logo) : null;
-  if (nameEl && logo) {
-    const name = nameEl.textContent;
-    const img = document.createElement('img');
-    img.className = 'hero-logo';
-    img.alt = name;
-    img.decoding = 'async';
-    // A logo that fails to load gives the typed name back.
-    img.addEventListener('error', () => { nameEl.textContent = name; nameEl.classList.remove('has-logo'); }, { once: true });
-    img.src = logo;
-    nameEl.textContent = '';
-    nameEl.classList.add('has-logo');
-    nameEl.appendChild(img);
-  }
+  const cover = $('album-cover');
+  cover?.querySelector('video')?.remove();
+  const video = $('album-card')?.classList.contains('artist-mode') ? httpUrlOrNull(d?.artist_video) : null;
+  if (!cover || !video) return;
+  const v = document.createElement('video');
+  if (!v.canPlayType('application/vnd.apple.mpegurl')) return;
+  Object.assign(v, { muted: true, loop: true, autoplay: true, playsInline: true });
+  v.setAttribute('muted', '');
+  v.poster = cover.querySelector('img')?.src || '';
+  v.addEventListener('error', () => v.remove(), { once: true });
+  v.src = video;
+  cover.appendChild(v);
+  v.play?.().catch(() => {});
 }
 
 function updateAlbumMeta(trackCount) {
   // What the card shows, not what the field holds: words may be typed over it.
-  const searchMode = !!currentUrl && !isLinkInput(currentUrl);
-  const url = currentUrl.toLowerCase();
-  let badgeType = 'ALBUM';
-
-  if (searchMode) {
-    badgeType = 'SEARCH';
-  } else if (isSongUrl(url)) {
-    badgeType = 'TRACK';
-  } else if (url.includes('/playlist/') || url.includes('/playlists/')) {
-    // Plural paths are Amazon Music's (/playlists/…, /artists/…).
-    badgeType = 'PLAYLIST';
-  } else if (url.includes('/artist/') || url.includes('/artists/') || url.includes('/browse/artist')) {
-    badgeType = 'ARTIST';
-  }
+  const badgeType = linkItemType();
 
   currentItemType = badgeType;
   $('album-card')?.classList.toggle('artist-mode', badgeType === 'ARTIST');
   $('album-type-badge').textContent = badgeType;
-
-  // Hide "Save all covers" button for albums since they only have one cover
-  const saveAllCoversBtn = $('save-all-covers-btn');
-  if (saveAllCoversBtn) {
-    saveAllCoversBtn.style.display = badgeType === 'ALBUM' ? 'none' : '';
-  }
+  // The list hides covers on an album, where every one is the same.
+  const list = document.querySelector('.list-container');
+  if (list) list.dataset.kind = badgeType.toLowerCase();
 
   if (badgeType === 'ARTIST') {
     const albumSet = new Set(
@@ -602,82 +630,48 @@ function updateAlbumMeta(trackCount) {
     }
   }
   
-  // For albums, show artist, date, and track count in the subtitle
+  // One clickable span per credited artist.
   if (badgeType === 'ALBUM') {
     const artistEl = $('album-artist');
     const artist = artistEl.textContent?.trim() || '';
-    const subtitleEl = $('album-subtitle');
-
-    // Built as HTML, not a joined text string: the artist segment needs to
-    // be the same clickable span as everywhere else an artist name shows,
-    // the date/track-count segments stay plain text.
-    let subtitleParts = [];
-    if (artist) subtitleParts.push(artistsCreditHtml(g_albumArtistsData, artist, g_albumArtistUrl));
-    if (g_albumReleaseDate) {
-      const dateStr = String(g_albumReleaseDate).split('T')[0];
-      if (dateStr) subtitleParts.push(escHtml(dateStr));
-    }
-    if (trackCount > 0) {
-      subtitleParts.push(escHtml(`${trackCount} track${trackCount !== 1 ? 's' : ''}`));
-    }
-
-    const subtitleHtml = subtitleParts.join(' · ');
-    subtitleEl.innerHTML = subtitleHtml;
-    subtitleEl.style.display = subtitleHtml ? '' : 'none';
+    if (artist) artistEl.innerHTML = artistsCreditHtml(g_albumArtistsData, artist, g_albumArtistUrl);
   }
 
-  
-  
   const artistEl = $('album-artist');
   const hasArtist = Boolean(artistEl.textContent && artistEl.textContent.trim());
   $('album-meta').classList.toggle('no-artist', !hasArtist);
   artistEl.style.display = hasArtist ? '' : 'none';
-  const trackCountEl = $('album-tracks-count');
-  if (trackCountEl) {
-    trackCountEl.textContent = `${trackCount} track${trackCount !== 1 ? 's' : ''}`;
-  }
-  // A playlist opens like Spotify's: cover beside a big title, then one
-  // line of owner · tracks · total time · followers, the buttons under it.
   const isPlaylist = badgeType === 'PLAYLIST';
   $('album-card')?.classList.toggle('playlist-mode', isPlaylist);
-  const durationEl = $('album-duration');
-  if (durationEl) {
-    const totalMs = currentTracks.reduce((s, t) => s + (Number(t.duration_ms) || 0), 0);
-    durationEl.textContent = isPlaylist && totalMs > 0 ? formatLongDuration(totalMs) : '';
-  }
   tidyOwnerRow();
-  // For an album the subtitle already reads "<artist> · <date> · <n> tracks";
-  // the standalone artist line right under it was the same word again.
-  $('album-meta').style.display = badgeType === 'ALBUM' ? 'none' : '';
 
-  // Technical sheet (right column of the card). Per-track fields are shared
-  // across an album, so the first track stands in for the release; ISRC is
-  // genuinely per-track and stays out of an album-level sheet.
-  if (badgeType === 'PLAYLIST') {
-    // Track count and runtime are on the owner line; the rest of the sheet
-    // (label, UPC, ℗) would only describe whichever track came first.
-    renderAlbumTech([]);
-  } else if (badgeType === 'ALBUM') {
-    const t0 = currentTracks[0] || {};
-    const totalMs = currentTracks.reduce((s, t) => s + (Number(t.duration_ms) || 0), 0);
-    const released = g_albumReleaseDate
-      ? String(g_albumReleaseDate).split('T')[0]
-      : (t0.release_date ? String(t0.release_date).split('T')[0] : '');
-    // Ordered by how much the fact is worth here, not by how the metadata
-    // happens to arrive: copyright is four lines of legal boilerplate and
-    // the least actionable thing in the sheet, and leading with it pushed
-    // the release date, the track count and the runtime to the bottom of
-    // the column. Those go first now; the ℗ line brings up the rear.
+  // Per-track fields are shared across an album, so the first track stands
+  // in for the release; ISRC is genuinely per-track and stays out of it.
+  // An artist's counts are on their own line (artist-stats-row above).
+  const t0 = currentTracks[0] || {};
+  const totalMs = currentTracks.reduce((s, t) => s + (Number(t.duration_ms) || 0), 0);
+  const released = g_albumReleaseDate
+    ? String(g_albumReleaseDate).split('T')[0]
+    : (t0.release_date ? String(t0.release_date).split('T')[0] : '');
+  const album = badgeType === 'ALBUM';
+  if (badgeType === 'ARTIST') {
+    setAlbumFacts();
+  } else if (badgeType !== 'TRACK') {
+    setAlbumFacts({
+      year: album ? releaseYear(released) : '',
+      songs: countSongs(trackCount),
+      duration: formatLongDuration(totalMs),
+      label: album ? (t0.publisher || t0.label || '') : '',
+    });
+  }
+  if (album) {
     renderAlbumTech([
       ['Released', withRelativeAge(released)],
-      ['Tracks', trackCount > 0 ? String(trackCount) : ''],
-      ['Total time', formatLongDuration(totalMs)],
-      ['Label', t0.publisher || t0.label],
       ['UPC', t0.upc],
       ['Copyright', collapseCopyright(t0.copyright)],
     ]);
   } else if (badgeType !== 'TRACK') {
-    // ARTIST / SEARCH — showSingleTrackCard owns the TRACK case.
+    // showSingleTrackCard owns the TRACK case.
     renderAlbumTech([]);
   }
 
@@ -686,18 +680,6 @@ function updateAlbumMeta(trackCount) {
 }
 
 function showSingleTrackCard(t) {
-  
-  // Duration overlay sul cover
-  const coverEl = $('album-cover');
-  coverEl.querySelector('.cover-duration')?.remove();
-  const dur = formatDuration(t.duration_ms);
-  if (dur && dur !== '—') {
-    const badge = document.createElement('span');
-    badge.className = 'cover-duration';
-    badge.textContent = dur;
-    coverEl.appendChild(badge);
-  }
-
   // Explicit badge inline nel titolo
   const titleEl = $('album-title');
   titleEl.innerHTML = escHtml(t.title || t.name || '—');
@@ -706,15 +688,6 @@ function showSingleTrackCard(t) {
       ' <span class="track-explicit-title">E</span>';
   }
 
-  // setAlbumCard() put the quality string into #album-subtitle, but that
-  // sits above the artist name — showing it there too would duplicate the
-  // quality chip added below (see track-quality-row below), just in a less
-  // useful spot. Hidden here, same as before.
-  $('album-subtitle').style.display = 'none';
-
-  // The old below-the-title grid is superseded by the technical sheet in the
-  // card's right column — same facts, plus ISRC and label, in the space that
-  // was empty anyway.
   const section = $('track-meta-section');
   if (section) { section.innerHTML = ''; section.style.display = 'none'; }
   const playcountRaw = t.plays ?? t.playcount ?? t.playCount ?? t.plays_count;
@@ -722,8 +695,13 @@ function showSingleTrackCard(t) {
     ? Number(playcountRaw).toLocaleString('en-US')
     : null;
 
-  // Same ordering rationale as the album sheet in updateAlbumMeta(): the
-  // facts you actually read first, with the copyright boilerplate last.
+  const dur = formatDuration(t.duration_ms);
+  setAlbumFacts({
+    year: releaseYear(t.release_date || t.year),
+    duration: dur === '—' ? '' : dur,
+    label: t.publisher || t.label || '',
+  });
+  // The facts you actually read first, with the copyright boilerplate last.
   // A single named after itself (every YouTube video: core's
   // tidy_youtube_track) would only repeat the title in big letters.
   const albumName = t.album || t.album_name || t.release || '';
@@ -735,7 +713,6 @@ function showSingleTrackCard(t) {
     ['Plays', playcountVal],
     ['Genre', t.genre],
     ['ISRC', t.isrc],
-    ['Label', t.publisher || t.label],
     // Apple Music's credits, as its song page lists them.
     ...(Array.isArray(t.credits) ? t.credits : []).map(group => [
       String(group.title || '').toLowerCase().replace(/(^|\s|&\s)\S/g, c => c.toUpperCase()),
@@ -745,46 +722,9 @@ function showSingleTrackCard(t) {
     ['Copyright', collapseCopyright(t.copyright)],
   ]);
 
-  // Bottoni azione specifici per la track
-  const previewUrl = t.preview_url || t.previewUrl || '';
-  const extUrl     = t.external_url || t.externalUrl || t.link || '';
-  const trackId    = t.id || '';
-  // A YouTube song downloads through YouTube only (core/source_services.py):
-  // what Qobuz and TIDAL hold of it is beside the point.
-  const fromYouTube = isYouTubeLink(currentUrl);
-  $('album-actions').innerHTML = `
-  <button class="act-btn primary" data-tip="Download" data-onclick="downloadSingle(0)">
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-    Download
-  </button>
-  <button class="act-btn secondary ta-preview" data-tip="Play Preview" data-preview-index="0" data-track-id="${trackId}" data-onclick="playPreview(0)">
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-  </button>
-  ${fromYouTube ? '' : `
-  <button class="act-btn secondary ta-quality" data-tip="Check Quality" aria-label="Check Qobuz and TIDAL quality" data-track-index="0" data-onclick="checkTrackQuality(0)">
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4"/><path d="M8 6v12"/><path d="M12 3v18"/><path d="M16 7v10"/><path d="M20 10v4"/></svg>
-  </button>`}
-  <button class="act-btn secondary ta-lyrics" data-tip="Save Lyrics (.lrc)" data-track-index="0" data-onclick="downloadLyrics(0)">
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-  </button>
-  <button class="act-btn secondary ta-cover" data-tip="Save Cover (.jpg)" data-track-index="0" data-onclick="downloadCover(0)">
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-  </button>
-  ${extUrl ? `
-  <button class="act-btn secondary" data-tip="Open in ${escHtml(externalSiteName(extUrl))}" data-onclick="openExternal(0)">
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-  </button>` : ''}
-  ${CLI_BUTTON_HTML}
-`;
+  $('album-actions').innerHTML = albumActionsHtml(true) + trackStateButtonsHtml(0, t.id || '', 'act-btn secondary');
 
-  // The left column (cover + title + artist + actions) is almost always
-  // shorter than the right column's technical sheet, leaving the card's
-  // lower-left empty. Quality is real, relevant info that was set into
-  // #album-subtitle by setAlbumCard() but never shown here (that element
-  // sits above the artist name and stays hidden — see above); duration is
-  // otherwise only a small overlay on the cover. A quiet chip row under the
-  // actions fills the gap with facts about *this* track, not a re-listing
-  // of the technical sheet (that already covers ISRC/label/genre/etc).
+  // What Qobuz and TIDAL hold of it, once asked.
   let factsRow = document.getElementById('track-quality-row');
   if (!factsRow) {
     factsRow = document.createElement('div');
@@ -792,38 +732,37 @@ function showSingleTrackCard(t) {
     factsRow.className = 'track-quality-row';
     $('album-actions').insertAdjacentElement('afterend', factsRow);
   }
-  const chips = [];
-  if (dur && dur !== '—') chips.push(`<span class="track-quality-chip">${escHtml(dur)}</span>`);
-  factsRow.innerHTML = chips.join('') + trackQualityHtml(t);
-  factsRow.classList.toggle('hidden', chips.length === 0 && !trackQualities.has(trackQualityKey(t)));
+  factsRow.innerHTML = trackQualityHtml(t);
+  factsRow.classList.toggle('hidden', !trackQualities.has(trackQualityKey(t)));
 }
 
 function closeAlbumCard() {
+  closeActionMenu();
+  clearAlbumJobs();
   setArtistOverviewMode(false);
   setFetchingState(false);
   stopCurrentPreview();
   $('album-card').classList.add('hidden');
   $('text-search-container')?.classList.add('hidden');
-  $('album-subtitle').style.display = '';
+  setSelecting(false);
+  delete document.querySelector('.list-container')?.dataset.kind;
   $('track-controls').classList.add('hidden');
   $('track-table-wrap').classList.add('hidden');
   $('recent-wrap').style.display = '';
-  $('dl-selected-btn').style.display = 'none';
   stopQualityRun();
   currentTracks  = [];
-  queue          = [];
-  isDownloading  = false;
   renderQueue();
   setStatus('Ready — paste a link and press Fetch');
   $('fetchBtn').disabled  = false;
   $('urlInput').disabled  = false;
+  // The button that was pressed is gone.
+  $('urlInput').focus();
   const metaSection = $('track-meta-section');
   if (metaSection) {
   metaSection.innerHTML = '';
   metaSection.style.display = 'none';
 }
   renderAlbumTech([]);
-  $('album-cover').querySelector('.cover-duration')?.remove();
   document.getElementById('artist-tabs-section')?.remove();
   loadHistoryAndProfiles();
 }
@@ -841,10 +780,9 @@ function externalSiteName(url) {
 }
 
 // ── Album card: the technical sheet ─────────────────────────────────────────
-// Fills the column on the right of #album-card. `rows` is [[key, value], …];
-// a row whose value is empty or "—" is dropped, and an empty result hides
-// the whole column so artist pages (which have none of this) don't show an
-// empty rule. Values are plain text — an ISRC belongs in a box you can
+// Behind "Details", under the actions. `rows` is [[key, value], …]; a row
+// whose value is empty or "—" is dropped, and an empty result hides it all
+// (artist pages have none of this). Values are plain text — an ISRC belongs in a box you can
 // select from, not behind a link.
 function renderAlbumTech(rows) {
   const el = $('album-tech');
@@ -870,6 +808,7 @@ function renderAlbumTech(rows) {
       `<div class="tech-v" title="${escHtml(val)}">${escHtml(val)}</div></div>`;
   }).join('');
   el.classList.toggle('hidden', clean.length === 0);
+  $('album-details')?.classList.toggle('hidden', clean.length === 0);
 }
 
 // Clicking a rendered barcode copies the number it encodes.
@@ -973,7 +912,6 @@ function artistHighlightsEl(tracks, albumMap) {
     makeActivatable(card);
     card.onclick = () => {
       if (latest.url) { goToUrl(latest.url); return; }
-      switchArtistTab('tracks');
       selectOnlyTracks(latest.indices);
     };
     sec.querySelector('.ah-dl').onclick = e => { e.stopPropagation(); downloadTrackIndices(latest.indices); };
@@ -1285,9 +1223,10 @@ async function loadArtistOverview(host, tracks, albumMap) {
   if (!data || data.status !== 'ok') {
     // No overview (another provider, or Spotify refused): the earlier
     // layout — highlights over the full list — rather than an empty page.
-    setArtistOverviewMode(false);
+    host.querySelector('[data-artist-tab="overview"]')?.remove();
+    if (artistTabChoice.tab === 'overview') switchArtistTab('albums');
     const highlights = artistHighlightsEl(tracks, albumMap);
-    if (highlights) host.prepend(highlights);
+    if (highlights) host.querySelector('.artist-tabs-bar').after(highlights);
     renderArtistAbout();
     return;
   }
@@ -1303,7 +1242,6 @@ async function loadArtistOverview(host, tracks, albumMap) {
   if (top.childElementCount) ov.appendChild(top);
   const name = g_artistAbout?.name || 'the artist';
   const showAll = () => {
-    setArtistOverviewMode(false);
     switchArtistTab('albums');
     host.querySelector('.artist-tabs-bar')?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
   };
@@ -1316,8 +1254,7 @@ async function loadArtistOverview(host, tracks, albumMap) {
     artistShelfEl('Fans also like', data.related_artists, { round: true, subOf: () => 'Artist' }),
     artistShelfEl('Appears on', data.appears_on, { albumMap: byUrl, subOf: r => [r.year, (r.artists || []).join(', ')].filter(Boolean).join(' · ') }),
   ].forEach(el => el && ov.appendChild(el));
-  host.prepend(ov);
-  setArtistOverviewMode(true);
+  host.querySelector('.artist-tabs-bar').after(ov);
   renderArtistAbout();
 }
 
@@ -1379,30 +1316,30 @@ function injectArtistTabs(tracks) {
   // The overview (or, failing that, the highlights) is put in by
   // loadArtistOverview once it arrives.
 
+  const spotifyArtist = /spotify(\.com\/(intl-[a-z-]+\/)?artist\/|:artist:)/i.test(currentUrl);
+  // Only a new artist picks the tab: a sort or a page change keeps it.
+  // Spotify's opens on the overview, others on their releases.
+  if (artistTabChoice.url !== currentUrl) {
+    artistTabChoice = { url: currentUrl, tab: spotifyArtist ? 'overview' : 'albums' };
+  }
+
   // ── Tab bar ──
   const tabBar = document.createElement('div');
-  tabBar.className = 'artist-tabs-bar';
+  tabBar.className = 'artist-tabs-bar seg-tabs';
   [
-    { id: 'albums',  label: `Albums · ${albumMap.size}` },
-    { id: 'tracks',  label: `All Tracks · ${tracks.length}` },
-    { id: 'gallery', label: 'Gallery' },
-  ].forEach((tab, i) => {
+    ...(spotifyArtist ? [{ id: 'overview', label: 'Overview' }] : []),
+    { id: 'tracks', label: `Songs · ${tracks.length}` },
+    { id: 'albums', label: `Albums · ${albumMap.size}` },
+  ].forEach(tab => {
     const btn = document.createElement('button');
-    btn.className = 'artist-tab' + (i === 1 ? ' active' : '');
+    btn.type = 'button';
+    btn.className = 'artist-tab seg-tab';
     btn.id = `artist-tab-${tab.id}-btn`;
+    btn.dataset.artistTab = tab.id;
     btn.textContent = tab.label;
     btn.onclick = () => switchArtistTab(tab.id);
     tabBar.appendChild(btn);
   });
-  const back = document.createElement('button');
-  back.type = 'button';
-  back.className = 'artist-tab ao-back';
-  back.textContent = '← Overview';
-  back.onclick = () => {
-    setArtistOverviewMode(true);
-    $('artist-overview')?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
-  };
-  tabBar.prepend(back);
   section.appendChild(tabBar);
 
   // ── Albums Panel ──
@@ -1445,7 +1382,6 @@ function injectArtistTabs(tracks) {
       if (album.url) { goToUrl(album.url); return; }
       // No album URL from this provider: fall back to selecting the album's
       // tracks in the list below, which is at least non-destructive.
-      switchArtistTab('tracks');
       selectOnlyTracks(album.indices);
     };
     card.onclick = openAlbum;
@@ -1470,15 +1406,13 @@ function injectArtistTabs(tracks) {
   // Insert before track-controls
   const listContainer = document.querySelector('.list-container');
   listContainer.insertBefore(section, $('track-controls'));
-  // Spotify links start on the overview; the list shows once it is asked for.
-  const spotifyArtist = /spotify(\.com\/(intl-[a-z-]+\/)?artist\/|:artist:)/i.test(currentUrl);
-  setArtistOverviewMode(spotifyArtist);
+  switchArtistTab(artistTabChoice.tab);
   if (spotifyArtist) {
     const loading = document.createElement('div');
     loading.id = 'artist-overview';
     loading.className = 'ao-loading';
     loading.textContent = 'Loading the artist page…';
-    section.prepend(loading);
+    tabBar.after(loading);
   }
   renderArtistAbout();
   loadArtistOverview(section, tracks, albumMap);
@@ -1513,12 +1447,17 @@ async function loadArtistGallery(panel) {
 }
 
 // The tab picked on this artist's page, kept while the same page re-renders
-// (a sort, another page of tracks); a new artist opens on Albums.
-let artistTabChoice = { url: '', tab: 'albums' };
+// (a sort, another page of tracks).
+let artistTabChoice = { url: '', tab: '' };
 function switchArtistTab(tabName) {
   artistTabChoice = { url: currentUrl, tab: tabName };
-  document.querySelectorAll('.artist-tab').forEach(b => b.classList.remove('active'));
-  $(`artist-tab-${tabName}-btn`)?.classList.add('active');
+  if (tabName !== 'tracks' && isSelecting()) setSelecting(false);
+  setArtistOverviewMode(tabName === 'overview');
+  document.querySelectorAll('.artist-tab').forEach(b => {
+    const on = b.id === `artist-tab-${tabName}-btn`;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
 
   const albumsPanel   = $('artist-panel-albums');
   const galleryPanel  = $('artist-panel-gallery');
@@ -1548,8 +1487,10 @@ function renderTracks(tracks, page = 1) {
     }
   });
 
+  const ticked = tickedSongs();
   currentTracks = tracks;
   currentPage = page;
+  $('kept-ticks').innerHTML = tracks.map((t, i) => (ticked.has(t) ? keptTickHtml(i) : '')).join('');
   
   // Calculate pagination
   const totalPages = Math.ceil(tracks.length / TRACKS_PER_PAGE);
@@ -1573,9 +1514,7 @@ function renderTracks(tracks, page = 1) {
   setTrackRenderStatus(`Rendering 0/${pageTrackS.length} tracks…`, pageTrackS.length > 0 && !quietRender);
 
   // Detect if current view is a playlist so we can show album instead of playcount
-  const searchMode = $('searchMode')?.value === 'search';
-  const url = (currentUrl || '').toLowerCase();
-  const isPlaylist = url && (url.includes('/playlist/') || url.includes('/playlists/') || (url.includes('list=') && !url.includes('olak5uy_')));
+  const isPlaylist = linkItemType() === 'PLAYLIST';
   setPlaycountHeaderLabel(isPlaylist ? 'Album' : 'Playcount');
 
   const renderBatch = () => {
@@ -1613,27 +1552,11 @@ function renderTracks(tracks, page = 1) {
       const playcount = playcountValue ? String(playcountValue).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '—';
       const albumName = t.album || t.album_name || t.release || t.release_name || '';
       const playcountCell = isPlaylist ? escHtml(albumName || '—') : playcount;
-      let previewUrl = t.preview_url || '';
-      
-      // If it is not present, check whether it is a property of the track object
-      if (!previewUrl && t.previewUrl) previewUrl = t.previewUrl;
-      
-      // Lazy Loading: the button is always enabled, but it will fetch the preview on click if necessary
-      const previewBtn = `<button class="ta-btn ta-preview" data-preview-index="${globalIndex}" data-track-id="${t.id || ''}" data-tip="Play Preview" data-onclick="playPreview(${globalIndex})">
-             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-           </button>`;
-
-      const extUrl  = t.external_url || t.externalUrl || t.link || t.url || '';
-      const linkBtn = extUrl
-        ? `<button class="ta-btn ta-link" data-tip="Open in ${escHtml(externalSiteName(extUrl))}" data-onclick="openExternal(${globalIndex})">
-             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-           </button>`
-        : `<button class="ta-btn" data-tip="No link" disabled style="opacity:.3;">
-             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-           </button>`;
-
+      // A tick of this song waiting off the page moves into its row.
+      const kept = $('kept-ticks').querySelector(`[value="${globalIndex}"]`);
+      kept?.remove();
       row.innerHTML = `
-        <div class="tr-check"><input type="checkbox" class="track-cb" value="${globalIndex}" checked data-onchange="onCheckChange()"></div>
+        <label class="tr-check"><input type="checkbox" class="track-cb" value="${globalIndex}" data-onchange="onCheckChange()" ${kept ? 'checked' : ''} aria-label="Select ${escHtml(t.title || t.name || '')}"></label>
         <div class="tr-num">${globalIndex + 1}</div>
         <div class="tr-title-cell">
           ${thumb}
@@ -1646,21 +1569,13 @@ function renderTracks(tracks, page = 1) {
         <div class="tr-playcount">${playcountCell}</div>
         <div class="tr-dur">${dur}</div>
         <div class="tr-actions">
-          <button class="ta-btn dl" data-tip="Download" data-onclick="downloadSingle(${globalIndex})">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <button type="button" class="ta-btn dl" data-tip="Download" aria-label="Download ${escHtml(t.title || t.name || '')}" data-onclick="downloadSingle(${globalIndex})">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           </button>
-          <button class="ta-btn ta-lyrics" data-tip="Save Lyrics (.lrc)" data-onclick="downloadLyrics(${globalIndex})">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          ${trackStateButtonsHtml(globalIndex, t.id || '', 'ta-btn')}
+          <button type="button" class="ta-btn ta-more" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${escHtml(t.title || t.name || '')}" data-onclick="openTrackMenu(this, ${globalIndex})">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
           </button>
-          ${previewBtn}
-          ${isYouTubeLink(currentUrl) ? '' : `
-          <button class="ta-btn ta-quality" data-tip="Check Quality" aria-label="Check Qobuz and TIDAL quality" data-onclick="checkTrackQuality(${globalIndex})">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4"/><path d="M8 6v12"/><path d="M12 3v18"/><path d="M16 7v10"/><path d="M20 10v4"/></svg>
-          </button>`}
-          <button class="ta-btn ta-cover" data-tip="Save Cover (.jpg)" data-onclick="downloadCover(${globalIndex})">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-          </button>
-          ${linkBtn}
         </div>
       `;
       
@@ -1681,10 +1596,11 @@ function renderTracks(tracks, page = 1) {
     } else {
       setTrackRenderStatus('', false);
       container.style.minHeight = '';
+      filterTracks();
       updateAlbumMeta(tracks.length);
       // If this is an artist page, inject the album section above the tracks
       const urlLower = (currentUrl || '').toLowerCase();
-      const isArtist = urlLower.includes('/artist/') || urlLower.includes('/artists/') || urlLower.includes('spotify:artist:') || urlLower.includes('/browse/artist');
+      const isArtist = linkItemType() === 'ARTIST';
       document.getElementById('artist-tabs-section')?.remove();
       if (isArtist) injectArtistTabs(tracks);
       const isTrackUrl = isSongUrl(urlLower);
@@ -1695,12 +1611,8 @@ function renderTracks(tracks, page = 1) {
       } else {
         $('track-controls').classList.remove('hidden');
         $('track-table-wrap').classList.remove('hidden');
-        // An artist's page opens on its albums, like a music app's, not on a
-        // table of every track; the tab chosen since then is kept.
-        const overview = document.querySelector('.list-container')?.classList.contains('artist-overview-mode');
-        if (isArtist && !overview && $('artist-panel-albums')?.children.length) {
-          switchArtistTab(artistTabChoice.url === currentUrl ? artistTabChoice.tab : 'albums');
-        }
+        // An artist's page keeps the tab it was on.
+        if (isArtist) switchArtistTab(artistTabChoice.tab);
         // showSingleTrackCard()'s quality/duration chip row, if the previous
         // fetch on this same card was a single track — removing it here
         // (same render pass that decides "not a single track this time")

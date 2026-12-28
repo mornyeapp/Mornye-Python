@@ -115,8 +115,15 @@ async function checkTrackQuality(i) {
 function paintQualityRunButton() {
   const label = $('check-quality-label');
   if (!label) return;
-  label.textContent = qualityRun ? `Stop (${qualityRun.done}/${qualityRun.total})` : 'Check Quality';
-  $('check-quality-btn')?.classList.toggle('is-running', !!qualityRun);
+  label.textContent = qualityRun ? `Stop checking quality (${qualityRun.done}/${qualityRun.total})` : 'Check Quality';
+  const btn = $('check-quality-btn');
+  btn?.classList.toggle('is-running', !!qualityRun);
+  // Only there to say how far it is, and to stop it.
+  if (btn) {
+    const focused = document.activeElement === btn;
+    btn.style.display = qualityRun ? '' : 'none';
+    if (!qualityRun && focused) $('album-more-btn')?.focus();
+  }
 }
 
 function stopQualityRun() {
@@ -124,10 +131,12 @@ function stopQualityRun() {
   paintQualityRunButton();
 }
 
-// One track at a time over the checked rows; a second click stops it.
+// One track at a time over the ticked rows, or every row shown when none is;
+// a second click stops it.
 async function checkSelectedQuality() {
   if (qualityRun) { stopQualityRun(); onCheckChange(); return; }
-  const tracks = [...document.querySelectorAll('.track-cb:checked')]
+  const ticked = document.querySelectorAll('.track-cb:checked');
+  const tracks = [...(ticked.length ? ticked : shownTickBoxes())]
     .map(cb => currentTracks[parseInt(cb.value, 10)])
     .filter(Boolean);
   if (!tracks.length) { setStatus('No tracks selected.'); return; }
@@ -292,7 +301,7 @@ function downloadAlbumCover(btn, imageUrl, title = 'album', artist = 'Unknown', 
 async function downloadAllCovers(btn) {
   if (!currentTracks.length) { logMessage('No tracks loaded.', 'warn'); return; }
   setTaBtnState(btn, 'loading');
-  logMessage(`Saving covers for ${currentTracks.length} tracks…`, 'info');
+  logMessage(`Saving covers for ${currentTracks.length} tracks…`, 'info-quiet');
 
   if (window.pywebview?.api) {
     try {
@@ -322,7 +331,7 @@ async function downloadAllCovers(btn) {
 async function downloadAllLyrics(btn) {
   if (!currentTracks.length) { logMessage('No tracks loaded.', 'warn'); return; }
   setTaBtnState(btn, 'loading');
-  logMessage(`Fetching lyrics for ${currentTracks.length} tracks…`, 'info');
+  logMessage(`Fetching lyrics for ${currentTracks.length} tracks…`, 'info-quiet');
 
   if (window.pywebview?.api) {
     try {
@@ -454,8 +463,9 @@ function setPreviewButtonState(button, active) {
   }
 
 // ── Check all ────────────────────────────────────────────────────────────────
+// The header's box ticks what the list shows; "Select all N" the whole list.
 function toggleAll(cb) {
-  document.querySelectorAll('.track-cb').forEach(c => c.checked = cb.checked);
+  shownTickBoxes().forEach(c => { c.checked = cb.checked; });
   onCheckChange();
 }
 // Ticks exactly the given track indices and unticks the rest — the fallback
@@ -463,34 +473,31 @@ function toggleAll(cb) {
 // one): you end up with that album's tracks selected in the list, ready for
 // "Download Selected", instead of a click that does nothing.
 function selectOnlyTracks(indices) {
-  const wanted = new Set(indices.map(Number));
-  document.querySelectorAll('.track-cb').forEach(cb => {
-    cb.checked = wanted.has(Number(cb.value));
-  });
-  onCheckChange();
+  enterSelecting();
+  setTicked(indices.map(Number));
   const first = document.getElementById(`track-row-${indices[0]}`);
   first?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
 }
 
 function onCheckChange() {
   const checked = document.querySelectorAll('.track-cb:checked').length;
-  const total   = document.querySelectorAll('.track-cb').length;
-  const selectBtn = $('dl-selected-btn');
+  const shown   = shownTickBoxes();
+  const ticked  = shown.filter(cb => cb.checked).length;
 
   const checkAllEl = $('check-all');
   if (checkAllEl) {
-    checkAllEl.checked = total > 0 && checked === total;
-    checkAllEl.indeterminate = checked > 0 && checked < total;
+    checkAllEl.checked = shown.length > 0 && ticked === shown.length;
+    checkAllEl.indeterminate = ticked > 0 && ticked < shown.length;
   }
 
-  if (selectBtn) {
-    selectBtn.style.display = checked > 0 ? 'flex' : 'none';
+  $('selection-bar')?.classList.toggle('hidden', checked === 0);
+  const count = $('selection-count');
+  if (count) count.textContent = `${checked} selected`;
+  const all = $('selection-all');
+  if (all) {
+    all.classList.toggle('hidden', checked >= currentTracks.length);
+    all.textContent = `Select all ${currentTracks.length.toLocaleString('en-US')}`;
   }
-  const qualityBtn = $('check-quality-btn');
-  // Stays while running, so it can still be stopped. Not for a YouTube list,
-  // which downloads through YouTube only.
-  const offerQuality = (checked > 0 && !isYouTubeLink(currentUrl)) || qualityRun;
-  if (qualityBtn) qualityBtn.style.display = offerQuality ? 'flex' : 'none';
 }
 // 1. Handling Ricerche Recenti nel LocalStorage
 function loadRecentSearches() {
@@ -576,6 +583,7 @@ function clearArtistPageParts() {
 function showSearchSkeletons() {
   $('album-card')?.classList.add('hidden');
   clearArtistPageParts();
+  setSelecting(false);
   $('track-controls')?.classList.add('hidden');
   $('text-search-container')?.classList.add('hidden');
   showSkeletonTracks(6, 'Searching…');
@@ -938,53 +946,16 @@ async function importPlayerPlaylistSearchResult(button) {
   }
 }
 
-// "Import playlist" beside Download All, on a playlist opened from a link
-// or a search: the Player gets the same name, description, cover and every
-// song. Songs not in the library are kept and labelled "Not downloaded".
-function renderImportPlaylistButton() {
-  renderSaveM3uButton();
-  document.getElementById('import-playlist-btn')?.remove();
-  const actions = $('album-actions');
-  if (!actions || detectUrlType(currentUrl) !== 'playlist') return;
-  const btn = document.createElement('button');
-  btn.id = 'import-playlist-btn';
-  btn.type = 'button';
-  btn.className = 'act-btn secondary';
-  // data-tip is the hover bubble (the round header buttons have no visible
-  // label); the longer wording stays as the accessible name.
-  btn.setAttribute('aria-label', 'Copy this playlist into the Player: cover, description and every song');
-  btn.dataset.tip = 'Import into the Player';
-  btn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15V6"/><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/></svg> Import playlist`;
-  btn.onclick = () => importFetchedPlaylist(btn);
-  const cli = actions.querySelector('[data-onclick*="CliCommand"], .cli-btn');
-  cli ? actions.insertBefore(btn, cli) : actions.appendChild(btn);
-}
-
-// "Save .m3u8" beside Download All, on a playlist: rebuilds the playlist file
-// (deleted by mistake, or never written) from the tracks already in the
-// download folder, where a download would have put it — nothing is fetched.
-function renderSaveM3uButton() {
-  document.getElementById('save-m3u-btn')?.remove();
-  const actions = $('album-actions');
-  if (!actions || detectUrlType(currentUrl) !== 'playlist') return;
-  const btn = document.createElement('button');
-  btn.id = 'save-m3u-btn';
-  btn.type = 'button';
-  btn.className = 'act-btn secondary';
-  btn.setAttribute('aria-label', 'Write this playlist\u2019s .m3u8 file from the tracks already downloaded');
-  btn.dataset.tip = 'Save the playlist file (.m3u8)';
-  btn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg> Save .m3u8`;
-  btn.onclick = () => savePlaylistM3u(btn);
-  const cli = actions.querySelector('[data-onclick*="CliCommand"], .cli-btn');
-  cli ? actions.insertBefore(btn, cli) : actions.appendChild(btn);
-}
-
+// "Save .m3u8" (More, on a playlist) rebuilds the playlist file (deleted by
+// mistake, or never written) from the tracks already in the download folder,
+// where a download would have put it — nothing is fetched.
 async function savePlaylistM3u(btn) {
   if (!currentTracks.length) {
     toastMgr.error('Wait for the playlist\u2019s tracks to load.');
     return;
   }
   if (!window.pywebview?.api?.save_playlist_m3u) return;
+  if (!(await settingsReady())) return;
   setTaBtnState(btn, 'loading');
   try {
     const res = await window.pywebview.api.save_playlist_m3u(
@@ -1250,7 +1221,7 @@ function describeError(message, what) {
       kind: 'setup',
       title: pretty ? `${pretty} extension needed` : 'No extension installed',
       body: `${what} runs through extensions, and ${pretty ? `the ${pretty} one is not` : 'none is'} installed yet. `
-        + 'Add one from Settings → Extensions, then try again.',
+        + 'Add one on the Extensions page, then try again.',
       action: { label: 'Open Extensions', onclick: 'openExtensionsSettings()' },
       detail: text,
     };
@@ -1259,7 +1230,7 @@ function describeError(message, what) {
     return {
       kind: 'error',
       title: `${what} is not available here`,
-      body: 'The extension behind this source has no such feature. Pick another source, or update the extension from Settings → Extensions.',
+      body: 'The extension behind this source has no such feature. Pick another source, or update the extension on the Extensions page.',
       action: { label: 'Open Extensions', onclick: 'openExtensionsSettings()' },
       detail: text,
     };
@@ -1303,9 +1274,7 @@ function errorStateHTML(info, retry, back = '') {
 }
 
 function openExtensionsSettings() {
-  switchView('settings');
-  const btn = [...document.querySelectorAll('.stab')].find(b => b.textContent.trim() === 'Extensions');
-  if (btn) switchTab('extensions', btn);
+  openSetting('registry-url-input');
 }
 
 window.app_handle_provider_search_error = function(message) {
@@ -1338,7 +1307,7 @@ window.app_handle_fetch_error = function(payload) {
   const message = payload && typeof payload === 'object' ? payload.message : payload;
   setFetchingState('hide');
   clearSearchUI();
-  $('album-card')?.classList.add('hidden');
+  clearLinkPage();
   const info = describeError(message, 'This link');
   $('track-rows').innerHTML = errorStateHTML(info, info.kind === 'setup' ? '' : 'onFetch()', 'closeAlbumCard()');
   $('track-controls').classList.add('hidden');
@@ -1355,6 +1324,7 @@ function filterTracks() {
     const artist = row.querySelector('.tr-artist')?.textContent?.toLowerCase() || '';
     row.style.display = (!q || title.includes(q) || artist.includes(q)) ? '' : 'none';
   });
+  onCheckChange();
 }
 function reverseTracks() {
   const c = $('track-rows'); const rows = [...c.children];

@@ -280,6 +280,19 @@ def _remove_file(path: str, root: Path) -> None:
         logger.debug("[podcasts] could not remove %s", path, exc_info=True)
 
 
+def forget(state: dict[str, Any], show_id: str, base: str | Path) -> None:
+    """Takes `show_id` out of auto-download and deletes its files at once: a
+    run that is on would not get to them. Changes `state`; the caller holds
+    ``spoken._lock`` and saves."""
+    cfg = settings(state)
+    cfg["shows"] = [s for s in cfg["shows"] if s != show_id]
+    state["auto_download"] = cfg
+    have = downloads(state)
+    for key in [k for k, v in have.items() if v.get("show_id") == show_id]:
+        _remove_file(str(have.pop(key)["path"]), folder(base))
+    state["downloads"] = have
+
+
 def run(
     owner: str,
     base: str | Path,

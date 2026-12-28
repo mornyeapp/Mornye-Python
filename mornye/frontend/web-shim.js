@@ -27,6 +27,8 @@
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(args || []),
+      // Sent as the page is left too: it must outlive the page.
+      keepalive: name === 'save_resume_state',
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -198,6 +200,8 @@
     'retry_network_delivery',
     // CSV import sends the file's text, read in the browser — never a path.
     'preview_csv', 'fetch_csv',
+    // Resume, setup, list vs library, upkeep and one-key settings saves.
+    'save_resume_state', 'get_resume_state', 'get_setup_state', 'finish_setup', 'get_library_presence', 'match_list_library', 'apply_csv_choices', 'get_upkeep_summary', 'start_upkeep_check', 'cancel_upkeep_check', 'get_upkeep_files', 'patch_settings', 'get_locked_settings',
     // Each JS extension's own settings (api_mixins/extension_settings.py).
     // Mornye Link pairing (api_mixins/link.py; admin-only in multi-user).
     'link_status', 'link_set_enabled', 'link_begin_pairing', 'link_end_pairing', 'link_revoke_device',
@@ -253,72 +257,122 @@
     return openFolderBrowser();
   };
 
+  // The look is css/feedback.css, over the app's own dialog classes.
+  const FOLDER_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z"/></svg>';
+
   function openFolderBrowser() {
     return new Promise((resolve) => {
+      const opener = document.activeElement;
       const overlay = document.createElement('div');
-      overlay.style.cssText =
-        'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:99999;' +
-        'display:flex;align-items:center;justify-content:center;';
-      const box = document.createElement('div');
-      box.style.cssText =
-        'background:#151515;color:#eee;border-radius:8px;padding:16px;' +
-        'width:420px;max-height:70vh;display:flex;flex-direction:column;' +
-        'font:13px system-ui,sans-serif;gap:8px;';
-      const pathLabel = document.createElement('div');
-      pathLabel.style.cssText = 'opacity:.7;word-break:break-all;';
-      const list = document.createElement('div');
-      list.style.cssText = 'overflow:auto;flex:1;border:1px solid #333;border-radius:6px;';
-      const buttons = document.createElement('div');
-      buttons.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;margin-top:4px;';
-      const cancelBtn = document.createElement('button');
-      cancelBtn.textContent = 'Cancel';
-      const selectBtn = document.createElement('button');
-      selectBtn.textContent = 'Select this folder';
-      buttons.append(cancelBtn, selectBtn);
-      box.append(pathLabel, list, buttons);
-      overlay.appendChild(box);
+      overlay.className = 'api-modal folder-picker';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.setAttribute('aria-label', 'Choose a folder');
+      overlay.innerHTML = `
+        <div class="api-modal-backdrop"></div>
+        <div class="api-modal-card" tabindex="-1">
+          <div class="api-modal-header">
+            <div>
+              <h2 class="s-title">Choose a folder</h2>
+              <p class="folder-picker-path"></p>
+            </div>
+          </div>
+          <div class="api-modal-body">
+            <button type="button" class="act-btn secondary folder-picker-up" disabled>Up one folder</button>
+            <div class="folder-picker-list"></div>
+          </div>
+          <div class="api-modal-actions">
+            <div></div>
+            <div>
+              <button type="button" class="act-btn secondary folder-picker-cancel">Cancel</button>
+              <button type="button" class="act-btn primary folder-picker-use" disabled>Use this folder</button>
+            </div>
+          </div>
+        </div>`;
       document.body.appendChild(overlay);
+      const find = (selector) => overlay.querySelector(selector);
+      const pathLabel = find('.folder-picker-path');
+      const list = find('.folder-picker-list');
+      const upBtn = find('.folder-picker-up');
+      const cancelBtn = find('.folder-picker-cancel');
+      const useBtn = find('.folder-picker-use');
 
-      let currentPath = null;
+      let currentPath = null; // the last folder that opened
+      let chosen = null;      // the folder "Use this folder" takes
+      let up = null;
 
-      function row(label, onClick) {
-        const el = document.createElement('div');
-        el.textContent = label;
-        el.style.cssText = 'padding:6px 10px;cursor:pointer;';
-        el.onmouseenter = () => (el.style.background = '#222');
-        el.onmouseleave = () => (el.style.background = '');
-        el.onclick = onClick;
+      function row(name, path) {
+        const el = document.createElement('button');
+        el.type = 'button';
+        el.innerHTML = FOLDER_ICON;
+        const label = document.createElement('span');
+        label.textContent = name;
+        el.appendChild(label);
+        el.onclick = () => load(path);
         return el;
+      }
+
+      function say(message) {
+        const el = document.createElement('p');
+        el.setAttribute('role', 'status');
+        el.textContent = message;
+        list.appendChild(el);
       }
 
       async function load(path) {
         const qs = path ? ('?path=' + encodeURIComponent(path)) : '';
-        const res = await fetch('/api/browse-folder' + qs);
-        const data = await res.json();
-        if (data.error) return;
-        currentPath = data.path;
-        pathLabel.textContent = currentPath;
+        let data = null;
+        try {
+          const res = await fetch('/api/browse-folder' + qs);
+          data = await res.json();
+        } catch (e) { /* said below */ }
         list.innerHTML = '';
-        if (data.parent) {
-          list.appendChild(row('.. (up)', () => load(data.parent)));
+        if (!data || data.error || !data.path) {
+          // Nothing to take here: "up" goes back to where it was opened from.
+          pathLabel.textContent = path || '';
+          chosen = null;
+          up = currentPath;
+          say('This folder cannot be opened.');
+        } else {
+          currentPath = chosen = data.path;
+          up = data.parent;
+          pathLabel.textContent = currentPath;
+          for (const name of data.directories) list.appendChild(row(name, currentPath + '/' + name));
+          if (!data.directories.length) say('No folders in here.');
         }
-        for (const name of data.directories) {
-          list.appendChild(row(name, () => load(currentPath + '/' + name)));
-        }
+        upBtn.disabled = !up;
+        useBtn.disabled = !chosen;
+        // The row that had the focus is gone with the old list.
+        (list.querySelector('button') || (chosen ? useBtn : upBtn.disabled ? cancelBtn : upBtn)).focus();
       }
 
-      cancelBtn.onclick = () => {
+      function close(path) {
         document.body.removeChild(overlay);
-        resolve(null);
-      };
-      selectBtn.onclick = async () => {
-        document.body.removeChild(overlay);
-        if (currentPath) {
-          await callApi('set_download_dir', [currentPath]);
-        }
-        resolve(currentPath);
+        if (opener?.isConnected) opener.focus();
+        resolve(path);
+      }
+
+      // A dialog of its own: no key reaches the page or a dialog under it.
+      overlay.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Escape') { e.preventDefault(); close(null); return; }
+        if (e.key !== 'Tab') return;
+        const items = [...overlay.querySelectorAll('button:not(:disabled)')];
+        const at = items.indexOf(document.activeElement);
+        e.preventDefault();
+        items[(at + (e.shiftKey ? -1 : 1) + items.length) % items.length].focus();
+      });
+
+      upBtn.onclick = () => load(up);
+      cancelBtn.onclick = () => close(null);
+      find('.api-modal-backdrop').onclick = () => close(null);
+      useBtn.onclick = async () => {
+        const path = chosen;
+        await callApi('set_download_dir', [path]);
+        close(path);
       };
 
+      cancelBtn.focus();
       load(null);
     });
   }
@@ -345,9 +399,13 @@
     'app_csv_error',
     'app_csv_loaded',
     'app_csv_progress',
+    'app_csv_rebuild',
+    'app_upkeep_progress',
     'app_dedup_error',
     'app_dedup_results',
     'app_download_finished',
+    'app_download_batch_ended',
+    'app_download_jobs_changed',
     'app_handle_fetch_error',
     'app_handle_provider_search_error',
     'app_handle_provider_search_results',
@@ -410,6 +468,7 @@
     'app_link_library_job_changed',
   ]);
 
+  let wsOpened = false;
   function connectWs() {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     // The socket names this tab's Connect device, so the server drops the
@@ -425,6 +484,11 @@
     } catch (e) { device = ''; }
     const query = device ? '?device=' + encodeURIComponent(device) : '';
     const ws = new WebSocket(proto + '//' + location.host + '/ws' + query);
+    ws.onopen = () => {
+      // Back after a drop: what was pushed meanwhile is lost, so ask.
+      if (wsOpened) window.restoreDownloadQueue?.(true);
+      wsOpened = true;
+    };
     ws.onmessage = (evt) => {
       let msg;
       try {

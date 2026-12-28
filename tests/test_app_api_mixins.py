@@ -236,7 +236,7 @@ def test_a_csv_import_fills_the_track_table_like_a_link_does(monkeypatch) -> Non
     pushed: list[tuple] = []
     cast(Any, api)._push = lambda name, *args: pushed.append((name, args))
 
-    async def _tracks(urls, on_progress=None):
+    async def _tracks(urls, on_progress=None, groups=None):
         assert urls == ["https://open.spotify.com/track/aaa"]
         return [
             TrackMetadata(
@@ -276,7 +276,7 @@ def test_a_repeated_link_is_counted_rather_than_fetched_twice(monkeypatch) -> No
     pushed: list[tuple] = []
     cast(Any, api)._push = lambda name, *args: pushed.append((name, args))
 
-    async def _tracks(urls, on_progress=None):
+    async def _tracks(urls, on_progress=None, groups=None):
         assert urls == ["https://open.spotify.com/track/aaa"], "fetched once"
         return [
             TrackMetadata(

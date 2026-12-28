@@ -161,12 +161,6 @@ html[data-shell] #topbar #status-bar { margin: 6px 0 0; }
 html[data-shell] #content:has(> #view-player.active.page-tinted) > #topbar {
   background: color-mix(in srgb, var(--page-tint) 75%, var(--ground));
 }
-html[data-shell][data-artist-tint]:has(#view-home.active #album-card.artist-mode:not(.hidden)) #topbar {
-  background: color-mix(in srgb, var(--artist-tint) 60%, var(--ground));
-}
-html[data-shell][data-artist-tint]:has(#view-home.active #album-card.artist-mode:not(.hidden)) body.light-theme #topbar {
-  background: color-mix(in srgb, var(--artist-tint) 14%, var(--ground));
-}
 
 /* ═══ Section tabs ════════════════════════════════════════════════════ */
 html[data-shell] #section-tabs { display: flex; flex-shrink: 0; min-width: 0; padding: 4px var(--page-x) 0; }

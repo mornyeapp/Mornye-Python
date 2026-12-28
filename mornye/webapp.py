@@ -134,6 +134,21 @@ CONNECT_GRACE_S = 10.0
 # set_download_dir / browse-folder below).
 ALLOWED_METHODS: set[str] = {
     "get_version",
+    # Resume, setup, list vs library, upkeep and one-key settings saves.
+    # Scoped to the caller; patch_settings has save_settings's access.
+    "save_resume_state",
+    "get_resume_state",
+    "get_setup_state",
+    "get_library_presence",
+    "finish_setup",
+    "match_list_library",
+    "apply_csv_choices",
+    "get_upkeep_summary",
+    "start_upkeep_check",
+    "cancel_upkeep_check",
+    "get_upkeep_files",
+    "patch_settings",
+    "get_locked_settings",
     "get_latest_version",
     "get_pypi_version",
     "get_network_shares",
@@ -1650,6 +1665,8 @@ def create_app(token: str | None = None, multiuser: bool = False) -> FastAPI:
     # events go to every connected browser (owner=None), exactly as before.
     api = MornyeAPI()
     setattr(api, "_ws_broadcast", manager.broadcast)
+    if not multiuser:
+        api._restore_download_dir()
 
     registry = ApiRegistry(manager, api.download_dir)
 

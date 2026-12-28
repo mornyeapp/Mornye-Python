@@ -29,7 +29,7 @@ html:root .act-btn.primary:hover {
 }
 html:root .act-btn.primary:hover { filter: brightness(.92); }
 /* sm: page heads, list toolbars, cards and inline row actions. */
-html:root :where(.s-header, .player-libbar, #weekly-list, #local-footer, #tc-extensions .s-section > .s-row) .act-btn,
+html:root :where(.s-header, .player-libbar, #weekly-list, #local-footer, .ext-panel > .s-row) .act-btn,
 html:root .sub-actions .sub-btn {
   height: var(--control-sm); min-height: var(--control-sm); padding: 0 var(--space-3);
   border-radius: var(--radius-pill); font-size: var(--text-md);
@@ -71,12 +71,6 @@ html:root .mode-btn {
 }
 html:root .mode-btn:hover,
 html:root .mode-btn.active { background: var(--m-fill-2); color: var(--text); }
-html:root .stab {
-  min-height: 0; padding: 5px 12px; border: 0; border-radius: 7px;
-  font-size: 13px; font-weight: 500; color: var(--text-2); background: transparent;
-}
-html:root .stab:hover { background: transparent; color: var(--text); }
-html:root .stab.active { background: var(--m-fill-2); color: var(--text); box-shadow: 0 1px 3px rgba(var(--shade-rgb), .25); }
 /* Switches: a music app's rounded switch, signal when on. */
 html:root .toggle { width: 38px; height: 22px; }
 html:root .toggle-sl { border: 0; border-radius: 11px; background: var(--m-fill-2); }
@@ -86,16 +80,6 @@ html:root .toggle-sl::before {
 }
 html:root .toggle input:checked + .toggle-sl { background: var(--signal); border-color: transparent; }
 html:root .toggle input:checked + .toggle-sl::before { transform: translateX(16px) translateY(-50%); background: var(--m-glass-ink); }
-/* The tabs are a segmented control: the seg-tabs' sm height and type. */
-html:root #view-settings > .tab-bar .stab {
-  width: auto; height: var(--control-sm); min-height: var(--control-sm); padding: 0 var(--space-3);
-  border: 0; border-radius: 7px; font-size: var(--text-md); font-weight: 500;
-}
-html:root #view-settings > .tab-bar .stab.active { background: var(--m-fill-2); font-weight: 500; }
-html:root #view-settings > .tab-bar .s-search {
-  order: 99; min-width: 170px; margin: 0 0 0 6px; height: var(--control-sm);
-  border: 0; border-radius: 7px; background: var(--m-fill-2);
-}
 html:root .m-swatches [data-a="amber"] { --sw: var(--swatch-amber); }
 html:root .m-swatches [data-a="orange"] { --sw: var(--swatch-orange); }
 html:root .m-swatches [data-a="green"] { --sw: var(--swatch-green); }
@@ -136,15 +120,15 @@ html:root .pt-sort select,
 html:root .pt-search input { font-size: 13px; }
 html:root #view-following .m-follow-card > .s-row > .act-btn { background: var(--m-key); color: var(--m-key-ink); }
 html:root .sub-actions select { width: 100%; }
-html:root #tc-extensions .s-section > p + .s-row:not(:has(input)) .act-btn {
+html:root #view-settings .ext-panel > p + .s-row:not(:has(input)) .act-btn {
   height: auto; min-height: 0; padding: 0; border: 0; background: transparent;
   color: var(--text); font-size: 13px; font-weight: 600; box-shadow: none;
 }
-html:root #tc-extensions .s-section > p + .s-row:not(:has(input)) .act-btn:hover { color: var(--signal-text, var(--signal)); }
+html:root #view-settings .ext-panel > p + .s-row:not(:has(input)) .act-btn:hover { color: var(--signal-text, var(--signal)); }
 /* The footnote is shown whole: clamping it to two lines let the clipped
    third line show through the panel's bottom padding, and hid the half of
    the explanation that says what "never tried" means. */
-html:root #tc-extensions .s-section > .s-row .act-btn.primary {
+html:root #view-settings .ext-panel > .s-row .act-btn.primary {
   border: 0; background: var(--m-fill-2); color: var(--text); font-weight: 500;
 }
 html:root .np-volume input { width: 150px; }
@@ -182,21 +166,8 @@ html:root .pt-btn.primary:hover { background: var(--m-btn); color: var(--text); 
 html:root .pt-btn.primary:hover { background: var(--m-btn-hover); }
 html:root :is(.pt-group, .pl-detail-actions) > .pt-btn { min-width: 100px; justify-content: center; }
 
-html:root .tab-bar {
-  display: inline-flex; width: auto; margin: 0 var(--page-x) 6px; padding: 2px; gap: 0;
-  border: 0; border-radius: 9px; background: var(--m-fill);
-}
-html:root #view-settings > .tab-bar {
-  grid-row: 2; grid-column: 1; justify-self: start;
-  display: inline-flex; flex-direction: row; align-items: center; gap: 0;
-  max-width: calc(100% - 2 * var(--page-x)); margin: 0 var(--page-x) 10px; padding: 2px;
-  border: 0; border-radius: 9px; background: var(--m-fill);
-  overflow-x: auto; scrollbar-width: none;
-}
+html:root #view-settings .s-search:focus-within { box-shadow: inset 0 0 0 1px var(--signal-strong); }
 html:root .page-toolbar { gap: 10px; margin-bottom: 18px; }
-html:root .stab svg { width: 15px; height: 15px; }
-html:root #view-settings > .tab-bar .stab.active svg { color: var(--text); }
-html:root #view-settings > .tab-bar .stab svg { display: none; }
 html:root .seg-tabs .seg-tab svg { display: none; }
 
 /* Toolbars: search fields and selects of a music app. */
@@ -210,4 +181,3 @@ html:root .player-add-select select {
    rule above outweighs the views' own :focus-within. */
 html:root :is(.tb-field, .pt-search, .pt-sort):focus-within,
 html:root .player-add-select select:focus-visible { border-color: var(--signal-strong); }
-html:root #view-settings > .tab-bar .s-search:focus-within { box-shadow: inset 0 0 0 1px var(--signal-strong); }

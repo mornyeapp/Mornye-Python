@@ -377,6 +377,10 @@ class DownloadOptions:
     # current listing is supplied for a followed-playlist refresh.
     m3u_format: str = "m3u8"
     m3u_playlist_tracks: list[TrackMetadata] | None = None
+    # Set when only the missing tracks of a playlist are downloaded: {id of
+    # each track not selected: its file, or ""}. The M3U is then only ever
+    # rewritten complete, else added to.
+    m3u_owned_paths: dict[str, str] | None = None
 
     # The library root when `output_dir` is one playlist's subfolder inside
     # it. Loose tracks are then looked up across the whole library first: a
@@ -4493,6 +4497,13 @@ class MornyeDownloader:
         from .download_worker import _inside, bring_into_library
 
         completed: dict[str, str] = {}
+        owned = opts.m3u_owned_paths
+        if owned is not None:
+            existing_paths = dict(existing_paths or {})
+            for track_id, known in owned.items():
+                on_disk = bool(known) and await asyncio.to_thread(Path(known).is_file)
+                if on_disk:
+                    existing_paths[track_id] = Path(known)
         for track_id, path in (existing_paths or {}).items():
             # A listed track found in one of the user's other music folders
             # is placed beside the playlist first, as the worker does for
@@ -4509,12 +4520,35 @@ class MornyeDownloader:
             for track in (playlist_tracks if playlist_tracks is not None else tracks)
             if completed.get(track.id)
         ]
-        if not entries and mode != "rewrite":
-            return None
         name = collection_name.strip() or Path(base_out).name
         safe_name = re.sub(r'[<>:"/\\|?*]', "_", name).strip() or "playlist"
         target = Path(base_out) / f"{safe_name}.{fmt}"
         try:
+            if owned is not None and mode == "rewrite":
+                listed = 0
+                exists = await asyncio.to_thread(target.is_file)
+                if exists:
+                    old = await asyncio.to_thread(target.read_text, encoding="utf-8")
+                    listed = sum(
+                        1
+                        for line in old.splitlines()
+                        if line.strip() and not line.startswith("#")
+                    )
+                unresolved = sum(1 for track_id in owned if track_id not in completed)
+                if unresolved or len(entries) < listed:
+                    logger.warning(
+                        "[m3u] %s is not rewritten: %d of the playlist's songs "
+                        "were not found and it lists %d, this run has %d.",
+                        target.name,
+                        unresolved,
+                        listed,
+                        len(entries),
+                    )
+                    if not exists:
+                        return None
+                    mode = "append"
+            if not entries and mode != "rewrite":
+                return None
             if mode == "append":
                 existing = ""
                 if await asyncio.to_thread(target.is_file):

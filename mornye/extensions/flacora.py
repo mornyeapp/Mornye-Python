@@ -638,7 +638,7 @@ def usage(installed: Installed) -> str:
     if manifest.kind == "resolver":
         return "finds links for the Flacora downloaders"
     what = "lyrics" if manifest.kind == "lyrics" else "metadata"
-    return f"a {what} provider: switch it on in Settings → Metadata & Lyrics"
+    return f"a {what} provider: switch it on in Settings → Files"
 
 
 # ---------------------------------------------------------------------------

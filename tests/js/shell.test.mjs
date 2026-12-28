@@ -46,7 +46,7 @@ test('a section opens the page seen last, while it is still offered', () => {
   assert.equal(target('listen', undefined), 'home');
   assert.equal(target('listen', 'following'), 'following');
   assert.equal(target('listen', 'radio', false), 'home');
-  assert.equal(target('upkeep', 'queue'), 'local');
+  assert.equal(target('upkeep', 'queue'), 'upkeep');
 });
 
 // A search is out when a link is pasted over its words.

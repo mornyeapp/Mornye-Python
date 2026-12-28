@@ -36,6 +36,9 @@
 <link rel="stylesheet" href="../mornye/frontend/css/views/stats.css">
 <link rel="stylesheet" href="../mornye/frontend/css/views/player.css">
 <link rel="stylesheet" href="../mornye/frontend/css/views/logs.css">
+<link rel="stylesheet" href="../mornye/frontend/css/views/upkeep.css">
+<link rel="stylesheet" href="../mornye/frontend/css/views/album.css">
+<link rel="stylesheet" href="../mornye/frontend/css/views/radio.css">
 <link rel="stylesheet" href="../mornye/frontend/css/utilities.css">
 <link rel="stylesheet" href="../mornye/frontend/css/presets/music.css">
 <link rel="stylesheet" href="../mornye/frontend/css/components/controls.css">
@@ -124,71 +127,17 @@
         <h2 class="sg-h">Settings — header, toggles, fields</h2>
         <div class="view active" style="display:block; position:static">
           <div class="sg-settings"><div class="s-header">
-      <h1>Settings</h1>
-      <div class="s-actions">
-        <button class="act-btn secondary" type="button">Open Config Folder</button>
-        <button class="act-btn secondary" type="button">Reset to Default</button>
-        <button class="act-btn primary" type="button" id="settings-save-btn">Save Changes</button>
-      </div>
-    </div><div class="s-section">
-            <div class="s-title">Theme</div>
+        <h1>Settings</h1>
+        <label class="s-search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="search" id="settings-search" placeholder="Find a setting" autocomplete="off" aria-label="Find a setting">
+        </label>
+      </div><div class="s-section">
+            <div class="s-title">Metadata sources</div>
             <div class="s-row">
-              <span class="s-label">Color Mode</span>
-              <select id="config-theme">
-                <option value="auto" selected>Auto</option>
-                <option value="dark">Dark</option>
-                <option value="light">Light</option>
-              </select>
+              <span class="s-label">Where songs, albums and artists are looked up first<small>Search and recommendations start at the top. Saved on this device.</small></span>
             </div>
-            <div class="s-row">
-              <span class="s-label">Accent Color<small>The signal colour: focus, selection, the primary action. Default: <span class="accent-default-name"></span></small></span>
-              <div class="accent-picker">
-                <div class="m-only m-swatches" role="radiogroup" aria-label="Accent colour">
-                  <button type="button" role="radio" data-a="amber" title="Default"></button>
-                  <button type="button" role="radio" data-a="orange" title="Orange"></button>
-                  <button type="button" role="radio" data-a="green" title="Green"></button>
-                  <button type="button" role="radio" data-a="teal" title="Teal"></button>
-                  <button type="button" role="radio" data-a="cyan" title="Cyan"></button>
-                  <button type="button" role="radio" data-a="blue" title="Blue"></button>
-                  <button type="button" role="radio" data-a="purple" title="Purple"></button>
-                  <button type="button" role="radio" data-a="pink" title="Pink"></button>
-                  <button type="button" role="radio" data-a="red" title="Red"></button>
-                </div>
-                <span class="accent-dot" aria-hidden="true"></span>
-                <select id="config-accent">
-                  <option value="amber" selected>Amber</option>
-                  <option value="teal">Teal</option>
-                  <option value="green">Green</option>
-                  <option value="blue">Blue</option>
-                  <option value="purple">Purple</option>
-                  <option value="pink">Pink</option>
-                  <option value="orange">Orange</option>
-                  <option value="red">Red</option>
-                  <option value="cyan">Cyan</option>
-                </select>
-              </div>
-            </div>
-            <div class="s-row">
-              <span class="s-label">Zoom<small>Makes the whole interface smaller or bigger · ⌘/Ctrl + and − to step, ⌘/Ctrl 0 for 100%</small></span>
-              <select id="config-density">
-                <option value="extra-compact">Extra Compact (80%)</option>
-                <option value="compact">Compact (90%)</option>
-                <option value="comfortable" selected>Comfortable (100%)</option>
-                <option value="large">Large (110%)</option>
-                <option value="extra-large">Extra Large (120%)</option>
-              </select>
-            </div>
-            <div class="s-row" aria-hidden="true">
-              <span class="s-label">App Font<small>Default: Inter</small></span>
-              <select id="config-font">
-                <option value="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" selected>Inter</option>
-                <option value="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">System</option>
-                <option value="'JetBrains Mono', monospace">JetBrains Mono</option>
-                <option value="'Fraunces', Georgia, serif">Fraunces</option>
-                <option value="Georgia, serif">Georgia</option>
-                <option value="Arial, sans-serif">Arial</option>
-              </select>
-            </div>
+            <div id="metadata-priority-list" class="sort-list" aria-label="Metadata priority"></div>
           </div></div>
         </div>
       </section>

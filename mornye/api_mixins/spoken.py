@@ -74,7 +74,11 @@ class SpokenMixin:
             audiobook_folders=state["audiobook_folders"],
             books=books,
             new_episodes=[
-                {**e, "local_path": podcast_downloads.local_path(state, e["key"])}
+                {
+                    **e,
+                    "progress": state["progress"].get(e["key"]) or {},
+                    "local_path": podcast_downloads.local_path(state, e["key"]),
+                }
                 for e in spoken.new_episodes(state)
             ],
         )
@@ -171,15 +175,18 @@ class SpokenMixin:
         return _ok(show=_show_summary(show))
 
     def podcast_unfollow(self, show_id: str) -> dict:
-        state = spoken.load(self._spoken_owner())
-        show = state["podcasts"].pop(str(show_id or ""), None)
-        if show:
-            keys = {e["key"] for e in show.get("episodes") or []}
-            state["progress"] = {
-                k: v for k, v in state["progress"].items() if k not in keys
-            }
-        spoken.save(self._spoken_owner(), state)
-        self._podcast_download_soon()  # its downloaded episodes go
+        sid = str(show_id or "")
+        with spoken._lock:
+            state = spoken.load(self._spoken_owner())
+            show = state["podcasts"].pop(sid, None)
+            if show:
+                keys = {e["key"] for e in show.get("episodes") or []}
+                state["progress"] = {
+                    k: v for k, v in state["progress"].items() if k not in keys
+                }
+            podcast_downloads.forget(state, sid, self._podcast_base())
+            spoken.save(self._spoken_owner(), state)
+        self._podcast_download_soon()
         return _ok()
 
     def podcast_show(self, show_id: str) -> dict:
@@ -316,6 +323,8 @@ class SpokenMixin:
             if on:
                 shows.append(sid)
             state["auto_download"] = {**cfg, "shows": shows}
+            if not on:
+                podcast_downloads.forget(state, sid, self._podcast_base())
             spoken.save(self._spoken_owner(), state)
         self._podcast_download_soon()
         return self.podcast_downloads_status()

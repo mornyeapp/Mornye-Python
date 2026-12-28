@@ -1,0 +1,177 @@
+/* frontend/css/views/album.css — the page of an album, a playlist, an artist
+   or a single song (#album-card), its songs (#track-table-wrap) and the bar
+   of the ticked ones. One layout for every type: cover, then type, title,
+   artist, a line of facts and the actions; songs as rows on lines.
+
+   "html:root" opens the selectors for the reason given at the top of
+   components/controls.css. */
+
+/* While a page is open, Home's greeting, feed picker and shelves step aside. */
+html:root body:has(#album-card:not(.hidden)) :is(.m-home-head, #recent-wrap) { display: none; }
+
+/* ── Head ───────────────────────────────────────────────────────────── */
+html:root #album-card { position: relative; display: flex; align-items: flex-start; gap: var(--space-6); padding: var(--space-5) 0 var(--space-4); }
+html:root #album-card.hidden { display: none; }
+html:root #album-cover {
+  position: relative; flex: none; width: 240px; aspect-ratio: 1; overflow: hidden;
+  display: grid; place-items: center; border-radius: 8px; background: var(--raised);
+  color: var(--text-muted); font-size: 48px;
+}
+html:root #album-cover :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+html:root #album-cover img.cover-loading { filter: blur(12px); }
+html:root #album-card.artist-mode #album-cover { border-radius: 50%; }
+html:root #album-card.artist-mode .cover-download-btn { display: none; }
+html:root #album-cover:hover .cover-download-btn { opacity: 1; }
+
+html:root #album-info { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+html:root #album-type-badge { font-size: var(--text-sm); font-weight: 600; color: var(--text-muted); text-transform: lowercase; }
+html:root #album-type-badge::first-letter { text-transform: uppercase; }
+html:root #album-title {
+  margin: 0; max-width: 100%; padding-right: 44px; color: var(--text);
+  font-family: var(--font-display); font-size: clamp(28px, 3.4vw, 44px); font-weight: 750; line-height: 1.1;
+  letter-spacing: -.02em; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
+}
+html:root #album-title .artist-verified-badge { display: inline-flex; vertical-align: middle; color: var(--text-2); }
+html:root #album-meta { font-size: 18px; font-weight: 500; color: var(--text); }
+html:root #album-meta.no-artist { display: none; }
+html:root #album-artist .artist-link:hover { text-decoration: underline; }
+html:root #album-facts { margin: 0; color: var(--text-muted); font-size: var(--text-md); font-variant-numeric: tabular-nums; }
+html:root #album-facts:not(:has(span:not(:empty))) { display: none; }
+html:root #album-facts span:not(:empty) ~ span:not(:empty)::before { content: " · "; }
+html:root .album-meta-details { color: var(--text-muted); font-size: var(--text-sm); }
+html:root .album-meta-details.hidden { display: none; }
+html:root #album-owner-row, html:root #artist-stats-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+html:root #artist-stats-row { font-size: var(--text-md); font-variant-numeric: tabular-nums; }
+html:root #album-owner { color: var(--text); font-weight: 600; }
+html:root .owner-avatar.hidden { display: none; }
+html:root #album-description {
+  display: none; max-width: 72ch; color: var(--text-2); font-size: var(--text-sm); line-height: 1.5;
+  user-select: text; -webkit-user-select: text;
+}
+html:root #album-description.visible {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
+}
+
+html:root #album-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-3); max-width: 100%; }
+html:root #album-actions .act-btn { min-height: 44px; padding: 0 18px; border-radius: 8px; font-size: var(--text-md); font-weight: 650; }
+html:root #album-actions .act-btn::after { display: none; }
+/* link-owned.js's buttons (css/views/upkeep.css) take this page's shape. */
+html:root #view-home #album-card #album-actions .act-btn.lo-btn { border-radius: 8px; }
+html:root #album-actions .act-btn.primary { min-width: 132px; }
+html:root #album-actions #select-songs-btn[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--text); }
+/* link-owned.js says how much of the list is already here. */
+html:root #album-actions #lo-note { flex: 0 0 100%; margin: 0; color: var(--text-2); font-size: var(--text-md); }
+/* The single song's buttons that only show while they work. */
+html:root #album-actions .ta-quiet { width: 44px; padding: 0; }
+html:root :is(#album-actions, #track-table-wrap) .ta-quiet:not(.ta-loading, .ta-state-success, .ta-state-error, .active) { display: none; }
+
+html:root #album-details { max-width: 100%; font-size: var(--text-sm); }
+html:root #album-details[open] { align-self: stretch; }
+html:root #album-details.hidden { display: none; }
+html:root #album-details > summary { min-height: 32px; display: list-item; align-content: center; cursor: pointer; color: var(--text-muted); font-weight: 600; }
+html:root #album-tech { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: var(--space-3) var(--space-5); padding: var(--space-3) 0 0; }
+html:root #album-tech.hidden { display: none; }
+html:root #album-tech .tech-row { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+html:root #album-tech .tech-row.wide { grid-column: 1 / -1; }
+html:root #album-tech .tech-k { color: var(--text-muted); font-size: var(--text-xs); }
+html:root #album-tech .tech-v { color: var(--text); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+/* A barcode is read off white paper. */
+html:root #album-tech .tech-barcode {
+  width: 200px; max-width: 100%; padding: var(--space-2); border: 0; border-radius: 8px; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; background: var(--paper); color: var(--ink);
+}
+html:root #album-tech .tech-barcode-svg { width: 100%; height: 44px; fill: currentColor; }
+html:root #album-jobs p { margin: var(--space-2) 0 0; color: var(--text-muted); font-size: var(--text-sm); }
+/* An artist's Overview / Songs / Albums. */
+html:root .artist-tabs-bar { display: flex; flex-wrap: wrap; width: fit-content; max-width: 100%; margin: var(--space-4) 0 var(--space-2); }
+html:root .artist-tabs-bar .seg-tab { min-height: 44px; }
+html:root .track-quality-row { margin-top: var(--space-2); }
+html:root .track-quality-row.hidden { display: none; }
+
+html:root #album-close {
+  position: absolute; top: var(--space-5); right: 0; width: 44px; height: 44px; display: grid; place-items: center;
+  border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); cursor: pointer; z-index: 2;
+}
+html:root #album-close:hover { background: var(--raised); color: var(--text); }
+
+/* ── Songs ──────────────────────────────────────────────────────────── */
+html:root #album-card:not(.hidden) ~ #track-controls { margin-top: var(--space-2); }
+html:root #track-table-wrap { padding-inline: 0; }
+html:root #track-table-wrap :is(.track-table-header, .track-row) {
+  grid-template-columns: 44px minmax(0, 1.7fr) minmax(0, 1fr) 56px 92px;
+  column-gap: var(--space-3); padding: 0 var(--space-2);
+}
+html:root #track-rows > .track-row {
+  min-height: 56px; border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: transparent;
+}
+html:root #track-rows > .track-row:first-child { border-top: 0; }
+html:root #track-rows > .track-row:hover { background: var(--raised); }
+html:root #track-rows > .track-row.dl-active { background: var(--selected); }
+html:root #track-table-wrap :is(.track-table-header > :nth-child(1), .tr-check),
+html:root #track-table-wrap :is(.track-table-header > :nth-child(2), .tr-num) { grid-column: 1; grid-row: 1; justify-self: center; opacity: 1; }
+html:root #track-table-wrap :is(.track-table-header > :nth-child(3), .tr-title-cell) { grid-column: 2; grid-row: 1; }
+html:root #track-table-wrap :is(.track-table-header > :nth-child(4), .tr-playcount) {
+  grid-column: 3; grid-row: 1; display: block; min-width: 0; padding: 0; text-align: left;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+html:root #track-table-wrap :is(.track-table-header > :nth-child(5), .tr-dur) { grid-column: 4; grid-row: 1; padding: 0; justify-content: flex-end; text-align: right; }
+html:root #track-table-wrap :is(.track-table-header > :nth-child(6), .tr-actions) { grid-column: 5; grid-row: 1; margin: 0; padding: 0; }
+html:root #track-table-wrap .tr-actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-1); width: auto; }
+html:root #track-table-wrap .tr-actions .ta-btn { width: 44px; height: 44px; border: 0; border-radius: 8px; background: transparent; opacity: 1; color: var(--text-2); }
+html:root #track-table-wrap .tr-actions .ta-btn:hover { background: var(--selected); color: var(--text); }
+html:root #track-table-wrap .tr-actions .ta-btn::after { display: none; }
+html:root #track-table-wrap .tr-check { width: 44px; height: 44px; display: grid; place-items: center; cursor: pointer; }
+html:root #track-table-wrap :is(.tr-check, .track-table-header) input { width: 18px; height: 18px; }
+/* Ticking only while selecting: the number gives it its place. */
+html:root .list-container:not(.selecting) #track-table-wrap :is(.tr-check, .track-table-header > :nth-child(1)) { display: none; }
+html:root .list-container.selecting #track-table-wrap :is(.tr-num, .track-table-header > :nth-child(2)) { display: none; }
+html:root .list-container.selecting #track-rows > .track-row { cursor: pointer; }
+html:root .list-container.selecting #track-rows > .track-row:has(.track-cb:checked) { background: var(--selected); }
+html:root #track-table-wrap :is(.tr-title-cell, .tr-info) { min-width: 0; }
+html:root #track-table-wrap :is(.tr-name, .tr-artist) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html:root .list-container[data-kind="album"] #track-rows .tr-thumb { display: none; }
+
+@container tracktable (max-width: 640px) {
+  html:root #track-table-wrap :is(.track-table-header, .track-row) { grid-template-columns: 24px minmax(0, 1fr) 36px 90px; column-gap: var(--space-1); padding: 0; }
+  html:root #track-table-wrap :is(.track-table-header > :nth-child(4), .tr-playcount) { display: none; }
+  html:root #track-table-wrap :is(.track-table-header > :nth-child(5), .tr-dur) { grid-column: 3; }
+  html:root #track-table-wrap :is(.track-table-header > :nth-child(6), .tr-actions) { grid-column: 4; }
+  html:root #track-table-wrap .tr-actions { gap: 2px; }
+  html:root .list-container.selecting #track-table-wrap :is(.track-table-header, .track-row) { grid-template-columns: 44px minmax(0, 1fr) 36px 90px; }
+  /* Ticking and a cover leave no room for the title. */
+  html:root .list-container.selecting #track-table-wrap .tr-thumb { display: none; }
+  /* Where rows have covers, the cover takes the number's place. */
+  html:root .list-container:not([data-kind="album"]):not(.selecting) #track-table-wrap :is(.track-table-header, .track-row) { grid-template-columns: 0 minmax(0, 1fr) 36px 90px; }
+  html:root .list-container:not([data-kind="album"]):not(.selecting) #track-table-wrap :is(.tr-num, .track-table-header > :nth-child(2)) { visibility: hidden; overflow: hidden; }
+}
+
+/* ── Ticked songs ───────────────────────────────────────────────────── */
+html:root #selection-bar {
+  position: sticky; bottom: var(--space-2); z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+  margin-top: var(--space-2); padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--rule); border-radius: 8px; background: var(--surface);
+}
+html:root #selection-bar.hidden, html:root #selection-bar .act-btn.hidden { display: none; }
+html:root #selection-count { margin-right: auto; font-weight: 650; font-variant-numeric: tabular-nums; }
+html:root #selection-bar .act-btn { min-height: 44px; border-radius: 8px; }
+
+@media (max-width: 960px) {
+  html:root #album-card { gap: var(--space-4); }
+  html:root #album-cover { width: 180px; }
+}
+
+@media (max-width: 700px) {
+  html:root #album-card { flex-direction: column; align-items: stretch; gap: var(--space-4); }
+  html:root #album-cover { width: min(100%, 240px); align-self: center; }
+  html:root #album-close { top: var(--space-3); }
+  html:root #album-title { padding-right: 0; font-size: 28px; }
+  html:root #album-actions .act-btn { flex: 1 1 auto; }
+  html:root #album-actions .act-btn.primary { flex-basis: 100%; }
+  html:root #album-actions .ta-quiet { flex: 0 0 44px; }
+  html:root #album-details > summary { min-height: 44px; }
+  html:root #selection-count { flex-basis: 100%; }
+  html:root #selection-bar .act-btn { flex: 1 1 auto; padding-inline: 10px; }
+  html:root #view-home :is(#track-controls select, .page-btn, .page-jump) { min-height: 44px; }
+  html:root #view-home #track-search-wrap .ts-icon { width: 44px; height: 44px; }
+}

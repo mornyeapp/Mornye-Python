@@ -271,6 +271,7 @@ class JobQueue:
             db.close_thread_connection()
 
         to_run: list[str] = []
+        to_write: list[str] = []
         for row in rows:
             try:
                 status = JobStatus(row["status"])
@@ -297,6 +298,26 @@ class JobQueue:
                         setattr(job, outcome, max(0, int(progress.get(outcome) or 0)))
                     except (TypeError, ValueError):
                         pass
+            # The Stop generation is the last process's count: carried over,
+            # it would cancel the job here (see app.py's _run_download_job).
+            job.payload.pop("_stop_generation", None)
+            # A Cancel or Pause asked of a running job that never got to end.
+            asked = job.payload.pop("_asked", None)
+            if job.status is JobStatus.RUNNING and asked == "cancel":
+                job.status = JobStatus.CANCELLED
+                job.error = "Cancelled."
+                job.finished_at = time.time()
+                to_write.append(job.id)
+            elif job.status is JobStatus.RUNNING and asked == "pause":
+                job.status = JobStatus.PAUSED
+                job.started_at = None
+                to_write.append(job.id)
+            elif job.payload.get("_stopped") and job.status is JobStatus.RUNNING:
+                # Stopped by the user, and the process died before it ended.
+                job.status = JobStatus.CANCELLED
+                job.error = "Cancelled."
+                job.finished_at = time.time()
+                to_write.append(job.id)
             if job.status in (JobStatus.QUEUED, JobStatus.RUNNING):
                 # See the module docstring: RUNNING means "the process died
                 # mid-job", which is indistinguishable from queued as far as
@@ -308,7 +329,8 @@ class JobQueue:
 
         if to_run:
             logger.info("[JobQueue] Restored %d unfinished job(s)", len(to_run))
-            self._write_many(to_run)
+        if to_run or to_write:
+            self._write_many(to_run + to_write)
             db.close_thread_connection()
         return to_run
 
@@ -500,6 +522,42 @@ class JobQueue:
             self._notify_changed(job.owner)
         return len(cancelled)
 
+    def mark_stopped(self, owner: str = "") -> None:
+        """Write down that the user stopped `owner`'s running jobs, so that a
+        restart before they end does not run them again."""
+        with self._lock:
+            running = [
+                job
+                for job in self._jobs.values()
+                if job.owner == owner and job.status is JobStatus.RUNNING
+            ]
+            for job in running:
+                job.payload = {**job.payload, "_stopped": True}
+                # A job paused and resumed while finishing would go straight
+                # back in line: a Stop takes that back. A pause stays.
+                if self._requested.get(job.id) == "resume":
+                    del self._requested[job.id]
+        with self._persist_lock:
+            for job in running:
+                self._write(job)
+
+    def pause_requested(self, job_id: str) -> bool:
+        with self._lock:
+            return self._requested.get(job_id) == "pause"
+
+    def will_run_again(self, job_id: str) -> bool:
+        """Whether a running job ends paused, or goes back in line."""
+        with self._lock:
+            return self._requested.get(job_id) in ("pause", "resume")
+
+    def _ask_locked(self, job: Job, request: str | None) -> None:
+        """Remembers what a running job was asked, in the store too (the
+        caller writes it), so that a crash before it ends does not lose it."""
+        payload = {k: v for k, v in job.payload.items() if k != "_asked"}
+        if request in ("cancel", "pause"):
+            payload["_asked"] = request
+        job.payload = payload
+
     # ── One job ───────────────────────────────────────────────────────────
     #
     # Each returns a snapshot of the job after the change, None when there is
@@ -520,6 +578,7 @@ class JobQueue:
             elif job.status is JobStatus.RUNNING:
                 if self._requested.get(job_id) != "cancel":
                     self._requested[job_id] = "pause"
+                    self._ask_locked(job, "pause")
                     finish = self._switches.get(job_id, {}).get("finish")
             elif job.status is not JobStatus.PAUSED:
                 raise ValueError(f"A {job.status.value} download cannot be paused")
@@ -536,11 +595,17 @@ class JobQueue:
                     # Too late to take back the finish switch; the job still
                     # ends paused, but is queued again as soon as it does.
                     self._requested[job_id] = "resume"
-                return replace(job)
-            if job.status is not JobStatus.PAUSED:
+                    self._ask_locked(job, None)
+                    queue_again = False
+                else:
+                    return replace(job)
+            elif job.status is not JobStatus.PAUSED:
                 raise ValueError(f"A {job.status.value} download cannot be resumed")
-            self._requeue_locked(job)
-        self._queue.put(job.id)
+            else:
+                queue_again = True
+                self._requeue_locked(job)
+        if queue_again:
+            self._queue.put(job.id)
         return self._changed(job)
 
     def cancel(self, job_id: str, owner: str) -> Job | None:
@@ -556,6 +621,7 @@ class JobQueue:
                 job.finished_at = time.time()
             elif job.status is JobStatus.RUNNING:
                 self._requested[job_id] = "cancel"
+                self._ask_locked(job, "cancel")
                 stop = self._switches.get(job_id, {}).get("stop")
             elif job.status is not JobStatus.CANCELLED:
                 raise ValueError(f"A {job.status.value} download cannot be cancelled")
@@ -573,13 +639,6 @@ class JobQueue:
             )
             if not retryable:
                 raise ValueError(f"A {job.status.value} download cannot be retried")
-            if "_stop_generation" in job.payload:
-                # The Stop that cancelled it bumped the generation the job
-                # was queued under; carried over, it would cancel the retry
-                # before it started (see app.py's _run_download_job).
-                job.payload = {
-                    k: v for k, v in job.payload.items() if k != "_stop_generation"
-                }
             self._requeue_locked(job)
         self._queue.put(job.id)
         return self._changed(job)
@@ -592,6 +651,12 @@ class JobQueue:
 
     @staticmethod
     def _requeue_locked(job: Job) -> None:
+        # A Stop bumped the generation the job was queued under; carried over,
+        # it would cancel this run before it started (see app.py's
+        # _run_download_job).
+        marks = ("_stop_generation", "_stopped", "_asked")
+        if set(marks) & job.payload.keys():
+            job.payload = {k: v for k, v in job.payload.items() if k not in marks}
         job.status = JobStatus.QUEUED
         job.error = None
         job.result = None
@@ -683,6 +748,7 @@ class JobQueue:
                 with self._lock:
                     asked = self._requested.pop(job_id, None)
                     bound = self._switches.pop(job_id, {})
+                    self._ask_locked(job, None)
                     job.result = result
                     job.error = error
                     job.status = status

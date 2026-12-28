@@ -52,6 +52,8 @@ async function checkFlacoraUpdates(force = false) {
     _flacoraUpdates = { ...before, state: 'failed', error: 'Could not check updates.' };
   }
   if (_flacoraLastData) renderFlacoraExtensions(_flacoraLastData);
+  // The page's list was drawn before the answer: it shows the update too.
+  if (Object.keys(_flacoraUpdates.updates).length && $('view-extensions')?.classList.contains('active')) loadExtensionSettings();
   scanFlacoraDownloads();
 }
 
@@ -193,7 +195,7 @@ function renderFlacoraExtensions(data) {
     const services = (x.services || []).length
       ? `<span class="reg-badge">${regEscapeHtml(x.services.join(', '))}</span>` : '';
     const quality = x.follows_quality
-      ? '<span class="reg-badge" title="Set under Settings → Downloads → Quality">Quality: from Download settings</span>' : '';
+      ? '<span class="reg-badge" title="Set under Settings → Downloads → Show more">Quality: from Download settings</span>' : '';
     const options = (x.options || []).map((o) => `
         <label class="s-row u-gap-8 u-fs-12">
           <span class="s-label">${regEscapeHtml(o.label)}</span>
@@ -220,6 +222,7 @@ function renderFlacoraExtensions(data) {
 // Installing or removing one changes the download services and the
 // lyrics and metadata provider lists.
 function refreshFlacoraDependents() {
+  if (typeof loadExtensionSettings === 'function') loadExtensionSettings();
   if (typeof refreshInstalledServices === 'function') refreshInstalledServices();
   if (typeof refreshLyricsExtensions === 'function') refreshLyricsExtensions();
   if (typeof refreshEnrichExtensions === 'function') refreshEnrichExtensions();
@@ -293,6 +296,9 @@ async function installFlacoraFile(input) {
         const data = await readFileAsBase64(file);
         const result = await window.pywebview.api.install_flacora_extension(data, file.name);
         if (result?.ok) {
+          for (const x of result.extensions || []) {
+            if (_flacoraUpdates.updates[x.id] === x.version) delete _flacoraUpdates.updates[x.id];
+          }
           renderFlacoraExtensions(result);
           const name = result.extension?.name || file.name;
           installed.push(name);
@@ -408,10 +414,15 @@ function renderRegistries(registries) {
   }).join('');
 }
 
-async function addRegistryLink() {
-  const input = $('registry-url-input');
+// `input` holds the link: Settings' field, or the first run's (js/setup.js).
+// True once the link is added.
+async function addRegistryLink(input = $('registry-url-input')) {
   const url = (input?.value || '').trim();
-  if (!url) return;
+  if (!url) {
+    showToast('Paste a registry link first.', 'error');
+    input?.focus();
+    return;
+  }
   if (!window.pywebview?.api?.add_registry) {
     showToast('Registry management is unavailable in this build.', 'error');
     return;
@@ -423,6 +434,7 @@ async function addRegistryLink() {
       renderRegistries(result.registries || []);
       logMessage(`Registry added: ${url}`, 'ok');
       showToast('Registry link added.');
+      return true;
     } else {
       showToast(result?.error || 'Unable to add registry link.', 'error');
     }
@@ -1042,14 +1054,7 @@ async function resolveLibraryDuplicates(action) {
       .slice(0, 10)
       .forEach((a) => toastMgr.info(`Left alone: ${a.path} — ${a.error}`));
 
-    libDedupManifest = result.manifest || '';
-    const undo = $('libdedup-undo');
-    if (libDedupManifest && action !== 'delete') {
-      if ($('libdedup-manifest')) $('libdedup-manifest').textContent = libDedupManifest;
-      undo?.classList.remove('hidden');
-    } else {
-      undo?.classList.add('hidden');
-    }
+    renderLibraryUndo(result.last_cleanup);
 
     // The scan describes a library that no longer exists; the backend has
     // dropped the report for the same reason, so offering the stale list
@@ -1064,6 +1069,24 @@ async function resolveLibraryDuplicates(action) {
   }
 }
 
+// Offered for as long as something of the last clean-up can be put back,
+// which outlives the page: the server keeps track.
+function renderLibraryUndo(last) {
+  libDedupManifest = last?.manifest || '';
+  $('libdedup-undo')?.classList.toggle('hidden', !last);
+  if (!last) return;
+  $('libdedup-manifest').textContent = lastCleanupText(last);
+  $('btn-libdedup-undo').textContent = 'Undo last clean-up';
+}
+
+if (typeof document !== 'undefined') {
+  document.getElementById('local-dup-tools')?.addEventListener('toggle', async (event) => {
+    if (!event.target.open) return;
+    const res = await apiSafe(window.pywebview?.api?.get_upkeep_summary?.());
+    if (res?.status === 'ok') renderLibraryUndo(res.last_cleanup);
+  });
+}
+
 async function undoLibraryDedup() {
   if (!libDedupManifest) return;
   setTaBtnState($('btn-libdedup-undo'), 'loading');
@@ -1076,8 +1099,7 @@ async function undoLibraryDedup() {
       .filter((a) => a.action === 'skip')
       .slice(0, 10)
       .forEach((a) => toastMgr.info(`Not restored: ${a.path} — ${a.error}`));
-    libDedupManifest = '';
-    $('libdedup-undo')?.classList.add('hidden');
+    renderLibraryUndo(result.last_cleanup);
   } catch (err) {
     setTaBtnState($('btn-libdedup-undo'), 'error');
     setTimeout(() => setTaBtnState($('btn-libdedup-undo'), 'default'), 2500);

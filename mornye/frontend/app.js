@@ -8,9 +8,6 @@
 // this file first; a file may use, while it loads, only what earlier files
 // declare. The markup's data-on* handlers name functions on that scope.
 
-let isDirty = false;
-let initialSettings = {};
-
 // ── Detect OS and apply system-specific styles ──────────────────────────────
 function detectAndApplyOSStyles() {
   // Detect OS from the user agent
@@ -44,6 +41,7 @@ if (document.readyState === 'loading') {
 // equalizer of bouncing bars and what is happening, in place of the old
 // grey placeholder rows. The name stays for its callers; `count` is unused.
 function showSkeletonTracks(count = 5, label = 'Fetching metadata…') {
+  clearLinkPage();
   const container = $('track-rows');
   if (!container) return;
   clearArtistPageParts();
@@ -67,28 +65,6 @@ function showSkeletonTracks(count = 5, label = 'Fetching metadata…') {
   // button put the old playlist back on screen. renderTracks() shows it
   // again when the new result has more than one page.
   updatePaginationControls(0);
-}
-
-// Initialize state after loaded settings
-function initSettingsTracking() {
-    initialSettings = buildConfig();
-    isDirty = false;
-    updateSaveButtonVisual();
-}
-
-function updateSaveButtonVisual() {
-    // By id: `.s-actions .act-btn.primary` matched the Local Auto-Tagger's
-    // scan button first, so the Settings button never showed the edits.
-    const btn = $('settings-save-btn');
-    if (!btn) return;
-    if (isDirty) {
-        btn.style.opacity = "1";
-        btn.textContent = "Save Changes (Unsaved)";
-        btn.dataset.dirty = "true"; // red border: css/legacy.css
-    } else {
-        btn.textContent = "Save Changes";
-        btn.dataset.dirty = "false";
-    }
 }
 
 function clearSearchUI() {
@@ -139,7 +115,8 @@ document.addEventListener('keydown', (e) => {
 let confirmSettle = null;
 // A question replaced by another one before it was answered resolves to null
 // (falsy like a "no", but not one).
-function askConfirm(question, { title = 'Are you sure?', ok = 'OK', cancel = 'Cancel', danger = false } = {}) {
+// `alt` adds a third answer, returned as 'alt'.
+function askConfirm(question, { title = 'Are you sure?', ok = 'OK', cancel = 'Cancel', danger = false, alt = '' } = {}) {
   const modal = $('confirm-modal');
   if (confirmSettle) confirmSettle(null);
   $('confirm-title').textContent = title;
@@ -150,6 +127,11 @@ function askConfirm(question, { title = 'Are you sure?', ok = 'OK', cancel = 'Ca
   okBtn.textContent = ok;
   okBtn.classList.toggle('danger', danger);
   okBtn.classList.toggle('primary', !danger);
+  const altBtn = $('confirm-alt');
+  if (altBtn) {
+    altBtn.textContent = alt;
+    altBtn.classList.toggle('hidden', !alt);
+  }
   const opener = document.activeElement;
   modal.classList.remove('hidden');
   (danger ? $('confirm-cancel') : okBtn).focus();
@@ -167,14 +149,14 @@ function askConfirm(question, { title = 'Are you sure?', ok = 'OK', cancel = 'Ca
   if (!modal) return;
   modal.addEventListener('click', (e) => {
     const b = e.target.closest('[data-confirm]');
-    if (b && confirmSettle) confirmSettle(b.dataset.confirm === 'ok');
+    if (b && confirmSettle) confirmSettle(b.dataset.confirm === 'alt' ? 'alt' : b.dataset.confirm === 'ok');
   });
   modal.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.preventDefault(); e.stopPropagation();
       if (confirmSettle) confirmSettle(false);
     } else if (e.key === 'Tab') {
-      // Two buttons: keep the focus inside the dialog while it is open.
+      // Keep the focus inside the dialog while it is open.
       const first = $('confirm-cancel'), last = $('confirm-ok');
       if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
@@ -183,21 +165,10 @@ function askConfirm(question, { title = 'Are you sure?', ok = 'OK', cancel = 'Ca
 })();
 
 // ── View switching ───────────────────────────────────────────────────────────
-// `then` runs once the window is there: not at all when a page with unsaved
-// edits kept it.
+// `then` runs once the window is there.
 function switchView(name, then) {
-  if (isDirty) {
-    // Ask in the app's own dialog; on "Leave" drop the edits and switch.
-    askConfirm('You have unsaved changes. Leave this page without saving them?',
-      { title: 'Unsaved changes', ok: 'Leave' }).then(leave => {
-      if (!leave) return;
-      isDirty = false; // Force reset when the user chooses to leave
-      updateSaveButtonVisual();
-      switchView(name, then);
-    });
-    return;
-  }
   if (name === 'explore') { switchView('home', then); return; }
+  if (name === 'radio' && typeof radioOff === 'function' && radioOff()) return;
   // History is the "Done" section of Downloads.
   if (name === 'history') {
     switchView('queue', () => { dlScrollPending = true; then?.(); });
@@ -208,11 +179,16 @@ function switchView(name, then) {
   syncSectionNav(name);
   if (name === 'local') { loadNetworkShares(); loadLocalAutofix(); }
   if (name === 'queue') window.dismissDownloadToast?.();
-  if (name === 'settings' && $('tc-system')?.classList.contains('active')) loadStorageUsage();
+  if (name === 'settings') { loadSettingsGroup(currentSettingsGroup()); reloadStoredSettings(); }
+  else stopLinkPolling();
+  // The signed sessions' countdown only runs while their page is on screen.
+  if (name !== 'extensions' && typeof signedSessionsTimer !== 'undefined') clearInterval(signedSessionsTimer);
   // Here, not only on the sidebar buttons: every other way in (the command
   // palette, the mobile nav) left these pages on "Loading…".
+  if (name === 'extensions') loadExtensionsPage().then(() => then?.());
   if (name === 'following') { loadWeeklyReleases(false); loadSubscriptions(); }
   if (name === 'stats') loadStats();
+  if (name === 'upkeep') loadUpkeep();
   if (name === 'player') initPlayerView();
   if (name === 'radio' && typeof initRadioView === 'function') initRadioView();
   if (name === 'home') { ensureHomeFeed(); renderMusicRecentSongs(); }
@@ -220,6 +196,7 @@ function switchView(name, then) {
   // Home with nothing in the field lists the recent fetches again.
   if (name === 'home' && !$('urlInput')?.value.trim()) setSearchModeTo('link');
   placeQueueDock(name === 'home');
+  renderQueue(); // the dock is hidden on Downloads
   syncLibraryNav();
   then?.();
   // After `then`: it may have asked for the "Done" section.
@@ -249,71 +226,170 @@ async function loadNetworkShares() {
   } catch (e) { /* the field still accepts a typed path */ }
 }
 
-// ── Settings search ──────────────────────────────────────────────────────────
-// Typing searches every page at once: all pages are shown, rows whose label
+// ── Settings groups and search ───────────────────────────────────────────────
+//: What each group reads when it opens.
+const SETTINGS_GROUPS = {
+  sources: () => [loadExtensionCount()],
+  downloads: () => [loadPodcastDownloads()],
+  files: () => [renderPlayerFolderSettings()],
+  sound: () => [loadPlayerSettings()],
+  devices: () => [loadLinkSettings(), loadConnectSettings()],
+  // The status list only names the installed extensions' checks; Check runs
+  // them.
+  app: () => [extensionStatusChecking || loadExtensionStatusList(), loadStorageUsage(), loadIntegrationSettings()],
+};
+const loadedSettingsGroups = new Set();
+let settingsSearchScroll = 0;
+
+function currentSettingsGroup() {
+  return document.querySelector('#view-settings .tc.active')?.id.slice(3) || 'sources';
+}
+
+// What keeps asking the server only does so while its group is on screen.
+function settingsGroupShown(name) {
+  return !!$('view-settings')?.classList.contains('active')
+    && !!$('tc-' + name)?.classList.contains('active') && !$('settings-search')?.value.trim();
+}
+
+function loadSettingsGroup(name) {
+  stopLinkPolling();
+  loadedSettingsGroups.add(name);
+  return Promise.allSettled(SETTINGS_GROUPS[name]());
+}
+
+// Typing searches every group at once, collapsed parts too: rows whose text
 // does not match are hidden, and a section with nothing left goes too. An
-// empty query puts the single active page back.
+// empty query puts the page back as it was.
 function filterSettings(query) {
   const q = (query || '').trim().toLowerCase();
   const body = document.querySelector('#view-settings .s-body');
   if (!body) return;
+  const searching = body.classList.contains('searching');
+  if (q) stopLinkPolling();
+  if (q && !searching) {
+    settingsSearchScroll = body.scrollTop;
+    // A group never opened still says "Loading…".
+    const unread = Object.keys(SETTINGS_GROUPS).filter(name => !loadedSettingsGroups.has(name));
+    const page = typeof loadExtensionSettings === 'function' ? [loadExtensionSettings()] : [];
+    if (unread.length || page.length) {
+      Promise.allSettled([...unread.map(loadSettingsGroup), ...page]).then(() => {
+        const field = $('settings-search');
+        if (field?.value) filterSettings(field.value);
+      });
+    }
+  }
   body.classList.toggle('searching', !!q);
-  let anyVisible = false;
+  // --web keeps the desktop app's sound settings folded: a search opens them.
+  body.querySelectorAll('details.np-web-details').forEach((d) => { d.open = !!q; });
+  const text = el => [el.textContent, ...[...el.querySelectorAll('[placeholder], [aria-label]')]
+    .map(x => x.getAttribute('placeholder') || x.getAttribute('aria-label'))].join(' ').toLowerCase();
+  let anyVisible = typeof renderExtensionSearch === 'function' && renderExtensionSearch(q) > 0;
   body.querySelectorAll('.tc').forEach(tc => {
     let pageHits = 0;
     tc.querySelectorAll('.s-section').forEach(section => {
-      const title = (section.querySelector('.s-title')?.textContent || '').toLowerCase();
-      const titleHit = !!q && title.includes(q);
-      let hits = 0;
-      section.querySelectorAll('.s-row').forEach(row => {
-        const hit = !q || titleHit || row.textContent.toLowerCase().includes(q);
-        row.classList.toggle('s-filtered', !hit);
-        if (hit) hits++;
+      const titleHit = !!q && (section.querySelector('.s-title')?.textContent || '').toLowerCase().includes(q);
+      section.querySelectorAll('.s-row, .source-routing-option').forEach(row => {
+        row.classList.toggle('s-filtered', !!q && !titleHit && !text(row).includes(q));
       });
-      const rows = section.querySelectorAll('.s-row').length;
-      // Sections built from something other than .s-row (lists, grids) match
-      // on their whole text instead.
-      const sectionHit = !q || titleHit || hits > 0
-        || (rows === 0 && section.textContent.toLowerCase().includes(q));
-      section.classList.toggle('s-filtered', !sectionHit);
-      if (sectionHit) pageHits++;
+      // Not what a row that does not apply now says (a bitrate, say).
+      const shown = section.cloneNode(true);
+      shown.querySelectorAll('.s-row[style*="none"]').forEach(row => row.remove());
+      const hit = !q || text(shown).includes(q);
+      section.classList.toggle('s-filtered', !hit);
+      // One hidden for this platform or account is not a match.
+      if (hit && !section.closest('.hidden')) pageHits++;
     });
     tc.classList.toggle('search-hit', !!q && pageHits > 0);
     if (pageHits > 0) anyVisible = true;
   });
   $('settings-no-match')?.classList.toggle('hidden', !q || anyVisible);
+  if (!q && searching) {
+    body.scrollTop = settingsSearchScroll;
+    if ($('view-settings')?.classList.contains('active')) loadSettingsGroup(currentSettingsGroup());
+  }
 }
 
 function switchTab(name, btn) {
   const search = $('settings-search');
   if (search && search.value) { search.value = ''; filterSettings(''); }
-  // A caller outside the tab strip may not have the button: find it, and stop
-  // before clearing the active tab if there is nothing to switch to.
+  // A caller outside the group list may not have the button: find it, and stop
+  // before clearing the active group if there is nothing to switch to.
   btn = btn || document.querySelector(`.stab[data-onclick*="'${name}'"]`);
   const panel = $('tc-' + name);
   if (!btn || !panel) return;
-  document.querySelectorAll('.stab').forEach(t => t.classList.remove('active'));
-  document.querySelectorAll('.tc').forEach(c => c.classList.remove('active'));
-  btn.classList.add('active');
-  panel.classList.add('active');
-  if (name === 'system') {
-    // Lists the installed extensions' checks without running them; Check
-    // runs them. Re-read each time: an extension may have been installed.
-    if (!extensionStatusChecking) loadExtensionStatusList();
-    loadStorageUsage();
-  }
-  if (name === 'playback') { renderPlayerFolderSettings(); loadPlayerSettings(); }
-  if (name === 'connections') { loadLinkSettings(); loadConnectSettings(); loadIntegrationSettings(); }
-  else stopLinkPolling();
-  if (name === 'extensions') {
-    loadFlacoraExtensions();
-    loadRegistries();
-    loadDirectories();
-    loadTrustedKeys();
-    loadExtensionSettings();
-    loadExtensionHealth();
-    loadSignedSessions();
-  }
+  const changed = !panel.classList.contains('active');
+  document.querySelectorAll('.stab').forEach(t => {
+    t.classList.toggle('active', t === btn);
+    t.setAttribute('aria-selected', String(t === btn));
+    t.tabIndex = t === btn ? 0 : -1;
+  });
+  document.querySelectorAll('.tc').forEach(c => c.classList.toggle('active', c === panel));
+  const body = document.querySelector('#view-settings .s-body');
+  if (changed && body) body.scrollTop = 0;
+  if ($('view-settings')?.classList.contains('active')) loadSettingsGroup(name);
+}
+
+document.querySelector('#view-settings .tab-bar')?.addEventListener('keydown', (e) => {
+  const tabs = [...e.currentTarget.querySelectorAll('.stab')];
+  const at = tabs.indexOf(e.target);
+  const to = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1,
+    Home: 0, End: tabs.length - 1 }[e.key];
+  if (at < 0 || to === undefined) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const tab = tabs[(to + tabs.length) % tabs.length];
+  tab.focus();
+  tab.click();
+});
+
+function setSettingsMore(extra, open) {
+  extra.classList.toggle('open', open);
+  const button = document.querySelector(`.s-more[aria-controls="${extra.id}"]`);
+  button.setAttribute('aria-expanded', String(open));
+  button.textContent = open ? 'Show less' : 'Show more';
+}
+
+function toggleSettingsMore(button) {
+  const extra = $(button.getAttribute('aria-controls'));
+  setSettingsMore(extra, !extra.classList.contains('open'));
+}
+
+// Settings at one control: its group, "Show more" if it is in there, scrolled
+// to and focused.
+function openSetting(id) {
+  const el = $(id);
+  if (el?.closest('#view-extensions')) { openOnExtensions(el); return; }
+  const panel = el?.closest('.tc');
+  if (!panel) return;
+  switchTab(panel.id.slice(3));
+  if (!$('view-settings').classList.contains('active')) switchView('settings');
+  const extra = el.closest('.s-extra');
+  if (extra) setSettingsMore(extra, true);
+  for (let d = el.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+  // By hand: scrollIntoView also scrolls the boxes around the page.
+  const body = document.querySelector('#view-settings .s-body');
+  body.scrollTop += el.getBoundingClientRect().top - body.getBoundingClientRect().top - body.clientHeight / 3;
+  el.focus({ preventScroll: true });
+}
+
+function openOnExtensions(el) {
+  if ($('view-extensions').classList.contains('active')) { showOnExtensions(el); return; }
+  // After the page's lists have loaded, or they push the target away again.
+  let from = null;
+  switchView('extensions', () => {
+    const now = document.activeElement;
+    if ($('view-extensions').classList.contains('active') && (now === from || now === document.body)) {
+      showOnExtensions(el);
+    }
+  });
+  from = document.activeElement;
+}
+
+function showOnExtensions(el) {
+  for (let d = el.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+  const body = document.querySelector('#view-extensions .s-body');
+  body.scrollTop += el.getBoundingClientRect().top - body.getBoundingClientRect().top - body.clientHeight / 3;
+  el.focus({ preventScroll: true });
 }
 
 // ── Appearance ───────────────────────────────────────────────────────────────
@@ -354,9 +430,8 @@ function changeTheme() {
   applyTheme(val);
   try {
     localStorage.setItem('mornye-theme-mode', val);
-    // Mirror the choice into the settings blob as well. saveSettings() only
-    // writes it when the user presses Save, so without this the blob kept
-    // saying 'auto' while mornye-theme-mode said 'dark' — and the blob is
+    // Mirror the choice into the settings blob as well: without this the
+    // blob kept saying 'auto' while mornye-theme-mode said 'dark' — and it is
     // what applySettings() reads at boot, which is how a picked dark theme
     // came back light on the next launch.
     const stored = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) || '{}');
@@ -423,7 +498,8 @@ function pickAccent(accent) {
   const select = $('config-accent');
   if (!select || !ACCENTS.includes(accent)) return;
   select.value = accent;
-  changeAccent();
+  // Applied by the select's own handler, saved by js/settings-save.js.
+  select.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
 function changeAccent() {
@@ -702,32 +778,6 @@ function placeRecentSongs() {
   const shelf = $('m-recent-songs');
   const first = $('explore-sections')?.firstElementChild;
   if (shelf && first && first.nextElementSibling !== shelf) first.after(shelf);
-}
-
-// Top Picks: the panel under each card takes the colour of its artwork, the
-// album page's own averaging (applyAlbumGlow) on a second, CORS-enabled
-// copy of the image. A host without CORS leaves the neutral panel.
-function tintPickCard(card, url) {
-  if (!url) return;
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
-  img.onload = () => {
-    try {
-      const SIZE = 16;
-      const canvas = document.createElement('canvas');
-      canvas.width = SIZE; canvas.height = SIZE;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0, SIZE, SIZE);
-      const { data } = ctx.getImageData(0, 0, SIZE, SIZE);
-      let r = 0, g = 0, b = 0, n = 0;
-      for (let i = 0; i < data.length; i += 4) { r += data[i]; g += data[i + 1]; b += data[i + 2]; n++; }
-      // Darkened so the white text on it stays readable.
-      const k = 0.55;
-      card.style.setProperty('--pick-bg', `rgb(${Math.round(r / n * k)}, ${Math.round(g / n * k)}, ${Math.round(b / n * k)})`);
-      card.classList.add('m-tinted');
-    } catch (e) { /* tainted canvas: keep the neutral panel */ }
-  };
-  img.src = url;
 }
 
 // Following, music look: "Follow several artists at once" is folded behind

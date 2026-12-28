@@ -85,20 +85,10 @@ function navRestore(place) {
 }
 
 function navGo(step) {
-  const to = nav.at + step;
+  let to = nav.at + step;
+  // Radio turned off since: Back and Forward go past it.
+  while (nav.stack[to]?.view === 'radio' && typeof radioOff === 'function' && radioOff()) to += step;
   if (to < 0 || to >= nav.stack.length) return false;
-  // An unsaved Settings page asks before leaving: the history moves only
-  // once the window has.
-  if (isDirty) {
-    askConfirm('You have unsaved changes. Leave this page without saving them?',
-      { title: 'Unsaved changes', ok: 'Leave' }).then(leave => {
-      if (!leave) return;
-      isDirty = false;
-      updateSaveButtonVisual();
-      navGo(step);
-    });
-    return true;
-  }
   if (!navRestore(nav.stack[to])) return false;
   nav.at = to;
   navMarkButtons();
@@ -133,7 +123,7 @@ function navMarkButtons() {
       && t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') !== null;
   }
   function overlayOpen() {
-    return document.querySelector('.modal:not(.hidden), .api-modal:not(.hidden), #np-view:not(.hidden)') !== null;
+    return document.querySelector('#setup:not(.hidden), .modal:not(.hidden), .api-modal:not(.hidden), #np-view:not(.hidden), .folder-picker') !== null;
   }
   document.addEventListener('keydown', (e) => {
     // Not from a field (the command palette's included): there the keys

@@ -688,7 +688,8 @@ def _subscription_routes(router: APIRouter, deps: ApiDeps) -> None:
                     name=payload.name,
                     include_groups=payload.include_groups,
                     owner=_owner(deps, request),
-                    output_dir=api.download_dir,
+                    # The remembered folder, even while it is unavailable.
+                    output_dir=getattr(api, "_unavailable_dir", "") or api.download_dir,
                 )
             )
         except subscriptions.SubscriptionError as exc:

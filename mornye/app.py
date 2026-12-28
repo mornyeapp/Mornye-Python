@@ -16,6 +16,7 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, cast
@@ -27,6 +28,8 @@ from .api_mixins.covers_lyrics import CoversLyricsMixin
 from .api_mixins.csv_import import CsvImportMixin
 from .api_mixins.dedup import DedupMixin
 from .api_mixins.queue_history import QueueHistoryMixin
+from .api_mixins.setup import SetupMixin
+from .api_mixins.upkeep import UpkeepMixin
 from .api_mixins.discovery import DiscoveryMixin
 from .api_mixins.extension_health import ExtensionHealthMixin
 from .api_mixins.extension_settings import ExtensionSettingsMixin
@@ -307,6 +310,8 @@ class MornyeAPI(
     SpokenMixin,
     BackupMixin,
     FlacoraMixin,
+    SetupMixin,
+    UpkeepMixin,
 ):
     """pywebview/`--web` bridge — every method here (plus the two mixins
     above) becomes a callable the frontend invokes as `pywebview.api.<name>`
@@ -357,6 +362,12 @@ class MornyeAPI(
         # Optional callable set by webapp.py in web mode: fn(event_name, args_list).
         # Desktop (pywebview) mode never sets this and is completely unaffected.
         self._ws_broadcast = None
+        # The batches accepted and not yet ended, and how the latest ones
+        # ended: what a page that lost the socket asks for again.
+        self._open_batches: set[str] = set()
+        self._recent_batches: dict[str, dict] = {}
+        # The batch downloading now, for _push_new_results().
+        self._live_batch: dict[str, Any] | None = None
         self.download_dir = DEFAULT_DOWNLOAD_DIR
         # Which account this instance belongs to, set by webapp.py's
         # ApiRegistry in multi-user mode and left blank everywhere else. It
@@ -797,9 +808,7 @@ class MornyeAPI(
         artists_data=None,
         artist_concerts=None,
         artist_avatar="",
-        artist_logo="",
         artist_video="",
-        artist_bg_color="",
         artist_text_color="",
     ) -> None:
         payload = {
@@ -834,14 +843,10 @@ class MornyeAPI(
             payload["artist_concerts"] = artist_concerts
         if artist_avatar:
             payload["artist_avatar"] = artist_avatar
-        # Apple Music's artist header: wordmark PNG, motion video and the
-        # colours its preview frame was graded in (hex, no "#").
-        if artist_logo:
-            payload["artist_logo"] = artist_logo
+        # Apple Music's artist header: motion video and the text colour its
+        # preview frame was graded for (hex, no "#").
         if artist_video:
             payload["artist_video"] = artist_video
-        if artist_bg_color:
-            payload["artist_bg_color"] = artist_bg_color
         if artist_text_color:
             payload["artist_text_color"] = artist_text_color
         if release_date:
@@ -1022,6 +1027,111 @@ class MornyeAPI(
                 cfg = {}
             cfg.update(changes)
             write_json_atomic(_settings_file(), cfg)
+
+    def _read_saved_settings(self) -> dict:
+        """gui-settings.json as stored, {} when absent or unreadable."""
+        try:
+            with _SETTINGS_LOCK:
+                return _read_settings_file()
+        except (ValueError, OSError):
+            return {}
+
+    def get_locked_settings(self) -> dict:
+        """The settings a MORNYE_* variable fixes: load_settings() would
+        override any saved value."""
+        from .core.env_settings import gui_env_defaults
+
+        return {"status": "ok", "locked": sorted(gui_env_defaults())}
+
+    @staticmethod
+    def _pair_settings(saved: dict, stored: dict, locked: dict, fields: dict) -> None:
+        """Keeps together the settings the page writes together."""
+        from .extensions.catalog import canonical_service_name
+
+        preferred = saved.get("preferred_service")
+        if "services" in saved and "preferred_service" not in saved:
+            # As buildConfig() derives it.
+            saved["preferred_service"] = saved["services"][0]
+        elif preferred is not None:
+            services = stored.get("services") or []
+            if services and canonical_service_name(preferred) not in [
+                canonical_service_name(str(s)) for s in services
+            ]:
+                fields["preferred_service"] = "Not one of the enabled services."
+        sounds = ("sound_enabled", "notification_sound")
+        given = {saved[key] for key in sounds if key in saved}
+        if len(given) > 1:
+            fields["notification_sound"] = "Must match sound_enabled."
+        elif given:
+            saved.update(dict.fromkeys(sounds, given.pop()))
+
+    def patch_settings(self, changes: dict, confirm: list | None = None) -> dict:
+        """Saves only the given settings, all of them or none.
+
+        A change that would newly make originals be deleted is saved only when
+        `confirm` lists its setting; otherwise the answer is "confirm".
+        """
+        from .core.env_settings import env_name, gui_env_defaults, GUI_KEYS
+        from .core.settings_schema import newly_deleting, schema
+
+        if not isinstance(changes, dict) or not changes:
+            return {"status": "error", "error": "Nothing to save.", "fields": {}}
+        validators = schema(self.ACCENTS, self.DENSITIES)
+        locked = gui_env_defaults()
+        variables = {gui: name for name, gui in GUI_KEYS.items()}
+        saved: dict = {}
+        fields: dict[str, str] = {}
+        for key, value in changes.items():
+            if key not in validators:
+                fields[str(key)] = "Unknown setting."
+            elif key in locked:
+                name = env_name(variables.get(key, key))
+                fields[key] = f"Set by {name}; change it there."
+            else:
+                try:
+                    saved[key] = validators[key](value)
+                except ValueError as e:
+                    fields[key] = str(e)
+        try:
+            # Held across the check and the write (the lock is re-entrant).
+            with _SETTINGS_LOCK:
+                before = {**self._read_saved_settings(), **locked}
+                stored = {**before, **saved}
+                self._pair_settings(saved, stored, locked, fields)
+                for kind in ("metadata", "provider"):
+                    low_key, high_key = f"{kind}_delay_min_s", f"{kind}_delay_max_s"
+                    if low_key not in saved and high_key not in saved:
+                        continue
+                    low = float(stored.get(low_key) or 0)
+                    high = float(stored.get(high_key) or 0)
+                    # A maximum of 0 means a fixed delay of the minimum.
+                    if high and high < low:
+                        key = high_key if high_key in saved else low_key
+                        fields[key] = "The maximum delay is below the minimum."
+                if fields:
+                    return {
+                        "status": "error",
+                        "error": " ".join(f"{k}: {v}" for k, v in fields.items()),
+                        "fields": fields,
+                    }
+                confirmed = confirm if isinstance(confirm, list) else []
+                asking = {
+                    key: values
+                    for key, values in newly_deleting(before, stored).items()
+                    if key not in confirmed
+                }
+                if asking:
+                    return {
+                        "status": "confirm",
+                        "confirm": list(asking),
+                        "values": {k: v for d in asking.values() for k, v in d.items()},
+                    }
+                extra = {"brand": self.BRAND_VERSION} if "accent" in saved else {}
+                self._update_settings({**saved, **extra})
+        except Exception as e:
+            self.log(f"Failed to save settings: {e}", "error")
+            return {"status": "error", "error": str(e), "fields": {}}
+        return {"status": "ok", "saved": saved}
 
     def save_theme(self, mode: str) -> dict:
         """Persists just the colour mode, without touching anything else.
@@ -1533,6 +1643,7 @@ class MornyeAPI(
             )
             if result and len(result) > 0:
                 self.download_dir = result[0]
+                self._remember_download_dir()
                 self.log(f"Download folder changed: {self.download_dir}", "ok")
                 with contextlib.suppress(Exception):
                     self._push("updateFolderLabel", self.download_dir)
@@ -1669,6 +1780,7 @@ class MornyeAPI(
         displayed a path nothing was saved to (issue #254). The page asks
         for the real one at start-up.
         """
+        self._warn_unavailable_dir()
         return {"download_dir": self.download_dir}
 
     def set_download_dir(self, path: str) -> dict:
@@ -1681,6 +1793,7 @@ class MornyeAPI(
         if not p.is_dir():
             return {"ok": False, "error": f"Not a directory: {path}"}
         self.download_dir = str(p)
+        self._remember_download_dir()
         self.log(f"Download folder changed: {self.download_dir}", "ok")
         with contextlib.suppress(Exception):
             self._push("updateFolderLabel", self.download_dir)
@@ -2119,9 +2232,7 @@ class MornyeAPI(
                     artist_biography=collection_meta.get("biography", ""),
                     artist_concerts=collection_meta.get("concerts"),
                     artist_avatar=collection_meta.get("avatar") or cover,
-                    artist_logo=collection_meta.get("logo", ""),
                     artist_video=collection_meta.get("header_video", ""),
-                    artist_bg_color=collection_meta.get("bg_color", ""),
                     artist_text_color=collection_meta.get("text_color", ""),
                 )
             else:
@@ -2237,6 +2348,8 @@ class MornyeAPI(
         wrong tracks into the wrong playlist (issue #277). Without it the
         current list is meant, as before.
         """
+        if isinstance(config, dict) and config.get("batch_id"):
+            self._open_batches.add(str(config["batch_id"]))
         context = None
         if list_id is not None:
             try:
@@ -2250,6 +2363,7 @@ class MornyeAPI(
                     "error",
                 )
                 self._push_safe("app_download_finished", False)
+                self._batch_refused(config)
                 return
         payload = self._download_job_payload(selected_indices, config, context)
         if payload is not None:
@@ -2264,6 +2378,7 @@ class MornyeAPI(
         if context is not None and context[0] is not self.current_tracks:
             self.log("Could not queue these tracks.", "error")
             self._push_safe("app_download_finished", False)
+            self._batch_refused(config)
             return
         threading.Thread(
             target=self._download_task,
@@ -2385,7 +2500,7 @@ class MornyeAPI(
             tracks = [listed[i].model_dump(mode="json") for i in indices]
         except (AttributeError, IndexError, TypeError, ValueError):
             return None
-        return {
+        payload = {
             "indices": indices,
             "tracks": tracks,
             "source_url": url,
@@ -2399,6 +2514,29 @@ class MornyeAPI(
             "config": dict(config or {}),
             "session": self._session_id,
         }
+        # "Download only the missing ones" of a playlist: keep its folder, and
+        # rewrite its M3U from the whole listing. Never for a whole playlist,
+        # which the downloader already puts in its folder.
+        if (
+            payload["config"].get("keep_playlist_folder") is True
+            and playlist_name
+            and not payload["whole"]
+        ):
+            from .core.models import TrackMetadata
+
+            payload["playlist_name"] = playlist_name
+            if payload["config"].get("network_destination_id"):
+                # Only the new files are staged: an M3U made of them would
+                # replace the complete one at the destination.
+                payload["config"]["m3u_format"] = "none"
+            else:
+                full = [t for t in listed if isinstance(t, TrackMetadata)]
+                picked = {listed[i].id for i in indices}
+                payload["playlist_tracks"] = [t.model_dump(mode="json") for t in full]
+                payload["m3u_owned"] = self._owned_paths(
+                    [t for t in full if t.id not in picked]
+                )
+        return payload
 
     def _start_download_job(self, payload: dict) -> None:
         """Runs a self-contained download job: queued in --web mode, else now."""
@@ -2416,6 +2554,7 @@ class MornyeAPI(
             queue = self._download_queue
             if queue is None:
                 return
+            self._follow_download_jobs()
             payload = dict(payload)
             with self._active_download_events_lock:
                 payload.setdefault("_stop_generation", self._stop_generation)
@@ -2426,6 +2565,127 @@ class MornyeAPI(
                 "try again once some have finished.",
                 "error",
             )
+            self._batch_refused(payload.get("config"))
+
+    # ── What the page is told about a batch ──────────────────────────
+    #
+    # A row of the page is downloaded only when its own track is reported
+    # here as done or skipped. `rest` says what became of the others:
+    # "dropped" (never started, or stopped), "paused" or "failed".
+
+    def _end_batch(
+        self,
+        batch: object,
+        job: str | None,
+        results: dict[str, str],
+        rest: str,
+        *,
+        stopped: bool = False,
+        retry_keys: list | None = None,
+    ) -> None:
+        event: dict = {"batch": batch, "job": job, "results": results, "rest": rest}
+        if stopped:
+            event["stopped"] = True
+        if retry_keys:
+            event["retry_keys"] = [str(key) for key in retry_keys]
+        key = str(batch or job or "")
+        recent = getattr(self, "_recent_batches", None)
+        if key and recent is not None:
+            self._open_batches.discard(str(batch))
+            recent.pop(key, None)
+            recent[key] = event
+            while len(recent) > 100:
+                recent.pop(next(iter(recent)), None)
+        self._push_safe("app_download_batch_ended", event)
+
+    def _batch_refused(self, config: object) -> None:
+        if isinstance(config, dict) and config.get("batch_id"):
+            self._end_batch(config["batch_id"], None, {}, "failed")
+
+    def _finish_batch_report(
+        self, report: dict, config: object, retry_keys: list | None = None
+    ) -> str:
+        """Push the end of the batch run on this thread; returns `rest`."""
+        from .core.job_queue import current_job
+
+        job = current_job()
+        queue = self._download_queue
+        rest = "dropped" if report["stopped"] else "failed"
+        if job is not None:
+            again = getattr(queue, "will_run_again", None)
+            if callable(again) and again(job.job_id):
+                rest = "paused"
+        batch = config.get("batch_id") if isinstance(config, dict) else None
+        job_id = job.job_id if job else None
+        self._end_batch(
+            batch,
+            job_id,
+            report["results"],
+            rest,
+            stopped=bool(report.get("halted")),
+            retry_keys=retry_keys,
+        )
+        return rest
+
+    def _push_new_results(self) -> None:
+        """Tells the page which tracks of the running batch are finished."""
+        live = getattr(self, "_live_batch", None)
+        if live is None:
+            return
+        fresh = {
+            key: state
+            for key, state in dict(live["results"]).items()
+            if live["sent"].get(key) != state
+        }
+        if fresh:
+            live["sent"].update(fresh)
+            self._push_safe(
+                "app_download_batch_ended",
+                {
+                    "batch": live["batch"],
+                    "job": live["job"],
+                    "results": fresh,
+                    "rest": "running",
+                },
+            )
+
+    def _follow_download_jobs(self) -> None:
+        """Tell the page when the persisted queue changes: a job cancelled,
+        paused or resumed from anywhere (the phone included) shows at once."""
+        listen = getattr(self._download_queue, "add_change_listener", None)
+        if callable(listen) and not getattr(self, "_following_jobs", False):
+            self._following_jobs = True
+            # Ended before anyone listened: old news, not to be announced.
+            self._ended_jobs: set[str] = {
+                j.id
+                for j in self._download_queue.list_for(getattr(self, "owner", "") or "")
+                if j.status.value in ("failed", "cancelled")
+            }
+            listen(self._on_download_job)
+
+    def _on_download_job(self, owner: str) -> None:
+        if owner != (getattr(self, "owner", "") or ""):
+            return
+        for job in self._download_queue.list_for(owner):
+            # Cancelled while it waited: its handler never runs, so nothing
+            # else would report it.
+            if (
+                job.status.value in ("failed", "cancelled")
+                and job.started_at is None
+                and job.id not in self._ended_jobs
+            ):
+                self._ended_jobs.add(job.id)
+                config = job.payload.get("config") or {}
+                self._end_batch(
+                    config.get("batch_id"),
+                    job.id,
+                    {},
+                    "dropped",
+                    # A Stop's cancel_pending, not one job's Cancel.
+                    stopped=job.status.value == "failed",
+                    retry_keys=job.payload.get("retry_keys"),
+                )
+        self._push_safe("app_download_jobs_changed", {})
 
     def run_download_job(self, payload: dict) -> dict:
         """Runs one download job to the end, in the calling thread.
@@ -2438,11 +2698,15 @@ class MornyeAPI(
         dispatched it (see app_background_download_finished in app.js).
         """
         retry_keys = payload.get("retry_keys")
+        report: dict = {"results": {}, "stopped": False}
         try:
-            return self._run_download_job(payload)
+            return self._run_download_job(payload, report)
         finally:
             if retry_keys:
                 self._retries_in_flight().difference_update(retry_keys)
+            rest = self._finish_batch_report(report, payload.get("config"), retry_keys)
+            if rest == "dropped" and payload.get("staged_id"):
+                self._keep_unstarted(payload, report["results"])
 
     def download_link_with_settings(
         self, url: str, overrides: dict | None = None
@@ -2476,9 +2740,10 @@ class MornyeAPI(
             }
         )
 
-    def _run_download_job(self, payload: dict) -> dict:
+    def _run_download_job(self, payload: dict, report: dict | None = None) -> dict:
         from .core.models import TrackMetadata
 
+        report = {"results": {}, "stopped": False} if report is None else report
         indices = [int(i) for i in payload.get("indices") or []]
         raw_tracks = payload.get("tracks") or []
         if len(raw_tracks) != len(indices):
@@ -2499,6 +2764,7 @@ class MornyeAPI(
             listed = failed_tracks.listed_keys(getattr(self, "owner", "") or "")
             kept = [n for n, key in enumerate(retry_keys) if str(key) in listed]
             if not kept:
+                report["stopped"] = True
                 return {"tracks": 0}
             raw_tracks = [raw_tracks[n] for n in kept]
             indices = list(range(len(kept)))
@@ -2506,6 +2772,7 @@ class MornyeAPI(
             "_stop_generation", self._current_stop_generation()
         )
         if expected_generation != self._current_stop_generation():
+            report["stopped"] = report["halted"] = True
             raise RuntimeError("Cancelled before starting.")
         tracks = {
             i: TrackMetadata.model_validate(t)
@@ -2523,11 +2790,13 @@ class MornyeAPI(
             whole=bool(payload.get("whole")),
             playlist_name=str(payload.get("playlist_name") or ""),
             playlist_tracks=playlist_tracks,
+            m3u_owned=payload.get("m3u_owned"),
             collection_name=str(payload.get("collection_name") or ""),
             announce=payload.get("session") == self._session_id,
             is_retry=retry_keys is not None,
             expected_generation=expected_generation,
             described=bool(payload.get("described")),
+            report=report,
         )
         return {"tracks": len(indices)}
 
@@ -2567,6 +2836,7 @@ class MornyeAPI(
         config,
         *,
         expected_generation: int | None = None,
+        report: dict | None = None,
         **batch,
     ) -> None:
         """Runs one batch start to finish, never overlapping another one.
@@ -2577,18 +2847,42 @@ class MornyeAPI(
         that would not build — would otherwise leave it held, and every
         later download in the process would wait on it forever.
         """
+        # Run straight from download_tracks, this reports the batch itself.
+        own = report is None
+        if report is None:
+            report = {"results": {}, "stopped": False}
+        results = report["results"]
         with self._active_download_events_lock:
-            if (
+            stale = (
                 expected_generation is not None
                 and expected_generation != self._stop_generation
-            ):
-                self.log("Download stopped before it started.", "warning")
-                return
+            )
+        if stale:
+            report["stopped"] = report["halted"] = True
+            self.log("Download stopped before it started.", "warning")
+            if own:
+                self._finish_batch_report(report, config)
+            return
+        with self._active_download_events_lock:
+            generation = self._stop_generation
+            if expected_generation is not None:
+                generation = expected_generation
             stop_event = threading.Event()
             finish_event = threading.Event()
             self._active_download_events.add(stop_event)
             self._active_finish_events.add(finish_event)
         from .core.job_queue import current_job
+
+        def outcomes(result: Any, metadata: Any) -> None:
+            if result.skipped:
+                state = "skipped"
+            elif result.success:
+                state = "done"
+            elif stop_event.is_set():
+                return  # cut off, not a failure of the track
+            else:
+                state = "failed"
+            results[metadata.id or metadata.external_url] = state
 
         job = current_job()
         if job is not None:
@@ -2609,19 +2903,36 @@ class MornyeAPI(
                 from .core.env_settings import merge_gui_settings
 
                 config = merge_gui_settings(config)
-            self._run_download_batch(
-                selected_indices,
-                config,
-                stop_event=stop_event,
-                finish_event=finish_event,
-                **batch,
-            )
+            from .core.progress import batch_tag
+
+            batch_id = config.get("batch_id") if isinstance(config, dict) else None
+            job_id = job.job_id if job else None
+            self._live_batch = {
+                "batch": batch_id,
+                "job": job_id,
+                "results": results,
+                "sent": {},
+            }
+            with batch_tag(getattr(self, "owner", "") or "", batch_id, job_id):
+                self._run_download_batch(
+                    selected_indices,
+                    config,
+                    stop_event=stop_event,
+                    finish_event=finish_event,
+                    outcomes=outcomes,
+                    **batch,
+                )
         finally:
+            report["stopped"] = stop_event.is_set() or finish_event.is_set()
+            report["halted"] = generation != self._current_stop_generation()
             if lock_acquired:
+                self._live_batch = None
                 self._download_lock.release()
             with self._active_download_events_lock:
                 self._active_download_events.discard(stop_event)
                 self._active_finish_events.discard(finish_event)
+            if own:
+                self._finish_batch_report(report, config)
 
     def get_download_queue(self) -> dict:
         """The downloads still waiting or running in the persisted queue.
@@ -2631,12 +2942,22 @@ class MornyeAPI(
         its rows from this. Only what a row shows goes out: the payload also
         holds the download config, which the page has no use for here.
         """
+        # Read first: a batch ending meanwhile is then in both, not in neither.
+        state = {
+            key: value
+            for key, value in (
+                ("open", list(getattr(self, "_open_batches", ()))),
+                ("ended", list(getattr(self, "_recent_batches", {}).values())),
+            )
+            if value
+        }
         queue = self._download_queue
         if queue is None:
-            return {"jobs": []}
+            return {"jobs": [], **state}
+        self._follow_download_jobs()
         jobs = []
         for job in queue.list_for(getattr(self, "owner", "") or ""):
-            if job.status.value not in ("queued", "running"):
+            if job.status.value not in ("queued", "running", "paused"):
                 continue
             tracks = []
             for raw in job.payload.get("tracks") or []:
@@ -2653,8 +2974,15 @@ class MornyeAPI(
                         "album": str(raw.get("album") or ""),
                     }
                 )
-            jobs.append({"id": job.id, "status": job.status.value, "tracks": tracks})
-        return {"jobs": jobs}
+            jobs.append(
+                {
+                    "id": job.id,
+                    "status": job.status.value,
+                    "batch": (job.payload.get("config") or {}).get("batch_id"),
+                    "tracks": tracks,
+                }
+            )
+        return {"jobs": jobs, **state}
 
     def stop_all_downloads(self) -> dict[str, int | bool]:
         """Stop current batches and cancel this account's queued downloads."""
@@ -2669,6 +2997,8 @@ class MornyeAPI(
                 if callable(getattr(queue, "cancel_pending", None))
                 else 0
             )
+            if callable(getattr(queue, "mark_stopped", None)):
+                queue.mark_stopped(getattr(self, "owner", "") or "")
         self.log(
             f"Stopping {len(active)} active download(s); cancelled "
             f"{cancelled_pending} queued download(s).",
@@ -2701,6 +3031,8 @@ class MornyeAPI(
                 if callable(getattr(queue, "cancel_pending", None))
                 else 0
             )
+            if callable(getattr(queue, "mark_stopped", None)):
+                queue.mark_stopped(getattr(self, "owner", "") or "")
         self.log(
             f"Finishing the tracks in progress in {len(active)} download(s); "
             f"nothing else will start. Cancelled {cancelled_pending} queued "
@@ -2766,12 +3098,14 @@ class MornyeAPI(
         whole: bool | None = None,
         playlist_name: str = "",
         playlist_tracks: list | None = None,
+        m3u_owned: dict | None = None,
         collection_name: str | None = None,
         announce: bool = True,
         is_retry: bool = False,
         described: bool = False,
         stop_event: threading.Event | None = None,
         finish_event: threading.Event | None = None,
+        outcomes: Any = None,
     ) -> None:
         """One batch, start to finish.
 
@@ -2838,6 +3172,8 @@ class MornyeAPI(
         staging_dir = None
         download_output_dir = self.download_dir
 
+        # Set when a network delivery has downloads still to account for.
+        undelivered: Callable[[str], None] | None = None
         try:
             if destination_id:
                 from .core.network_destinations import (
@@ -3171,10 +3507,26 @@ class MornyeAPI(
                 only_existing=is_retry,
             )
             deferred_download_hooks: list[tuple[Any, Any]] = []
-            post_delivery_hooks = [log_hook, failed_hook]
+
+            def unless_cut_off(hook: Any) -> Any:
+                # A track a Stop cut off, or never let start, did not fail:
+                # it is simply not downloaded.
+                def run(result: Any, metadata: Any) -> Any:
+                    if result.success or not (stop_event and stop_event.is_set()):
+                        return hook(result, metadata)
+                    return None
+
+                return run
+
+            post_delivery_hooks = [
+                unless_cut_off(log_hook),
+                unless_cut_off(failed_hook),
+            ]
             from .core.job_queue import current_job
 
             queued_job = current_job()
+            if outcomes is not None:
+                post_delivery_hooks.append(outcomes)
             if queued_job is not None:
                 # "7 of 12" for the queued job this batch is (Mornye Link's
                 # downloads.jobs reads it).
@@ -3196,6 +3548,19 @@ class MornyeAPI(
                     deferred_download_hooks.append((result, metadata))
 
                 download_hooks = [defer_download_hook]
+
+                def undelivered(error: str) -> None:
+                    from .core.hooks import run_hooks
+
+                    async def run() -> None:
+                        for result, metadata in deferred_download_hooks:
+                            if result.success and not result.skipped:
+                                result.success, result.file_path = False, None
+                                result.error = f"Network delivery failed: {error}"
+                            await run_hooks(post_delivery_hooks, result, metadata)
+
+                    run_sync(run())
+
             else:
                 download_hooks = cast(Any, post_delivery_hooks)
 
@@ -3227,6 +3592,7 @@ class MornyeAPI(
                 create_playlist_subfolders=create_playlist_subfolders,
                 m3u_format=str(config.get("m3u_format") or "m3u8"),
                 m3u_playlist_tracks=playlist_tracks or None,
+                m3u_owned_paths=m3u_owned,
                 library_dir=library_dir,
                 library_scan_dirs=library_scan_dirs_from(
                     config.get("library_scan_dirs")
@@ -3352,6 +3718,7 @@ class MornyeAPI(
                     for result, metadata in deferred_download_hooks:
                         await run_hooks(post_delivery_hooks, result, metadata)
 
+                undelivered = None
                 run_sync(run_deferred_download_hooks())
                 if post_download_action != "none":
                     from .application.batch_finalizer import BatchFinalizer
@@ -3413,6 +3780,12 @@ class MornyeAPI(
                         self._push(
                             "app_download_finished", False, list(selected_indices)
                         )
+                    else:
+                        self._push(
+                            "app_background_download_finished",
+                            _only_not_found(report),
+                            len(selected_indices),
+                        )
                 return
             self.set_progress("Complete!")
             self.log(f"All tracks saved to: {self.download_dir}", "ok")
@@ -3432,6 +3805,8 @@ class MornyeAPI(
             from .core.errors import NOT_FOUND_KINDS, MornyeError
 
             not_found = isinstance(e, MornyeError) and e.kind in NOT_FOUND_KINDS
+            if undelivered is not None:
+                undelivered(str(e))
             self.log(f"Download error: {e!s}", "warn" if not_found else "error")
             if staging_dir is not None and staging_dir.exists():
                 self.log(
@@ -3485,11 +3860,8 @@ class MornyeAPI(
 
     def _download_stats_monitor(self, stop_event) -> None:
         try:
-            from .core.progress import DownloadManager
-
-            manager = DownloadManager()
             while not stop_event.wait(0.25):
-                self._push_download_stats(manager.get_stats_sync())
+                self._push_download_stats()
         except Exception:
             _quiet_log.debug(
                 "Download stats monitor stopped on an error", exc_info=True
@@ -3502,8 +3874,10 @@ class MornyeAPI(
             if stats is None:
                 from .core.progress import DownloadManager
 
-                stats = DownloadManager().get_stats_sync()
+                owner = getattr(self, "owner", "") or ""
+                stats = DownloadManager().get_stats_sync(owner)
             self._push("app_update_download_stats", stats)
+            self._push_new_results()
         except Exception:
             _quiet_log.debug("Could not push the download stats", exc_info=True)
 
@@ -3681,6 +4055,7 @@ def run_gui() -> None:
     window_icon = apply_desktop_branding()
     _purge_webview_http_cache()
     api = MornyeAPI()
+    api._restore_download_dir()
 
     # Try several candidate locations for the frontend files to be robust
     candidates = []

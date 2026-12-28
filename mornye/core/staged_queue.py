@@ -52,12 +52,16 @@ def _write(items: list[dict]) -> None:
 
 
 def recover_interrupted() -> None:
-    """An item left "running" by a process that died goes back to pending."""
+    """An item left "running" by a process that died goes back to pending.
+
+    Not one with a job in the persisted queue (set_job): that job is restored
+    and runs, and whoever follows it settles the item.
+    """
     with _lock:
         items = _read()
         changed = False
         for item in items:
-            if item.get("status") == "running":
+            if item.get("status") == "running" and not item.get("job_id"):
                 item["status"] = "pending"
                 changed = True
         if changed:
@@ -66,7 +70,7 @@ def recover_interrupted() -> None:
 
 def public(item: dict) -> dict:
     """The item without its full tracklist (the page needs the count only)."""
-    out = {k: v for k, v in item.items() if k != "tracks"}
+    out = {k: v for k, v in item.items() if k not in ("tracks", "listing")}
     out["preview"] = [str(t.get("title") or "") for t in (item.get("tracks") or [])[:3]]
     return out
 
@@ -183,6 +187,9 @@ def set_status(item_id: str, status: str, error: str = "") -> dict | None:
             if item["id"] == item_id:
                 item["status"] = status
                 item["error"] = error
+                # Kept once finished: the page matches the job's rows by it.
+                if status == "pending":
+                    item.pop("job_id", None)
                 now = time.time()
                 if status == "running":
                     item["started_at"] = now
@@ -191,6 +198,46 @@ def set_status(item_id: str, status: str, error: str = "") -> dict | None:
                 _write(items)
                 return item
     return None
+
+
+def keep_only(item_id: str, tracks: list[dict]) -> None:
+    """A stopped item goes back to pending with the tracks it never got to.
+
+    A whole playlist keeps its name and full listing (`listing`), so what is
+    left still goes into its folder and playlist file.
+    """
+    with _lock:
+        items = _read()
+        for item in items:
+            if item["id"] != item_id:
+                continue
+            if (
+                item.get("kind") == "playlist"
+                and item.get("whole")
+                and len(tracks) < len(item["tracks"])
+            ):
+                item["playlist_name"] = item["title"]
+                item["listing"] = item["tracks"]
+            if len(tracks) < len(item["tracks"]):
+                item["whole"] = False
+            item["tracks"] = tracks
+            item["track_count"] = len(tracks)
+            item["status"] = "pending"
+            item["error"] = ""
+            item.pop("job_id", None)
+            _write(items)
+            return
+
+
+def set_job(item_id: str, job_id: str) -> None:
+    """Record which queued download is running an item."""
+    with _lock:
+        items = _read()
+        for item in items:
+            if item["id"] == item_id:
+                item["job_id"] = job_id
+                _write(items)
+                return
 
 
 def remove(item_ids: list[str]) -> int:
@@ -205,13 +252,21 @@ def remove(item_ids: list[str]) -> int:
         return len(items) - len(kept)
 
 
+#: What clear() drops, by scope.
+CLEAR_SCOPES = {
+    "all": ("pending", "done", "failed"),
+    "finished": ("done", "failed"),
+    "done": ("done",),
+    "pending": ("pending",),
+}
+
+
 def clear(scope: str = "all") -> int:
-    """scope: "all" (everything not running) or "finished" (done + failed)."""
+    """scope: a key of CLEAR_SCOPES; anything else is "all". A running item
+    is never dropped."""
+    drop = CLEAR_SCOPES.get(scope, CLEAR_SCOPES["all"])
     with _lock:
         items = _read()
-        if scope == "finished":
-            kept = [i for i in items if i.get("status") not in ("done", "failed")]
-        else:
-            kept = [i for i in items if i.get("status") == "running"]
+        kept = [i for i in items if i.get("status") not in drop]
         _write(kept)
         return len(items) - len(kept)
