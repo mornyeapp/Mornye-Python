@@ -256,6 +256,8 @@ if (!isMainThread) {
       }
       return true;
     },
+    // The mobile runtime's name for delete.
+    remove: (k)    => global.storage.delete(k),
   };
 
   // The mobile runtime's `credentials`: a second key/value store, for
@@ -294,6 +296,12 @@ if (!isMainThread) {
       }),
     
     // New: synchronous methods to operate on files using native fs
+
+    // A plain boolean, as on mobile. It tells an extension nothing that
+    // getSize below does not: _fsguard.js limits writes, not lookups.
+    exists: (filePath) =>
+      typeof filePath === 'string' && require('fs').existsSync(filePath),
+
     getSize: (filePath) => {
       try {
         const stats = require('fs').statSync(filePath);

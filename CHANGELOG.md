@@ -135,6 +135,7 @@
 - **Reorganizing the library keeps playlists and favorites**: they follow the files to their new place, for every account, and `.mlrc` lyrics move with their song.
 - **The CLI and the TUI offer only lyrics providers that exist**: LyricsPlus (`lyricsplus`) and lrc.red (`lrcred`) are in the list; `deezer`, `netease`, `youtube`, `musixmatch` and `amazon`, which no longer answered, are out. A script or saved profile that still names one gets a warning instead of an error.
 - **LyricsPlus works again when its first server is down**: Mornye asks a second one, as the mobile app does.
+- **Extensions can use `storage.remove` and `file.exists`**, as in the mobile app; the cleanups that call them did nothing before.
 - **A song playing on another computer shows its album, cover, quality and lyrics** in this window also when its file is not in the library here, or the folder is not mounted. They come from the computer that plays it.
 - **Scrolling fast through a long playlist** or the library is smooth to the end: it no longer stops every 150 songs while the next ones are added, nor gets jerkier the longer the list is in the desktop window on macOS.
 - **Adding some songs of a playlist to the queue downloads those songs**, not the whole playlist, also when the list is sorted; after an import, **Add to queue** no longer downloads the playlist opened before it.

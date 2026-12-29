@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 
 from mornye.extensions.runtime import JSRuntime
+from mornye.extensions.storage import ExtensionStorage
 
 pytestmark = pytest.mark.skipif(
     shutil.which("node") is None, reason="needs Node to exercise the real bridge"
@@ -327,3 +328,30 @@ def test_the_link_handler_answers_to_either_spelling(tmp_path: Path) -> None:
         assert rt.call("handleUrl", "x") == {"seen": "x"}
     finally:
         rt.stop()
+
+
+def test_a_removed_key_is_gone_after_a_restart(tmp_path: Path) -> None:
+    ext = tmp_path / "index.js"
+    ext.write_text(PROBE)
+    store = ExtensionStorage("probe", base_dir=tmp_path / "store")
+    with JSRuntime(ext, storage=store) as rt:
+        rt.call("run", "storage.set('token', 'abc'), storage.set('kept', 1)")
+        assert rt.call("run", "storage.remove('token')") is True
+        assert rt.call("run", "storage.remove('never-there')") is True
+    with JSRuntime(ext, storage=store) as rt:
+        assert rt.call("run", "storage.get('token')") is None
+        assert rt.call("run", "storage.get('kept')") == 1
+
+
+def test_file_exists_is_a_plain_boolean_and_never_throws(js, tmp_path: Path) -> None:
+    run, _ = js
+    there = tmp_path / "there.bin"
+    there.write_bytes(b"x")
+    assert run(f"file.exists({json.dumps(str(there))})") is True
+    for source in (
+        f"file.exists({json.dumps(str(tmp_path / 'missing'))})",
+        "file.exists()",
+        "file.exists(null)",
+        "file.exists('a\\u0000b')",
+    ):
+        assert run(source) is False
