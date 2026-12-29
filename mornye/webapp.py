@@ -272,6 +272,9 @@ ALLOWED_METHODS: set[str] = {
     "export_backup",
     "preview_backup",
     "restore_backup",
+    "get_auto_backups",
+    "set_auto_backup",
+    "read_auto_backup",
     "fetch_player_playlist_import",
     "fetch_player_playlist_search_import",
     "preview_player_playlist_import",
@@ -518,6 +521,9 @@ BACKUP_ADMIN_METHODS = {
     "export_backup",
     "preview_backup",
     "restore_backup",
+    "get_auto_backups",
+    "set_auto_backup",
+    "read_auto_backup",
 }
 
 STORAGE_ADMIN_METHODS = {
@@ -1964,6 +1970,8 @@ def create_app(token: str | None = None, multiuser: bool = False) -> FastAPI:
         # per instance: multi-user accounts each have their own, so there it
         # runs only from a scan the account starts itself.
         autofix_stop = None if multiuser else api._start_local_autofix_scheduler()
+        # Automatic backups hold one operator's data: not with accounts.
+        backup_stop = None if multiuser else api._start_auto_backup_scheduler()
         yield
         # Everything else here is process-lifetime state (threads, in-memory
         # sessions/queue) that dies with the process anyway; the scheduler is
@@ -1971,6 +1979,8 @@ def create_app(token: str | None = None, multiuser: bool = False) -> FastAPI:
         await run_in_threadpool(scheduler.stop)
         if autofix_stop is not None:
             autofix_stop.set()
+        if backup_stop is not None:
+            backup_stop.set()
         # uvicorn raises a SIGTERM again once it has shut down, which would end
         # the process in the middle of a lyrics write.
         await run_in_threadpool(bulk_lyrics.stop_all)

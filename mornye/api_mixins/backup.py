@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any
+import threading
+from typing import TYPE_CHECKING, Any
 
 from .. import __version__
 from ..core import backup, smart_playlists
@@ -16,6 +17,82 @@ logger = logging.getLogger(__name__)
 
 class BackupMixin:
     owner: str
+
+    if TYPE_CHECKING:
+        load_settings: Any
+        _update_settings: Any
+
+    # ── Automatic backups (core/backup.py) ──
+
+    # One operator's data in one folder, so not for the accounts of a
+    # multi-user instance: they get `available` false and nothing else.
+    def get_auto_backups(self) -> dict:
+        if self.owner:
+            return {"status": "ok", "available": False, "backups": []}
+        settings = self.load_settings()
+        files = []
+        for path in backup.auto_files():
+            try:
+                made = path.stat().st_mtime
+            except OSError:
+                continue
+            files.append({"name": path.name, "created_ms": int(made * 1000)})
+        return {
+            "status": "ok",
+            "available": True,
+            "interval": backup.auto_interval(settings),
+            "keep": backup.auto_keep(settings),
+            "backups": files,
+        }
+
+    def set_auto_backup(self, interval: str, keep: int = 5) -> dict:
+        """`interval` is "daily", "weekly" or "" (off)."""
+        if self.owner:
+            return {"status": "error", "error": "Not available with accounts."}
+        if interval not in ("", *backup.AUTO_INTERVALS) or keep not in backup.AUTO_KEEP:
+            return {"status": "error", "error": "Unknown choice."}
+        self._update_settings(
+            {backup.AUTO_INTERVAL_KEY: interval, backup.AUTO_KEEP_KEY: keep}
+        )
+        return self.get_auto_backups()
+
+    def read_auto_backup(self, name: str) -> dict:
+        """The text of one automatic backup, for the restore preview."""
+        if self.owner:
+            return {"status": "error", "error": "Not available with accounts."}
+        try:
+            return {"status": "ok", "name": name, "text": backup.auto_read(name)}
+        except (backup.BackupError, ValueError) as exc:
+            return {"status": "error", "error": str(exc)}
+
+    def _auto_backup_tick(self) -> None:
+        """Makes the scheduled backup when it is due."""
+        settings = self.load_settings()
+        if backup.auto_due(backup.auto_interval(settings)):
+            backup.auto_run(backup.auto_keep(settings), __version__)
+
+    def _start_auto_backup_scheduler(
+        self, poll_seconds: float = 600.0, first_seconds: float = 60.0
+    ):
+        """Once per instance."""
+        existing = getattr(self, "_auto_backup_stop", None)
+        if existing is not None:
+            return existing
+        stop = threading.Event()
+
+        def loop() -> None:
+            wait = first_seconds
+            while not stop.wait(wait):
+                wait = poll_seconds
+                try:
+                    self._auto_backup_tick()
+                except Exception:
+                    # Never end the thread: nothing would restart it.
+                    logger.warning("the automatic backup failed", exc_info=True)
+
+        threading.Thread(target=loop, name="auto-backup", daemon=True).start()
+        self._auto_backup_stop = stop
+        return stop
 
     def export_backup(self, device: Any = None) -> dict:
         """The backup as JSON text, with the file name to save it under.

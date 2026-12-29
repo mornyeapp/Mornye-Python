@@ -538,6 +538,11 @@ class MornyeAPI(
             self._start_local_autofix_scheduler()
         except Exception as e:
             self.log(f"Could not start the auto-fix scheduler: {e}", "warn")
+        try:
+            # Automatic backups; idle unless they are switched on.
+            self._start_auto_backup_scheduler()
+        except Exception as e:
+            self.log(f"Could not start the backup scheduler: {e}", "warn")
         # Mornye Link (api_mixins/link.py): back on if it was left on.
         self._link_autostart()
         app_version = self.app_version

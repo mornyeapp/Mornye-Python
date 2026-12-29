@@ -251,7 +251,7 @@ const SETTINGS_GROUPS = {
   devices: () => [loadLinkSettings(), loadConnectSettings()],
   // The status list only names the installed extensions' checks; Check runs
   // them.
-  app: () => [extensionStatusChecking || loadExtensionStatusList(), loadStorageUsage(), loadIntegrationSettings()],
+  app: () => [extensionStatusChecking || loadExtensionStatusList(), loadStorageUsage(), loadIntegrationSettings(), loadAutoBackups()],
 };
 const loadedSettingsGroups = new Set();
 let settingsSearchScroll = 0;

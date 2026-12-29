@@ -1972,6 +1972,25 @@
               <button type="button" class="act-btn secondary" data-onclick="pickBackupFile()">Restore&hellip;</button>
               <input type="file" id="backup-file" accept=".json,application/json" class="hidden" data-onchange="previewBackupFile(this)">
             </div>
+            <div id="auto-backup" class="hidden">
+              <div class="s-row">
+                <span class="s-label">Automatic backups<small id="auto-backup-detail">Saves the same file on this computer while Mornye is running. This window&rsquo;s preferences are not in it: only a backup you make yourself has them.</small></span>
+                <select id="auto-backup-interval" class="u-maxw-170" aria-label="How often to back up" data-onchange="saveAutoBackup()">
+                  <option value="">Off</option>
+                  <option value="daily">Daily</option>
+                  <option value="weekly">Weekly</option>
+                </select>
+              </div>
+              <div class="s-row">
+                <span class="s-label">Backups to keep<small>Older automatic backups are deleted.</small></span>
+                <select id="auto-backup-keep" class="u-maxw-170" aria-label="Backups to keep" data-onchange="saveAutoBackup()">
+                  <option value="3">3</option>
+                  <option value="5">5</option>
+                  <option value="10">10</option>
+                </select>
+              </div>
+              <div id="auto-backup-list"></div>
+            </div>
           </div>
           <button type="button" class="act-btn secondary s-more" aria-expanded="false" aria-controls="more-app" data-onclick="toggleSettingsMore(this)">Show more</button>
           <div class="s-extra" id="more-app">

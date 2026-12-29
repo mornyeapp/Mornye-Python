@@ -1268,6 +1268,43 @@ function pickBackupFile() {
   input.click();
 }
 
+// The automatic backups (core/backup.py): how often, how many, and each one
+// there is to restore.
+function paintAutoBackups(state) {
+  const box = $('auto-backup');
+  if (!box) return;
+  box.classList.toggle('hidden', !state?.available);
+  if (!state?.available) return;
+  $('auto-backup-interval').value = state.interval;
+  $('auto-backup-keep').value = String(state.keep);
+  $('auto-backup-list').innerHTML = state.backups.map(b => `<div class="s-row">
+    <span class="s-label">${escHtml(new Date(b.created_ms).toLocaleString())}<small>${escHtml(b.name)}</small></span>
+    <button type="button" class="act-btn secondary" data-name="${escHtml(b.name)}" data-onclick="previewAutoBackup(this.dataset.name)">Restore&hellip;</button>
+  </div>`).join('');
+}
+
+async function loadAutoBackups() {
+  const api = window.pywebview?.api;
+  if (!api?.get_auto_backups) return;
+  const res = await apiSafe(api.get_auto_backups());
+  // Refused to anyone but the admin of a multi-user instance.
+  paintAutoBackups(res?.status === 'ok' ? res : null);
+}
+
+async function saveAutoBackup() {
+  const res = await apiSafe(window.pywebview?.api?.set_auto_backup?.(
+    $('auto-backup-interval').value, Number($('auto-backup-keep').value)));
+  if (res?.status === 'ok') { paintAutoBackups(res); return; }
+  toastMgr.error(res?.error || 'Could not save automatic backups.');
+  loadAutoBackups();
+}
+
+async function previewAutoBackup(name) {
+  const res = await apiSafe(window.pywebview?.api?.read_auto_backup?.(name));
+  if (res?.status !== 'ok') { toastMgr.error(res?.error || 'That backup could not be read.'); return; }
+  await showBackupPreview(res.text, name);
+}
+
 async function previewBackupFile(input) {
   const file = input?.files?.[0];
   if (!file) return;
@@ -1278,6 +1315,11 @@ async function previewBackupFile(input) {
     toastMgr.error('The file could not be read.');
     return;
   }
+  await showBackupPreview(text, file.name);
+}
+
+// The restore dialog for the backup in `text`.
+async function showBackupPreview(text, name) {
   const res = await apiSafe(window.pywebview?.api?.preview_backup?.(text));
   if (!res || res.status !== 'ok') {
     toastMgr.error(res?.error || 'This file is not a Mornye backup.');
@@ -1285,7 +1327,7 @@ async function previewBackupFile(input) {
   }
   backupRestoreText = text;
   const made = res.created_ms ? new Date(res.created_ms).toLocaleString() : '';
-  $('backup-meta').textContent = [file.name, made && `made ${made}`,
+  $('backup-meta').textContent = [name, made && `made ${made}`,
     res.app_version && `Mornye ${res.app_version}`].filter(Boolean).join(' · ');
   $('backup-sections').innerHTML = (res.sections || []).map(part => {
     const empty = !part.count;

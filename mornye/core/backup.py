@@ -29,7 +29,7 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from . import player_favorites, player_playlists, spoken
+from . import db, player_favorites, player_playlists, spoken
 from .account_files import account_file, split_settings
 from .atomic_io import write_json_atomic
 from .paths import cache_path, data_path
@@ -74,7 +74,10 @@ _SHAPES: dict[str, type] = {
 _SECRET = re.compile(r"(key|token|password|secret|cookie)s?$", re.IGNORECASE)
 #: A command Mornye runs after each download: a backup that set it could run
 #: anything on the computer it is restored to, so it is never carried.
-_NEVER_CARRIED = frozenset({"post_download_command"})
+_NEVER_CARRIED = frozenset(
+    # The last two are this computer's own schedule (AUTO_*_KEY below).
+    {"post_download_command", "auto_backup_interval", "auto_backup_keep"}
+)
 _COVER = re.compile(r"data:image/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/=\s]*\Z")
 #: The spoken-word state a backup restores. "books" is not one of them: it
 #: is what the last scan of the audiobook folders found, and is found again.
@@ -90,6 +93,17 @@ _SPOKEN_KEYS = (
 _TRACK_KEYS = ("path", "title", "artist", "album", "duration_s", "isrc", "source_url")
 
 _lock = threading.Lock()
+
+#: Automatic backups: settings keys, choices and the files they make.
+AUTO_INTERVAL_KEY = "auto_backup_interval"
+AUTO_KEEP_KEY = "auto_backup_keep"
+AUTO_INTERVALS = {"daily": 24 * 3600, "weekly": 7 * 24 * 3600}
+AUTO_KEEP = (3, 5, 10)
+AUTO_KEEP_DEFAULT = 5
+AUTO_RETRY_S = 3600
+_AUTO_NAME = re.compile(r"mornye-auto-backup-\d{8}-\d{6}\.json")
+_AUTO_LAST = "auto_backup_last"
+_AUTO_FAILED = "auto_backup_failed"
 
 
 class BackupError(ValueError):
@@ -606,3 +620,94 @@ def _restore_playlists(playlists: list[dict[str, Any]], owner: str) -> int:
             continue
         restored += 1
     return restored
+
+
+# ── Automatic backups ────────────────────────────────────────────────────────
+
+
+def auto_dir() -> Path:
+    return data_path("backups")
+
+
+def auto_interval(settings: Mapping[str, Any]) -> str:
+    """ "daily", "weekly" or "" (off)."""
+    value = str(settings.get(AUTO_INTERVAL_KEY) or "")
+    return value if value in AUTO_INTERVALS else ""
+
+
+def auto_keep(settings: Mapping[str, Any]) -> int:
+    value = settings.get(AUTO_KEEP_KEY)
+    return value if value in AUTO_KEEP else AUTO_KEEP_DEFAULT
+
+
+def _meta_time(key: str) -> float:
+    try:
+        return float(db.get_meta(key) or 0)
+    except ValueError:
+        return 0.0
+
+
+def auto_last_run() -> float:
+    return _meta_time(_AUTO_LAST)
+
+
+def auto_due(interval: str, now: float | None = None) -> bool:
+    """Whether a backup should be made now; after a failure, not for an hour.
+    A time in the future (the clock was set back) does not hold it up."""
+    period = AUTO_INTERVALS.get(interval)
+    if not period:
+        return False
+    now = time.time() if now is None else now
+    if 0 <= now - _meta_time(_AUTO_FAILED) < AUTO_RETRY_S:
+        return False
+    return not 0 <= now - auto_last_run() < period
+
+
+def auto_files() -> list[Path]:
+    """The automatic backups, newest first: files of our own name only."""
+    try:
+        found = [p for p in auto_dir().iterdir() if _AUTO_NAME.fullmatch(p.name)]
+    except OSError:
+        return []
+    return sorted((p for p in found if p.is_file()), reverse=True)
+
+
+def auto_prune(keep: int, made: Path) -> None:
+    """Keeps `made` (just written, even if the clock was set back) and the
+    newest of the others, `keep` in all. Ones dated after it go first."""
+    others = sorted(
+        (p for p in auto_files() if p != made), key=lambda p: p.name > made.name
+    )
+    for old in others[max(0, keep - 1) :]:
+        old.unlink(missing_ok=True)
+
+
+def auto_run(keep: int, app_version: str = "") -> Path:
+    """Writes one backup to :func:`auto_dir` and drops the oldest ones. The
+    window's own preferences are not in it: only the page can read them."""
+    try:
+        data = build("", None, app_version)
+        stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime())
+        target = auto_dir() / f"mornye-auto-backup-{stamp}.json"
+        # Private: podcast feed addresses may carry tokens.
+        write_json_atomic(target, data, private=True)
+    except Exception:
+        db.set_meta(_AUTO_FAILED, str(time.time()))
+        raise
+    db.set_meta(_AUTO_LAST, str(time.time()))
+    db.set_meta(_AUTO_FAILED, "0")
+    auto_prune(keep, target)
+    return target
+
+
+def auto_read(name: str) -> str:
+    """The text of the automatic backup called `name`."""
+    if not _AUTO_NAME.fullmatch(str(name)):
+        raise BackupError("That is not an automatic backup.")
+    path = auto_dir() / str(name)
+    try:
+        if path.stat().st_size > MAX_BYTES:
+            raise BackupError("That backup is too large to restore.")
+        return path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise BackupError("That backup could not be read.") from exc
