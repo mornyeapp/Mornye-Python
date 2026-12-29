@@ -19,7 +19,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -248,3 +248,44 @@ def forget(paths: Iterable[str]) -> None:
         logger.debug(
             "[player_library] could not forget %d row(s)", len(values), exc_info=True
         )
+
+
+def repoint_paths(conn, new_path: Callable[[str], str | None]) -> Callable[[], None]:
+    """Moves the rows of moved files to their new paths, so that lookups by
+    path (Mornye Link's catalog) find them before the next scan.
+
+    `new_path` gives where a stored path points now (None: it stays). A row
+    already stored for the new path stays. Runs in the caller's transaction,
+    and unlike the rest of this module raises on error; call what it returns
+    after the commit, so that indexes built from the rows are rebuilt.
+    """
+    moved = {
+        row["path"]: new
+        for row in conn.execute("SELECT path FROM player_library").fetchall()
+        if (new := new_path(row["path"]))
+    }
+    # All read and deleted first: one file may move to where another just was.
+    rows = {
+        old: conn.execute(
+            "SELECT mtime_ns, size, row FROM player_library WHERE path = ?", (old,)
+        ).fetchone()
+        for old in moved
+    }
+    conn.executemany(
+        "DELETE FROM player_library WHERE path = ?", [(old,) for old in moved]
+    )
+    now = time.time()
+    for old, new in moved.items():
+        row = rows[old]
+        data = db.loads(row["row"], None)
+        if not isinstance(data, dict):
+            continue
+        added = data.get("added") or row["mtime_ns"] // 1_000_000_000
+        # mtime 0: the next scan reads the file again, as what it takes from
+        # the name (an untagged song's title) may have changed.
+        conn.execute(
+            "INSERT OR IGNORE INTO player_library "
+            "(path, mtime_ns, size, row, scanned_at) VALUES (?, 0, ?, ?, ?)",
+            (new, row["size"], db.dumps({**data, "path": new, "added": added}), now),
+        )
+    return _wrote if moved else lambda: None

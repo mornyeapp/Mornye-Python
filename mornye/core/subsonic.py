@@ -143,6 +143,11 @@ def _id(prefix: str, *parts: str) -> str:
     return prefix + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:20]
 
 
+def song_id(path: str) -> str:
+    """The id of the song stored at `path`."""
+    return _id("so-", path)
+
+
 _CONTENT_TYPES = {
     "flac": "audio/flac",
     "mp3": "audio/mpeg",
@@ -257,7 +262,7 @@ def build_index(rows: list[tuple[str, int, dict[str, Any]]]) -> Index:
         album_name = str(row.get("album", "")).strip() or UNKNOWN_ALBUM
         album_id = _id("al-", album_artists[0], album_name)
         song = Song(
-            id=_id("so-", path),
+            id=song_id(path),
             path=path,
             size=size,
             title=str(row.get("title", "")) or Path(path).stem,

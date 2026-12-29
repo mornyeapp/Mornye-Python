@@ -469,6 +469,48 @@ def link_tracks(owner: str, links: Mapping[str, Mapping[str, Any]]) -> int:
     return changed
 
 
+def repoint_paths(conn, new_path: Callable[[str], str | None]) -> Callable[[], None]:
+    """Follow files that moved, in every account's playlists.
+
+    `new_path` gives where a stored path points now (None: it stays). An
+    entry keeps its place, or is dropped when the playlist already lists the
+    new path. Runs in the caller's transaction; call what it returns after
+    the commit, to tell the listeners.
+    """
+    mapping = {
+        row["path"]: new
+        for row in conn.execute(
+            "SELECT DISTINCT path FROM player_playlist_tracks"
+        ).fetchall()
+        if (new := new_path(row["path"]))
+    }
+    owners: dict[str, str] = {}  # playlist id -> owner
+    for old in mapping:
+        for row in conn.execute(
+            "SELECT p.id, p.owner FROM player_playlist_tracks t "
+            "JOIN player_playlists p ON p.id = t.playlist_id WHERE t.path = ?",
+            (old,),
+        ).fetchall():
+            owners[row["id"]] = row["owner"]
+    for playlist_id in owners:
+        tracks = _tracks_of(conn, playlist_id)
+        # Entries that stay put; one that is itself moving frees its path.
+        staying = {t["path"] for t in tracks if t["path"] not in mapping}
+        updated = [
+            {**t, "path": mapping.get(t["path"], t["path"])}
+            for t in tracks
+            if mapping.get(t["path"]) not in staying
+        ]
+        _replace_tracks(conn, playlist_id, updated)
+        _touch(conn, playlist_id)
+
+    def announce() -> None:
+        for owner in set(owners.values()):
+            _changed(owner, [i for i, o in owners.items() if o == owner])
+
+    return announce
+
+
 def playlist_source(playlist_id: str, owner: str) -> tuple[str, set[str]] | None:
     """The provider playlist `playlist_id` follows and the songs it has
     listed so far, or None when there is no such playlist. The URL is

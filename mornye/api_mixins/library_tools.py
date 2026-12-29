@@ -489,8 +489,9 @@ class LibraryToolsMixin:
         return {"status": "ok", "moves": moves}
 
     def apply_library_reorganize(self, root: str, moves: list) -> dict:
-        """Performs the moves of a plan (only the entries marked "move")."""
-        from ..core.library_reorganize import apply_reorganize
+        """Performs the moves of a plan (only the entries marked "move"),
+        then points playlists and favorites at the new paths."""
+        from ..core.library_reorganize import apply_reorganize, repoint_references
 
         if _is_direct(root):
             return {"status": "error", "error": _NEEDS_MOUNT}
@@ -501,7 +502,17 @@ class LibraryToolsMixin:
             results = apply_reorganize(root, todo)
         except Exception as e:
             return {"status": "error", "error": str(e)}
-        return {"status": "ok", "results": results}
+        answer = {"status": "ok", "results": results}
+        try:
+            repoint_references(root, todo, results)
+        except Exception as e:
+            # The files have moved all the same: say so, not that it failed.
+            self.log(f"[reorganize] playlists and favorites not updated: {e}", "error")
+            answer["warning"] = (
+                "The files were moved, but playlists and favorites could not be "
+                f"updated: {e}"
+            )
+        return answer
 
     # ── Player ──────────────────────────────────────────────────────────────
 

@@ -1158,9 +1158,17 @@ async function applyReorganize() {
     if (item) item.file_path = r.dest;
   });
   toastMgr.success(`Moved ${ok.length} file(s).`);
+  if (res.warning) toastMgr.warning(res.warning);
   closeReorganize();
   renderLocalTracks();
   updateLocalSelection();
+  if (ok.length) {
+    // Playlists and favorites now name the new paths, and so must the
+    // library's own list: it scans again if it is open.
+    refreshPlayerPlaylists(lib.playlist || undefined);
+    refreshPlayerFavorites();
+    playerFoldersChanged();
+  }
 }
 
 // ── Weekly releases (Following page) ────────────────────────────────────────

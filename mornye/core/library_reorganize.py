@@ -9,11 +9,16 @@ Nothing is overwritten and nothing leaves the library root.
 
 from __future__ import annotations
 
+import functools
 import logging
+import os
 import re
 import shutil
+import unicodedata
+from collections.abc import Callable
 from pathlib import Path
 
+from . import db, player_favorites, player_library, player_playlists
 from .models import sanitize
 from .tagger import SUPPORTED_SUFFIXES, read_embedded_tags
 
@@ -33,7 +38,7 @@ PLACEHOLDERS = (
 )
 _FIELD_RE = re.compile(r"\{(\w+)\}")
 #: Files that travel with a track and share its stem.
-_SIDECARS = (".lrc", ".txt")
+_SIDECARS = (".lrc", ".mlrc", ".txt")
 
 
 def validate_template(template: str) -> str | None:
@@ -140,8 +145,11 @@ def apply_reorganize(root: str | Path, moves: list[dict[str, str]]) -> list[dict
             for ext in _SIDECARS:
                 side = src.with_suffix(ext)
                 target = dest.with_suffix(ext)
-                if side.is_file() and not target.exists():
-                    shutil.move(str(side), str(target))
+                try:
+                    if side.is_file() and not target.exists():
+                        shutil.move(str(side), str(target))
+                except OSError as exc:  # the song has moved all the same
+                    logger.warning("[reorganize] %s stayed behind: %s", side, exc)
             touched_dirs.add(src.parent)
             res["success"] = True
         except Exception as exc:
@@ -157,4 +165,106 @@ def apply_reorganize(root: str | Path, moves: list[dict[str, str]]) -> list[dict
             except OSError:
                 break
             d = d.parent
+
+    listings: dict[Path, tuple[set[str], dict[str, list[str]]]] = {}
+    for res in results:
+        if res["success"]:
+            res["dest"] = str(_on_disk(root_p, Path(str(res["dest"])), listings))
     return results
+
+
+def _fold(name: str) -> str:
+    return unicodedata.normalize("NFC", name).casefold()
+
+
+def _on_disk(
+    root: Path,
+    path: Path,
+    listings: dict[Path, tuple[set[str], dict[str, list[str]]]],
+) -> Path:
+    """`path` spelled below `root` as its folders list it, which is what a
+    scan yields: a disk that ignores case or Unicode form (macOS) keeps the
+    spelling a folder already had. `listings` caches each folder read."""
+    spelled = root
+    for part in path.relative_to(root).parts:
+        try:
+            if spelled not in listings:
+                names = set(os.listdir(spelled))
+                folded: dict[str, list[str]] = {}
+                for name in names:
+                    folded.setdefault(_fold(name), []).append(name)
+                listings[spelled] = names, folded
+            names, folded = listings[spelled]
+            if part not in names:
+                part = next(
+                    (
+                        name
+                        for name in folded.get(_fold(part), [])
+                        if os.path.samefile(spelled / name, spelled / part)
+                    ),
+                    part,
+                )
+        except OSError:
+            pass  # unreadable: keep the spelling asked for
+        spelled /= part
+    return spelled
+
+
+def _path_mapper(
+    root: str | Path, moves: list[dict[str, str]], results: list[dict]
+) -> Callable[[str], str | None]:
+    """Where a path stored before `moves` ran points now, or None.
+
+    A stored path is spelled as the library scan found it, which under a
+    symlinked folder is neither the plan's spelling nor the resolved one, so
+    it is matched resolved and keeps its own leading folders.
+    """
+    root_p = Path(root).resolve()
+    final: dict[str, str] = {}  # resolved path before the run -> after it
+    holder: dict[str, str] = {}  # where a moved file is now -> where it was
+    given_src: dict[str, str] = {}
+    for move, result in zip(moves, results, strict=True):
+        if not result["success"]:
+            continue
+        src = result["src"]
+        original = holder.pop(src, src)
+        final[original] = result["dest"]
+        # By the spelling asked for, which a later move of this file names.
+        holder[str(Path(move["dest"]).resolve())] = original
+        given_src[move["src"]] = src
+    names = {Path(path).name for path in (*final, *given_src)}
+
+    @functools.cache
+    def new_path(stored: str) -> str | None:
+        # The name check spares a disk lookup for every other stored song.
+        if player_playlists.is_remote(stored) or Path(stored).name not in names:
+            return None
+        old = given_src.get(stored) or os.path.realpath(stored)
+        new = final.get(old)
+        if new is None or new == old:
+            return None
+        rel = Path(old).relative_to(root_p).parts
+        parts = Path(stored).parts
+        if parts[-len(rel) :] != rel:
+            return new
+        return str(Path(*parts[: -len(rel)], Path(new).relative_to(root_p)))
+
+    return new_path
+
+
+def repoint_references(
+    root: str | Path, moves: list[dict[str, str]], results: list[dict]
+) -> None:
+    """Points the stored library and every account's playlists and favorites
+    at the moved files.
+    `results` is what :func:`apply_reorganize` answered for `moves`."""
+    new_path = _path_mapper(root, moves, results)
+    with db.transaction() as conn:
+        announce = (
+            # First, so the listeners of the others find the new paths.
+            player_library.repoint_paths(conn, new_path),
+            player_playlists.repoint_paths(conn, new_path),
+            player_favorites.repoint_paths(conn, new_path),
+        )
+    for tell in announce:
+        tell()

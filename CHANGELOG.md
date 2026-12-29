@@ -132,6 +132,7 @@
 ### Fixed
 
 - **Editing one tag leaves the others alone.** Changing a field in the tag editor dropped what Mornye does not show, such as comments, ratings and custom frames, kept only the first of several artists or genres, and could give an MP3 track 0 and disc 1. Undo now brings back every value of a field, too.
+- **Reorganizing the library keeps playlists and favorites**: they follow the files to their new place, for every account, and `.mlrc` lyrics move with their song.
 - **A song playing on another computer shows its album, cover, quality and lyrics** in this window also when its file is not in the library here, or the folder is not mounted. They come from the computer that plays it.
 - **Scrolling fast through a long playlist** or the library is smooth to the end: it no longer stops every 150 songs while the next ones are added, nor gets jerkier the longer the list is in the desktop window on macOS.
 - **Adding some songs of a playlist to the queue downloads those songs**, not the whole playlist, also when the list is sorted; after an import, **Add to queue** no longer downloads the playlist opened before it.
