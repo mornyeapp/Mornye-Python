@@ -11,6 +11,7 @@ const spoken = {
   status: null,
   tab: 'stations',
   popular: {},        // country code ('' = the world) → its most played stations
+  chapters: {},       // chapters_url → an episode's chapters
   countries: null,
   stationResults: null,
   stationQuery: '',
@@ -662,6 +663,7 @@ function spokenEpisodeItem(ep, show) {
     title: ep.title, artist: show?.title || ep.show || '', album: show?.title || ep.show || 'Podcast',
     cover: ep.image || show?.image || ep.show_image || '', duration_s: ep.duration_s || 0,
     resume: !prog.played && prog.position > 5 ? prog.position : 0,
+    ...(ep.chapters_url ? { chapters_url: ep.chapters_url } : {}),
   };
 }
 
@@ -944,6 +946,7 @@ function bookQueueItems(book) {
   return book.parts.map((p, i) => ({
     path: p.path, title: p.title, artist: book.author, album: book.title,
     duration_s: p.duration_s, kind: 'book', spokenKey: `book:${book.id}`, saved: book.progress, bookId: book.id, part: i,
+    chapters: (book.chapters || []).filter(c => (c.part || 0) === i),
   }));
 }
 
@@ -1007,6 +1010,18 @@ async function playSpokenStream(item) {
   try { await playerEngine.play(); } catch (e) { /* the play button works */ }
   playerMediaMetadata(item, res, item.artist);
   return true;
+}
+
+// An episode's chapters (Podcasting 2.0), read once; an answer that arrives
+// after something else was loaded is dropped.
+async function spokenLoadChapters(item) {
+  const url = item.chapters_url;
+  if (!url || spoken.chapters[url]) return;
+  const token = playerToken;
+  const res = await apiSafe(spokenApi()?.podcast_chapters?.(url));
+  if (token !== playerToken || res?.status !== 'ok') return;
+  spoken.chapters[url] = res.chapters || [];
+  if (!$('np-queue').classList.contains('hidden')) npRenderQueue();
 }
 
 // Where the item about to load starts: what was asked for (a chapter, a

@@ -154,6 +154,7 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
   if (playerOrder.length !== playerQueue.length) playerBuildOrder(index);
   else playerPos = playerOrder.indexOf(index);
   const token = ++playerToken;
+  if (typeof spokenLoadChapters === 'function') spokenLoadChapters(item);
   const audio = playerEngine;
   const remote = audio.kind === 'remote';
   const cast = audio.kind === 'cast' || remote;
@@ -532,6 +533,7 @@ playerEngine.addEventListener('timeupdate', () => {
   if (playerEngine.currentTime >= b) playerEngine.currentTime = a;
 });
 playerEngine.addEventListener('advanced', (d) => playerOnAdvanced(d?.path));
+playerEngine.addEventListener('timeupdate', () => npSyncChapter());
 playerEngine.addEventListener('output', playerShowQuality);
 // The Canvas moves only while the music does, as in Spotify.
 playerEngine.addEventListener('play', () => npCanvasSync());
@@ -3086,8 +3088,49 @@ function npTick(now) {
 function npStartTick() { if (!npRaf) { NP_CLOCK.at = 0; NP_CLOCK.lastFrame = 0; npRaf = requestAnimationFrame(npTick); } }
 function npSyncLyrics(time) { npUpdate(npLyricsTime(playerEngine.paused ? time : npClockTime())); }
 
+// ── Chapters of an episode or a book ────────────────────────────────────────
+// A book's come with each part; an episode's are read by spokenLoadChapters.
+function npChapters(item) {
+  return item?.chapters || (item?.chapters_url && spoken.chapters[item.chapters_url]) || [];
+}
+
+// The chapter `time` falls in, -1 before the first.
+function npChapterAt(chapters, time) {
+  let at = -1;
+  while (at + 1 < chapters.length && chapters[at + 1].start <= time + 0.05) at++;
+  return at;
+}
+
+function npSeekChapter(i) {
+  const c = npChapters(playerQueue[playerIndex])[i];
+  if (!c) return;
+  if (typeof sleepSeeked === 'function') sleepSeeked(c.start);
+  playerEngine.currentTime = c.start;
+}
+
+function npSyncChapter() {
+  if ($('np-queue').classList.contains('hidden')) return;
+  const chapters = npChapters(playerQueue[playerIndex]);
+  if (!chapters.length) return;
+  const at = npChapterAt(chapters, playerEngine.currentTime || 0);
+  $('np-queue').querySelectorAll('[data-chapter]').forEach(el => {
+    const on = Number(el.dataset.chapter) === at;
+    el.classList.toggle('active', on);
+    if (on) el.setAttribute('aria-current', 'true');
+    else el.removeAttribute('aria-current');
+  });
+}
+
+function npChapterRows() {
+  const chapters = npChapters(playerQueue[playerIndex]);
+  if (!chapters.length) return [];
+  const at = npChapterAt(chapters, playerEngine.currentTime || 0);
+  return ['<div class="np-queue-head"><span>Chapters</span></div>', ...chapters.map((c, i) => `<div class="np-queue-row${i === at ? ' active' : ''}"${i === at ? ' aria-current="true"' : ''} role="button" tabindex="0" data-activate data-chapter="${i}" data-onclick="npSeekChapter(${i})">
+       <span class="t">${escHtml(c.title || `Chapter ${i + 1}`)}</span><span class="a">${fmtTime(c.start)}</span></div>`)];
+}
+
 function npRenderQueue() {
-  const rows = playerQueue.length ? [`<div class="np-queue-head"><span>Up Next</span>
+  const rows = playerQueue.length ? [...npChapterRows(), `<div class="np-queue-head"><span>Up Next</span>
     <button type="button" class="np-queue-save" id="np-queue-save" data-onclick="npSaveQueueAsPlaylist(this)" aria-haspopup="menu" title="Save the whole queue, in its order, to a playlist">Save as Playlist</button></div>`] : [];
   for (let n = Math.max(0, playerPos); n < Math.min(playerOrder.length, Math.max(0, playerPos) + 200); n++) {
     const i = playerOrder[n], q = playerQueue[i];
