@@ -232,6 +232,7 @@ def test_lyricsplus_request_includes_track_metadata(monkeypatch) -> None:
 
     class _Response:
         is_success = True
+        status_code = 200
 
         def json(self):
             return {
@@ -253,11 +254,11 @@ def test_lyricsplus_request_includes_track_metadata(monkeypatch) -> None:
     )
 
     assert text == "[00:00.00]Hello"
-    assert calls[0]["url"].endswith("/v1/lyrics/get")
+    assert len(calls) == 1
+    assert calls[0]["url"].endswith("/v2/lyrics/get")
     assert calls[0]["params"] == {
         "title": "Hello",
         "artist": "Adele",
-        "v": "1",
         "album": "25",
         "duration": "232",
         "isrc": "GBUM71705975",
@@ -452,3 +453,165 @@ def test_a_week_old_hit_is_still_a_hit(monkeypatch, cache) -> None:
     _providers(monkeypatch, {"apple": (0.0, "fresh"), "lrclib": (0.0, LRCLIB_LRC)})
 
     assert _fetch(["apple", "lrclib"])[0].endswith(APPLE_LRC)
+
+
+_V2_PAYLOAD = {
+    "type": "Word",
+    "lyrics": [
+        {
+            "time": 1200,
+            "duration": 900,
+            "text": "Green paper",
+            "syllabus": [
+                {"time": 1200, "duration": 300, "text": "Green "},
+                {"time": 1600, "duration": 500, "text": "paper"},
+            ],
+            "element": {"key": "L1"},
+        },
+        {
+            "time": 3000,
+            "duration": 400,
+            "text": "kite",
+            "syllabus": [{"time": 3000, "duration": 400, "text": "kite"}],
+            "element": {"key": "L2"},
+        },
+    ],
+}
+
+
+def test_v2_lines_become_enhanced_lrc() -> None:
+    assert L._timeline_payload_to_lrc(_V2_PAYLOAD) == (
+        "[00:01.20]<00:01.20>Green <00:01.60>paper\n[00:03.00]<00:03.00>kite"
+    )
+
+
+def test_v2_line_timed_payload_keeps_its_lines_apart() -> None:
+    payload = {
+        "type": "Line",
+        "lyrics": [
+            {"time": 1200, "text": "Green paper", "syllabus": []},
+            {"time": 3000, "text": "kite"},
+        ],
+    }
+    assert L._timeline_payload_to_lrc(payload) == (
+        "[00:01.20]Green paper\n[00:03.00]kite"
+    )
+
+
+def _lyricsplus(monkeypatch, answer) -> tuple[str, list[tuple[str, bool]]]:
+    """(lyrics, [(host, sent an ISRC)]) when `answer(host, params)` gives
+    (status, payload) or raises."""
+    calls: list[tuple[str, bool]] = []
+
+    class _Response:
+        def __init__(self, status, payload) -> None:
+            self.status_code = status
+            self.is_success = status == 200
+            self.payload = payload
+
+        def json(self):
+            return self.payload
+
+    class _Client:
+        async def get(self, url, *, params, **kwargs):
+            host = url.split("/")[2].split(".")[1]
+            calls.append((host, "isrc" in params))
+            return _Response(*answer(host, params))
+
+    async def client():
+        return _Client()
+
+    monkeypatch.setattr(L.NetworkManager, "get_async_client_safe", client)
+    text = asyncio.run(L._fetch_lyricsplus_async("Kite", "Nobody", isrc="X"))
+    return text, calls
+
+
+@pytest.mark.parametrize("failure", ["status", "exception", "empty"])
+def test_lyricsplus_goes_on_to_the_second_host(monkeypatch, failure) -> None:
+    def answer(host, params):
+        if host == "binimum":
+            return 200, _V2_PAYLOAD
+        if failure == "exception":
+            raise OSError("unreachable")
+        return (530, None) if failure == "status" else (200, {"lyrics": []})
+
+    text, calls = _lyricsplus(monkeypatch, answer)
+
+    assert text.endswith("<00:03.00>kite")
+    assert calls == [("prjktla", True), ("binimum", True)]
+
+
+def test_lyricsplus_retries_a_404_once_without_the_isrc(monkeypatch) -> None:
+    text, calls = _lyricsplus(monkeypatch, lambda host, params: (404, None))
+
+    assert text == ""
+    assert calls == [
+        ("prjktla", True),
+        ("prjktla", False),
+        ("binimum", True),
+        ("binimum", False),
+    ]
+
+
+def test_lines_with_an_empty_element_key_stay_apart() -> None:
+    lines = [
+        {"time": t, "text": text, "element": {"key": ""}}
+        for t, text in ((1000, "one"), (2000, "two"))
+    ]
+    payload = {"type": "Line", "lyrics": lines}
+    assert L._timeline_payload_to_lrc(payload) == "[00:01.00]one\n[00:02.00]two"
+
+
+def test_v1_words_without_line_endings_are_joined_by_element() -> None:
+    words = [(0, "Gre", "L1"), (500, "en", "L1"), (900, "kite", "L2")]
+    payload = {
+        "type": "Word",
+        "lyrics": [
+            {"time": t, "text": text, "element": {"key": key}} for t, text, key in words
+        ],
+    }
+    assert L._timeline_payload_to_lrc(payload) == (
+        "[00:00.00]<00:00.00>Gre<00:00.50>en\n[00:00.90]<00:00.90>kite"
+    )
+
+
+@pytest.mark.parametrize(
+    "line, expected",
+    [
+        ({"time": 0, "text": {"a": 1}, "syllabus": []}, ""),
+        ({"time": 0, "text": 5}, ""),
+        ({"time": 0, "text": "", "syllabus": [{"time": 0, "text": " "}]}, ""),
+        ({"time": 0, "text": "kite", "syllabus": [{"time": 0, "text": " "}]}, ""),
+        ({"time": 0, "text": "kite", "syllabus": 5}, "[00:00.00]kite"),
+        ({"time": float("inf"), "text": "kite"}, "[00:00.00]kite"),
+    ],
+)
+def test_v2_lines_that_are_not_as_expected(line, expected) -> None:
+    payload = {"type": "Word", "lyrics": [line]}
+    assert L._timeline_payload_to_lrc(payload) == expected
+
+
+def test_a_hanging_first_lyricsplus_host_leaves_the_second_its_share(
+    monkeypatch,
+) -> None:
+    class _Response:
+        status_code = 200
+        is_success = True
+
+        def json(self):
+            return _V2_PAYLOAD
+
+    class _Client:
+        async def get(self, url, **kwargs):
+            if "prjktla" in url:
+                await asyncio.sleep(30)  # no single phase of httpx's times out
+            return _Response()
+
+    async def client():
+        return _Client()
+
+    monkeypatch.setattr(L.NetworkManager, "get_async_client_safe", client)
+    fetch = L._fetch_lyricsplus_async("Kite", "Nobody", timeout=0.4)
+    text = asyncio.run(asyncio.wait_for(fetch, 5))
+
+    assert text.endswith("<00:03.00>kite")

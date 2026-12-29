@@ -266,7 +266,11 @@ _SPOTIFY_LYRICS = "https://spclient.wg.spotify.com/color-lyrics/v2/track"
 _ITUNES_SEARCH = "https://itunes.apple.com/search"
 _PAXSENIX_APPLE = "https://lyrics.paxsenix.org/apple-music/lyrics"
 _ZARZ_APPLE = "https://api.zarz.moe/apple-music/lyrics"
-_LYRICSPLUS_BASE = "https://lyricsplus.prjktla.my.id"
+#: Tried in this order (the Mornye app does the same).
+_LYRICSPLUS_BASES = (
+    "https://lyricsplus.prjktla.my.id",
+    "https://lyricsplus.binimum.org",
+)
 _LRC_RED_BASE = "https://lrc.red/s"
 
 _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/145.0.0.0 Safari/537.36"
@@ -793,6 +797,19 @@ def _timeline_payload_to_lrc(payload: object) -> str:
         return _lyrics_from_payload(payload)
 
     word_timed = str(payload.get("type") or "").lower() in {"word", "syllable"}
+    # The v2 shape: each item is a whole line, its words under `syllabus`,
+    # where v1 lists the words, several to one element key.
+    items = [s for s in segments if isinstance(s, dict)]
+    keys = [
+        str(e["key"])
+        for s in items
+        if isinstance(e := s.get("element"), dict) and e.get("key")
+    ]
+    if items and (
+        any("syllabus" in s for s in items)
+        or (not any("isLineEnding" in s for s in items) and len(set(keys)) == len(keys))
+    ):
+        return _timeline_lines_to_lrc(items, word_timed)
     lines: list[str] = []
     current_key: object = None
     current_segments: list[tuple[int, str]] = []
@@ -817,7 +834,7 @@ def _timeline_payload_to_lrc(payload: object) -> str:
             flush()
         try:
             timestamp = max(0, int(float(segment.get("time") or 0)))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             timestamp = current_segments[-1][0] if current_segments else 0
         current_key = key
         current_segments.append((timestamp, segment["text"]))
@@ -829,37 +846,79 @@ def _timeline_payload_to_lrc(payload: object) -> str:
     return "\n".join(lines).strip() or _lyrics_from_payload(payload)
 
 
+def _timeline_lines_to_lrc(segments: list, word_timed: bool) -> str:
+    """The v2 lines of a timed lyrics payload as enhanced LRC."""
+
+    def stamp(value: object, opening: str = "[") -> str:
+        try:
+            milliseconds = int(float(value or 0))  # type: ignore[arg-type]
+        except (TypeError, ValueError, OverflowError):
+            milliseconds = 0
+        return _format_lrc_timestamp(milliseconds, opening)
+
+    lines = []
+    for line in segments:
+        syllabus = line.get("syllabus")
+        words = [
+            word
+            for word in (syllabus if isinstance(syllabus, list) else [])
+            if isinstance(word, dict) and isinstance(word.get("text"), str)
+        ]
+        joined = "".join(w["text"] for w in words)
+        if word_timed and words:
+            body = "".join(f"{stamp(w.get('time'), '<')}{w['text']}" for w in words)
+            if not joined.strip():
+                continue
+        else:
+            text = line.get("text")
+            body = text if isinstance(text, str) and text.strip() else joined
+        if body.strip():
+            lines.append(f"{stamp(line.get('time'))}{body.strip()}")
+    return "\n".join(lines)
+
+
 async def _fetch_lyricsplus_async(
     track_name: str,
     artist_name: str,
     album_name: str = "",
     duration_s: int = 0,
     isrc: str = "",
-    timeout: int = 7,
+    timeout: int = 9,
 ) -> str:
     if not track_name or not artist_name:
         return ""
-    params = {"title": track_name, "artist": artist_name, "v": "1"}
+    params = {"title": track_name, "artist": artist_name}
     if album_name:
         params["album"] = album_name
     if duration_s > 0:
         params["duration"] = str(duration_s)
     if isrc:
         params["isrc"] = isrc
-    try:
-        client = await NetworkManager.get_async_client_safe()
-        response = await client.get(
-            f"{_LYRICSPLUS_BASE}/v1/lyrics/get",
-            params=params,
-            headers={"User-Agent": _UA, "Accept": "application/json"},
-            timeout=timeout,
-        )
-        if not response.is_success:
-            return ""
-        return _timeline_payload_to_lrc(response.json())
-    except Exception as exc:
-        logger.debug("[lyrics/lyricsplus] async: %s", exc)
-        return ""
+    client = await NetworkManager.get_async_client_safe()
+    # Both hosts must be asked within the time one provider is given, so
+    # each gets half of it, as a whole: httpx's timeout is per phase.
+    share = timeout / len(_LYRICSPLUS_BASES)
+    for base in _LYRICSPLUS_BASES:
+        query = params
+        try:
+            async with asyncio.timeout(share):
+                while True:
+                    response = await client.get(
+                        f"{base}/v2/lyrics/get",
+                        params=query,
+                        headers={"User-Agent": _UA, "Accept": "application/json"},
+                        timeout=share,
+                    )
+                    if response.status_code != 404 or "isrc" not in query:
+                        break
+                    query = {k: v for k, v in query.items() if k != "isrc"}
+            if response.is_success:
+                text = _timeline_payload_to_lrc(response.json())
+                if text:
+                    return text
+        except Exception as exc:
+            logger.debug("[lyrics/lyricsplus] %s: %s", base, exc)
+    return ""
 
 
 async def _fetch_lrcred_async(isrc: str, timeout: int = 7) -> str:
