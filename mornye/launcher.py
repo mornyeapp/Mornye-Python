@@ -67,24 +67,25 @@ MornyeDownloader: Any | None = None
 _BUILTIN_LYRICS_PROVIDERS = (
     "spotify",
     "apple",
-    "deezer",
+    "lyricsplus",
+    "lrcred",
     "genius",
-    "netease",
     "qq",
-    "youtube",
     "kugou",
-    "musixmatch",
-    "amazon",
     "lrclib",
     "binilyrics",
     "unison",
     "jiosaavn",
 )
+#: Names once accepted that no source answers to: scripts and saved profiles
+#: still hold them, so they are warned about rather than refused.
+_RETIRED_LYRICS_PROVIDERS = ("deezer", "netease", "youtube", "musixmatch", "amazon")
+_DEFAULT_LYRICS_PROVIDERS = ("apple", "binilyrics", "lrclib")
 
 
 def _lyrics_provider_arg(value: str) -> str:
     value = str(value).strip()
-    if value in _BUILTIN_LYRICS_PROVIDERS:
+    if value in _BUILTIN_LYRICS_PROVIDERS + _RETIRED_LYRICS_PROVIDERS:
         return value
     for prefix in ("ext:", "flacora:"):
         if value.startswith(prefix) and len(value) > len(prefix):
@@ -94,6 +95,21 @@ def _lyrics_provider_arg(value: str) -> str:
         f"{', '.join(_BUILTIN_LYRICS_PROVIDERS)}, ext:<extension name> "
         "or flacora:<Flacora extension id>)"
     )
+
+
+def _drop_retired_lyrics_providers(providers: list[str]) -> list[str]:
+    """`providers` without the retired names, with a warning naming them;
+    the defaults when nothing else was given."""
+    retired = [p for p in providers if p in _RETIRED_LYRICS_PROVIDERS]
+    if not retired:
+        return providers
+    print(
+        f"Warning: ignoring lyrics provider(s) that no longer exist: "
+        f"{', '.join(retired)}",
+        file=sys.stderr,
+    )
+    kept = [p for p in providers if p not in retired]
+    return kept or list(_DEFAULT_LYRICS_PROVIDERS)
 
 
 def _enrich_provider_arg(value: str) -> str:
@@ -951,7 +967,7 @@ def parse_args(profile_defaults: dict | None = None) -> argparse.Namespace:
     lyrics_grp.add_argument(
         "--lyrics-providers",
         nargs="+",
-        default=pd.get("lyrics_providers", ["apple", "binilyrics", "lrclib"]),
+        default=pd.get("lyrics_providers", list(_DEFAULT_LYRICS_PROVIDERS)),
         dest="lyrics_providers",
         type=_lyrics_provider_arg,
         metavar="PROVIDER",
@@ -1422,7 +1438,9 @@ def parse_args(profile_defaults: dict | None = None) -> argparse.Namespace:
         "Placeholders: {folder} {succeeded} {failed}",
     )
 
-    return parser.parse_args()
+    args = parser.parse_args()
+    args.lyrics_providers = _drop_retired_lyrics_providers(args.lyrics_providers)
+    return args
 
 
 # ─────────────────────────────────────────────────────────────
@@ -1642,6 +1660,9 @@ def _subscription_downloader(profile_defaults: dict, output_dir_override: str | 
     means reading them from the profile/config like every other run does.
     """
     pd = profile_defaults or {}
+    lyrics_providers = _drop_retired_lyrics_providers(
+        pd.get("lyrics_providers") or list(_DEFAULT_LYRICS_PROVIDERS)
+    )
 
     async def _download(url: str, sub_output_dir: str) -> None:
         destination = output_dir_override or sub_output_dir or pd.get("output_dir")
@@ -1672,8 +1693,7 @@ def _subscription_downloader(profile_defaults: dict, output_dir_override: str | 
             output_path=None,
             allow_fallback=pd.get("allow_fallback", True),
             embed_lyrics=pd.get("embed_lyrics", True),
-            lyrics_providers=pd.get("lyrics_providers")
-            or ["apple", "binilyrics", "lrclib"],
+            lyrics_providers=lyrics_providers,
             apple_lyrics_word_by_word=pd.get("apple_lyrics_word_by_word", True),
             save_lrc=pd.get("save_lrc", False),
             lrc_library_dir=pd.get("lrc_library_dir") or None,
@@ -2864,7 +2884,9 @@ async def _cli_health_check() -> None:
         print("Extensions:")
         print_extension_health_report(extension_rows)
         print("Lyrics:")
-    results = await run_health_check(hc_args.lyrics_providers)
+    results = await run_health_check(
+        _drop_retired_lyrics_providers(hc_args.lyrics_providers or []) or None
+    )
     print_health_report(results)
     if not all(r.ok for r in results) or not all(row["ok"] for row in extension_rows):
         sys.exit(1)

@@ -40,18 +40,23 @@ from ..core.transcode import is_lossless
 LYRICS_PROVIDERS: tuple[str, ...] = (
     "spotify",
     "apple",
-    "deezer",
+    "lyricsplus",
+    "lrcred",
     "genius",
-    "netease",
     "qq",
-    "youtube",
     "kugou",
-    "musixmatch",
     "lrclib",
-    "amazon",
     "binilyrics",
     "unison",
     "jiosaavn",
+)
+#: Offered once, answered by no source: dropped from saved profiles.
+RETIRED_LYRICS_PROVIDERS: tuple[str, ...] = (
+    "deezer",
+    "netease",
+    "youtube",
+    "musixmatch",
+    "amazon",
 )
 
 
@@ -548,6 +553,11 @@ class ConfigState:
         ):
             if key in data and data[key] is not None:
                 data[key] = list(data[key])
+
+        if data.get("lyrics_providers"):
+            data["lyrics_providers"] = [
+                p for p in data["lyrics_providers"] if p not in RETIRED_LYRICS_PROVIDERS
+            ] or list(DEFAULT_LYRICS_PROVIDERS)
 
         for key in (
             "url",

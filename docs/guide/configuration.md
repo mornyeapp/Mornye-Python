@@ -47,7 +47,7 @@ async def main():
     # servers listed in core/health_check.py (apple, lyricsplus, lrcred,
     # lrclib, spotify, binilyrics, unison, jiosaavn, kugou, qq, genius).
     # An "ext:..." id matches nothing there.
-    results = await run_health_check(["apple", "lrclib", "musixmatch"])
+    results = await run_health_check(["apple", "lrclib", "lyricsplus"])
     print_health_report(results)
 
     working = [r.provider for r in results if r.ok]
