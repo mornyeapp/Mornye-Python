@@ -269,6 +269,9 @@ function playerNativeEngine(api, clock = () => performance.now()) {
       if (rate !== 1) command('speed', rate);
       if (wasPaused) emit('play');
     },
+    // Files were moved (old path to new): the one open plays on; opening it
+    // again must use its new path.
+    moved(paths) { if (Object.hasOwn(paths, src)) src = paths[src]; },
     setNext(path) {
       if (src) call('native_player_set_next', path || null).catch(() => {});
     },

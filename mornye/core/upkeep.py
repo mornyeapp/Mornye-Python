@@ -9,6 +9,7 @@ next check opens only what changed. Kept apart from Fix Local Files' cache.
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,12 +42,83 @@ class Song:
     has_lyrics: bool
 
 
+#: Whether check `u` is of the file library row `l` describes. A row's
+#: mtime_ns is 0 once its file was moved and until it is read again
+#: (player_library.repoint_paths).
+_CHECKED = "u.size = l.size AND (l.mtime_ns = 0 OR u.mtime_ns = l.mtime_ns)"
+
+
+def _is_of(check: Any, path: str) -> bool:
+    try:
+        st = os.stat(path)
+    except OSError:
+        return False
+    return (st.st_mtime_ns, st.st_size) == (check["mtime_ns"], check["size"])
+
+
+def repoint_paths(
+    conn,
+    new_path: Callable[[str], str | None],
+    replaced: Callable[[str], bool],
+    restamped: dict[str, tuple[int, int, int]],
+) -> None:
+    """Keep the checks of files that moved, so they are not read again, and
+    follow them in the list of duplicates. Runs in the caller's transaction,
+    before the library rows move (core/library_reorganize.py, which also says
+    what `replaced` and `restamped` are, as edit_history.repoint_paths)."""
+    rows = conn.execute(
+        f"SELECT u.*, {_CHECKED} AS checked FROM upkeep_checks u"
+        " LEFT JOIN player_library l ON l.path = u.path"
+    ).fetchall()
+    moved = [(new, dict(row)) for row in rows if (new := new_path(row["path"]))]
+    # A check left at a path a moved file took over, unless it is of that file.
+    conn.executemany(
+        "DELETE FROM upkeep_checks WHERE path = ?",
+        [
+            (r["path"],)
+            for r in rows
+            if not new_path(r["path"])
+            and replaced(r["path"])
+            and not _is_of(r, r["path"])
+        ],
+    )
+    # Every old row goes first: one file may move to where another just was.
+    conn.executemany(
+        "DELETE FROM upkeep_checks WHERE path = ?", [(r["path"],) for _, r in moved]
+    )
+    current = []
+    for new, row in moved:
+        # An outdated check stays behind: it could pass for the moved row's.
+        if not row["checked"]:
+            continue
+        stamp = restamped.get(os.path.realpath(new)) if restamped else None
+        if stamp and (row["mtime_ns"], row["size"]) == (stamp[0], stamp[2]):
+            row["mtime_ns"] = stamp[1]
+        current.append({**row, "path": new})
+    conn.executemany(
+        "INSERT OR REPLACE INTO upkeep_checks"
+        " (path, mtime_ns, size, has_cover, has_lyrics)"
+        " VALUES (:path, :mtime_ns, :size, :has_cover, :has_lyrics)",
+        current,
+    )
+    # api_mixins/upkeep.duplicates_key, one list per account.
+    for row in conn.execute(
+        "SELECT key, value FROM meta WHERE key LIKE 'upkeep!_duplicates:%' ESCAPE '!'"
+    ).fetchall():
+        paths = db.loads(row["value"], None)
+        if isinstance(paths, list):
+            conn.execute(
+                "UPDATE meta SET value = ? WHERE key = ?",
+                (db.dumps([new_path(str(p)) or p for p in paths]), row["key"]),
+            )
+
+
 def songs(allowed: Callable[[str], bool]) -> list[Song]:
     """Every library row the caller may see, with its check. No disk access
     beyond the database."""
     found = db.connection().execute(
         "SELECT l.path, l.mtime_ns, l.size, l.row, u.has_cover, u.has_lyrics,"
-        " u.mtime_ns = l.mtime_ns AND u.size = l.size AS checked"
+        f" {_CHECKED} AS checked"
         " FROM player_library l LEFT JOIN upkeep_checks u ON u.path = l.path"
         " ORDER BY l.path"
     )

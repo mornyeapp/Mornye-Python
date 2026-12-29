@@ -28,6 +28,7 @@ from __future__ import annotations
 import logging
 import os
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -200,6 +201,21 @@ def _already_recorded(owner: str, file_path: str) -> bool:
     except Exception:
         logger.debug("[download_log] _already_recorded failed", exc_info=True)
         return False
+
+
+def repoint_paths(conn, new_path: Callable[[str], str | None]) -> None:
+    """Follow files that moved, so history and duplicate detection find them.
+    Runs in the caller's transaction (core/library_reorganize.py)."""
+    conn.executemany(
+        "UPDATE downloads SET file_path = ? WHERE id = ?",
+        [
+            (new, row["id"])
+            for row in conn.execute(
+                "SELECT id, file_path FROM downloads WHERE file_path != ''"
+            ).fetchall()
+            if (new := new_path(row["file_path"]))
+        ],
+    )
 
 
 def record_hook(owner: str = "") -> Any:

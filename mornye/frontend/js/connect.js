@@ -40,6 +40,7 @@ function playerCastEngine(api, clock = () => performance.now()) {
   let emit = () => {};
   let src = '', paused = true, ended = false, time = 0, at = 0, duration = NaN;
   let token = null, volume = 1, muted = false, guardUntil = 0, tick = 0, volumeTimer = 0;
+  let stale = null; // the meta of a file moved while paused: play loads it
   const call = (name, ...args) => Promise.resolve(api[name](...args)).then((r) => {
     if (r && r.status && r.status !== 'ok') throw new Error(r.error || r.status);
     return r;
@@ -68,24 +69,30 @@ function playerCastEngine(api, clock = () => performance.now()) {
     get output() { return null; },
     load(path, _next, meta = {}) {
       src = path; ended = false; duration = Number(meta.duration) > 0 ? Number(meta.duration) : NaN;
-      token = null; guardUntil = clock() + 4000;
+      token = null; guardUntil = clock() + 4000; stale = null;
       settle(meta.start || 0);
       const wasPaused = paused;
       paused = false;
       call('cast_load', path, meta, meta.start || 0, true)
         .then((r) => { token = r.cast?.token ?? null; })
-        .catch(refused);
+        .catch((e) => { if (!stale) refused(e); }); // the old file's: moot
       ticking(true);
       if (wasPaused) emit('play');
     },
     setNext() {},
+    // The file sent was moved. A load always plays, so while paused the
+    // receiver is sent the new path only when the user presses play.
+    moved(path, meta) {
+      if (!paused) { engine.load(path, null, { ...meta, start: position() }); return; }
+      src = path; stale = meta;
+    },
     clear() {
-      src = ''; paused = true; ended = false; ticking(false);
+      src = ''; paused = true; ended = false; stale = null; ticking(false);
       call('cast_command', 'stop').catch(() => {});
     },
     play() {
       if (!src || !paused) return Promise.resolve();
-      if (ended) { engine.load(src, null, { start: 0 }); return Promise.resolve(); }
+      if (ended || stale) { engine.load(src, null, { ...stale, start: ended ? 0 : time }); return Promise.resolve(); }
       settle(time); paused = false; guardUntil = clock() + 4000;
       ticking(true);
       emit('play');
@@ -101,7 +108,8 @@ function playerCastEngine(api, clock = () => performance.now()) {
     get currentTime() { return position(); },
     set currentTime(t) {
       settle(Math.max(0, t));
-      if (src) call('cast_command', 'seek', time).catch(fail);
+      if (stale) ended = false; // Play goes there, not to the start
+      if (src && !stale) call('cast_command', 'seek', time).catch(fail);
       emit('timeupdate'); emit('seeked');
     },
     get duration() { return duration; },
@@ -118,7 +126,9 @@ function playerCastEngine(api, clock = () => performance.now()) {
     receive(snap) {
       const s = castStateFromStatus(snap, token);
       if (s.lost) { ticking(false); stopCasting({ lost: true }); return; }
-      if (!s.ours || !src) return;
+      // While stale the receiver still has the old file: nothing it says of
+      // it moves the player on.
+      if (!s.ours || !src || stale) return;
       if (Number.isFinite(s.duration) && s.duration !== duration) { duration = s.duration; emit('loadedmetadata'); }
       if (s.failed) { refused(new Error(`${snap.deviceName || 'The device'} could not play this song`)); return; }
       if (s.finished && !ended) { ended = true; paused = true; settle(duration || s.time); ticking(false); emit('pause'); emit('ended'); return; }

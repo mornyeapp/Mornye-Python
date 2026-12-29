@@ -1153,11 +1153,11 @@ async function applyReorganize() {
   }
   const ok = res.results.filter(r => r.success);
   res.results.filter(r => !r.success).slice(0, 3).forEach(r => toastMgr.error(`${r.src.split(/[\\/]/).pop()}: ${r.error}`));
-  ok.forEach(r => {
-    const item = localScanData.find(e => e.file_path === r.src);
-    if (item) item.file_path = r.dest;
-  });
+  followMovedFiles(res.paths || {});
   toastMgr.success(`Moved ${ok.length} file(s).`);
+  const left = ok.filter(r => r.warning);
+  left.slice(0, 3).forEach(r => toastMgr.warning(`${r.src.split(/[\\/]/).pop()}: ${r.warning}`));
+  if (left.length > 3) toastMgr.warning(`${left.length - 3} more song(s) left files behind.`);
   if (res.warning) toastMgr.warning(res.warning);
   closeReorganize();
   renderLocalTracks();
@@ -1168,6 +1168,69 @@ async function applyReorganize() {
     refreshPlayerPlaylists(lib.playlist || undefined);
     refreshPlayerFavorites();
     playerFoldersChanged();
+  }
+}
+
+// Points everything the page holds by path at the moved files (`paths`: old
+// to new, as the backend answers it). The song playing goes on.
+function followMovedFiles(paths) {
+  const moved = new Map(Object.entries(paths));
+  if (!moved.size) return;
+  const done = new Set();
+  const follow = (item, key = 'path') => {
+    if (!item || done.has(item) || !moved.has(item[key])) return false;
+    done.add(item);
+    item[key] = moved.get(item[key]);
+    return true;
+  };
+  localScanData.forEach(e => follow(e, 'file_path'));
+  for (const keys of [localList.picked, localList.applied]) {
+    // All taken out first: one file may move to where another just was.
+    const held = [...moved].filter(([old]) => keys.has(old)).map(([old, to]) => [old, to, keys.get?.(old)]);
+    held.forEach(([old]) => keys.delete(old));
+    held.forEach(([, to, value]) => (keys.set ? keys.set(to, value) : keys.add(to)));
+  }
+  const current = playerQueue[playerIndex];
+  const before = current?.path;
+  playerQueue.forEach(q => follow(q));
+  // A new array: what is cached of the library goes by it (js/library.js).
+  if (lib.items.map(t => follow(t) || done.has(t)).includes(true)) lib.items = [...lib.items];
+  [listenState?.item, resumeSaved, resumeSeek, resumeOffered, recentPlays].forEach(x => follow(x));
+  const recent = recentRead();
+  if (recent.filter(r => follow(r)).length) {
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent)); } catch (e) {}
+  }
+  playerNative?.moved(paths);
+  playerRefreshNext();
+  connectSchedule();
+  if (current && current.path !== before) playerReopenMoved(current);
+  if (personalHome) renderPersonalHome({ force: true });
+}
+
+// The window's own engine and a cast receiver read the file by an address
+// made from its path: open it again where it was. The native engine holds
+// the file itself.
+async function playerReopenMoved(item) {
+  const kind = playerEngine.kind;
+  if ((kind !== 'browser' && kind !== 'cast') || !playerEngine.hasSource) return;
+  const token = playerToken;
+  const res = await apiSafe(window.pywebview?.api?.prepare_playback?.(item.path, !window.__mornyeWeb, kind === 'cast', false));
+  if (token !== playerToken || res?.status !== 'ok') return;
+  if (kind === 'cast') {
+    playerEngine.active.moved(res.path, {
+      title: res.title || item.title, artist: res.artist || item.artist || '', album: res.album || item.album || '',
+      duration: item.duration_s || res.info?.duration || 0,
+    });
+    return;
+  }
+  const at = playerEngine.currentTime;
+  const paused = playerEngine.paused;
+  const rate = playerEngine.playbackRate; // a new source resets it
+  playerEngine.load(res.url || ('/api/media?path=' + encodeURIComponent(res.path)));
+  playerEngine.playbackRate = rate;
+  playerEngine.currentTime = at;
+  if (!paused) {
+    try { await playerEngine.play(); } catch (e) { /* the play button works */ }
   }
 }
 

@@ -16,7 +16,8 @@ _CACHE_ROOT = cache_dir() / "responses"
 
 
 def _path(namespace: str, key: str) -> Path:
-    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+    # surrogatepass: a key may be a path with a byte that is not UTF-8.
+    digest = hashlib.sha256(key.encode("utf-8", "surrogatepass")).hexdigest()
     safe_namespace = "".join(c if c.isalnum() or c in "-_" else "_" for c in namespace)
     return _CACHE_ROOT / safe_namespace / f"{digest}.json"
 

@@ -26,6 +26,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import time
 from collections.abc import Callable, Coroutine
 from pathlib import Path
@@ -302,6 +303,69 @@ def _forget_unused_covers() -> None:
     for file in folder.iterdir():
         if file.is_file() and file.name not in used:
             file.unlink(missing_ok=True)
+
+
+def repoint_paths(
+    conn,
+    new_path: Callable[[str], str | None],
+    replaced: Callable[[str], bool],
+    restamped: dict[str, tuple[int, int, int]],
+) -> Callable[[], None]:
+    """Follow files that moved, so their edits can still be undone.
+
+    Edits `replaced` answers for are at a path a moved file took over. Those
+    of a file that is gone are dropped, or they would block its Undo. One
+    that left the file as it is now is the moved file's own (it was there
+    before, or was edited during the run) and stays, with the older ones up
+    to the first edit that came along with the move. Call what this returns
+    after the commit, to remove the covers only the dropped ones used.
+
+    `restamped` gives, by the real new path, ``(mtime_ns before, mtime_ns
+    after, size)`` of a file whose move did not keep its time (another disk):
+    the edit that left it so is given the new time. Runs in the caller's
+    transaction (core/library_reorganize.py).
+    """
+    updates = []
+    arrived: dict[tuple[str, str], list[int]] = {}  # (owner, path) -> ids
+    there: dict[tuple[str, str], list[Any]] = {}  # the same, of rows found there
+    for row in conn.execute(
+        "SELECT id, owner, path, mtime_ns, size, undone FROM library_edits"
+        " ORDER BY id DESC"
+    ).fetchall():
+        new = new_path(row["path"])
+        if not new:
+            if replaced(row["path"]):
+                key = row["owner"], os.path.realpath(row["path"])
+                there.setdefault(key, []).append(row)
+            continue
+        real = os.path.realpath(new)
+        arrived.setdefault((row["owner"], real), []).append(row["id"])
+        mtime_ns = row["mtime_ns"]
+        stamp = restamped.get(real)
+        if stamp and (mtime_ns, row["size"]) == (stamp[0], stamp[2]):
+            mtime_ns = stamp[1]
+        updates.append((new, mtime_ns, row["id"]))
+    gone = []
+    for key, rows in there.items():
+        now = _stat(key[1])
+        stamp = restamped.get(key[1])
+        kept = None  # the latest of the rows that stay
+        for row in rows:  # newest first
+            left = row["mtime_ns"], row["size"]
+            if stamp and left == (stamp[0], stamp[2]):
+                left = stamp[1], stamp[2]
+            if not row["undone"] and left == now:
+                kept = row["id"]
+                updates.append((row["path"], now[0], row["id"]))
+            elif kept is None or any(
+                row["id"] < i < kept for i in arrived.get(key, ())
+            ):
+                gone.append((row["id"],))
+    conn.executemany("DELETE FROM library_edits WHERE id = ?", gone)
+    conn.executemany(
+        "UPDATE library_edits SET path = ?, mtime_ns = ? WHERE id = ?", updates
+    )
+    return _forget_unused_covers if gone else lambda: None
 
 
 # ── Reading and undoing ──────────────────────────────────────────────────────

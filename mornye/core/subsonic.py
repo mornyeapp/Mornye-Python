@@ -615,6 +615,77 @@ def scrobble(user: str, song_ids: list[str], when: float | None = None) -> None:
             )
 
 
+def repoint_ids(conn, ids: dict[str, str]) -> None:
+    """Gives what clients keep the new ids of songs that moved (an id follows
+    from the path): stars, play counts, playlists and saved queues. `ids`
+    maps old to new. Where two rows meet, the star already there stays and
+    the plays add up. Runs in the caller's transaction
+    (core/library_reorganize.py)."""
+    ids = {old: new for old, new in ids.items() if old != new}
+    if not ids:
+        return
+    stars = [
+        r
+        for r in conn.execute("SELECT * FROM subsonic_starred").fetchall()
+        if r["item_id"] in ids
+    ]
+    counted = [
+        r
+        for r in conn.execute("SELECT * FROM subsonic_plays").fetchall()
+        if r["song_id"] in ids
+    ]
+    # Every old row goes first: one file may move to where another just was.
+    conn.executemany(
+        "DELETE FROM subsonic_starred WHERE username = ? AND item_id = ?",
+        [(r["username"], r["item_id"]) for r in stars],
+    )
+    conn.executemany(
+        "INSERT OR IGNORE INTO subsonic_starred (username, item_id, starred_at)"
+        " VALUES (?, ?, ?)",
+        [(r["username"], ids[r["item_id"]], r["starred_at"]) for r in stars],
+    )
+    conn.executemany(
+        "DELETE FROM subsonic_plays WHERE username = ? AND song_id = ?",
+        [(r["username"], r["song_id"]) for r in counted],
+    )
+    conn.executemany(
+        "INSERT INTO subsonic_plays (username, song_id, plays, last_played)"
+        " VALUES (?, ?, ?, ?) ON CONFLICT(username, song_id) DO UPDATE SET"
+        " plays = plays + excluded.plays,"
+        " last_played = MAX(last_played, excluded.last_played)",
+        [
+            (r["username"], ids[r["song_id"]], r["plays"], r["last_played"])
+            for r in counted
+        ],
+    )
+
+    def stored(text: str) -> list[str]:
+        value = db.loads(text, [])
+        if not isinstance(value, list):
+            return []
+        return [s for s in value if isinstance(s, str)]
+
+    for row in conn.execute("SELECT id, songs FROM subsonic_playlists").fetchall():
+        songs = stored(row["songs"])
+        if any(s in ids for s in songs):
+            conn.execute(
+                "UPDATE subsonic_playlists SET songs = ?, changed = ? WHERE id = ?",
+                (db.dumps([ids.get(s, s) for s in songs]), time.time(), row["id"]),
+            )
+    for row in conn.execute("SELECT * FROM subsonic_play_queue").fetchall():
+        songs = stored(row["songs"])
+        if row["current"] in ids or any(s in ids for s in songs):
+            conn.execute(
+                "UPDATE subsonic_play_queue SET current = ?, songs = ?"
+                " WHERE username = ?",
+                (
+                    ids.get(row["current"], row["current"]),
+                    db.dumps([ids.get(s, s) for s in songs]),
+                    row["username"],
+                ),
+            )
+
+
 def _playlist(row: Any) -> dict[str, Any]:
     return {
         "id": row["id"],

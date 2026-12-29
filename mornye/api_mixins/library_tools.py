@@ -143,6 +143,7 @@ def _is_direct(path: str) -> bool:
 
 class LibraryToolsMixin:
     if TYPE_CHECKING:
+        _podcast_base: Any  # api_mixins/spoken.py
         download_dir: str
         log: Any
         _push: Any
@@ -476,6 +477,7 @@ class LibraryToolsMixin:
 
     def plan_library_reorganize(self, root: str, template: str) -> dict:
         """Dry run: the moves that would bring `root` in line with `template`."""
+        from ..core import podcast_downloads
         from ..core.library_reorganize import plan_reorganize
 
         if _is_direct(root):
@@ -483,15 +485,24 @@ class LibraryToolsMixin:
         if not self._is_approved_path(root):
             return {"status": "error", "error": "Path is outside approved directories"}
         try:
-            moves = plan_reorganize(root, template)
+            # Episodes are stored by their path (core/podcast_downloads.py).
+            podcasts = podcast_downloads.episode_folders()
+            podcasts.add(podcast_downloads.folder(self._podcast_base()))
+            moves = plan_reorganize(root, template, exclude=podcasts)
         except Exception as e:
             return {"status": "error", "error": str(e)}
         return {"status": "ok", "moves": moves}
 
     def apply_library_reorganize(self, root: str, moves: list) -> dict:
         """Performs the moves of a plan (only the entries marked "move"),
-        then points playlists and favorites at the new paths."""
-        from ..core.library_reorganize import apply_reorganize, repoint_references
+        then points everything stored by path at the new ones. ``paths`` maps
+        old to new, for what the page holds."""
+        from ..core.library_reorganize import (
+            apply_reorganize,
+            page_paths,
+            repoint_references,
+        )
+        from ..core.owner_scope import owner_filter
 
         if _is_direct(root):
             return {"status": "error", "error": _NEEDS_MOUNT}
@@ -502,15 +513,22 @@ class LibraryToolsMixin:
             results = apply_reorganize(root, todo)
         except Exception as e:
             return {"status": "error", "error": str(e)}
-        answer = {"status": "ok", "results": results}
+        answer: dict = {"status": "ok", "results": results}
         try:
+            allowed = owner_filter(
+                getattr(self, "owner", ""),
+                getattr(self, "download_dir", ""),
+                getattr(self, "account_roots", None),
+            )
+            # Whether or not they get stored, the files have moved.
+            answer["paths"] = page_paths(root, todo, results, allowed)
             repoint_references(root, todo, results)
         except Exception as e:
             # The files have moved all the same: say so, not that it failed.
-            self.log(f"[reorganize] playlists and favorites not updated: {e}", "error")
+            self.log(f"[reorganize] stored paths not updated: {e}", "error")
             answer["warning"] = (
-                "The files were moved, but playlists and favorites could not be "
-                f"updated: {e}"
+                "The files were moved, but playlists, favorites and history could "
+                f"not be updated: {e}"
             )
         return answer
 

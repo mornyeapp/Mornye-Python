@@ -226,6 +226,25 @@ def _save_pins(owner: str, pins: list[dict]) -> None:
     db.set_meta(_meta_key("pins", owner), db.dumps(pins))
 
 
+def repoint_paths(conn, new_path: Callable[[str], str | None]) -> None:
+    """Point every account's pin covers at files that moved. Runs in the
+    caller's transaction (core/library_reorganize.py)."""
+    for row in conn.execute(
+        "SELECT key, value FROM meta WHERE key LIKE 'home!_pins:%' ESCAPE '!'"
+    ).fetchall():
+        pins = decode_pins(db.loads(row["value"], []))
+        changed = False
+        for pin in pins:
+            if new := new_path(pin.get("cover_path", "")):
+                pin["cover_path"] = new
+                changed = True
+        if changed:
+            conn.execute(
+                "UPDATE meta SET value = ? WHERE key = ?",
+                (db.dumps(pins), row["key"]),
+            )
+
+
 def add_pin(owner: str, pin: dict) -> tuple[bool, list[dict]]:
     """Pins `pin` after the others. False when Home already holds the limit
     (a pin already there is True)."""
