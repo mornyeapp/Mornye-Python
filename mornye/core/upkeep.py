@@ -169,6 +169,19 @@ def _read_marks(path: Path) -> tuple[bool, bool]:
     return bool(tags.cover_data), bool(lyrics)
 
 
+def recheck(path: str) -> None:
+    """Marks again one file of the library that was just changed."""
+    st = os.stat(path)
+    cover, lyrics = _read_marks(Path(path))
+    with db.transaction() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO upkeep_checks"
+            " (path, mtime_ns, size, has_cover, has_lyrics)"
+            " SELECT path, ?, ?, ?, ? FROM player_library WHERE path = ?",
+            (st.st_mtime_ns, st.st_size, int(cover), int(lyrics), path),
+        )
+
+
 def check(
     allowed: Callable[[str], bool],
     cancelled: Callable[[], bool],

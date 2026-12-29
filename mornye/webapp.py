@@ -54,6 +54,7 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
+from .api_mixins import bulk_lyrics
 from .app import MornyeAPI
 
 logger = logging.getLogger(__name__)
@@ -236,6 +237,9 @@ ALLOWED_METHODS: set[str] = {
     "fetch_file_lyrics",
     "delete_phone_song",
     "save_file_tags",
+    # save_file_tags for many songs, lyrics only (api_mixins/bulk_lyrics.py).
+    "start_find_lyrics",
+    "cancel_find_lyrics",
     "get_library_edits",
     "undo_library_edit",
     "analyze_audio_file",
@@ -1967,6 +1971,9 @@ def create_app(token: str | None = None, multiuser: bool = False) -> FastAPI:
         await run_in_threadpool(scheduler.stop)
         if autofix_stop is not None:
             autofix_stop.set()
+        # uvicorn raises a SIGTERM again once it has shut down, which would end
+        # the process in the middle of a lyrics write.
+        await run_in_threadpool(bulk_lyrics.stop_all)
 
     app = FastAPI(title="Mornye Web", lifespan=_lifespan)
     app.state.shared_api = app_state_api

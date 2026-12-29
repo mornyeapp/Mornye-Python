@@ -447,6 +447,9 @@ function groupMenuItems(kind, key) {
       const allFav = playable.every(t => isPlayerFavorite(t.path));
       items.splice(3, 0, { label: allFav ? 'Remove from Favorites' : 'Add to Favorites', action: () => setPlayerFavorite(playable, !allFav) });
     }
+    if (playable.length && window.pywebview?.api?.start_find_lyrics) {
+      items.push({ label: 'Find Lyrics', action: () => findLyricsFor(playable.map(t => t.path)) });
+    }
     owners.slice(0, 3).forEach(name => items.push({ label: owners.length > 1 ? `Go to ${name}` : 'Go to Artist', action: () => npGoArtist(name) }));
     if (libAlbumMissing(tracks) && window.pywebview?.api?.find_missing_album_songs) {
       items.push({ label: 'Download Missing Songs', action: () => downloadMissingAlbumSongs(null, tracks[0].path) });
@@ -465,6 +468,8 @@ function groupMenuItems(kind, key) {
       { label: 'Add to Another Playlist', submenu: () => playlistPickerItems(tracks.filter(t => !libTrackMissing(t))) },
       '-',
       { label: 'Edit Playlist…', action: () => openPlayerPlaylistEditor(key) },
+      ...(tracks.some(t => !libTrackMissing(t)) && window.pywebview?.api?.start_find_lyrics
+        ? [{ label: 'Find Lyrics', action: () => findLyricsFor(tracks.filter(t => !libTrackMissing(t)).map(t => t.path)) }] : []),
       ...(playlist ? [homePinMenuItem({ kind: 'playlist', id: key, title: playlist.name, subtitle: 'Playlist', cover_path: tracks.find(t => !libTrackMissing(t))?.path || '' })] : []),
       ...(playlist ? [{ label: 'Share', submenu: () => playlistShareItems(playlist) }] : []),
       { label: 'Export M3U8…', action: () => exportPlayerPlaylist(key) },
@@ -482,6 +487,8 @@ function groupMenuItems(kind, key) {
     { label: 'Add to Playlist', submenu: () => playlistPickerItems(tracks) },
     '-',
     { label: 'All Songs', action: () => { $('player-search').value = artist?.name || ''; setPlayerTab('songs'); } },
+    ...(tracks.length && window.pywebview?.api?.start_find_lyrics
+      ? [{ label: 'Find Lyrics', action: () => findLyricsFor(tracks.map(t => t.path)) }] : []),
     ...(artist ? [homePinMenuItem({ kind: 'artist', id: artist.name.toLowerCase(), title: artist.name, subtitle: 'Artist', cover_path: tracks[0]?.path || '' })] : []),
   ];
 }

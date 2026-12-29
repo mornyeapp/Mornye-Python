@@ -7,6 +7,7 @@
 - **lrc.red lyrics are found by title and artist** too, not only for songs with an ISRC. A lyrics service that is overloaded is asked again next time, instead of being remembered for six hours as having none.
 - **A song with several artists is listed under each of them**, in the Library and in Subsonic apps. "Tyler, The Creator" and other known names with a comma stay whole. The library is read again once after the update, which can take a while on a network share.
 - **Missing songs of an album**: its page says how many there are and downloads them.
+- **Find lyrics for many songs**: from Upkeep, or the menu of an album, artist or playlist. Songs that have lyrics are left alone, and each change can be undone.
 - **Status tabs on Downloads**: **All**, **Downloading**, **Waiting**, **Failed** and **Done**, each with its count of songs (#331).
 - **Select several rows on Downloads**, or all of a tab, then **Retry**, **Start** or **Remove** them together. Removing a row, singly or in a group, can be undone for a few seconds (#331).
 - **Open Mornye on** (Settings › App): **Home**, **Downloads** or **Last page** (#331).

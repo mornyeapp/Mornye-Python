@@ -149,6 +149,36 @@ def store(entries: Iterable[tuple[str, int, int, dict[str, Any]]]) -> None:
         )
 
 
+def refresh(path: str) -> None:
+    """Reads the stored row of `path` again, after a change to the file; a
+    file the library does not hold is left out. Keeps when it was added."""
+    from .cue_play import with_cue_tracks
+    from .library_scan import read_track_row
+
+    try:
+        known = (
+            db.connection()
+            .execute(
+                "SELECT mtime_ns, size, row FROM player_library WHERE path = ?",
+                (path,),
+            )
+            .fetchone()
+        )
+        data = db.loads(known["row"], None) if known is not None else None
+        st = os.stat(path)
+    except Exception:
+        logger.debug("[player_library] could not refresh %s", path, exc_info=True)
+        return
+    if not isinstance(data, dict):
+        return
+    stored = Stored(int(known["mtime_ns"]), int(known["size"]), data)
+    row = with_cue_tracks(
+        {**read_track_row(Path(path)), "added": with_added(stored)["added"]},
+        Path(path),
+    )
+    store([(path, st.st_mtime_ns, st.st_size, row)])
+
+
 def sync(roots: Iterable[str]) -> dict[str, int]:
     """Brings the stored rows of `roots` in step with the disk, headless.
 

@@ -27,6 +27,8 @@ import hashlib
 import json
 import logging
 import os
+import tempfile
+import threading
 import time
 from collections.abc import Callable, Coroutine
 from pathlib import Path
@@ -38,6 +40,7 @@ from .paths import data_path, inside_roots
 logger = logging.getLogger(__name__)
 
 MAX_ENTRIES = 2000
+_covers_lock = threading.RLock()
 #: Names shown for the fields that change most; others show as they are.
 FIELD_NAMES = {
     "TITLE": "Title",
@@ -96,9 +99,16 @@ def _store_cover(data: bytes | None) -> str:
     target = covers_dir() / digest
     if not target.exists():
         target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_suffix(".tmp")
-        tmp.write_bytes(data)
-        tmp.replace(target)
+        # A name of its own: songs of one album share a cover and are
+        # recorded from several threads.
+        handle, name = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
+        tmp = Path(name)
+        try:
+            with os.fdopen(handle, "wb") as out:
+                out.write(data)
+            tmp.replace(target)
+        finally:
+            tmp.unlink(missing_ok=True)
     return digest
 
 
@@ -216,7 +226,17 @@ def record(
     if not rows:
         return None
     summary = ", ".join(dict.fromkeys(r["field"] for r in rows))
-    return _insert(owner, path, source, summary, _stored(before), _stored(after))
+    try:
+        # Held from storing the covers to the row that names them, so that
+        # another thread does not delete them in between as unused.
+        with _covers_lock:
+            return _insert(
+                owner, path, source, summary, _stored(before), _stored(after)
+            )
+    except Exception:
+        # The edit itself is done; only its undo is lost.
+        logger.warning("[edit_history] could not record %s", path, exc_info=True)
+        return None
 
 
 def record_lyrics(
@@ -290,6 +310,11 @@ def _prune(owner: str) -> None:
 
 
 def _forget_unused_covers() -> None:
+    with _covers_lock:
+        _forget_unused_covers_locked()
+
+
+def _forget_unused_covers_locked() -> None:
     folder = covers_dir()
     if not folder.is_dir():
         return
