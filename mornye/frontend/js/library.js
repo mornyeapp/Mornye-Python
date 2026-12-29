@@ -1955,6 +1955,35 @@ function libAlbumArtistNames(a) {
   return t.album_artist_names && t.album_artist_names.length ? t.album_artist_names : [a.artist];
 }
 
+// How many songs an album lacks, by its track numbers and, for a single-disc
+// album, the song count its tags give: Home's rule (core/personal_home.py
+// incomplete_albums).
+function libAlbumMissing(tracks) {
+  if (!(tracks[0]?.album || '').trim()) return 0;
+  const discs = new Map();
+  let total = 0;
+  for (const t of tracks) {
+    if (!t.track) continue;
+    const disc = t.disc || 1;
+    if (!discs.has(disc)) discs.set(disc, new Set());
+    discs.get(disc).add(t.track);
+    total = Math.max(total, t.track_total || 0);
+  }
+  const all = [...discs.values()];
+  const present = all.reduce((n, numbers) => n + numbers.size, 0);
+  let expected = all.reduce((n, numbers) => n + Math.max(...numbers), 0);
+  if (discs.size === 1 && discs.has(1)) expected = Math.max(expected, total);
+  return present >= 2 && expected > present ? expected - present : 0;
+}
+
+// The line under an album's buttons when songs of it are missing.
+function libAlbumMissingHtml(a) {
+  const n = window.pywebview?.api?.find_missing_album_songs ? libAlbumMissing(a.tracks) : 0;
+  if (!n) return '';
+  return `<div class="pl-detail-missing"><span>${plural(n, 'song')} missing</span>
+    <button class="pt-btn" type="button" data-path="${escHtml(a.tracks[0].path)}" data-onclick="downloadMissingAlbumSongs(this, this.dataset.path)">Download</button></div>`;
+}
+
 function libAlbumHeaderHtml(a) {
   const back = lib.artist ? 'Artist' : 'Albums';
   const meta = [a.year, plural(a.tracks.length, 'track'), libDuration(a.duration), [...a.formats].join(' / ')].filter(Boolean);
@@ -1968,6 +1997,7 @@ function libAlbumHeaderHtml(a) {
           `<button type="button" class="pl-detail-artist" data-artist-link="${escHtml(libArtistKey(n))}">${escHtml(n)}</button>`).join(', ')}</div>
         <div class="pl-detail-meta">${meta.map(escHtml).join('<span aria-hidden="true"> · </span>')}</div>
         ${libDetailActions('album', a.key)}
+        ${libAlbumMissingHtml(a)}
       </div>
     </div>`;
 }

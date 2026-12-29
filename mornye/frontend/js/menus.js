@@ -448,6 +448,9 @@ function groupMenuItems(kind, key) {
       items.splice(3, 0, { label: allFav ? 'Remove from Favorites' : 'Add to Favorites', action: () => setPlayerFavorite(playable, !allFav) });
     }
     owners.slice(0, 3).forEach(name => items.push({ label: owners.length > 1 ? `Go to ${name}` : 'Go to Artist', action: () => npGoArtist(name) }));
+    if (libAlbumMissing(tracks) && window.pywebview?.api?.find_missing_album_songs) {
+      items.push({ label: 'Download Missing Songs', action: () => downloadMissingAlbumSongs(null, tracks[0].path) });
+    }
     if (tracks[0] && window.pywebview?.api?.reveal_in_folder) items.push({ label: revealLabel(), action: () => revealLibraryFile(tracks[0].path) });
     if (album) items.push({ label: 'Share', submenu: () => albumShareItems(album) });
     if (album) items.push('-', homePinMenuItem({ kind: 'album', id: album.key, title: album.title, subtitle: album.artist, cover_path: tracks[0]?.path || '' }));

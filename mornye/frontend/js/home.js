@@ -525,12 +525,14 @@ function missingSongsSummary(res) {
 // "Finish your collection": looks every incomplete album up, says what it
 // found, and queues the missing songs only once the listener agrees — as
 // an album page's Download All would (Mornye mobile 5.5.0).
-async function downloadMissingAlbumSongs(btn) {
+// `path` (a song of the album) limits it to that album.
+async function downloadMissingAlbumSongs(btn, path = '') {
   if (btn?.disabled) return;
   const label = btn?.textContent;
-  if (btn) { btn.disabled = true; btn.textContent = 'Looking up albums…'; }
+  if (btn) { btn.disabled = true; btn.textContent = path ? 'Looking up the album…' : 'Looking up albums…'; }
+  else toastMgr.info('Looking up the album…');
   let res = null;
-  try { res = await window.pywebview.api.find_missing_album_songs(); } catch (e) { res = { status: 'error', error: String(e) }; }
+  try { res = await window.pywebview.api.find_missing_album_songs(path); } catch (e) { res = { status: 'error', error: String(e) }; }
   if (btn) { btn.disabled = false; btn.textContent = label; }
   if (!res || res.status !== 'ok') { toastMgr.error(res?.error || 'Could not look the albums up.'); return; }
   const tracks = res.tracks || [];

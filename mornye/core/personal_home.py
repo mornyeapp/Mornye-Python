@@ -1096,23 +1096,36 @@ def on_repeat(owner: str, library: list[dict], now: datetime, limit: int = 12) -
 # ── Finish your collection ──────────────────────────────────────────────────
 
 
+def _expected_songs(places: dict[int, set[int]], totals: dict[int, int]) -> int:
+    """How many songs an album has: the highest track number of each disc. A
+    single-disc album may also miss its last songs, which only the count its
+    tags give says; with several discs that count may be the disc's or the
+    album's, so it is not used."""
+    highest = sum(max(numbers) for numbers in places.values())
+    return max(highest, totals.get(1, 0)) if set(places) == {1} else highest
+
+
 def incomplete_albums(library: list[dict]) -> list[dict]:
-    """Albums whose track numbers leave gaps: fewer songs than the highest
-    track number on a disc."""
+    """Albums with fewer songs than their track numbers, or their tags' song
+    count, say they have."""
     discs: dict[str, dict[int, set[int]]] = {}
+    totals: dict[str, dict[int, int]] = {}
     cards: dict[str, dict] = {}
     for s in library:
         if not (s.get("album") or "").strip() or not s.get("track"):
             continue
         key = album_key(s)
-        discs.setdefault(key, {}).setdefault(int(s.get("disc") or 1), set()).add(
-            int(s["track"])
+        disc = int(s.get("disc") or 1)
+        discs.setdefault(key, {}).setdefault(disc, set()).add(int(s["track"]))
+        by_disc_total = totals.setdefault(key, {})
+        by_disc_total[disc] = max(
+            by_disc_total.get(disc, 0), int(s.get("track_total") or 0)
         )
         cards.setdefault(key, _album_card(s))
     out = []
     for key, by_disc in discs.items():
         present = sum(len(t) for t in by_disc.values())
-        expected = sum(max(t) for t in by_disc.values())
+        expected = _expected_songs(by_disc, totals[key])
         if present >= 2 and expected > present:
             out.append({**cards[key], "present": present, "expected": expected})
     out.sort(key=lambda a: (a["expected"] - a["present"], a["title"].lower()))

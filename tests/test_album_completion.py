@@ -3,8 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from pathlib import Path
 
+import pytest
+
+from mornye.api_mixins.personal import PersonalMixin
 from mornye.core import album_completion as ac
+from mornye.core import personal_home as ph
 from mornye.core.library_scan import _total
 from mornye.core.models import TrackMetadata
 
@@ -86,3 +92,46 @@ def test_plans_look_each_album_up_and_summarise():
     out = ac.summary(plans)
     assert out["songs"] == 2 and out["albums"] == 1
     assert out["not_found"] == [{"title": "Gone", "artist": "Ann"}]
+
+
+@pytest.mark.parametrize(
+    ("name", "places", "missing"),
+    json.loads(
+        (Path(__file__).parent / "fixtures" / "album_missing.json").read_text("utf-8")
+    ),
+)
+def test_missing_counts_the_last_songs_too(name, places, missing):
+    songs = [
+        {
+            "path": f"/m/{d}-{t}",
+            "album": "A",
+            "artist": "B",
+            "disc": d,
+            "track": t,
+            "track_total": total,
+        }
+        for d, t, total in places
+    ]
+    found = ph.incomplete_albums(songs)
+    assert (found[0]["expected"] - found[0]["present"] if found else 0) == missing
+
+
+def test_one_album_only_and_only_from_the_callers_library(monkeypatch):
+    songs = [
+        {"path": f"/m/{album}{n}", "album": album, "artist": "B", "track": n}
+        for album in ("A", "C")
+        for n in (1, 3)
+    ]
+    looked_up = []
+
+    async def plan(library, search, fetch):
+        looked_up.extend(s["path"] for s in library)
+        return []
+
+    monkeypatch.setattr(ph, "library_songs", lambda roots=None: songs)
+    monkeypatch.setattr(ac, "plan_missing_songs_async", plan)
+    api = PersonalMixin()
+
+    assert api.find_missing_album_songs("/m/C3")["status"] == "ok"
+    assert looked_up == ["/m/C1", "/m/C3"]
+    assert api.find_missing_album_songs("/elsewhere/x")["status"] == "error"
