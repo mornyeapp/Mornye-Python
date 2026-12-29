@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import logging
 import shutil
 import tempfile
@@ -417,13 +418,18 @@ _NUMBERS = ("TRACKNUMBER", "TRACKTOTAL", "DISCNUMBER", "DISCTOTAL")
 
 
 async def _merge_match_async(
-    path: Path, match: FileTags, numbers: dict[str, str]
+    path: Path,
+    match: FileTags,
+    numbers: dict[str, str],
+    same_recording: bool = False,
 ) -> None:
     """Writes over `path` what `match` (the tags of a copy the match was
     written to) supplies, its track and disc `numbers` being only those
     something supplied. Everything else the file has stays, except what
     belonged to the old song: its identifiers, the companions of a changed
-    name and, on another album, its numbers."""
+    name and, on another album, its numbers. With `same_recording` the
+    identifiers stay, and so do the file's artist values when the supplied
+    string is all of them or the first."""
     current = await asyncio.to_thread(read_file_tags, path)
     new = {k: v for k, v in match.tags.items() if k not in _NUMBERS}
     new.update(numbers)
@@ -434,13 +440,29 @@ async def _merge_match_async(
         if date in new and current.tags.get(date, "").startswith(new[date]):
             del new[date]
 
+    if same_recording:
+        # A sender running Mornye may name only the first artist of an MP3.
+        # Splitting a supplied string again could break a name apart.
+        spelled = {}
+        for name in ("ARTIST", "ALBUMARTIST"):
+            values = current.multi.get(name) or [current.tags.get(name, "")]
+            spelled[name] = (", ".join(values), values[0])
+            if name in current.tags and new.get(name) in spelled[name]:
+                del new[name]
+        if new.get("ALBUMARTIST") in spelled["ARTIST"]:
+            match.multi.pop("ALBUMARTIST", None)
+
     other_album = "ALBUM" in new and new["ALBUM"] != current.tags.get("ALBUM")
     for number, total in (_NUMBERS[:2], _NUMBERS[2:]):
         # A total says nothing without a number, supplied or staying.
         if number not in new and (other_album or number not in current.tags):
             new.pop(total, None)
 
-    tags = {k: v for k, v in current.tags.items() if k in new or not _is_identifier(k)}
+    tags = {
+        k: v
+        for k, v in current.tags.items()
+        if same_recording or k in new or not _is_identifier(k)
+    }
     for name, companions in _COMPANIONS.items():
         if name in new and (
             new[name] != current.tags.get(name)
@@ -483,24 +505,86 @@ def _drop_pictures(path: Path) -> None:
     audio.save()
 
 
-async def _retag_keeping_async(
+def _audio_identity(path: Path) -> tuple[object, ...]:
+    """The stream info of a FLAC and a digest of its audio frames, read
+    without decoding them. Raises when it does not open as a FLAC."""
+    info = FLAC(str(path)).info
+    data = path.read_bytes()
+    position, last = data.index(b"fLaC") + 4, False
+    while not last:
+        last = bool(data[position] & 0x80)
+        position += 4 + int.from_bytes(data[position + 1 : position + 4], "big")
+    return (
+        info.sample_rate,
+        info.channels,
+        info.bits_per_sample,
+        info.total_samples,
+        info.md5_signature,
+        hashlib.sha256(data[position:]).digest(),
+    )
+
+
+def _restore_if_damaged(path: Path, before: Path, audio: tuple[object, ...]) -> None:
+    try:
+        intact = _audio_identity(path) == audio
+    except Exception:
+        intact = False
+    if not intact:
+        shutil.copy2(before, path)
+        logger.warning(
+            "[local_processor] a metadata extension damaged %s: its changes "
+            "were discarded",
+            path.name,
+        )
+
+
+async def _run_extensions_safely(
     path: Path, metadata: TrackMetadata, opts: EmbedOptions
 ) -> None:
+    """Runs the metadata extensions on `path`, and puts it back as it was when
+    it no longer opens as a FLAC with the same stream info and audio frames."""
+    from ..extensions import flacora
+
+    if not flacora.lookup_ids(opts.enrich_providers):
+        return
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        before = Path(folder) / path.name
+        await asyncio.to_thread(shutil.copy2, path, before)
+        audio = await asyncio.to_thread(_audio_identity, before)
+        try:
+            await _run_flacora_metadata(
+                path, metadata, opts.enrich_providers, opts.source_url
+            )
+        finally:
+            await asyncio.to_thread(_restore_if_damaged, path, before, audio)
+
+
+async def retag_keeping_async(
+    path: Path,
+    metadata: TrackMetadata,
+    opts: EmbedOptions,
+    *,
+    cover_data: bytes | None = None,
+    same_recording: bool = False,
+) -> None:
+    """Tags `path` with `metadata`, keeping what the match does not supply.
+    `cover_data` is used instead of looking the artwork up, and
+    `same_recording` says `metadata` describes the recording in the file."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         copy = Path(folder) / path.name
         await asyncio.to_thread(shutil.copyfile, path, copy)
         if copy.suffix.lower() == ".flac":
             # The FLAC writer keeps old pictures, which would read as found.
             await asyncio.to_thread(_drop_pictures, copy)
-        numbers = await embed_metadata_async(path, metadata, opts, write_to=copy)
+        numbers = await embed_metadata_async(
+            path, metadata, opts, cover_data=cover_data, write_to=copy
+        )
         match = await asyncio.to_thread(read_file_tags, copy)
-    await _merge_match_async(path, match, numbers)
+    await _merge_match_async(path, match, numbers, same_recording)
     # Metadata extensions work on the file itself: they may read and save
     # what lies beside it, so not before the file is the matched one.
     if opts.enrich and path.suffix.lower() == ".flac":
-        await _run_flacora_metadata(
-            path, metadata, opts.enrich_providers, opts.source_url
-        )
+        await _run_extensions_safely(path, metadata, opts)
 
 
 async def retag_local_file_async(
@@ -550,7 +634,7 @@ async def retag_local_file_async(
         )
 
     try:
-        await _retag_keeping_async(path, metadata, opts)
+        await retag_keeping_async(path, metadata, opts)
     except Exception as exc:
         logger.warning("[local_processor] retag failed for %s: %s", path.name, exc)
         if backup_path and backup_path.exists():

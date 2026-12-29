@@ -585,21 +585,25 @@ class LinkTransfers:
             source.unlink(missing_ok=True)
             return "skipped"
         target.parent.mkdir(parents=True, exist_ok=True)
-        from ..tagger import EmbedOptions, embed_metadata_async, read_embedded_tags
+        from ..local_processor import retag_keeping_async
+        from ..tagger import SUPPORTED_SUFFIXES, EmbedOptions, read_embedded_tags
 
-        embedded = read_embedded_tags(source)
-        asyncio.run(
-            embed_metadata_async(
-                source,
-                metadata,
-                EmbedOptions(
-                    cover_url=metadata.cover_url,
-                    enrich=False,
-                    embed_lyrics=False,
-                ),
-                cover_data=embedded.cover_data,
+        # A format with no tag support goes into the library as it arrived.
+        if source.suffix.lower() in SUPPORTED_SUFFIXES:
+            embedded = read_embedded_tags(source)
+            asyncio.run(
+                retag_keeping_async(
+                    source,
+                    metadata,
+                    EmbedOptions(
+                        cover_url=metadata.cover_url,
+                        enrich=False,
+                        embed_lyrics=False,
+                    ),
+                    cover_data=embedded.cover_data,
+                    same_recording=True,
+                )
             )
-        )
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(source), str(target))
         return "saved"
