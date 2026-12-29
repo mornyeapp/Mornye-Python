@@ -114,6 +114,7 @@ function playerCycleRepeat() {
 // `context` names where the songs come from; without it, the page in view.
 function startPlayback(items, index, shuffle, openView, context) {
   if (!items.length) return;
+  playerKeepQueue(items);
   playerContext = context === undefined ? playerGuessContext() : context;
   if (playerEngine.kind === 'remote') {
     // Spotify Connect: a song picked on a remote plays where the music is.
@@ -129,6 +130,85 @@ function startPlayback(items, index, shuffle, openView, context) {
   playerBuildOrder(first);
   if (openView) openNowPlaying();
   loadPlayerTrack(first);
+}
+
+// ── Previous queue ──────────────────────────────────────────────────────────
+// The one queue a play or Clear replaced, kept until the app restarts.
+let playerPrevious = null; // {queue, order, index, position, shuffle, repeat, context}
+let playerQueueSeek = null; // {position, token}: a restored queue still loading
+let playerLoadedToken = -1; // the load whose file the engine holds
+
+// The queue holding only the songs of `order`, as they stood in `queue`, and
+// that order renumbered: what was cleared cannot come back with a new order.
+function playerCompact(queue, order) {
+  const kept = [...order].sort((a, b) => a - b);
+  const at = new Map(kept.map((i, n) => [i, n]));
+  return { queue: kept.map(i => queue[i]), order: order.map(i => at.get(i)), at };
+}
+
+// The queue as it is now, or null when it is not one to go back to: another
+// device's, a radio station's, or a single song.
+function playerSnapshot() {
+  if (playerEngine.kind === 'remote' || playerIndex < 0 || playerOrder.length < 2) return null;
+  if (playerQueue.some(q => q?.live)) return null;
+  const { queue, order, at } = playerCompact(playerQueue, playerOrder);
+  if (!at.has(playerIndex)) return null;
+  // Until this song's file is open the engine's time is the last one's.
+  const loaded = playerLoadedToken === playerToken && playerEngine.hasSource;
+  const start = [playerQueueSeek, typeof resumeSeek !== 'undefined' ? resumeSeek : null]
+    .find(s => s?.token === playerToken);
+  // A receiver is loaded at its start: from then on its own time counts.
+  const position = start && !(loaded && playerEngine.kind === 'cast') ? start.position
+    : loaded ? playerEngine.currentTime || 0 : 0;
+  return {
+    queue, order, index: at.get(playerIndex), position,
+    shuffle: playerShuffle, repeat: playerRepeat, context: playerContext,
+  };
+}
+
+// Before `items` replace the queue. The same songs started again keep the
+// snapshot there was.
+function playerKeepQueue(items) {
+  const songs = list => list.map(q => q?.path || q?.url || q?.title).sort().join('\n');
+  if (songs(items) === songs(playerOrder.map(i => playerQueue[i]))) return;
+  playerPrevious = playerSnapshot() || playerPrevious;
+}
+
+// Swaps the queue with the previous one, so one can go back again.
+function playerRestorePrevious() {
+  const prev = playerPrevious;
+  if (!prev || playerEngine.kind === 'remote') return;
+  // Undo of a Clear: the same song is loaded, so it plays on.
+  const same = playerIndex >= 0 && playerEngine.hasSource && playerQueue[playerIndex] === prev.queue[prev.index];
+  playerPrevious = playerSnapshot();
+  playerQueue = [...prev.queue];
+  playerOrder = [...prev.order];
+  playerShuffle = prev.shuffle;
+  playerRepeat = prev.repeat;
+  playerContext = prev.context;
+  playerIndex = same ? prev.index : -1;
+  playerPos = playerOrder.indexOf(prev.index);
+  updatePlayerModes();
+  if (same) {
+    if (!$('np-queue').classList.contains('hidden')) npRenderQueue();
+    return;
+  }
+  // Spoken word goes where its saved progress says (spokenArm, js/radio.js).
+  const position = playerQueue[prev.index].spokenKey ? 0 : prev.position;
+  if (playerEngine.kind === 'cast') castStartAt = position;
+  loadPlayerTrack(prev.index);
+  playerQueueSeek = position > 0 ? { position, token: playerToken } : null;
+}
+
+// Seeks once the restored file has opened.
+function playerQueueArrived() {
+  if (!playerQueueSeek) return;
+  const { position, token } = playerQueueSeek;
+  // Late from the song replaced, while the restored one is still prepared.
+  if (token === playerToken && playerLoadedToken !== token) return;
+  playerQueueSeek = null;
+  if (token !== playerToken || playerEngine.kind === 'cast') return;
+  playerEngine.currentTime = position >= playerEngine.duration ? 0 : position;
 }
 
 // The page in view when a song was picked there: the Library page it shows,
@@ -435,6 +515,7 @@ let playerNativeStatus = null;    // native_player_status(): availability and op
 let playerSourceQuality = '';     // the file's own quality label, from prepare_playback
 
 window.app_native_player_event = (evt) => playerNative?.receive(evt);
+playerEngine.addEventListener('loadedmetadata', playerQueueArrived);
 
 // Desktop window only: the native engine when the setting asks for it (or
 // "auto") and libmpv is there; otherwise the window's own engine. A track

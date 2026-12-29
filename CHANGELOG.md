@@ -11,6 +11,7 @@
 - **Automatic backups** (Settings › App): daily or weekly, keeping the last 3, 5 or 10. Off by default, and not offered with several accounts.
 - **The lyrics offset is remembered** for each song.
 - **Chapters of podcasts and audiobooks** in Now Playing's queue; click one to go to it.
+- **Previous queue**: brings back what you were playing before you started something else, at the same point. **Clear** can be undone.
 - **Status tabs on Downloads**: **All**, **Downloading**, **Waiting**, **Failed** and **Done**, each with its count of songs (#331).
 - **Select several rows on Downloads**, or all of a tab, then **Retry**, **Start** or **Remove** them together. Removing a row, singly or in a group, can be undone for a few seconds (#331).
 - **Open Mornye on** (Settings › App): **Home**, **Downloads** or **Last page** (#331).

@@ -49,7 +49,7 @@ test('a file out of reach here is no error while another computer plays it', asy
     const item = { title: 'Zed', artist: 'Zoe', path: '/Volumes/gone/z.flac' };
     const el = { classList: { add() {}, remove() {} }, textContent: '' };
     await pick(['loadPlayerTrack'], {
-      playerQueue: [item], playerOrder: [0], playerIndex: 0, playerPos: 0, playerToken: 0, playerWhy: 'x',
+      playerQueue: [item], playerOrder: [0], playerIndex: 0, playerPos: 0, playerToken: 0, playerWhy: 'x', castStartAt: 0,
       playerEngine: { kind, load() {}, pause() {} },
       connect: { applying: true },
       connectShowRemoteTrack: (it) => shown.push(it.title),

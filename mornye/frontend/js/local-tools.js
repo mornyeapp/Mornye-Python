@@ -1193,6 +1193,7 @@ function followMovedFiles(paths) {
   const current = playerQueue[playerIndex];
   const before = current?.path;
   playerQueue.forEach(q => follow(q));
+  if (typeof playerPrevious !== 'undefined') playerPrevious?.queue.forEach(q => follow(q));
   // A new array: what is cached of the library goes by it (js/library.js).
   if (lib.items.map(t => follow(t) || done.has(t)).includes(true)) lib.items = [...lib.items];
   [listenState?.item, resumeSaved, resumeSeek, resumeOffered, recentPlays].forEach(x => follow(x));

@@ -717,7 +717,8 @@ async function toggleShowAutoDownload() {
 // Queued episodes of the open show whose files are gone stream again.
 function streamRemovedDownloads() {
   const keys = new Set((spoken.show?.episodes || []).map(ep => ep.key));
-  for (const item of playerQueue) {
+  const kept = typeof playerPrevious !== 'undefined' ? playerPrevious?.queue || [] : [];
+  for (const item of [...playerQueue, ...kept]) {
     if (keys.has(item.spokenKey) && !item.stream) item.path = item.stream = item.url;
   }
 }
@@ -1006,6 +1007,7 @@ async function playSpokenStream(item) {
   playerSourceQuality = res.quality;
   playerShowQuality();
   playerEngine.load(item.stream);
+  playerLoadedToken = playerToken;
   fillNowPlaying(item, res);
   try { await playerEngine.play(); } catch (e) { /* the play button works */ }
   playerMediaMetadata(item, res, item.artist);

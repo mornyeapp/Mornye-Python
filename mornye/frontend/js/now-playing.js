@@ -154,6 +154,9 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
   if (playerOrder.length !== playerQueue.length) playerBuildOrder(index);
   else playerPos = playerOrder.indexOf(index);
   const token = ++playerToken;
+  if (advanced) playerLoadedToken = token; // the engine already holds it
+  // Taken now: a load that fails or is overtaken must not leave it behind.
+  const start = castStartAt; castStartAt = 0;
   if (typeof spokenLoadChapters === 'function') spokenLoadChapters(item);
   const audio = playerEngine;
   const remote = audio.kind === 'remote';
@@ -208,7 +211,6 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
     audio.load(res.path, undefined, { index });
     playerRemote.silent = false;
   } else if (!advanced && cast) {
-    const start = castStartAt; castStartAt = 0;
     audio.load(res.path, undefined, {
       title: res.title || item.title, artist: res.artist || item.artist || '', album: res.album || item.album || '',
       duration: item.duration_s || res.info?.duration || 0, start,
@@ -219,6 +221,7 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
   } else {
     playerRefreshNext();
   }
+  playerLoadedToken = token;
   playerSourceQuality = res.quality;
   playerShowQuality();
   // A listen is counted where the music plays, not on a remote.
@@ -3130,8 +3133,10 @@ function npChapterRows() {
 }
 
 function npRenderQueue() {
+  const previous = playerPrevious && playerEngine.kind !== 'remote'
+    ? '<button type="button" class="np-queue-save" data-onclick="playerRestorePrevious()">Previous queue</button>' : '';
   const rows = playerQueue.length ? [...npChapterRows(), `<div class="np-queue-head"><span>Up Next</span>
-    <button type="button" class="np-queue-save" id="np-queue-save" data-onclick="npSaveQueueAsPlaylist(this)" aria-haspopup="menu" title="Save the whole queue, in its order, to a playlist">Save as Playlist</button></div>`] : [];
+    <span class="np-queue-actions">${previous}<button type="button" class="np-queue-save" id="np-queue-save" data-onclick="npSaveQueueAsPlaylist(this)" aria-haspopup="menu" title="Save the whole queue, in its order, to a playlist">Save as Playlist</button></span></div>`] : [];
   for (let n = Math.max(0, playerPos); n < Math.min(playerOrder.length, Math.max(0, playerPos) + 200); n++) {
     const i = playerOrder[n], q = playerQueue[i];
     if (!q) continue;

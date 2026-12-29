@@ -843,9 +843,11 @@ async function connectPlayQueue(args) {
   const wanted = Math.max(0, Number(args.index) || 0);
   const startAt = connectStartIndex(slots, wanted);
   if (startAt < 0) { toastMgr.error('None of those songs is in this library.'); return; }
-  if (playerEngine.kind === 'remote') await connectLeaveRemote({ keep: false });
+  const remote = playerEngine.kind === 'remote'; // its queue is not this page's
+  if (remote) await connectLeaveRemote({ keep: false });
   if (res.missing?.length) toastMgr.info(`${plural(res.missing.length, 'song')} not in this library ${res.missing.length === 1 ? 'was' : 'were'} skipped.`);
   const items = slots.filter(Boolean);
+  if (!remote) playerKeepQueue(items);
   playerQueue = items;
   playerOrder = items.map((_, i) => i);
   const first = slots.slice(0, startAt).filter(Boolean).length;
