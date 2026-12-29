@@ -1006,10 +1006,14 @@ async function playSpokenStream(item) {
   const res = { title: item.title, artist: item.artist, album: item.album, cover: item.cover || '', lyrics: '', info: {}, quality: item.live ? 'Live radio' : 'Podcast' };
   playerSourceQuality = res.quality;
   playerShowQuality();
+  const halted = typeof sleepStoppedThis === 'function' && sleepStoppedThis();
   playerEngine.load(item.stream);
   playerLoadedToken = playerToken;
   fillNowPlaying(item, res);
-  try { await playerEngine.play(); } catch (e) { /* the play button works */ }
+  if (halted) playerEngine.pause(); // the sleep timer went off (js/sleep-timer.js)
+  else {
+    try { await playerEngine.play(); } catch (e) { /* the play button works */ }
+  }
   playerMediaMetadata(item, res, item.artist);
   return true;
 }

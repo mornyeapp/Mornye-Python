@@ -21,7 +21,7 @@
     'js/local-tools.js',
     'js/player.js',
     'js/connect.js',
-    'js/now-playing.js', 'js/equalizer.js',
+    'js/now-playing.js', 'js/sleep-timer.js', 'js/equalizer.js',
     'js/listen.js',
     'js/setup.js',
     'js/library.js',

@@ -308,6 +308,7 @@ function playerNativeEngine(api, clock = () => performance.now()) {
   let emit = () => {};
   let chain = Promise.resolve();
   let src = '', paused = true, ended = false, time = 0, at = 0, duration = NaN;
+  let sentVolume = 1;
   let volume = 1, muted = false, rate = 1, seekUntil = 0, output = null, loadGuardUntil = 0, staleAt = NaN;
   let floor = 0; // the position never shows less than this until the next settle
   const DRIFT_MAX_S = 1;
@@ -344,7 +345,7 @@ function playerNativeEngine(api, clock = () => performance.now()) {
       call('native_player_load', path, next || null)
         .catch(e => { paused = true; emit('pause'); emit('error', { message: e.message }); });
       // Set while nothing was loaded (mpv starts only on the first file).
-      if (volume !== 1) command('volume', volume);
+      if (volume !== 1 || sentVolume !== 1) command('volume', sentVolume = volume);
       if (muted) command('mute', true);
       if (rate !== 1) command('speed', rate);
       if (wasPaused) emit('play');
@@ -392,11 +393,13 @@ function playerNativeEngine(api, clock = () => performance.now()) {
     },
     get duration() { return duration; },
     get volume() { return volume; },
-    set volume(v) { volume = v; if (src) command('volume', v); },
+    set volume(v) { volume = v; if (src) command('volume', sentVolume = v); },
     get muted() { return muted; },
     set muted(v) { muted = !!v; if (src) command('mute', muted); },
     get playbackRate() { return rate; },
     set playbackRate(r) { settle(position()); rate = r; if (src) command('speed', r); },
+    // mpv's volume is cubic: the cube root fades the sound as <audio> does.
+    fadeGain: g => Math.cbrt(g),
     setAbLoop(a, b) { command('ab_loop', a == null || b == null ? null : [a, b]); },
     receive(evt) {
       switch (evt?.type) {
@@ -455,6 +458,10 @@ function createPlayerEngine(initial) {
   const listeners = new Map();
   const attached = new Set();
   let active = null;
+  // The sleep timer's fade: a gain over the user's volume, which `volume`
+  // keeps returning.
+  let gain = 1, userVolume = 1;
+  const faded = (target) => userVolume * (target.fadeGain ? target.fadeGain(gain) : gain);
   const engine = {
     get kind() { return active.kind; },
     get active() { return active; },
@@ -468,9 +475,12 @@ function createPlayerEngine(initial) {
     use(next) {
       if (next === active) return;
       if (active) {
-        const { volume, muted, playbackRate } = active;
+        const { muted, playbackRate } = active;
+        const volume = engine.volume;
         if (active.hasSource) active.clear();
-        next.volume = volume;
+        if (next.kind === 'cast' || next.kind === 'remote') gain = 1;
+        userVolume = volume;
+        next.volume = faded(next);
         next.muted = muted;
         next.playbackRate = playbackRate;
       }
@@ -491,14 +501,26 @@ function createPlayerEngine(initial) {
     setAbLoop(a, b) { active.setAbLoop?.(a, b); },
     get output() { return active.output || null; },
     clear() { active.clear(); },
-    play() { return active.play(); },
+    play() {
+      // After "End of song" stopped, Play goes on to the next one.
+      if (typeof sleepResumeNext === 'function' && sleepResumeNext()) return Promise.resolve();
+      return active.play();
+    },
     pause() { active.pause(); },
     get paused() { return active.paused; },
     get currentTime() { return active.currentTime; },
     set currentTime(t) { active.currentTime = t; },
     get duration() { return active.duration; },
-    get volume() { return active.volume; },
-    set volume(v) { active.volume = v; },
+    get volume() { return gain === 1 ? active.volume : userVolume; },
+    set volume(v) { userVolume = v; active.volume = faded(active); },
+    get fade() { return gain; },
+    setFade(g) {
+      const next = Math.max(0, Math.min(1, g));
+      if (next === gain) return;
+      if (gain === 1) userVolume = active.volume;
+      gain = next;
+      active.volume = faded(active);
+    },
     get muted() { return active.muted; },
     set muted(v) { active.muted = v; },
     get playbackRate() { return active.playbackRate; },

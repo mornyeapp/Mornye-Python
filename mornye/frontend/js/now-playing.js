@@ -205,6 +205,9 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
     return;
   }
   if (wantNative && !advanced) native = playerUseEngineFor(res);
+  // The sleep timer went off while this was being prepared. Asked before the
+  // load, which says "play" itself on libmpv and a receiver.
+  const halted = typeof sleepStoppedThis === 'function' && sleepStoppedThis();
   if (!advanced && remote) {
     // The jump went out above: this only shows the file.
     playerRemote.silent = true;
@@ -230,7 +233,8 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
     listenAdvance(listenState, performance.now(), !audio.paused);
   }
   fillNowPlaying(item, res);
-  if (!advanced && !remote) {
+  if (halted && !remote) audio.pause(); // libmpv and receivers start on load
+  else if (!advanced && !remote) {
     try { await audio.play(); } catch (e) { /* autoplay blocked: the play button works */ }
   }
   playerMediaMetadata(item, res, artist);
@@ -405,6 +409,11 @@ function playerEnded() {
   const heard = listenState;
   listenFinish({ ended: true });
   const audio = playerEngine;
+  if (typeof sleepSongEnded === 'function' && sleepSongEnded()) {
+    // Played again from the bar, it is a new listen.
+    if (heard) listenState = listenNew(heard.item, heard.quality);
+    return;
+  }
   if (playerRepeat === 'one') {
     // The same song again is a new listen.
     if (heard) listenState = listenNew(heard.item, heard.quality);
@@ -424,7 +433,8 @@ async function playerPlaySimilar() {
   const res = await apiSafe(window.pywebview?.api?.get_similar_songs?.(seed.path, queue.map(q => q.path).filter(Boolean)));
   // Something else was started, queued or resumed meanwhile: drop the answer.
   if (token !== playerToken || queue !== playerQueue || length !== playerOrder.length
-    || playerRepeat !== 'off' || !playerAutoplaySimilar || playerEngine.kind === 'remote' || !playerEngine.paused) return;
+    || playerRepeat !== 'off' || !playerAutoplaySimilar || playerEngine.kind === 'remote' || !playerEngine.paused
+    || (typeof sleepStoppedThis === 'function' && sleepStoppedThis())) return;
   const items = libQueueItems(res?.songs || []);
   if (!items.length) return;
   const start = queue.length;
@@ -1967,6 +1977,8 @@ function npPlaybackItems() {
     { label: 'Lyrics Timing…', disabled: !npSynced || !npLines.length || !!$('np-view').dataset.spoken, action: npOpenSync },
   ];
   if (!window.__mornyeWeb) items.push({ label: 'Equalizer…', action: () => { closeNowPlaying(); openSetting('np-opt-eq_enabled'); } });
+  // Not while another device plays: the timer stops this one's player.
+  if (playerEngine.kind !== 'remote') items.push(sleepMenuItem());
   if (npCanvasUrl(npCanvasRes)) items.push({ label: canvasEnabled() ? 'Hide Canvas' : 'Show Canvas', action: () => setCanvasEnabled(!canvasEnabled()) });
   return items;
 }

@@ -160,6 +160,11 @@
 .np-queue-save { border: 1px solid rgba(var(--media-ink-rgb), .3); border-radius: 999px; background: none; color: rgba(var(--media-ink-rgb), .9); font: inherit; font-size: 12px; text-transform: none; letter-spacing: 0; padding: 5px 12px; cursor: pointer; }
 .np-queue-save:hover { background: rgba(var(--media-ink-rgb), .1); }
 .np-queue-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+/* The sleep timer's "Custom…" (js/sleep-timer.js). */
+.sleep-dialog { margin: auto; border: 1px solid var(--rule); border-radius: 12px; padding: 18px; background: var(--raised); color: var(--text); font: inherit; }
+.sleep-dialog::backdrop { background: var(--scrim); }
+.sleep-dialog input { display: block; width: 100%; box-sizing: border-box; margin: 8px 0 14px; font: inherit; padding: 6px 8px; }
+.sleep-dialog div { display: flex; flex-direction: row-reverse; gap: 8px; }
 .np-queue-row { display: flex; gap: 12px; align-items: baseline; padding: 10px 8px; border-radius: 8px; cursor: pointer; }
 .np-queue-row:hover { background: rgba(var(--media-ink-rgb), .1); }
 .np-queue-row.active { background: rgba(var(--media-ink-rgb), .16); }

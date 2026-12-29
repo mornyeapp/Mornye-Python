@@ -7,6 +7,7 @@ import socket
 import struct
 import threading
 import time
+from types import SimpleNamespace
 import urllib.request
 from pathlib import Path
 
@@ -201,6 +202,44 @@ def test_dlna_holds_a_renderer_that_starts_by_itself():
     session2.play_state.asked_play = time.monotonic()
     session2.play_state.pending_seek = 42.0
     assert session2.observe("PLAYING", True, 1.0, 200.0) == 42.0
+
+
+def test_dlna_a_pause_before_it_started_still_pauses():
+    session, status = _session()
+    state = {"transport": "STOPPED"}
+    calls = []
+
+    def call(service, action, args, timeout=None):
+        if action.startswith("Get"):
+            return {"CurrentTransportState": state["transport"], "RelTime": "0:00:03"}
+        calls.append(action)
+        state["transport"] = "PLAYING" if action == "Play" else "PAUSED_PLAYBACK"
+        return {}
+
+    session.renderer = SimpleNamespace(transport="t", rendering=None)
+    session._call = call
+    # A load left to play keeps playing.
+    session.play()
+    session._poll(1)
+    assert calls == ["Play"] and status.player_state == st.PLAYING
+    # Play, then pause before the renderer started.
+    session.play_state = dlna._Playback()
+    session.transport = state["transport"] = "STOPPED"
+    calls.clear()
+    session.play()
+    session.pause()
+    assert calls == ["Play"]
+    session._poll(2)
+    assert calls == ["Play", "Pause"] and status.player_state == st.PAUSED
+    # And a Play after that pause wins.
+    session.play_state = dlna._Playback()
+    session.transport = state["transport"] = "STOPPED"
+    calls.clear()
+    session.play()
+    session.pause()
+    session.play()
+    session._poll(3)
+    assert calls == ["Play", "Play"] and status.player_state == st.PLAYING
 
 
 def test_dlna_fails_a_song_stuck_transitioning():

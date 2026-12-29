@@ -736,7 +736,9 @@ class DlnaSession:
             self._loaded()
             p = self.play_state
             if not p.played and self.transport != "PLAYING":
+                # Nothing to pause yet: the next poll that sees it playing does.
                 p.asked_play = None
+                p.held_autoplay = False
                 return
             position = self.status.position_seconds()
             try:

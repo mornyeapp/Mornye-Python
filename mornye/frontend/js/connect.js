@@ -40,7 +40,9 @@ function playerCastEngine(api, clock = () => performance.now()) {
   let emit = () => {};
   let src = '', paused = true, ended = false, time = 0, at = 0, duration = NaN;
   let token = null, volume = 1, muted = false, guardUntil = 0, tick = 0, volumeTimer = 0;
-  let stale = null; // the meta of a file moved while paused: play loads it
+  let stale = null; // the meta of a file moved or failed: play loads it
+  let loads = 0, loading = null; // the last cast_load, until it settles
+  let loadMeta = {}, loadedBy = 0; // and what it sent, and when it is given up on
   const call = (name, ...args) => Promise.resolve(api[name](...args)).then((r) => {
     if (r && r.status && r.status !== 'ok') throw new Error(r.error || r.status);
     return r;
@@ -52,6 +54,15 @@ function playerCastEngine(api, clock = () => performance.now()) {
     paused = true; ticking(false); emit('pause');
     emit('error', { message: e.message || String(e), castRefused: true });
   };
+  // The receiver does not have this song: play loads it again. Paused, it is
+  // only said, since skipping to the next song would start the music.
+  const broke = (e) => {
+    stale = loadMeta; loads++; loading = null; // no pause left to send
+    if (paused) fail(e); else refused(e);
+  };
+  // A load is bounded by the backend (about a minute); past this, one that
+  // never answered no longer hides what the receiver says.
+  const busy = () => !!loading && clock() < loadedBy;
   const position = () => {
     if (paused || !src) return time;
     const t = time + (clock() - at) / 1000;
@@ -73,9 +84,15 @@ function playerCastEngine(api, clock = () => performance.now()) {
       settle(meta.start || 0);
       const wasPaused = paused;
       paused = false;
-      call('cast_load', path, meta, meta.start || 0, true)
-        .then((r) => { token = r.cast?.token ?? null; })
-        .catch((e) => { if (!stale) refused(e); }); // the old file's: moot
+      const n = ++loads;
+      loadMeta = meta; loadedBy = clock() + 90000;
+      loading = call('cast_load', path, meta, meta.start || 0, true).then(
+        (r) => { token = r.cast?.token ?? null; if (n === loads) loading = null; },
+        (e) => {
+          if (n !== loads) return; // another song's
+          loading = null;
+          if (!stale) broke(e); // the old file's: moot
+        });
       ticking(true);
       if (wasPaused) emit('play');
     },
@@ -88,6 +105,7 @@ function playerCastEngine(api, clock = () => performance.now()) {
     },
     clear() {
       src = ''; paused = true; ended = false; stale = null; ticking(false);
+      loads++; loading = null;
       call('cast_command', 'stop').catch(() => {});
     },
     play() {
@@ -96,13 +114,19 @@ function playerCastEngine(api, clock = () => performance.now()) {
       settle(time); paused = false; guardUntil = clock() + 4000;
       ticking(true);
       emit('play');
-      return call('cast_command', 'play').catch(fail);
+      // A load still on its way plays by itself.
+      return busy() ? Promise.resolve() : call('cast_command', 'play').catch(fail);
     },
     pause() {
       if (paused) return;
       settle(position()); paused = true; ticking(false);
       emit('pause');
-      call('cast_command', 'pause').catch(fail);
+      const send = () => call('cast_command', 'pause').catch(fail);
+      // A load always plays: a pause reaching the receiver before it has
+      // finished would be lost.
+      const n = loads;
+      if (!busy()) send();
+      else loading.then(() => { if (paused && n === loads) send(); });
     },
     get paused() { return paused; },
     get currentTime() { return position(); },
@@ -126,11 +150,11 @@ function playerCastEngine(api, clock = () => performance.now()) {
     receive(snap) {
       const s = castStateFromStatus(snap, token);
       if (s.lost) { ticking(false); stopCasting({ lost: true }); return; }
-      // While stale the receiver still has the old file: nothing it says of
-      // it moves the player on.
-      if (!s.ours || !src || stale) return;
+      // While stale the receiver still has the old file, and while loading it
+      // may: nothing it says of it moves the player on or undoes a pause.
+      if (!s.ours || !src || stale || busy()) return;
       if (Number.isFinite(s.duration) && s.duration !== duration) { duration = s.duration; emit('loadedmetadata'); }
-      if (s.failed) { refused(new Error(`${snap.deviceName || 'The device'} could not play this song`)); return; }
+      if (s.failed) { broke(new Error(`${snap.deviceName || 'The device'} could not play this song`)); return; }
       if (s.finished && !ended) { ended = true; paused = true; settle(duration || s.time); ticking(false); emit('pause'); emit('ended'); return; }
       if (s.playing) {
         castRefusedRun = 0;
@@ -1071,6 +1095,8 @@ function playerUpcomingIndex() {
 }
 
 function playerUpcomingPath() {
+  // The sleep timer stops at the end: the engine must not go on by itself.
+  if (typeof sleepHoldsNext === 'function' && sleepHoldsNext()) return null;
   const next = playerUpcomingIndex();
   return next >= 0 ? (playerQueue[next]?.path || null) : null;
 }
