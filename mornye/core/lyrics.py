@@ -14,12 +14,13 @@ from typing import TYPE_CHECKING, Any
 
 from .cross_loop_lock import CrossLoopLock
 from .env import env_value
-from .http import NetworkManager
+from .http import NetworkManager, unavailable_statuses
 from .library_health import lyrics_fit_duration, stamps_collapsed, zero_stamped
 from .lyrics_direct import fetch_genius_async, fetch_kugou_async, fetch_qq_async
 from .lyrics_uncensor import count_masks, is_clean_edition, restore
 from .response_cache import get as get_cached_response
 from .response_cache import put as put_cached_response
+from .text_match import fold, variant_conflict
 
 if TYPE_CHECKING:
     from .apple_music_metadata import AppleMusicMetadataClient
@@ -272,6 +273,8 @@ _LYRICSPLUS_BASES = (
     "https://lyricsplus.binimum.org",
 )
 _LRC_RED_BASE = "https://lrc.red/s"
+_LRC_RED_SEARCH = "https://lrc.red/search.json"
+_ISRC = re.compile(r"[A-Z]{2}[A-Z0-9]{3}[0-9]{7}")
 
 _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/145.0.0.0 Safari/537.36"
 _LYRICS_RESPONSE_CACHE_TTL = 7 * 24 * 60 * 60
@@ -921,22 +924,105 @@ async def _fetch_lyricsplus_async(
     return ""
 
 
-async def _fetch_lrcred_async(isrc: str, timeout: int = 7) -> str:
-    normalized_isrc = (isrc or "").strip().upper()
-    if not re.fullmatch(r"[A-Z]{2}[A-Z0-9]{3}[0-9]{7}", normalized_isrc):
-        return ""
-    try:
-        client = await NetworkManager.get_async_client_safe()
-        response = await client.get(
-            f"{_LRC_RED_BASE}/{normalized_isrc}.ttml",
-            headers={"User-Agent": _UA, "Accept": "application/ttml+xml"},
-            timeout=timeout,
-        )
-        if not response.is_success or not response.text.strip():
-            return ""
-        from .apple_ttml import ttml_to_lrc
+def _lrcred_hit(hits: Any, title: str, artist: str, duration_s: int) -> str:
+    """The ISRC of the search hit that is this song: same title, same artist
+    words, and not another version of it (live, acoustic, …). A length within
+    the slack when both are known, the closest winning; with either unknown,
+    only the very same title."""
 
-        return ttml_to_lrc(response.text)
+    def words(value: str) -> list[str]:
+        filler = {"feat", "ft", "featuring", "with", "and"}
+        return sorted(w for w in fold(value).split() if w not in filler)
+
+    wanted_title, wanted_artist = fold(simplify_track_name(title)), words(artist)
+    if not wanted_title or not wanted_artist or not isinstance(hits, list):
+        return ""
+    found: list[tuple[float, str]] = []
+    for hit in hits:
+        if not isinstance(hit, dict):
+            continue
+        isrc = str(hit.get("isrc") or "").strip().upper()
+        if not _ISRC.fullmatch(isrc):
+            continue
+        hit_title = str(hit.get("title") or "")
+        if fold(simplify_track_name(hit_title)) != wanted_title:
+            continue
+        if variant_conflict(title, hit_title):
+            continue
+        # Both a version (live, acoustic, …): it must be the same one.
+        if variant_conflict(title, "") and fold(hit_title) != fold(title):
+            continue
+        if words(str(hit.get("artist") or "")) != wanted_artist:
+            continue
+        try:
+            length = float(hit.get("duration") or 0)
+        except (TypeError, ValueError):
+            length = 0.0
+        off = float("inf")
+        if duration_s > 0 and length > 0:
+            off = abs(length - duration_s)
+            if off > _TTML_LENGTH_SLACK_S:
+                continue
+        elif fold(hit_title) != fold(title):
+            continue
+        found.append((off, isrc))
+    return min(found, key=lambda f: f[0])[1] if found else ""
+
+
+async def _fetch_lrcred_async(
+    isrc: str,
+    track_name: str = "",
+    artist_name: str = "",
+    duration_s: int = 0,
+    timeout: int = 7,
+) -> str:
+    """lrc.red's document for `isrc`; without one there, for the song its
+    search finds by title and artist."""
+    normalized_isrc = (isrc or "").strip().upper()
+    if not _ISRC.fullmatch(normalized_isrc):
+        normalized_isrc = ""
+    try:
+        # All the requests together stay inside one provider's 10 seconds.
+        async with asyncio.timeout(9):
+            client = await NetworkManager.get_async_client_safe()
+
+            async def document(code: str) -> str:
+                response = await client.get(
+                    f"{_LRC_RED_BASE}/{code}.ttml",
+                    headers={"User-Agent": _UA, "Accept": "application/ttml+xml"},
+                    timeout=timeout,
+                )
+                if not response.is_success or not response.text.strip():
+                    return ""
+                from .apple_ttml import ttml_to_lrc
+
+                return ttml_to_lrc(response.text)
+
+            if normalized_isrc:
+                text = await document(normalized_isrc)
+                if text:
+                    return text
+            if not track_name or not artist_name:
+                return ""
+            query = f"{simplify_track_name(track_name)} {artist_name}"
+            response = await client.get(
+                _LRC_RED_SEARCH,
+                params={"q": query},
+                headers={"User-Agent": _UA, "Accept": "application/json"},
+                timeout=timeout,
+            )
+            if not response.is_success:
+                return ""
+            data = response.json()
+            found = _lrcred_hit(
+                data.get("hits") if isinstance(data, dict) else None,
+                track_name,
+                artist_name,
+                duration_s,
+            )
+            if not found or found == normalized_isrc:
+                return ""
+            return await document(found)
     except Exception as exc:
         logger.debug("[lyrics/lrc.red] async: %s", exc)
         return ""
@@ -1306,7 +1392,12 @@ _PROVIDER_MAP = {
         ctx.duration_s,
         ctx.isrc,
     ),
-    "lrcred": lambda ctx: _fetch_lrcred_async(ctx.isrc),
+    "lrcred": lambda ctx: _fetch_lrcred_async(
+        ctx.isrc,
+        ctx.track_name,
+        ctx.artist_name,
+        ctx.duration_s,
+    ),
     "spotify": lambda ctx: _fetch_spotify_async(
         ctx.spotify_id,
     ),
@@ -1577,12 +1668,19 @@ def _provider_runner(
         if cached is not None:
             return (cached, provider_name) if cached else ("", "")
 
+        # The fetchers answer "" for any response that is not lyrics; the
+        # shared client says when one was a 429 or a 5xx.
+        down: list[int] = []
+        unavailable_statuses.set(down)
         try:
             result = await asyncio.wait_for(
                 fetcher(ctx),
                 timeout=timeout,
             )
             text = result.strip() if result else ""
+            if not text and down:
+                # Says nothing about the song: not remembered as a miss.
+                raise RuntimeError(f"unavailable (HTTP {down[0]})")
             put_cached_response(
                 "lyrics-provider",
                 f"{provider_name}|{_provider_track_key(provider_name)}",
@@ -1617,7 +1715,10 @@ async def fetch_lyrics_async(
     providers: list[str] | None = None,
     apple_word_by_word: bool = True,
     file_path: str = "",
+    errors: list[str] | None = None,
 ) -> tuple[str, str]:
+    """(lyrics, provider), or ("", ""). The providers that could not be asked
+    (rate limiting, failing, too slow) are added to `errors`."""
 
     if providers is None:
         providers = DEFAULT_LYRICS_PROVIDERS
@@ -1631,6 +1732,7 @@ async def fetch_lyrics_async(
         isrc,
         apple_word_by_word,
         file_path,
+        errors,
     )
 
     # Every provider is asked at once, but they are *read* in the order the
