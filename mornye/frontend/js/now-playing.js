@@ -2444,7 +2444,7 @@ function npFillCredits(item, res) {
     return;
   }
   const libItem = lib.items.find(t => t.path === item.path);
-  const names = artistNames(res.artist).length ? artistNames(res.artist) : (libItem?.artist_names || []);
+  const names = libItem?.artist_names?.length ? libItem.artist_names : artistNames(res.artist);
   const album = (res.album || item.album || '').trim();
   NP.albumKey = libItem ? libAlbumKey(libItem) : '';
   NP.albumName = album;

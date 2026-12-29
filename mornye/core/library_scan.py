@@ -122,12 +122,23 @@ def source_link(value: str) -> str:
     )
 
 
+def tag_list(values: Any) -> list[str]:
+    """The values of a tag that holds several (the artists), one by one; []
+    when it holds one, which is then read from the row's text."""
+    if not isinstance(values, (list, tuple)):
+        return []
+    found = [str(v).strip() for v in values if str(v).strip()]
+    return found if len(found) > 1 else []
+
+
 def read_track_row(path: Path) -> dict[str, Any]:
     """The row the Player shows for `path`. Never raises: an unreadable file
     still gets a row, named after the file."""
     tags: dict[str, str] = {}
+    multi: dict[str, list[str]] = {}
     try:
-        tags = read_embedded_tags(path, include_cover=False).tags
+        embedded = read_embedded_tags(path, include_cover=False)
+        tags, multi = embedded.tags, embedded.multi
     except Exception as exc:  # a broken tag block must not drop the file
         logger.debug("[library] tags unreadable for %s: %s", path.name, exc)
     duration_s, quality = _audio_info(path)
@@ -137,6 +148,9 @@ def read_track_row(path: Path) -> dict[str, Any]:
         "artist": tags.get("ARTIST", ""),
         "album": tags.get("ALBUM", ""),
         "album_artist": tags.get("ALBUMARTIST", ""),
+        # The texts above join or cut a list of artists; these keep it.
+        "artists": tag_list(multi.get("ARTIST")),
+        "album_artists": tag_list(multi.get("ALBUMARTIST")),
         "track": _num(tags.get("TRACKNUMBER", "")),
         "disc": _num(tags.get("DISCNUMBER", "")),
         # The album's song count, so Home can tell an album missing songs

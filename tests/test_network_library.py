@@ -146,6 +146,8 @@ def test_listing_and_rows_come_from_the_server(share) -> None:
         "artist": "Artist",
         "album": "Album",
         "album_artist": "",
+        "artists": [],
+        "album_artists": [],
         "track": 1,
         "disc": 0,
         "year": "2021",

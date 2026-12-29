@@ -55,6 +55,8 @@ ROW_KEYS = (
     "sample_rate",
     "bitrate",
     "source_url",
+    "artists",
+    "album_artists",
 )
 
 

@@ -137,6 +137,13 @@ def cue_rows(row: dict[str, Any], audio: Path) -> list[dict[str, Any]]:
                 "artist": t.performer or sheet.performer or row.get("artist", ""),
                 "album": sheet.title or row.get("album", ""),
                 "album_artist": sheet.performer or row.get("album_artist", ""),
+                # A performer the sheet names replaces the file's list too.
+                "artists": (
+                    [] if t.performer or sheet.performer else row.get("artists", [])
+                ),
+                "album_artists": (
+                    [] if sheet.performer else row.get("album_artists", [])
+                ),
                 "track": t.number,
                 "track_total": total,
                 "year": (sheet.date or row.get("year") or "")[:4],

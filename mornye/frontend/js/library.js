@@ -336,15 +336,33 @@ function setPlayerStatus(text) {
 // separator read "Doja Cat;SZA" (";" for Navidrome, "/" from ID3v2.3, NUL
 // between multi-value frames); the player shows "Doja Cat, SZA". The tag on
 // disk is left alone. A slash splits only a credit that has spaces in it,
-// so "AC/DC" stays one name.
-function artistNames(value) {
+// so "AC/DC" stays one name. Album keys and Home pins are made from this
+// text, so it splits less than artistNames.
+function displayArtists(value) {
   return String(value || '')
     .split(/\s*[;\u0000]\s*/)
     .flatMap(part => (/\s/.test(part) ? part.split(/\s*\/\s*/) : [part]))
     .map(part => part.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .join(', ');
 }
-function displayArtists(value) { return artistNames(value).join(', '); }
+
+// The artists a tag's text credits, one by one: ";", NUL, "," and "feat."
+// separate, "/" only with a space on both sides, "&" never. Names with a
+// comma of their own are kept whole. core/subsonic.py artist_names does the
+// same; both are tested against tests/fixtures/artist_names.json.
+function artistNames(value) {
+  // No lookbehind: Safari before 16.4 would not load the script at all.
+  const whole = /(^|[\s,;/\u0000])(dave dee, dozy, beaky, mick & tich|crosby, stills, nash & young|crosby, stills & nash|emerson, lake & palmer|blood, sweat & tears|peter, paul and mary|peter, paul & mary|earth, wind & fire|tyler, the creator|now, now)(?![^\s,;/\u0000])/gi;
+  const seen = new Map();
+  String(value || '')
+    .replace(whole, (match, before, name) => before + name.replace(/,/g, '\u0001'))
+    .replace(/(\d),(?=\d)/g, '$1\u0001') // "10,000 Maniacs"
+    .split(/\s*[;,\u0000]\s*|\s+\/\s+|\s+(?:featuring|feat\.?|ft\.?)\s+/i)
+    .map(part => part.replace(/\u0001/g, ',').trim())
+    .forEach(name => { if (name && !seen.has(name.toLowerCase())) seen.set(name.toLowerCase(), name); });
+  return [...seen.values()];
+}
 
 function libAccept(p) {
   if (lib.scan === null) { if (p.scan <= lib.lastScan) return false; lib.scan = p.scan; }
@@ -357,8 +375,8 @@ function libItem(t) {
     ...t,
     // The names one by one, for the now-playing links: once joined with
     // commas they cannot be told apart from "Tyler, The Creator".
-    artist_names: artistNames(t.artist),
-    album_artist_names: artistNames(t.album_artist),
+    artist_names: t.artists?.length ? t.artists : artistNames(t.artist),
+    album_artist_names: t.album_artists?.length ? t.album_artists : artistNames(t.album_artist),
     artist: displayArtists(t.artist),
     album_artist: displayArtists(t.album_artist),
   };
