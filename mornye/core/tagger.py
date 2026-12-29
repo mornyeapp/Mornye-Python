@@ -51,7 +51,9 @@ from mutagen.id3 import (
     TPUB,
     TRCK,
     TSO2,
+    TSOA,
     TSOP,
+    TSOT,
     TSRC,
     TXXX,
     UFID,
@@ -236,6 +238,8 @@ _M4A_MAP: dict[str, str] = {
     "ORGANIZATION": "----:com.apple.iTunes:LABEL",
     "LABEL": "----:com.apple.iTunes:LABEL",
     "BPM": "tmpo",
+    "TITLESORT": "sonm",
+    "ALBUMSORT": "soal",
     # MusicBrainz, spelled the way every reader of it expects. The
     # underscored "MUSICBRAINZ_ALBUMID" is the *Vorbis* spelling, right for
     # FLAC and OGG; handed to the freeform fallback below it produced
@@ -258,6 +262,10 @@ _M4A_MAP: dict[str, str] = {
     "RELEASETYPE": "----:com.apple.iTunes:MusicBrainz Album Type",
     "RELEASECOUNTRY": "----:com.apple.iTunes:MusicBrainz Release Country",
 }
+
+#: iTunes' artist sort atoms. Read, and written when a merge changes them;
+#: the download writer keeps its freeform atoms.
+_M4A_SORT = {"ARTISTSORT": "soar", "ALBUMARTISTSORT": "soaa"}
 
 # Vorbis tag → chiave ASF/WMA
 _ASF_MAP: dict[str, str] = {
@@ -400,6 +408,8 @@ _ID3_FRAME_MAP: dict[str, type] = {
     "ORIGINALDATE": TDOR,
     "ARTISTSORT": TSOP,
     "ALBUMARTISTSORT": TSO2,
+    "TITLESORT": TSOT,
+    "ALBUMSORT": TSOA,
 }
 
 _ID3_REVERSE_MAP: dict[str, str] = {
@@ -599,7 +609,7 @@ def _read_id3_container_tags(id3: ID3 | None) -> EmbeddedTags:
                 result.tags["MUSICBRAINZ_TRACKID"] = frame.data.decode(
                     "utf-8", "replace"
                 )
-        elif fid == "WXXX":
+        elif fid == "WXXX" and not frame.desc:
             result.tags["URL"] = frame.url
         elif fid == "TRCK":
             parts = str(frame.text[0]).split("/")
@@ -1382,6 +1392,7 @@ def _read_m4a_tags(path: Path, *, include_cover: bool = True) -> EmbeddedTags:
     result = EmbeddedTags()
     # LABEL and ORGANIZATION share the same atom: ORGANIZATION wins on read
     reverse_map = {v: k for k, v in _M4A_MAP.items() if k != "LABEL"}
+    reverse_map |= {v: k for k, v in _M4A_SORT.items()}
 
     for key, value in cast("dict[str, Any]", audio.tags or {}).items():
         if not value:
@@ -1510,8 +1521,8 @@ def _id3_names(frame: Any) -> set[str]:
         return {_ID3_TXXX_REVERSE.get(desc, desc)}
     if fid == "UFID":
         return {"MUSICBRAINZ_TRACKID"} if frame.owner == _MB_UFID_OWNER else set()
-    if fid == "WXXX":
-        return {"URL"}
+    if fid == "WXXX":  # a described link ("Artist page") is not the URL
+        return set() if frame.desc else {"URL"}
     if fid in ("TRCK", "TPOS"):
         return _NUMBER_PAIRS["TRACK" if fid == "TRCK" else "DISC"]
     if fid == "TPUB":
@@ -1532,7 +1543,7 @@ def _mp4_names(key: str) -> set[str]:
         return {LYRICS_CHANGE}
     if key in ("trkn", "disk"):
         return _NUMBER_PAIRS["TRACK" if key == "trkn" else "DISC"]
-    names = _shared_names(_M4A_MAP, key)
+    names = _shared_names(_M4A_MAP | _M4A_SORT, key)
     if not names and key.startswith("----:"):
         names = {key.rsplit(":", 1)[-1].upper()}
     return names
@@ -1739,7 +1750,7 @@ def merge_native_tags(
     kept = [image for i, (_, image) in pictures.items() if i not in dropped]
     if "URL" in changed and isinstance(old_tags, ID3):
         # Mornye's writers repeat the link in a comment; it goes with the link.
-        links = {f.url for f in old_tags.getall("WXXX")}
+        links = {f.url for f in old_tags.getall("WXXX") if not f.desc}
         dropped |= {
             i
             for i, (_, f) in enumerate(old)
@@ -1750,6 +1761,20 @@ def merge_native_tags(
         for i, entry in enumerate(old)
         if i not in dropped and (i in pictures or not names(*entry) & changed)
     ]
+
+    if "URL" in changed and isinstance(old_tags, ID3):
+        # The writer's link comment, only where it takes no other's place:
+        # a file that had no link yet, or whose link comment just went.
+        had_link = any(not f.desc for f in old_tags.getall("WXXX"))
+        link_gone = any(old[i][1].FrameID == "COMM" for i in dropped)
+        if (link_gone or not had_link) and not any(
+            f.FrameID == "COMM" and not f.desc for _, f in result
+        ):
+            result += [
+                (k, f)
+                for k, f in new_tags.items()
+                if f.FrameID == "COMM" and not f.desc
+            ]
 
     present = set(tags) | {LYRICS_CHANGE}
     added: list[tuple[str, Any]] = []
@@ -1778,6 +1803,31 @@ def merge_native_tags(
             added.extend(_with_values(suffix, key, value, several))
     if isinstance(old_tags, ID3) and old_tags.version[1] == 3:
         _keep_v23_dates(old_tags, added)
+    if suffix in _EXT_M4A:
+        # The writer fills in "of 1" for a disc whose total nobody has.
+        for i, (key, value) in enumerate(added):
+            if key in ("trkn", "disk"):
+                kind = "TRACK" if key == "trkn" else "DISC"
+                number, total = value[0]
+                if f"{kind}NUMBER" not in tags:
+                    number = 0
+                if f"{kind}TOTAL" not in tags:
+                    total = 0
+                added[i] = (key, [(number, total)])
+            for name, atom in _M4A_SORT.items():
+                if key == f"----:com.apple.iTunes:{name}":
+                    added[i] = (atom, [bytes(v).decode("utf-8") for v in value])
+    if (
+        suffix in _EXT_APEV2
+        and changed & _NUMBER_PAIRS["DISC"]
+        and "DISCNUMBER" in tags
+        and not any(key == "Disc" for key, _ in added)
+    ):
+        # The writer leaves out a disc with no total.
+        from mutagen.apev2 import TEXT, APEValue
+
+        disc = "/".join(filter(None, (tags["DISCNUMBER"], tags.get("DISCTOTAL"))))
+        added.append(("Disc", APEValue(disc, TEXT)))
     result.extend(added)
 
     if isinstance(old_tags, ID3):
@@ -1934,7 +1984,12 @@ async def embed_metadata_async(
     cover_data: bytes | None = None,
     session: Any | None = None,
     multi_artist: bool = True,
-) -> None:
+    write_to: str | Path | None = None,
+) -> dict[str, str]:
+    """Looks up and writes the tags of a track, and returns the track and disc
+    numbers something supplied (the others written are stand-ins). `write_to`
+    sends the write to that copy of the file, while the lookups still see
+    `filepath`; the metadata extensions are then the caller's to run."""
     path = Path(filepath)
     if not path.exists():
         raise MornyeError(ErrorKind.FILE_IO, f"File not found: {path}")
@@ -1943,7 +1998,7 @@ async def embed_metadata_async(
 
     if suffix not in SUPPORTED_SUFFIXES:
         logger.warning("[tagger] formato non supportato: %s — skip", path.suffix)
-        return
+        return {}
 
     # ── 1. Metadata enrichment ─────────────────────────────────────────────
     enriched_tags: dict[str, str] = {}
@@ -2137,9 +2192,10 @@ async def embed_metadata_async(
                 )
         effective_multi_artist = False
 
+    target = Path(write_to) if write_to else path
     try:
         await _write_tags_async(
-            path,
+            target,
             tags,
             cover_data,
             lyrics,
@@ -2160,10 +2216,23 @@ async def embed_metadata_async(
     # ── 6. Flacora metadata extensions ("flacora:<id>" in the list) ────────
     # They write their tags into the file themselves, so they come after
     # Mornye's, in the order the list gives them.
-    if opts.enrich and suffix == ".flac":
+    if opts.enrich and suffix == ".flac" and not write_to:
         await _run_flacora_metadata(
             path, metadata, opts.enrich_providers, opts.source_url
         )
+
+    extra = {key.upper() for key in merged_extra}
+    numbers = (
+        ("TRACKNUMBER", metadata.track_number > 0),
+        ("TRACKTOTAL", metadata.total_tracks > 0),
+        ("DISCNUMBER", metadata.disc_number > 1 or metadata.total_discs > 1),
+        ("DISCTOTAL", metadata.total_discs > 1),
+    )
+    return {
+        name: tags[name]
+        for name, known in numbers
+        if name in tags and (known or name in extra)
+    }
 
 
 async def _run_flacora_metadata(

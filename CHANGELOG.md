@@ -132,6 +132,7 @@
 ### Fixed
 
 - **Editing one tag leaves the others alone.** Changing a field in the tag editor dropped what Mornye does not show, such as comments, ratings and custom frames, kept only the first of several artists or genres, and could give an MP3 track 0 and disc 1. Undo now brings back every value of a field, too.
+- **Fix Local Files keeps what the match does not know**: comments, ratings, custom fields, further artists or genres, and the lyrics and cover when no new ones are found. Codes of the old song, such as its ISRC, go when the new one has none, and a full date is no longer cut to its year. Undo gives back only what a change had touched.
 - **Reorganizing the library keeps playlists and favorites**: they follow the files to their new place, for every account, and `.mlrc` lyrics move with their song.
 - **The CLI and the TUI offer only lyrics providers that exist**: LyricsPlus (`lyricsplus`) and lrc.red (`lrcred`) are in the list; `deezer`, `netease`, `youtube`, `musixmatch` and `amazon`, which no longer answered, are out. A script or saved profile that still names one gets a warning instead of an error.
 - **LyricsPlus works again when its first server is down**: Mornye asks a second one, as the mobile app does.

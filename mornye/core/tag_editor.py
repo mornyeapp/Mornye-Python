@@ -1,7 +1,7 @@
 """Manual tag editing for a single local audio file.
 
-The automatic path (`local_processor.retag_local_file_async`) replaces a file's
-tags with a matched track's metadata. This is the other half: change exactly
+The automatic path (`local_processor.retag_local_file_async`) writes a matched
+track's metadata over a file through the same `write_changes_async`. This is the other half: change exactly
 the fields the user typed, keep every other tag, the cover and the lyrics as
 they are, and put the original back if the write fails.
 """
@@ -170,10 +170,10 @@ async def save_file_tags_async(
             )
         cover_data = fitted
 
-    await _write_with_backup_async(p, tags, cover_data, new_lyrics or None, backup)
+    await write_changes_async(p, tags, cover_data, new_lyrics or None, backup)
 
 
-async def _write_with_backup_async(
+async def write_changes_async(
     p: Path,
     tags: dict[str, str],
     cover_data: bytes | None,
@@ -275,4 +275,4 @@ async def restore_file_tags_async(
     p = Path(path)
     if not p.is_file():
         raise MornyeError(ErrorKind.FILE_IO, f"File not found: {p}")
-    await _write_with_backup_async(p, dict(tags), cover, lyrics or None, True, multi)
+    await write_changes_async(p, dict(tags), cover, lyrics or None, True, multi)

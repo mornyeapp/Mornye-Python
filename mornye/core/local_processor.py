@@ -3,9 +3,10 @@ orchestration glue used by the GUI/web
 "Fix Local Files" tab.
 
 Tag-writing itself is NOT reimplemented here — tagger.embed_metadata_async()
-already accepts an arbitrary pre-existing file_path and already strips old
-tags before writing new ones (see tagger._embed_flac / _embed_id3, both call
-audio.delete() first). What this module adds on top:
+already accepts an arbitrary pre-existing file_path. It strips every old tag
+before writing, so here it writes a temporary copy, and only what the match
+supplies is carried over to the user's file (_merge_match_async). What this
+module adds on top:
   - a temporary .bak backup before overwriting, restored automatically if
     anything goes wrong partway through
   - MusicBrainz enrichment by ISRC (genre, MBIDs, barcode, label, ...),
@@ -22,15 +23,24 @@ import asyncio
 import contextlib
 import logging
 import shutil
+import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from mutagen.flac import FLAC
+
 from .isrc_utils import normalize_isrc
 from .local_matcher import MatchCandidate, match_local_file
 from .local_scanner import LocalFileInfo, scan_file, scan_path
-from .tagger import EmbedOptions, embed_metadata_async
+from .tag_editor import (
+    FileTags,
+    keep_number_totals,
+    read_file_tags,
+    write_changes_async,
+)
+from .tagger import EmbedOptions, _run_flacora_metadata, embed_metadata_async
 
 if TYPE_CHECKING:
     from .models import TrackMetadata
@@ -383,6 +393,116 @@ async def _with_musicbrainz_tags(
     return replace(opts, extra_tags=merged)
 
 
+def _is_identifier(name: str) -> bool:
+    """A tag that names one recording or release: the old song's must not
+    stay on a file that now says it is another."""
+    name = name.replace("_", "").replace(" ", "")
+    return name.startswith("MUSICBRAINZ") or name in {
+        "ISRC",
+        "UPC",
+        "BARCODE",
+        "CATALOGNUMBER",
+        "ACOUSTIDID",
+    }
+
+
+#: What describes another tag's value, and goes stale with it.
+_COMPANIONS = {
+    "TITLE": ("TITLESORT",),
+    "ARTIST": ("ARTISTS", "ARTISTSORT"),
+    "ALBUM": ("ALBUMSORT",),
+    "ALBUMARTIST": ("ALBUMARTISTS", "ALBUMARTISTSORT", "ALBUM ARTIST"),
+}
+_NUMBERS = ("TRACKNUMBER", "TRACKTOTAL", "DISCNUMBER", "DISCTOTAL")
+
+
+async def _merge_match_async(
+    path: Path, match: FileTags, numbers: dict[str, str]
+) -> None:
+    """Writes over `path` what `match` (the tags of a copy the match was
+    written to) supplies, its track and disc `numbers` being only those
+    something supplied. Everything else the file has stays, except what
+    belonged to the old song: its identifiers, the companions of a changed
+    name and, on another album, its numbers."""
+    current = await asyncio.to_thread(read_file_tags, path)
+    new = {k: v for k, v in match.tags.items() if k not in _NUMBERS}
+    new.update(numbers)
+    if current.tags.get("DESCRIPTION"):
+        new.pop("DESCRIPTION", None)
+    for date in ("DATE", "ORIGINALDATE", "ORIGINALYEAR"):
+        # A year does not replace the whole date it is the start of.
+        if date in new and current.tags.get(date, "").startswith(new[date]):
+            del new[date]
+
+    other_album = "ALBUM" in new and new["ALBUM"] != current.tags.get("ALBUM")
+    for number, total in (_NUMBERS[:2], _NUMBERS[2:]):
+        # A total says nothing without a number, supplied or staying.
+        if number not in new and (other_album or number not in current.tags):
+            new.pop(total, None)
+
+    tags = {k: v for k, v in current.tags.items() if k in new or not _is_identifier(k)}
+    for name, companions in _COMPANIONS.items():
+        if name in new and (
+            new[name] != current.tags.get(name)
+            or match.multi.get(name) != current.multi.get(name)
+        ):
+            for companion in companions:
+                if companion not in new:
+                    tags.pop(companion, None)
+    for total, alias in (("TRACKTOTAL", "TOTALTRACKS"), ("DISCTOTAL", "TOTALDISCS")):
+        if other_album or new.get(total, tags.get(total)) != tags.get(total):
+            tags.pop(alias, None)
+    if other_album:
+        for name in _NUMBERS:
+            tags.pop(name, None)
+    tags.update(new)
+    if not other_album:
+        keep_number_totals(current.tags, tags, set(new))
+
+    multi = {k: v for k, v in current.multi.items() if k in tags}
+    for name, value in new.items():
+        # The artists also change when only how they are split does.
+        if value != current.tags.get(name) or name in ("ARTIST", "ALBUMARTIST"):
+            multi.pop(name, None)
+            if name in match.multi:
+                multi[name] = match.multi[name]
+
+    await write_changes_async(
+        path,
+        tags,
+        match.cover or current.cover,
+        match.lyrics or current.lyrics or None,
+        False,  # the caller keeps the backup
+        multi,
+    )
+
+
+def _drop_pictures(path: Path) -> None:
+    audio = FLAC(str(path))
+    audio.clear_pictures()
+    audio.save()
+
+
+async def _retag_keeping_async(
+    path: Path, metadata: TrackMetadata, opts: EmbedOptions
+) -> None:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        copy = Path(folder) / path.name
+        await asyncio.to_thread(shutil.copyfile, path, copy)
+        if copy.suffix.lower() == ".flac":
+            # The FLAC writer keeps old pictures, which would read as found.
+            await asyncio.to_thread(_drop_pictures, copy)
+        numbers = await embed_metadata_async(path, metadata, opts, write_to=copy)
+        match = await asyncio.to_thread(read_file_tags, copy)
+    await _merge_match_async(path, match, numbers)
+    # Metadata extensions work on the file itself: they may read and save
+    # what lies beside it, so not before the file is the matched one.
+    if opts.enrich and path.suffix.lower() == ".flac":
+        await _run_flacora_metadata(
+            path, metadata, opts.enrich_providers, opts.source_url
+        )
+
+
 async def retag_local_file_async(
     file_path: str | Path,
     metadata: TrackMetadata,
@@ -392,7 +512,7 @@ async def retag_local_file_async(
     keep_backup: bool = False,
 ) -> RetagResult:
     """Phase 3, Task 2 (Safety First): backs up `file_path` to a sibling
-    `.bak` file before handing it to the existing tagger. If embedding fails,
+    `.bak` file before writing the match over its tags. If embedding fails,
     the backup is restored over the (possibly partially-written) file before
     returning, so a crash mid-write can't leave the file corrupted. On
     success the backup is deleted unless `keep_backup=True`.
@@ -430,7 +550,7 @@ async def retag_local_file_async(
         )
 
     try:
-        await embed_metadata_async(path, metadata, opts)
+        await _retag_keeping_async(path, metadata, opts)
     except Exception as exc:
         logger.warning("[local_processor] retag failed for %s: %s", path.name, exc)
         if backup_path and backup_path.exists():

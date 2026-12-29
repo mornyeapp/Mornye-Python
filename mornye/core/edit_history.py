@@ -3,8 +3,8 @@ change can be undone.
 
 Before the tag editor or Fix Local Files (by hand or on its own) writes a
 file, its tags, lyrics and cover are read (:func:`capture`); after the
-write :func:`record` keeps both versions. :func:`undo` puts the earlier
-one back exactly: every tag as it was, and the very cover bytes, not a
+write :func:`record` keeps both versions. :func:`undo` gives back what differs
+between them: those tags as they were, and the very cover bytes, not a
 re-encoded copy.
 
 An edit can be undone while it is the latest one of its file that is not
@@ -373,6 +373,39 @@ def entries(
     return out
 
 
+def _to_restore(
+    path: str, before: dict[str, Any], after: dict[str, Any]
+) -> tuple[dict[str, str], str, bytes | None, dict[str, list[str]] | None]:
+    """The tags, lyrics, cover and value lists `path` gets back: `before`
+    for what the edit changed, what the file has now for the rest. A tag
+    the edit did not touch stays even if the version that recorded it read
+    it differently, or not at all."""
+    from .tag_editor import read_file_tags
+
+    current = read_file_tags(path)
+    listed = "multi" in before and "multi" in after  # not in older rows
+    tags = dict(current.tags)
+    multi = dict(current.multi)
+    for key in {*before["tags"], *after["tags"]}:
+        if before["tags"].get(key) == after["tags"].get(key) and (
+            not listed or before["multi"].get(key) == after["multi"].get(key)
+        ):
+            continue
+        tags.pop(key, None)
+        multi.pop(key, None)
+        if key in before["tags"]:
+            tags[key] = before["tags"][key]
+        if listed and key in before["multi"]:
+            multi[key] = before["multi"][key]
+    lyrics = current.lyrics
+    if before["lyrics"] != after["lyrics"]:
+        lyrics = before["lyrics"]
+    cover = current.cover
+    if before["cover"] != after["cover"]:
+        cover = _load_cover(before["cover"])
+    return tags, lyrics, cover, multi if listed else None
+
+
 def _undo_lyrics(path: str, values: list[str]) -> None:
     from . import local_autofix as af
     from .local_uncensor import write_lyrics
@@ -392,7 +425,7 @@ def undo(
     *,
     roots: list[Path] | None = None,
 ) -> dict[str, Any]:
-    """Puts back what the file had before edit `edit_id`. Raises UndoError
+    """Puts back what edit `edit_id` changed. Raises UndoError
     with the reason when it cannot be undone. `run` runs the write (the
     API's own runner, which works from any thread)."""
     from .tag_editor import restore_file_tags_async
@@ -414,17 +447,10 @@ def undo(
     if lyrics_only is not None:
         _undo_lyrics(row["path"], lyrics_only)
     else:
-        before = _loaded(row["before"])
-        cover = _load_cover(before["cover"])
-        run(
-            restore_file_tags_async(
-                row["path"],
-                before["tags"],
-                before["lyrics"],
-                cover,
-                before.get("multi"),
-            )
+        restored = _to_restore(
+            row["path"], _loaded(row["before"]), _loaded(row["after"])
         )
+        run(restore_file_tags_async(row["path"], *restored))
     mtime_ns, size = _stat(row["path"])
     with db.transaction() as conn:
         conn.execute("UPDATE library_edits SET undone = 1 WHERE id = ?", (row["id"],))
