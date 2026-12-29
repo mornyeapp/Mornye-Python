@@ -11,14 +11,19 @@ from __future__ import annotations
 import asyncio
 import logging
 import shutil
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .errors import ErrorKind, MornyeError
 from .tagger import (
+    COVER_CHANGE,
+    LYRICS_CHANGE,
     SUPPORTED_SUFFIXES,
     _write_tags_async,
     fit_cover,
+    merge_native_tags,
+    open_native_tags,
     read_embedded_tags,
 )
 
@@ -56,16 +61,6 @@ def _as_jpeg(data: bytes) -> bytes:
     return out.getvalue()
 
 
-def _clear_flac_pictures(path: Path) -> None:
-    """mutagen's FLAC.delete() drops the comments but leaves the pictures, so
-    a replaced or removed cover would otherwise survive next to the new one."""
-    from mutagen.flac import FLAC
-
-    audio = FLAC(str(path))
-    audio.clear_pictures()
-    audio.save()
-
-
 @dataclass
 class FileTags:
     path: str
@@ -73,6 +68,7 @@ class FileTags:
     lyrics: str = ""
     cover: bytes | None = None
     cover_mime: str = "image/jpeg"
+    multi: dict[str, list[str]] = field(default_factory=dict)
 
 
 def read_file_tags(path: str | Path) -> FileTags:
@@ -89,6 +85,7 @@ def read_file_tags(path: str | Path) -> FileTags:
         lyrics=emb.lyrics or "",
         cover=emb.cover_data,
         cover_mime=emb.cover_mime or "image/jpeg",
+        multi=dict(emb.multi),
     )
 
 
@@ -147,6 +144,8 @@ async def save_file_tags_async(
             continue
         edited.add(key)
         value = str(value).strip()
+        if value == current.tags.get(key, "").strip():
+            continue  # sent back as it is: the file's own values stay
         if value:
             tags[key] = value
         else:
@@ -180,30 +179,70 @@ async def _write_with_backup_async(
     cover_data: bytes | None,
     lyrics: str | None,
     backup: bool,
+    multi: dict[str, list[str]] | None = None,
 ) -> None:
-    """Writes the whole tag set, cover and lyrics of `p`, putting the
-    original back when the write fails."""
-    backup_path: Path | None = None
-    if backup:
-        backup_path = p.with_suffix(p.suffix + ".bak")
-        n = 1
-        while backup_path.exists():
-            backup_path = p.with_suffix(f"{p.suffix}.bak.{n}")
-            n += 1
-        await asyncio.to_thread(shutil.copy2, p, backup_path)
-
+    """Gives `p` these tags, cover and lyrics. Only what differs from the
+    file is written; every other native entry stays as it was. `multi` (an
+    undo) holds all the values of the tags that had several. The original is
+    put back when the write fails."""
+    current = await asyncio.to_thread(read_file_tags, p)
+    changed = {
+        key
+        for key in {*current.tags, *tags}
+        if current.tags.get(key, "") != tags.get(key, "")
+        or (multi is not None and current.multi.get(key) != multi.get(key))
+    }
+    if (lyrics or "") != current.lyrics:
+        changed.add(LYRICS_CHANGE)
+    if cover_data != current.cover:
+        changed.add(COVER_CHANGE)
+    if not changed:
+        return
     try:
-        if p.suffix.lower() == ".flac":
-            await asyncio.to_thread(_clear_flac_pictures, p)
-        await _write_tags_async(
+        original = await asyncio.to_thread(open_native_tags, p)
+    except Exception as exc:
+        raise MornyeError(
+            ErrorKind.FILE_IO,
+            f"Could not read the tags of {p.name}, so it was left as it is: {exc}",
+            cause=exc,
+        ) from exc
+
+    backup_path: Path | None = None
+    try:
+        # The format writer replaces every tag, so it works on a copy; the
+        # merge takes what changed from it and writes the file once.
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            copy = Path(folder) / f"tags{p.suffix.lower()}"
+            await asyncio.to_thread(shutil.copyfile, p, copy)
+            await _write_tags_async(
+                copy,
+                dict(tags),
+                cover_data,
+                lyrics,
+                "",
+                # An undo that knows the values does not split names on commas.
+                multi is None,
+                copy.suffix,
+                None,
+            )
+            written = await asyncio.to_thread(open_native_tags, copy)
+        if backup:
+            target = p.with_suffix(p.suffix + ".bak")
+            n = 1
+            while target.exists():
+                target = p.with_suffix(f"{p.suffix}.bak.{n}")
+                n += 1
+            await asyncio.to_thread(shutil.copy2, p, target)
+            backup_path = target  # only a complete copy is ever put back
+        await asyncio.to_thread(
+            merge_native_tags,
+            original,
+            written,
             p,
+            changed,
             tags,
             cover_data,
-            lyrics,
-            "",
-            True,
-            p.suffix.lower(),
-            None,
+            multi or {},
         )
     except Exception as exc:
         logger.warning("[tag_editor] write failed for %s: %s", p.name, exc)
@@ -228,6 +267,7 @@ async def restore_file_tags_async(
     tags: dict[str, str],
     lyrics: str,
     cover: bytes | None,
+    multi: dict[str, list[str]] | None = None,
 ) -> None:
     """Puts back exactly the tags, lyrics and cover `path` had (an undo,
     core/edit_history.py): every tag not in `tags` is removed, and the
@@ -235,4 +275,4 @@ async def restore_file_tags_async(
     p = Path(path)
     if not p.is_file():
         raise MornyeError(ErrorKind.FILE_IO, f"File not found: {p}")
-    await _write_with_backup_async(p, dict(tags), cover, lyrics or None, True)
+    await _write_with_backup_async(p, dict(tags), cover, lyrics or None, True, multi)

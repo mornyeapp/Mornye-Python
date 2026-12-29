@@ -80,6 +80,7 @@ def capture(path: str | Path) -> dict[str, Any] | None:
         "tags": {str(k): str(v) for k, v in current.tags.items()},
         "lyrics": current.lyrics or "",
         "cover": current.cover,
+        "multi": current.multi,
     }
 
 
@@ -125,14 +126,23 @@ def changes(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, str
     order = {k: i for i, k in enumerate(FIELD_NAMES)}  # as the editor shows them
     keys = sorted(set(a) | set(b), key=lambda k: (order.get(k, len(order)), k))
     for key in keys:
-        if a.get(key, "") != b.get(key, ""):
-            rows.append(
-                {
-                    "field": FIELD_NAMES.get(key, key.title()),
-                    "before": a.get(key, ""),
-                    "after": b.get(key, ""),
-                }
-            )
+        old, new = a.get(key, ""), b.get(key, "")
+        if old == new:
+            # The change may be in the further values only. Edits kept by
+            # an older version have no list of them to compare.
+            if "multi" not in before or "multi" not in after:
+                continue
+            was, now = before["multi"].get(key), after["multi"].get(key)
+            if was == now:
+                continue
+            old, new = "; ".join(was or [old]), "; ".join(now or [new])
+        rows.append(
+            {
+                "field": FIELD_NAMES.get(key, key.title()),
+                "before": old,
+                "after": new,
+            }
+        )
     if before["lyrics"] != after["lyrics"]:
         rows.append(
             {
@@ -171,17 +181,21 @@ def _stored(snapshot: dict[str, Any]) -> str:
             "tags": snapshot["tags"],
             "lyrics": snapshot["lyrics"],
             "cover": _store_cover(snapshot["cover"]),
+            "multi": snapshot["multi"],
         }
     )
 
 
 def _loaded(text: str) -> dict[str, Any]:
     data = json.loads(text or "{}")
-    return {
+    loaded = {
         "tags": dict(data.get("tags") or {}),
         "lyrics": str(data.get("lyrics") or ""),
         "cover": str(data.get("cover") or ""),
     }
+    if "multi" in data:
+        loaded["multi"] = dict(data["multi"])
+    return loaded
 
 
 # ── Recording ────────────────────────────────────────────────────────────────
@@ -404,7 +418,11 @@ def undo(
         cover = _load_cover(before["cover"])
         run(
             restore_file_tags_async(
-                row["path"], before["tags"], before["lyrics"], cover
+                row["path"],
+                before["tags"],
+                before["lyrics"],
+                cover,
+                before.get("multi"),
             )
         )
     mtime_ns, size = _stat(row["path"])
