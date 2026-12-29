@@ -1868,8 +1868,8 @@ function npSetSync(kind, rawValue) {
   const value = Number(rawValue);
   if (!Number.isFinite(value)) return;
   if (kind === 'offset') {
-    NP_SYNC.offset = Math.max(-5, Math.min(5, value));
-    $('np-sync-offset-value').textContent = `${NP_SYNC.offset > 0 ? '+' : ''}${NP_SYNC.offset.toFixed(1)} s`;
+    npShowOffset(value);
+    npSaveOffset(npSongOffsetKey(), Math.round(NP_SYNC.offset * 1000));
   } else if (kind === 'speed') {
     NP_SYNC.speed = Math.max(0.9, Math.min(1.1, value));
     $('np-sync-speed-value').textContent = `${NP_SYNC.speed.toFixed(2)}×`;
@@ -1880,11 +1880,49 @@ function npSetSync(kind, rawValue) {
   npUpdate(npLyricsTime(playerEngine.currentTime), true);
 }
 
-function npResetSync() {
-  NP_SYNC.offset = 0;
+function npShowOffset(seconds) {
+  NP_SYNC.offset = Math.max(-5, Math.min(5, seconds));
+  $('np-sync-offset-value').textContent = `${NP_SYNC.offset > 0 ? '+' : ''}${NP_SYNC.offset.toFixed(1)} s`;
+}
+
+// The offset set for each song, kept in this browser: {key: [ms, editedAt]}.
+const NP_OFFSETS_KEY = 'mornye-lyrics-offsets';
+const NP_OFFSETS_MAX = 500;
+
+function npOffsetKey(title, artist) {
+  return title ? `${title}\u0000${artist || ''}`.toLowerCase() : '';
+}
+
+function npSongOffsetKey() {
+  const { item, res } = NP.song || {};
+  return item ? npOffsetKey(res.title || item.title, res.artist || item.artist) : '';
+}
+
+function npReadOffsets() {
+  try {
+    const all = JSON.parse(localStorage.getItem(NP_OFFSETS_KEY) || '{}');
+    return Object.fromEntries(Object.entries(all || {})
+      .filter(([, v]) => Array.isArray(v) && v.every(Number.isFinite)));
+  } catch (e) { return {}; }
+}
+
+function npSaveOffset(key, ms) {
+  if (!key) return;
+  const all = npReadOffsets();
+  if (ms) all[key] = [ms, Date.now()];
+  else delete all[key];
+  const keys = Object.keys(all);
+  if (keys.length > NP_OFFSETS_MAX) {
+    keys.sort((a, b) => all[a][1] - all[b][1]).slice(0, keys.length - NP_OFFSETS_MAX).forEach(k => delete all[k]);
+  }
+  try { localStorage.setItem(NP_OFFSETS_KEY, JSON.stringify(all)); } catch (e) {}
+}
+
+// The offset goes back to the one saved for `key`; speed is never kept.
+function npResetSync(key = '') {
   NP_SYNC.speed = 1;
-  $('np-sync-offset').value = '0';
-  $('np-sync-offset-value').textContent = '0.0 s';
+  npShowOffset((npReadOffsets()[key]?.[0] || 0) / 1000);
+  $('np-sync-offset').value = String(NP_SYNC.offset);
   $('np-sync-speed').value = '1';
   $('np-sync-speed-value').textContent = '1.00×';
   npCloseSync();
@@ -2583,7 +2621,7 @@ function npApplySpokenMode(item) {
 function fillNowPlaying(item, res) {
   npApplySpokenMode(item);
   setPlayerArtwork(res.cover || '');
-  npResetSync();
+  npResetSync(npOffsetKey(res.title || item.title, res.artist || item.artist));
   $('np-title').textContent = res.title || item.title;
   marqueeFit($('np-title'));
   npFillCredits(item, res);
