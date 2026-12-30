@@ -406,6 +406,8 @@ class MornyeAPI(
         # run_gui(): nothing should start downloading by itself because the
         # app was opened.
         self._download_queue = None
+        # The window's icon progress (desktop_icon.py), set by run_gui().
+        self._desktop_progress: Any = None
         # Tells this process's own download jobs from ones a queue restored
         # from an earlier process — see run_download_job().
         self._session_id = uuid.uuid4().hex
@@ -1739,6 +1741,10 @@ class MornyeAPI(
     def Quit(self) -> None:
         # os._exit below ends the process at once: not in the middle of a write.
         bulk_lyrics.stop_all()
+        # Before the window goes: Windows' progress is on its taskbar button.
+        progress = getattr(self, "_desktop_progress", None)
+        if progress is not None:
+            progress.close()
         if self._window:
             with contextlib.suppress(Exception):
                 self._window.destroy()
@@ -4410,6 +4416,11 @@ def run_gui() -> None:
         background_color="#0d0d0d",  # v2 ground, dark: no flash before CSS
     )
     api.set_window(window)
+    from .desktop_icon import start_desktop_progress
+
+    api._desktop_progress = start_desktop_progress(
+        api._download_queue, window, owner=api.owner
+    )
     if window is not None:
         window.events.loaded += api._on_loaded
         window.events.shown += _activate_macos_app
@@ -4464,6 +4475,8 @@ def run_gui() -> None:
             icon=window_icon,
         )
     finally:
+        if api._desktop_progress is not None:
+            api._desktop_progress.close()
         api._close_native_player()
 
 
