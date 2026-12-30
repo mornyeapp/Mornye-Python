@@ -36,6 +36,7 @@
     'js/tools-grid.js',
     'js/upkeep.js',
     'js/bulk-tags.js',
+    'js/device-copy.js',
     'js/link-owned.js',
     'js/import-review.js',
   ];

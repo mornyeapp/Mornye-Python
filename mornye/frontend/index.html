@@ -2519,6 +2519,37 @@
     </div>
   </div>
 
+  <div id="devcopy-modal" class="api-modal hidden" role="dialog" aria-modal="true" aria-labelledby="devcopy-title">
+    <div class="api-modal-backdrop" data-onclick="closeDeviceCopy()"></div>
+    <div class="api-modal-card u-maxw-620">
+      <div class="api-modal-header">
+        <div id="devcopy-title" class="s-title">Copy to a player</div>
+        <button class="close-btn" type="button" data-onclick="closeDeviceCopy()" aria-label="Close">✕</button>
+      </div>
+      <div class="api-modal-body">
+        <label class="u-fs-12 u-c-muted" for="devcopy-folder">Destination: the player, USB stick or SD card</label>
+        <div class="u-gap-8 u-items-center u-mt-4" style="display:flex;">
+          <input class="u-w-100pct" type="text" id="devcopy-folder" autocomplete="off" spellcheck="false">
+          <button class="act-btn secondary" type="button" data-onclick="chooseDeviceCopyFolder()">Choose…</button>
+        </div>
+        <div class="u-mt-12"><label class="u-fs-12 u-c-muted" for="devcopy-format">Format</label></div>
+        <select class="u-mt-4" id="devcopy-format" data-onchange="paintDeviceCopyNote()">
+          <option value="original">Original</option>
+          <option value="mp3">MP3 320</option>
+          <option value="aac">AAC 256 (.m4a)</option>
+        </select>
+        <p class="u-fs-12 u-c-muted u-mt-12" id="devcopy-note"></p>
+      </div>
+      <div class="api-modal-actions">
+        <span class="u-fs-11_5 u-c-muted">Nothing on the device is overwritten or deleted.</span>
+        <div class="u-gap-10 u-wrap-wrap" style="display:flex;">
+          <button class="act-btn secondary" type="button" data-onclick="closeDeviceCopy()">Cancel</button>
+          <button class="act-btn primary" type="button" data-onclick="startDeviceCopy()" id="devcopy-go">Copy</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="bulktag-modal" class="api-modal hidden" role="dialog" aria-modal="true" aria-labelledby="bulktag-title">
     <div class="api-modal-backdrop" data-onclick="closeBulkTags()"></div>
     <div class="api-modal-card u-maxw-620">

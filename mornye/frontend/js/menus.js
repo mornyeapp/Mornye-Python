@@ -413,6 +413,7 @@ function trackMenuItems(track, ctx = {}) {
   if (String(t.path || '').startsWith('phone://') && window.pywebview?.api?.delete_phone_song) {
     items.push({ label: 'Delete from Phone…', danger: true, action: () => deletePhoneLibrarySong(t) });
   }
+  items.push(...deviceCopyItems([t]));
   items.push({ label: 'Share', submenu: () => shareMenuItems(t) });
   // Pin to Home: the song's genre and folder (they have no page of their
   // own to pin from).
@@ -453,6 +454,7 @@ function groupMenuItems(kind, key) {
     if (playable.length && window.pywebview?.api?.start_bulk_tag_edit) {
       items.push({ label: 'Edit Tags…', action: () => openBulkTags(playable) });
     }
+    items.push(...deviceCopyItems(tracks));
     owners.slice(0, 3).forEach(name => items.push({ label: owners.length > 1 ? `Go to ${name}` : 'Go to Artist', action: () => npGoArtist(name) }));
     if (libAlbumMissing(tracks) && window.pywebview?.api?.find_missing_album_songs) {
       items.push({ label: 'Download Missing Songs', action: () => downloadMissingAlbumSongs(null, tracks[0].path) });
@@ -485,6 +487,7 @@ function groupMenuItems(kind, key) {
       ...(playlist ? [homePinMenuItem({ kind: 'playlist', id: key, title: playlist.name, subtitle: 'Playlist', cover_path: tracks.find(t => !libTrackMissing(t))?.path || '' })] : []),
       ...(playlist ? [{ label: 'Share', submenu: () => playlistShareItems(playlist) }] : []),
       { label: 'Export M3U8…', action: () => exportPlayerPlaylist(key) },
+      ...deviceCopyItems(tracks, key),
       ...(tracks.some(libTrackMissing) && window.pywebview?.api?.download_player_playlist_tracks ? [{ label: 'Download Missing Songs', action: () => downloadPlayerPlaylistTracks(key) }] : []),
       ...(playlist?.source_url ? [{ label: 'Check for New Songs', action: () => syncFollowedPlaylists([key]) }] : []),
       '-',
@@ -503,6 +506,7 @@ function groupMenuItems(kind, key) {
       ? [{ label: 'Find Lyrics', action: () => findLyricsFor(tracks.map(t => t.path)) }] : []),
     ...(tracks.length && window.pywebview?.api?.start_bulk_tag_edit
       ? [{ label: 'Edit Tags…', action: () => openBulkTags(tracks) }] : []),
+    ...deviceCopyItems(tracks),
     ...(artist ? [homePinMenuItem({ kind: 'artist', id: artist.name.toLowerCase(), title: artist.name, subtitle: 'Artist', cover_path: tracks[0]?.path || '' })] : []),
   ];
 }

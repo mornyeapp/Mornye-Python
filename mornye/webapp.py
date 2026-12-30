@@ -596,6 +596,12 @@ EXTENSION_SETTINGS_ADMIN_METHODS = {
 #       running Mornye. Over --web that would write wherever a remote caller
 #       says; the browser downloads the file itself (saveTextFile in app.js).
 #
+#   get_device_copy / choose_device_folder / start_device_copy /
+#   cancel_device_copy (api_mixins/device_copy.py)
+#       Copy songs to a disk of the machine running Mornye. Over --web the
+#       player is plugged into the listener's computer, and these would let a
+#       remote caller write files wherever the server can.
+#
 #   read_clipboard
 #       Backs the desktop window's right-click Paste (js/menus.js). Over
 #       --web it would read the clipboard of the machine running Mornye; a
