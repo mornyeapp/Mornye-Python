@@ -1519,13 +1519,17 @@
             </div>
             <div class="s-section np-native-only" id="np-eq-section">
               <div class="s-title">Equalizer</div>
+              <div class="s-row hidden" id="np-headphones-row">
+                <span class="s-label">Headphones<small id="np-headphones-state">A measured correction for your headphones, under the equalizer.</small></span>
+                <button class="act-btn secondary" type="button" data-onclick="openHeadphones()">Choose…</button>
+              </div>
               <div class="s-row">
                 <span class="s-label">Equalizer<small>Not applied to a bitstreamed format.</small></span>
                 <label class="toggle"><input type="checkbox" id="np-opt-eq_enabled" data-np-opt="eq_enabled"><span class="toggle-sl"></span></label>
               </div>
               <div id="np-eq-body" class="hidden">
               <div class="s-row">
-                <span class="s-label">Mode<small id="np-eq-mode-hint">Graphic: ten bands, lowered by the largest boost so they cannot clip.</small></span>
+                <span class="s-label">Mode<small id="np-eq-mode-hint">Graphic: ten bands, lowered by the highest point of the curve so they cannot clip.</small></span>
                 <select id="np-opt-eq_mode" aria-label="Equalizer mode" data-np-opt="eq_mode">
                   <option value="graphic">Graphic</option>
                   <option value="parametric">Parametric</option>
@@ -1566,7 +1570,7 @@
               </div>
               <div class="np-peq np-eq-parametric hidden" id="np-peq">
                 <div class="s-row">
-                  <span class="s-label">Preamp<small>Lower it by your largest boost so the filters cannot clip.</small></span>
+                  <span class="s-label">Preamp<small>Lowered further on its own when the filters would still clip.</small></span>
                   <span class="np-peq-num"><input type="number" id="np-opt-eq_preamp" data-np-opt="eq_preamp" min="-24" max="24" step="0.1" value="0" aria-label="Preamp, dB"> dB</span>
                 </div>
                 <div class="np-peq-head" aria-hidden="true"><span></span><span>Type</span><span>Frequency (Hz)</span><span>Gain (dB)</span><span>Q</span><span></span></div>
@@ -2515,6 +2519,30 @@
       </div>
       <div class="api-modal-body u-maxh-62vh u-oy-auto">
         <div class="u-dir-column u-gap-8" id="concerts-list" style="display:flex;"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="headphones-modal" class="api-modal hidden" role="dialog" aria-modal="true" aria-labelledby="headphones-title">
+    <div class="api-modal-backdrop" data-onclick="closeHeadphones()"></div>
+    <div class="api-modal-card u-maxw-620">
+      <div class="api-modal-header">
+        <div id="headphones-title" class="s-title">Headphones</div>
+        <button class="close-btn" type="button" data-onclick="closeHeadphones()" aria-label="Close">✕</button>
+      </div>
+      <div class="api-modal-body u-maxh-62vh u-oy-auto">
+        <p class="u-fs-12 u-c-muted" id="headphones-output"></p>
+        <div class="s-row hidden" id="headphones-chosen">
+          <span class="s-label"><span id="headphones-model"></span><small id="headphones-source"></small></span>
+          <button class="act-btn secondary" type="button" data-onclick="npHeadphonesRemove()">Remove</button>
+          <label class="toggle"><input type="checkbox" id="headphones-on" data-onchange="npHeadphonesEnable(this)" aria-label="Headphone correction on"><span class="toggle-sl"></span></label>
+        </div>
+        <label class="u-fs-12 u-c-muted" for="headphones-search">Search your model</label>
+        <input class="u-w-100pct u-mt-4" type="search" id="headphones-search" data-oninput="npHeadphonesSearch(false)" autocomplete="off" spellcheck="false">
+        <p class="u-fs-12 u-c-muted u-mt-12" id="headphones-status" role="status"></p>
+        <div id="headphones-results"></div>
+        <p class="u-fs-11_5 u-c-muted u-mt-12">Not applied to podcasts and radio that are streamed, to Dolby songs played through Windows, or on cast devices. Bitstreamed formats go out untouched.</p>
+        <p class="u-fs-11_5 u-c-muted">Opening this list contacts GitHub. Measurements and corrections: <a href="#" data-onclick="openServiceUrl('https://github.com/jaakkopasanen/AutoEq'); return false">AutoEq (MIT)</a></p>
       </div>
     </div>
   </div>

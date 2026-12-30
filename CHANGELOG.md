@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Headphone corrections** (Settings › Sound, desktop window): find your headphones among the measurements of [AutoEq](https://github.com/jaakkopasanen/AutoEq) and apply their correction under your own equalizer, which stays as it is. Each audio output keeps its own. The list is fetched from GitHub when you open it, and the correction you choose works offline. Not applied to streamed podcasts and radio, to Dolby songs played through Windows or on cast devices.
 - **Edit the tags of several songs at once**: **Edit Tags…** in the menu of an album, artist or playlist changes artist, album, album artist, date, genre, composer, copyright and the cover, for up to 500 songs per run. An empty box leaves the field as it is. Each song can be undone, or all of them together.
 - **Playlist files in your folders**: the `.m3u` and `.m3u8` files of the library folders are listed with your playlists, and follow the file. Mornye never changes them: **Save as Playlist** makes a copy you can edit. Songs that are not found, or that could be more than one, are counted and left out.
 - **Copy to a player…**: songs, albums, artists and playlists go to a portable player, a USB stick or an SD card, as they are or as MP3 or AAC. Nothing already there is overwritten or deleted, and a second run copies only what is missing. In the desktop window only.
@@ -145,6 +146,7 @@
 
 ### Fixed
 
+- **The equalizer no longer distorts loud songs**: neighbouring bands add up, and the level was lowered only for the highest one, so several raised bands could go up to 7 dB too far. Such settings now play a little quieter.
 - Saving the tags of a read-only file no longer leaves a `.bak` copy beside it.
 - Two people editing the same song at the same moment no longer lose one of the two changes.
 - **Fix Local Files no longer undoes an edit made while it works**: tags changed in the tag editor, or in bulk, while it looked a song up could be lost when its own change failed or was undone. This holds for auto-fix and **Restore censored words** too.

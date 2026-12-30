@@ -711,7 +711,7 @@ function npPeqShowMode(mode) {
   const hint = $('np-eq-mode-hint');
   if (hint) hint.textContent = parametric
     ? 'Parametric: up to 20 filters, 20 Hz to 20 kHz, ±24 dB, Q 0.1 to 20.'
-    : 'Graphic: ten bands, lowered by the largest boost so they cannot clip.';
+    : 'Graphic: ten bands, lowered by the highest point of the curve so they cannot clip.';
   npEqRefresh();
 }
 
@@ -842,6 +842,7 @@ async function loadPlayerSettings() {
   try { playerNativeStatus = await api.native_player_status(); } catch (e) { playerNativeStatus = null; }
   npOptFill(playerNativeStatus?.options);
   if (!playerNativeStatus?.available) return;
+  npHeadphonesRefresh();
   try {
     const res = await api.native_player_devices();
     const select = $('np-opt-audio_device');
@@ -1695,6 +1696,7 @@ async function npOptFlush() {
   // Values out of range come back clamped; redraw unless a row is being typed in.
   if ('eq_filters' in patch && !$('np-peq-list')?.contains(document.activeElement)) npPeqRender(res.options.eq_filters || []);
   if ('engine' in patch) { npOptState(res.options); playerSetupEngine(); }
+  if ('audio_device' in patch) npHeadphonesRefresh();
 }
 
 (function initPlayerSettings() {

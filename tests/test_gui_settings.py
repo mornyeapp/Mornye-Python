@@ -941,3 +941,35 @@ def test_a_list_refresh_keeps_a_typed_endpoint_and_key(server):
     assert page.value("ce-qobuz-key") == "secret"
     assert page.value("ce-tidal") == "http://stored"
     page.close()
+
+
+def test_headphones_are_picked_from_the_list_above_the_equalizer(server):
+    page = Page(server, init=NATIVE)
+    page.js(NATIVE_API)
+    page.js("""() => {
+      const api = pywebview.api;
+      let correction = null;
+      api.native_player_headphones = async () => ({ status: 'ok', key: 'k',
+        output: { name: 'WH-1000XM4', kind: 'bluetooth' }, correction, query: 'WH-1000XM4' });
+      api.native_player_headphones_search = async () => ({ status: 'ok',
+        results: [{ name: 'Sony <b>WH</b>', source: 'oratory1990', rig: '', path: 'p' }] });
+      api.native_player_headphones_apply = async (path, key) => {
+        correction = { model: 'Sony WH', source: 'oratory1990', enabled: true, filters: [] };
+        return { status: 'ok' };
+      };
+    }""")
+    page.js("switchTab('sound')")
+    page.wait()
+    page.page.click("#np-headphones-row button")
+    page.wait()
+    assert page.page.input_value("#headphones-search") == "WH-1000XM4"
+    assert "Sony <b>WH</b>" in page.page.inner_text("#headphones-results")
+    page.page.click("#headphones-results button")
+    page.wait()
+    assert page.page.is_visible("#headphones-chosen")
+    assert page.js("$('headphones-on').checked")
+    assert "Sony WH" in page.page.inner_text("#np-headphones-state")
+    page.page.keyboard.press("Escape")
+    page.wait()
+    assert not page.page.is_visible("#headphones-modal")
+    page.close()

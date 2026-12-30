@@ -179,7 +179,10 @@ def test_filter_chain_equalizer_with_headroom_upmix_and_normalizer():
     )
     assert len(chain) == 3
     eq = chain[0]
-    assert eq.startswith("lavfi=[volume=-4dB,equalizer=f=31:t=o:w=1:g=4")
+    # More than the largest band (+4): neighbouring bands add up.
+    level = float(eq.removeprefix("lavfi=[volume=").split("dB:")[0])
+    assert level < -4
+    assert ",equalizer=f=31:t=o:w=1:g=4," in eq
     assert "f=250:" not in eq  # a 0 dB band is left out
     assert chain[1] == "lavfi=[surround=chl_out=5.1]"
     assert chain[2].startswith("lavfi=[dynaudnorm")
@@ -273,7 +276,7 @@ def test_filter_chain_parametric():
         eq_gains=list(EQ_PRESETS["rock"]),
     )
     assert filter_chain(options) == [
-        "lavfi=[volume=-6.4dB,lowshelf=f=105:t=q:w=0.7:g=6,"
+        "lavfi=[volume=-6.4dB:precision=double,lowshelf=f=105:t=q:w=0.7:g=6,"
         "equalizer=f=2350.5:t=q:w=1.41:g=-3.5,highshelf=f=10000:t=q:w=0.707:g=-2]"
     ]
     # The graphic bands are not used in parametric mode, nor off filters.
