@@ -730,6 +730,18 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
         "ALTER TABLE upkeep_checks ADD COLUMN lyrics_folded TEXT",
         "UPDATE upkeep_checks SET lyrics = '' WHERE has_lyrics = 0",
     ),
+    # M3U files found in the library folders (core/m3u_library.py).
+    (
+        """
+        CREATE TABLE IF NOT EXISTS m3u_playlists (
+            path     TEXT PRIMARY KEY,
+            root     TEXT NOT NULL,
+            mtime_ns INTEGER NOT NULL,
+            size     INTEGER NOT NULL,
+            entries  TEXT NOT NULL
+        )
+        """,
+    ),
 )
 
 

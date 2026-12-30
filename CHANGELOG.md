@@ -5,6 +5,7 @@
 ### Added
 
 - **Edit the tags of several songs at once**: **Edit Tags…** in the menu of an album, artist or playlist changes artist, album, album artist, date, genre, composer, copyright and the cover, for up to 500 songs per run. An empty box leaves the field as it is. Each song can be undone, or all of them together.
+- **Playlist files in your folders**: the `.m3u` and `.m3u8` files of the library folders are listed with your playlists, and follow the file. Mornye never changes them: **Save as Playlist** makes a copy you can edit. Songs that are not found, or that could be more than one, are counted and left out.
 - **Search in the lyrics**: the Library search also finds songs by the words of their lyrics, under **Found in the lyrics**. The lyrics are read once, when you ask for it.
 - **Download missing** brings back a song whose file is gone to its place in the playlist and in Favorites, also when the new file has another name or folder. A disk that is not connected is not taken for missing songs.
 - **lrc.red lyrics are found by title and artist** too, not only for songs with an ISRC. A lyrics service that is overloaded is asked again next time, instead of being remembered for six hours as having none.

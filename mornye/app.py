@@ -38,6 +38,7 @@ from .api_mixins.extension_health import ExtensionHealthMixin
 from .api_mixins.extension_settings import ExtensionSettingsMixin
 from .api_mixins.flacora import FlacoraMixin
 from .api_mixins.failed_tracks import FailedTracksMixin
+from .api_mixins.file_playlists import FilePlaylistsMixin
 from .api_mixins.integrations import IntegrationsMixin
 from .api_mixins.library_tools import LibraryToolsMixin
 from .api_mixins.link import LinkMixin
@@ -336,6 +337,7 @@ class MornyeAPI(
     LocalTaggingMixin,
     LibraryToolsMixin,
     PlayerPlaylistsMixin,
+    FilePlaylistsMixin,
     MusicExtrasMixin,
     CoversLyricsMixin,
     DiscoveryMixin,

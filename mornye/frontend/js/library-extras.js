@@ -1,5 +1,52 @@
-// js/library-extras.js — the search of the lyrics' words in the Library.
+// js/library-extras.js — the Library's playlists read from M3U files, and the
+// search of the lyrics' words.
 // Part of the app script: see the note at the top of app.js.
+
+// ── Playlists from M3U files (api_mixins/file_playlists.py) ─────────────────
+// Read-only and kept apart from lib.playlists, so nothing that changes a
+// playlist (pickers, pins, sync, the editor) ever sees them.
+lib.filePlaylists = [];
+
+async function loadFilePlaylists() {
+  const res = await apiSafe(window.pywebview?.api?.get_file_playlists?.(libFolders()));
+  if (res?.status === 'ok') lib.filePlaylists = res.playlists || [];
+}
+
+async function refreshFilePlaylists() {
+  await loadFilePlaylists();
+  renderSidebarPlaylists();
+  filterPlayerLibrary(true);
+}
+
+// As playlists the pages can show: their songs as the library knows them.
+function libFilePlaylists() {
+  if (!lib.filePlaylists?.length) return [];
+  const known = new Map(lib.items.map(t => [t.path, t]));
+  return lib.filePlaylists.map(p => ({
+    ...p, file: true, cover: '', description: '',
+    tracks: p.paths.map(path => known.get(path)
+      || { path, title: path.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), artist: '', album: '' }),
+  }));
+}
+
+function libAllPlaylists() { return [...lib.playlists, ...libFilePlaylists()]; }
+
+function libPlaylistById(id) {
+  return lib.playlists.find(p => p.id === id) || libFilePlaylists().find(p => p.id === id);
+}
+
+async function saveFilePlaylist(id) {
+  const playlist = libPlaylistById(id);
+  if (!playlist?.file) return;
+  const res = await apiSafe(window.pywebview?.api?.create_player_playlist?.(playlist.name, '', '', playlist.tracks));
+  if (!res || res.status !== 'ok') {
+    toastMgr.error(res?.error || 'Could not save the playlist.');
+    return;
+  }
+  await refreshPlayerPlaylists(res.playlist.id);
+  openPlayerPlaylist(res.playlist.id);
+  toastMgr.success(`Playlist created with ${plural(res.playlist.tracks.length, 'song')}.`);
+}
 
 // ── Found in the lyrics (api_mixins/upkeep.py search_library_lyrics) ────────
 const libLyrics = { q: '', seq: 0, timer: 0, res: null, shown: null, tracks: [] };

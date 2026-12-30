@@ -263,6 +263,7 @@ ALLOWED_METHODS: set[str] = {
     "get_track_thumbs",
     "get_artist_photos",
     "get_player_playlists",
+    "get_file_playlists",
     "create_player_playlist",
     "update_player_playlist",
     "delete_player_playlist",

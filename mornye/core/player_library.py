@@ -188,11 +188,18 @@ def sync(roots: Iterable[str]) -> dict[str, int]:
     the walk found nothing at all: a share that stopped answering). Used by
     the Subsonic API, which has no Player page to trigger a scan.
     """
+    from . import m3u_library
     from .library_scan import iter_audio_files, read_track_row
 
     folders = [str(r) for r in roots if r and Path(r).is_dir()]
     stored = stored_rows(folders)
-    files = list(dict.fromkeys(p for root in folders for p in iter_audio_files(root)))
+    listed: list[Path] = []
+    for root in folders:
+        playlists: list[Path] = []
+        before = len(listed)
+        listed.extend(iter_audio_files(root, on_playlist=playlists.append))
+        m3u_library.update(root, playlists, len(listed) > before)
+    files = list(dict.fromkeys(listed))
     batch: list = []
     read = 0
     for path in files:

@@ -217,7 +217,7 @@ function playerGuessContext() {
   const view = document.querySelector('#content > .view.active')?.id.replace(/^view-/, '') || '';
   if (view === 'player' && typeof lib !== 'undefined') {
     if (lib.playlist) {
-      const p = lib.playlists.find(x => x.id === lib.playlist);
+      const p = libPlaylistById(lib.playlist);
       if (p) return { label: p.name, kind: 'playlist', id: p.id };
     }
     if (lib.album) {

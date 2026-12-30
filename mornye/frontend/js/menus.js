@@ -463,8 +463,15 @@ function groupMenuItems(kind, key) {
     return items;
   }
   if (kind === 'playlist') {
-    const playlist = lib.playlists.find(p => p.id === key);
+    const playlist = libPlaylistById(key);
     const tracks = playlist?.tracks || [];
+    // Read from an M3U file: nothing that would change it.
+    if (playlist?.file) return [
+      { label: 'Play Next', action: () => queueLibraryTracks(tracks, true) },
+      { label: 'Add to Queue', action: () => queueLibraryTracks(tracks, false) },
+      { label: 'Add to Another Playlist', submenu: () => playlistPickerItems(tracks) },
+      { label: 'Save as Playlist', action: () => saveFilePlaylist(key) },
+    ];
     return [
       { label: 'Play Next', action: () => queueLibraryTracks(tracks, true) },
       { label: 'Add to Queue', action: () => queueLibraryTracks(tracks, false) },
@@ -604,9 +611,10 @@ function markPlayingRow() {
       }
       return;
     }
-    const t = e.target.closest('[data-artist-top],[data-play-album],[data-play-artist],[data-shuffle-album],[data-shuffle-artist],[data-artist-link],[data-player-playlist],[data-play-player-playlist],[data-shuffle-player-playlist],[data-edit-player-playlist],[data-delete-player-playlist],[data-export-player-playlist],[data-sync-player-playlist],[data-download-player-playlist],.pl-card,.pl-latest');
+    const t = e.target.closest('[data-artist-top],[data-play-album],[data-play-artist],[data-shuffle-album],[data-shuffle-artist],[data-artist-link],[data-player-playlist],[data-play-player-playlist],[data-shuffle-player-playlist],[data-edit-player-playlist],[data-delete-player-playlist],[data-export-player-playlist],[data-sync-player-playlist],[data-download-player-playlist],[data-save-file-playlist],.pl-card,.pl-latest');
     if (!t) return;
     const d = t.dataset;
+    if (d.saveFilePlaylist != null) { e.stopPropagation(); saveFilePlaylist(d.saveFilePlaylist); return; }
     if (d.editPlayerPlaylist != null) { e.stopPropagation(); openPlayerPlaylistEditor(d.editPlayerPlaylist); return; }
     if (d.deletePlayerPlaylist != null) { e.stopPropagation(); deletePlayerPlaylist(d.deletePlayerPlaylist); return; }
     if (d.exportPlayerPlaylist != null) { e.stopPropagation(); exportPlayerPlaylist(d.exportPlayerPlaylist); return; }
@@ -614,7 +622,7 @@ function markPlayingRow() {
     if (d.downloadPlayerPlaylist != null) { e.stopPropagation(); downloadPlayerPlaylistTracks(d.downloadPlayerPlaylist); return; }
     if (d.playPlayerPlaylist != null) {
       e.stopPropagation();
-      const playlist = lib.playlists.find(p => p.id === d.playPlayerPlaylist);
+      const playlist = libPlaylistById(d.playPlayerPlaylist);
       const playable = (playlist?.tracks || []).filter(t => !libTrackMissing(t));
       if (playable.length) startPlayback(libQueueItems(playable), 0, false, false, { label: playlist.name, kind: 'playlist', id: playlist.id });
       else if (playlist) toastMgr.info('None of these songs is downloaded yet.');
@@ -622,7 +630,7 @@ function markPlayingRow() {
     }
     if (d.shufflePlayerPlaylist != null) {
       e.stopPropagation();
-      const playlist = lib.playlists.find(p => p.id === d.shufflePlayerPlaylist);
+      const playlist = libPlaylistById(d.shufflePlayerPlaylist);
       const playable = (playlist?.tracks || []).filter(t => !libTrackMissing(t));
       if (playable.length) startPlayback(libQueueItems(playable), 0, true, false, { label: playlist.name, kind: 'playlist', id: playlist.id });
       else if (playlist) toastMgr.info('None of these songs is downloaded yet.');

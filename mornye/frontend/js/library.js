@@ -148,6 +148,8 @@ function playerFoldersChanged() {
 function clearPlayerLibrary() {
   lib.items = []; lib.view = []; lib.shown = 0; lib.album = null; lib.artist = null;
   lib.scan = null; lib.loading = false;
+  lib.filePlaylists = [];  // none outside the library's folders
+  renderSidebarPlaylists();
   $('player-list').innerHTML = '';
   $('player-grid').innerHTML = '';
   $('player-toolbar').classList.add('hidden');
@@ -449,6 +451,7 @@ window.app_library_scan_finished = function(p) {
   }
   filterPlayerLibrary(true);
   linkPlaylistTracksToLibrary();
+  refreshFilePlaylists();
 };
 
 // After a library stored from an earlier visit is shown, the server walks
@@ -471,6 +474,7 @@ window.app_library_scan_synced = function(p) {
   setPlayerStatus('');
   filterPlayerLibrary(true);  // counts that wait for the scan to end
   linkPlaylistTracksToLibrary();
+  refreshFilePlaylists();
 };
 
 // "Edit Tags…" on a library song: the Fix Local Files editor, and the song
@@ -1021,9 +1025,9 @@ function renderSidebarPlaylists() {
   const icon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15V6"/><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/></svg>';
   // The cover when the playlist has one, shown as a tile; the glyph stays
   // under it for a playlist without one.
-  box.innerHTML = lib.playlists.map(p => {
+  box.innerHTML = libAllPlaylists().map(p => {
     const cover = p.cover ? `<img src="${escHtml(p.cover)}" alt="" loading="lazy" draggable="false">` : '';
-    return `<button type="button" class="nav-btn sb-pl-item" role="listitem" data-id="${escHtml(p.id)}" title="${escHtml(p.name)}"`
+    return `<button type="button" class="nav-btn sb-pl-item" role="listitem" data-id="${escHtml(p.id)}" title="${escHtml(p.name)}${p.file ? ' (from a file)' : ''}"`
       + ` data-onclick="openLibraryPlaylist(this.dataset.id)"><span class="sb-pl-art">${cover}${icon}</span>`
       + `<span class="nav-label">${escHtml(p.name)}</span></button>`;
   }).join('');
@@ -1037,6 +1041,7 @@ async function loadSidebarPlaylists() {
     const res = await window.pywebview?.api?.get_player_playlists?.();
     if (res?.status !== 'ok' || lib.started) return;
     lib.playlists = res.playlists || [];
+    await loadFilePlaylists();
     renderSidebarPlaylists();
   } catch (e) { /* the rows come with the Player */ }
 }
@@ -1137,7 +1142,8 @@ async function refreshPlayerPlaylists(selectedId) {
       `<option value="${escHtml(p.id)}">${escHtml(p.name)}</option>`).join('');
     if (lib.playlists.some(p => p.id === current)) select.value = current;
   }
-  $('ptab-count-playlists').textContent = lib.playlists.length.toLocaleString();
+  await loadFilePlaylists();
+  $('ptab-count-playlists').textContent = libAllPlaylists().length.toLocaleString();
   renderSidebarPlaylists();
   filterPlayerLibrary(true);
   return true;
@@ -1464,7 +1470,7 @@ async function importPlayerPlaylistFromUrl() {
 }
 
 function openPlayerPlaylist(id) {
-  const playlist = lib.playlists.find(p => p.id === id);
+  const playlist = libPlaylistById(id);
   if (!playlist) return;
   lib.tab = 'playlists';
   lib.album = null;
@@ -1642,7 +1648,7 @@ function filterPlayerLibrary(keepScroll) {
   $('ptab-count-songs').textContent = lib.items.length.toLocaleString();
   $('ptab-count-albums').textContent = allAlbums.length.toLocaleString();
   $('ptab-count-artists').textContent = allArtists.length.toLocaleString();
-  $('ptab-count-playlists').textContent = lib.playlists.length.toLocaleString();
+  $('ptab-count-playlists').textContent = libAllPlaylists().length.toLocaleString();
   $('player-toolbar').classList.toggle('hidden', lib.items.length === 0 && tab !== 'playlists');
   const addSelect = $('player-add-select-wrap');
   // A song's "+" opens the list of playlists itself (openActionMenu).
@@ -1663,7 +1669,7 @@ function filterPlayerLibrary(keepScroll) {
   let rows = null, cards = null, header = '', count = '', recent = null, shownAlbums = null, shownArtists = null;
 
   if (tab === 'playlists' && lib.playlist) {
-    const playlist = lib.playlists.find(p => p.id === lib.playlist);
+    const playlist = libPlaylistById(lib.playlist);
     if (!playlist) { lib.playlist = null; return filterPlayerLibrary(keepScroll); }
     header = libPlaylistHeaderHtml(playlist);
     const missingOnly = lib.missingOnly === playlist.id;
@@ -1681,10 +1687,11 @@ function filterPlayerLibrary(keepScroll) {
       count = plural(rows.length, 'track');
     }
   } else if (tab === 'playlists') {
-    cards = lib.playlists.length
-      ? lib.playlists.map(libPlaylistCardHtml)
+    const playlists = libAllPlaylists();
+    cards = playlists.length
+      ? playlists.map(libPlaylistCardHtml)
       : ['<div class="pl-playlist-empty">No playlists yet. Create one or import an M3U/M3U8 file.</div>'];
-    count = plural(lib.playlists.length, 'playlist');
+    count = plural(playlists.length, 'playlist');
   } else if ((tab === 'albums' || tab === 'recent') && lib.album) {
     const album = allAlbums.find(a => a.key === lib.album);
     if (!album) { lib.album = null; return filterPlayerLibrary(keepScroll); }
@@ -1861,15 +1868,16 @@ function libPlaylistCardHtml(playlist) {
     ? `<img src="${escHtml(playlist.cover)}" alt="" draggable="false">`
     : `<span class="pl-cover-ph">${LIB_NOTE_SVG}</span>`;
   const summary = playlist.description
+    || (playlist.file ? `From a file · ${plural(playlist.tracks.length, 'track')}` : '')
     || (playlist.smart ? `Smart · ${plural(playlist.tracks.length, 'track')}` : plural(playlist.tracks.length, 'track'));
   return `<div class="pl-card pl-playlist-card" role="listitem" tabindex="0" data-activate data-player-playlist="${escHtml(playlist.id)}" title="${escHtml(playlist.name)}">
     <div class="pl-card-art"><div class="pl-cover ${playlist.cover ? 'has-cover' : ''}">${cover}</div></div>
     <div class="pl-card-t">${escHtml(playlist.name)}</div>
     <div class="pl-card-a">${escHtml(summary)}</div>
-    <div class="pl-playlist-card-actions">
+    ${playlist.file ? '' : `<div class="pl-playlist-card-actions">
       <button type="button" class="act-btn secondary" data-edit-player-playlist="${escHtml(playlist.id)}">Edit</button>
       <button type="button" class="act-btn secondary" data-delete-player-playlist="${escHtml(playlist.id)}">Delete</button>
-    </div>
+    </div>`}
   </div>`;
 }
 
@@ -1915,17 +1923,18 @@ function libPlaylistHeaderHtml(playlist) {
     <div class="pl-detail-head">
       <div class="pl-cover ${playlist.cover ? 'has-cover' : ''} pl-detail-cover">${cover}</div>
       <div class="pl-detail-info">
-        <span class="pl-detail-kind">${playlist.smart ? 'Smart playlist' : 'Playlist'}</span>
+        <span class="pl-detail-kind">${playlist.smart ? 'Smart playlist' : playlist.file ? 'Playlist from a file' : 'Playlist'}</span>
         <h2 class="pl-detail-title">${escHtml(playlist.name)}</h2>
         ${playlist.description ? `<div class="pl-playlist-description">${escHtml(playlist.description)}</div>` : ''}
         ${playlist.smart ? `<div class="pl-playlist-description pl-smart-rules" title="Kept up to date from your library and what you play">${escHtml(playlist.smart_summary || '')}</div>` : ''}
+        ${playlist.file ? `<div class="pl-playlist-description">${escHtml(playlist.path)}${playlist.missing ? ` · ${escHtml(plural(playlist.missing, 'song'))} not found` : ''}</div>` : ''}
         <div class="pl-detail-meta">${meta.join('<span aria-hidden="true"> · </span>')}</div>
         <div class="pl-detail-actions">
           <button class="pt-btn primary" type="button" data-play-player-playlist="${escHtml(playlist.id)}">${LIB_PLAY_SVG}Play</button>
           <button class="pt-btn" type="button" data-shuffle-player-playlist="${escHtml(playlist.id)}">${LIB_SHUFFLE_SVG}Shuffle</button>
           ${missing ? `<button class="pt-btn" type="button" data-download-player-playlist="${escHtml(playlist.id)}" title="Download the songs that are not in your library">${LIB_DOWNLOAD_SVG}Download missing</button>` : ''}
-          ${libShareButton('playlist', playlist.id)}
-          <button class="pt-btn pl-more-btn" type="button" data-group-menu="playlist" data-group-key="${escHtml(playlist.id)}" aria-haspopup="menu" aria-label="More" title="More: edit, export and the playlist's other actions">${LIB_MORE_SVG}</button>
+          ${playlist.file ? `<button class="pt-btn" type="button" data-save-file-playlist="${escHtml(playlist.id)}">Save as playlist</button>` : libShareButton('playlist', playlist.id)}
+          <button class="pt-btn pl-more-btn" type="button" data-group-menu="playlist" data-group-key="${escHtml(playlist.id)}" aria-haspopup="menu" aria-label="More" title="${playlist.file ? 'More' : "More: edit, export and the playlist's other actions"}">${LIB_MORE_SVG}</button>
         </div>
       </div>
     </div>`;
@@ -2528,8 +2537,12 @@ let smartOptions = null;
 let smartPreviewTimer = 0;
 let smartPreviewSeq = 0;
 
+// True when the open playlist's songs cannot be moved or removed: a smart
+// one, or one read from an M3U file.
+// Asked for every row drawn: it does not build the file playlists' songs.
 function libOpenPlaylistIsSmart() {
-  return !!lib.playlists.find(p => p.id === lib.playlist)?.smart;
+  return !!(lib.playlists.find(p => p.id === lib.playlist)?.smart
+    || lib.filePlaylists?.some(p => p.id === lib.playlist));
 }
 
 function newSmartPlaylist() {

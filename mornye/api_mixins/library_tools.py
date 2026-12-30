@@ -874,7 +874,7 @@ class LibraryToolsMixin:
         then "app_library_scan_synced"). A library never seen before is read
         and sent file by file, as it always was, and stored on the way.
         """
-        from ..core import cue_play, db, network_library, player_library
+        from ..core import cue_play, db, m3u_library, network_library, player_library
         from ..core.library_scan import iter_audio_files, read_track_row
 
         phone_source = "phone://catalog" in roots
@@ -955,6 +955,8 @@ class LibraryToolsMixin:
             # folder sits inside another.
             progress("listing", 0, 0, force=True)
             listed: list = []
+            # (folder, its M3U files, whether it has music), for core/m3u_library.
+            walked: list[tuple[str, list[Path], bool]] = []
             offset = 0  # files listed in the folders before this one
 
             def found(n: int) -> None:
@@ -968,7 +970,11 @@ class LibraryToolsMixin:
                     # Read over SMB/WebDAV, no mount (core/network_library.py).
                     listed.extend(network_library.list_audio(root, on_found=found))
                 else:
-                    listed.extend(iter_audio_files(root, on_found=found))
+                    m3us: list[Path] = []
+                    listed.extend(
+                        iter_audio_files(root, on_found=found, on_playlist=m3us.append)
+                    )
+                    walked.append((root, m3us, len(listed) > offset))
             files = list(dict.fromkeys(listed))
             total = len(files)
             progress("reading", 0, total, force=True)
@@ -1057,6 +1063,8 @@ class LibraryToolsMixin:
                 else []
             )
             player_library.forget(gone)
+            for root, m3us, has_music in walked:
+                m3u_library.update(root, m3us, has_music, self._is_approved_path)
             if stored:
                 removed = [
                     *gone,
