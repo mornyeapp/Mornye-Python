@@ -722,6 +722,14 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
         )
         """,
     ),
+    # The lyrics' words, for searching (core/upkeep.py): NULL until read,
+    # '' when there are none.
+    (
+        "ALTER TABLE upkeep_checks ADD COLUMN lyrics TEXT",
+        # Without accents, only where that differs from `lyrics` casefolded.
+        "ALTER TABLE upkeep_checks ADD COLUMN lyrics_folded TEXT",
+        "UPDATE upkeep_checks SET lyrics = '' WHERE has_lyrics = 0",
+    ),
 )
 
 

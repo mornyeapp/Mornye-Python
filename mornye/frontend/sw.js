@@ -76,6 +76,7 @@ const SHELL_FILES = [
   "js/listen.js",
   "js/setup.js",
   "js/library.js",
+  "js/library-extras.js",
   "js/menus.js",
   "js/side-panel.js",
   "js/nav-history.js",

@@ -141,6 +141,18 @@ def _is_direct(path: str) -> bool:
     return network_library.is_remote(path)
 
 
+def _reread_marks(path: str) -> None:
+    """The library's row and Upkeep's check of a file just changed, so that
+    the lyrics search has its words and a reorganize keeps them."""
+    from ..core import player_library, upkeep
+
+    try:
+        player_library.refresh(path)
+        upkeep.recheck(path)
+    except Exception as e:  # the file is changed all the same
+        logger.debug("[tag-editor] could not reread %s: %s", path, e)
+
+
 class LibraryToolsMixin:
     if TYPE_CHECKING:
         _podcast_base: Any  # api_mixins/spoken.py
@@ -399,6 +411,7 @@ class LibraryToolsMixin:
         if not remote:
             from ..core.library_scan import read_track_row
 
+            _reread_marks(target)
             try:
                 # Under the path the page named, which is how it finds the song.
                 answer["row"] = {**read_track_row(Path(target)), "path": path}
@@ -443,6 +456,7 @@ class LibraryToolsMixin:
             self.log(f"[edit-history] undo failed: {e}", "error")
             return {"status": "error", "error": str(e)}
         self._library_thumb_cache.clear()
+        _reread_marks(done["path"])
         return {"status": "ok", **done}
 
     # ── Audio analysis ──────────────────────────────────────────────────────

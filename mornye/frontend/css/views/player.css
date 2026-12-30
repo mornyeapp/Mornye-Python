@@ -1377,3 +1377,10 @@ button.sp-from-link:focus-visible { outline: 2px solid var(--signal); outline-of
 .sp-row[data-r]:hover { background: var(--m-fill-2, var(--raised)); }
 .sp-row[data-r]:focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
 .sp-row[data-r] .sp-row-d { font-size: 12px; }
+
+/* "Found in the lyrics" under the search's matches (js/library-extras.js). */
+.pl-lyrics { display: flex; flex-direction: column; flex-shrink: 0; gap: 2px; margin-top: var(--space-2); }
+.pl-lyric { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.pl-lyric:hover { background: var(--m-fill-2); }
+.pl-lyric-line { color: var(--text-2); font-size: var(--text-sm); }
+.pl-lyrics-unread { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 6px 8px; color: var(--text-2); font-size: var(--text-sm); }

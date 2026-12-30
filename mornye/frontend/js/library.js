@@ -1750,6 +1750,8 @@ function filterPlayerLibrary(keepScroll) {
   }
 
   const inDetail = !!header;
+  // Lyrics matches follow the songs matched by their own text.
+  libSyncLyrics(q, !inDetail && ['songs', 'albums', 'recent'].includes(tab) ? matches : null);
   $('player-sort-wrap').classList.toggle('hidden', tab !== 'songs');
   $('player-colhead').classList.toggle('hidden', tab !== 'songs');
   // The music look lays the Songs page out as a table with its own head
@@ -2249,7 +2251,7 @@ function renderPlayerRows() {
 function renderPlayerEmptyState() {
   const empty = $('player-empty');
   if (!empty) return;
-  const show = !lib.loading && lib.view.length === 0 && !lib.cards && !lib.album && !lib.artist;
+  const show = !lib.loading && lib.view.length === 0 && !lib.cards && !lib.album && !lib.artist && !libLyricsShown();
   empty.classList.toggle('hidden', !show);
   if (!show) return;
   // A scan that ended with nothing (or never started) leaves no grey rows.

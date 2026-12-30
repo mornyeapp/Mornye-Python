@@ -429,7 +429,11 @@ def test_upkeep_checks_follow(tmp_path: Path) -> None:
     song = _file(root / "song.flac")
     player_library.store([(song, 1, 2, {"path": song})])
     with db.transaction() as conn:
-        conn.execute("INSERT INTO upkeep_checks VALUES (?, 1, 2, 1, 0)", (song,))
+        conn.execute(
+            "INSERT INTO upkeep_checks (path, mtime_ns, size, has_cover, has_lyrics)"
+            " VALUES (?, 1, 2, 1, 0)",
+            (song,),
+        )
 
     _Api().apply_library_reorganize(str(root), [_move(song, root / "new.flac")])
 
@@ -647,7 +651,8 @@ def test_upkeep_checks_still_count_after_a_move(tmp_path: Path) -> None:
         player_library.store([(path, st.st_mtime_ns, st.st_size, {"path": path})])
         with db.transaction() as conn:
             conn.execute(
-                "INSERT INTO upkeep_checks VALUES (?, ?, ?, 0, 0)",
+                "INSERT INTO upkeep_checks (path, mtime_ns, size, has_cover, has_lyrics)"
+                " VALUES (?, ?, ?, 0, 0)",
                 (path, st.st_mtime_ns - checked_size, st.st_size),
             )
     new, other = str(root / "new.flac"), str(root / "other.flac")
@@ -784,7 +789,9 @@ def test_a_leftover_check_at_a_taken_path_goes(tmp_path: Path) -> None:
     player_library.store([(song, st.st_mtime_ns, st.st_size, {"path": song})])
     with db.transaction() as conn:  # the file that was at `new` is gone
         conn.execute(
-            "INSERT INTO upkeep_checks VALUES (?, 1, ?, 1, 1)", (new, st.st_size)
+            "INSERT INTO upkeep_checks (path, mtime_ns, size, has_cover, has_lyrics)"
+            " VALUES (?, 1, ?, 1, 1)",
+            (new, st.st_size),
         )
 
     _Api().apply_library_reorganize(str(root), [_move(song, new)])

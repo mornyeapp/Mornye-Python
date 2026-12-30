@@ -148,6 +148,7 @@ ALLOWED_METHODS: set[str] = {
     "start_upkeep_check",
     "cancel_upkeep_check",
     "get_upkeep_files",
+    "search_library_lyrics",
     "patch_settings",
     "get_locked_settings",
     "get_latest_version",

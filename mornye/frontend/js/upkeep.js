@@ -251,6 +251,7 @@ window.app_upkeep_progress = async function (p) {
     return;
   }
   upkeepRun = null;
+  if (typeof libLyricsReset === 'function') libLyricsReset();  // more songs may match now
   // Files it could not read are not a stopped check: the page counts them.
   if (p?.error && !p.unreachable) toastMgr.error(`The check stopped: ${p.error}`);
   const at = document.activeElement;

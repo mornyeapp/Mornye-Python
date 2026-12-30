@@ -106,6 +106,26 @@ class UpkeepMixin:
             self.log(f"[upkeep] could not list {job}: {e}", "error")
             return {"status": "error", "error": str(e)}
 
+    def search_library_lyrics(self, query: str) -> dict:
+        """Songs whose lyrics hold the words of `query`, from what the upkeep
+        check read; `unread` of `total` songs it has not read yet."""
+        try:
+            found, unread, total = upkeep.search_lyrics(
+                str(query or "")[:200],
+                owner_filter(
+                    self.owner, self.download_dir, getattr(self, "account_roots", None)
+                ),
+            )
+        except Exception as e:
+            self.log(f"[upkeep] could not search the lyrics: {e}", "error")
+            return {"status": "error", "error": str(e)}
+        return {
+            "status": "ok",
+            "matches": [{"path": path, "line": line} for path, line in found],
+            "unread": unread,
+            "total": total,
+        }
+
     def start_upkeep_check(self) -> dict:
         with _runs_lock:
             previous = _runs.get(self.owner)

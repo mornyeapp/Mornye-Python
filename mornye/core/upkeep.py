@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,6 +41,8 @@ class Song:
     checked: bool
     has_cover: bool
     has_lyrics: bool
+    #: Whether the lyrics' text is kept too (not loaded here).
+    has_text: bool = True
 
 
 #: Whether check `u` is of the file library row `l` describes. A row's
@@ -97,8 +100,9 @@ def repoint_paths(
         current.append({**row, "path": new})
     conn.executemany(
         "INSERT OR REPLACE INTO upkeep_checks"
-        " (path, mtime_ns, size, has_cover, has_lyrics)"
-        " VALUES (:path, :mtime_ns, :size, :has_cover, :has_lyrics)",
+        " (path, mtime_ns, size, has_cover, has_lyrics, lyrics, lyrics_folded)"
+        " VALUES (:path, :mtime_ns, :size, :has_cover, :has_lyrics, :lyrics,"
+        " :lyrics_folded)",
         current,
     )
     # api_mixins/upkeep.duplicates_key, one list per account.
@@ -118,7 +122,7 @@ def songs(allowed: Callable[[str], bool]) -> list[Song]:
     beyond the database."""
     found = db.connection().execute(
         "SELECT l.path, l.mtime_ns, l.size, l.row, u.has_cover, u.has_lyrics,"
-        f" {_CHECKED} AS checked"
+        f" u.lyrics IS NOT NULL AS has_text, {_CHECKED} AS checked"
         " FROM player_library l LEFT JOIN upkeep_checks u ON u.path = l.path"
         " ORDER BY l.path"
     )
@@ -137,6 +141,7 @@ def songs(allowed: Callable[[str], bool]) -> list[Song]:
                     bool(r["checked"]),
                     bool(r["has_cover"]),
                     bool(r["has_lyrics"]),
+                    bool(r["has_text"]),
                 )
             )
     return out
@@ -159,26 +164,94 @@ def jobs_of(song: Song, duplicates: set[str]) -> list[str]:
     return found
 
 
-def _read_marks(path: Path) -> tuple[bool, bool]:
-    """(has a cover, has lyrics), from the file and its sidecar."""
-    from .lyric_tags import sidecar_lyrics
+def _fold(text: str) -> str:
+    """`text` without case or accents, as lyrics are searched."""
+    text = text.casefold()
+    if text.isascii():
+        return text
+    # NFC again, so that Hangul syllables stay whole.
+    parts = unicodedata.normalize("NFKD", text)
+    return unicodedata.normalize(
+        "NFC", "".join(c for c in parts if not unicodedata.combining(c))
+    )
+
+
+def _folded(lyrics: str) -> str | None:
+    """What `lyrics_folded` keeps: None when casefolding `lyrics` is enough."""
+    folded = _fold(lyrics)
+    return None if folded == lyrics.casefold() else folded
+
+
+def search_lyrics(
+    query: str, allowed: Callable[[str], bool], limit: int = 50
+) -> tuple[list[tuple[str, str]], int, int]:
+    """The songs whose lyrics hold every word of `query`, in any order, each
+    with its line holding most of them; then how many of the caller's songs
+    have no lyrics text read yet, and how many there are. Database only."""
+    from .network_library import is_remote
+
+    # Matched here rather than with LIKE, which folds only ASCII.
+    words = _fold(query).split()
+    wanted = sum(map(len, words)) >= 3
+    matches: list[tuple[str, str]] = []
+    unread = total = 0
+    for r in db.connection().execute(
+        f"SELECT l.path, u.lyrics, u.lyrics_folded, {_CHECKED} AS checked"
+        " FROM player_library l LEFT JOIN upkeep_checks u ON u.path = l.path"
+        " ORDER BY l.path"
+    ):
+        # A share read without a mount is never checked: not "to be read".
+        if not allowed(r["path"]) or is_remote(r["path"]):
+            continue
+        total += 1
+        unread += r["lyrics"] is None or not r["checked"]
+        if not wanted or not r["lyrics"] or len(matches) >= limit:
+            continue
+        text = r["lyrics_folded"] or r["lyrics"].casefold()
+        if all(word in text for word in words):
+            line = max(
+                r["lyrics"].split("\n"),
+                key=lambda line: sum(word in _fold(line) for word in words),
+            )
+            matches.append((r["path"], line))
+    return matches, unread, total
+
+
+def _read_marks(path: Path) -> tuple[bool, bool, str]:
+    """(has a cover, has lyrics, their words), from the file and its
+    sidecar. Raises OSError for a sidecar that cannot be read."""
+    from .lyric_tags import plain_lyrics, sidecar_files, sidecar_lyrics
     from .tagger import read_embedded_tags
 
     tags = read_embedded_tags(path, include_cover=True)
-    lyrics = (tags.lyrics or "").strip() or sidecar_lyrics(path).strip()
-    return bool(tags.cover_data), bool(lyrics)
+    lyrics = (tags.lyrics or "").strip()
+    if not lyrics:
+        lyrics = sidecar_lyrics(path).strip()
+        if not lyrics:
+            # sidecar_lyrics swallows errors: not the same as no lyrics.
+            for sidecar in sidecar_files(path):
+                sidecar.read_bytes()
+    return bool(tags.cover_data), bool(lyrics), plain_lyrics(lyrics)
 
 
 def recheck(path: str) -> None:
     """Marks again one file of the library that was just changed."""
     st = os.stat(path)
-    cover, lyrics = _read_marks(Path(path))
+    cover, lyrics, text = _read_marks(Path(path))
     with db.transaction() as conn:
         conn.execute(
             "INSERT OR REPLACE INTO upkeep_checks"
-            " (path, mtime_ns, size, has_cover, has_lyrics)"
-            " SELECT path, ?, ?, ?, ? FROM player_library WHERE path = ?",
-            (st.st_mtime_ns, st.st_size, int(cover), int(lyrics), path),
+            " (path, mtime_ns, size, has_cover, has_lyrics, lyrics, lyrics_folded)"
+            " SELECT path, ?, ?, ?, ?, ?, ? FROM player_library WHERE path = ?",
+            (
+                st.st_mtime_ns,
+                st.st_size,
+                int(cover),
+                int(lyrics),
+                text,
+                _folded(text),
+                path,
+            ),
         )
 
 
@@ -194,15 +267,15 @@ def check(
     from .library_scan import read_track_row
 
     listed = songs(allowed)
-    batch: list[tuple[str, int, int, int, int]] = []
+    batch: list[tuple[str, int, int, int, int, str, str | None]] = []
     reached = unreachable = 0
 
     def flush() -> None:
         with db.transaction() as conn:
             conn.executemany(
                 "INSERT OR REPLACE INTO upkeep_checks"
-                " (path, mtime_ns, size, has_cover, has_lyrics)"
-                " VALUES (?, ?, ?, ?, ?)",
+                " (path, mtime_ns, size, has_cover, has_lyrics, lyrics,"
+                " lyrics_folded) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 batch,
             )
         batch.clear()
@@ -218,15 +291,14 @@ def check(
                 player_library.store(
                     [(song.path, st.st_mtime_ns, st.st_size, read_track_row(path))]
                 )
-            if not (current and song.checked):
+            if not (current and song.checked and song.has_text):
                 # The tag readers swallow errors: a file that cannot be
                 # opened must not read as one without a cover.
                 with path.open("rb") as handle:
                     handle.read(1)
-                cover, lyrics = _read_marks(path)
-                batch.append(
-                    (song.path, st.st_mtime_ns, st.st_size, int(cover), int(lyrics))
-                )
+                cover, lyrics, text = _read_marks(path)
+                marks = (int(cover), int(lyrics), text, _folded(text))
+                batch.append((song.path, st.st_mtime_ns, st.st_size, *marks))
             reached += 1
         except Exception:
             unreachable += 1

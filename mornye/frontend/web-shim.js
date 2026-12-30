@@ -222,7 +222,7 @@
     // CSV import sends the file's text, read in the browser — never a path.
     'preview_csv', 'fetch_csv',
     // Resume, setup, list vs library, upkeep and one-key settings saves.
-    'save_resume_state', 'get_resume_state', 'get_setup_state', 'finish_setup', 'get_library_presence', 'match_list_library', 'apply_csv_choices', 'get_upkeep_summary', 'start_upkeep_check', 'cancel_upkeep_check', 'get_upkeep_files', 'patch_settings', 'get_locked_settings',
+    'save_resume_state', 'get_resume_state', 'get_setup_state', 'finish_setup', 'get_library_presence', 'match_list_library', 'apply_csv_choices', 'get_upkeep_summary', 'start_upkeep_check', 'cancel_upkeep_check', 'get_upkeep_files', 'search_library_lyrics', 'patch_settings', 'get_locked_settings',
     // Each JS extension's own settings (api_mixins/extension_settings.py).
     // Mornye Link pairing (api_mixins/link.py; admin-only in multi-user).
     'link_status', 'link_set_enabled', 'link_begin_pairing', 'link_end_pairing', 'link_revoke_device',
