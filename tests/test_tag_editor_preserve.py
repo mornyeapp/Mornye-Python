@@ -7,7 +7,9 @@ import asyncio
 import base64
 import io
 import json
+import os
 import shutil
+import stat
 import struct
 import subprocess
 from dataclasses import fields
@@ -641,3 +643,38 @@ def test_wma_knows_every_name_mornye_writes():
     names -= {"URL", "DESCRIPTION", "LYRICS"}
     assert {"MIXER", "ENGINEER", "COMMENT", "BARCODE"} <= names
     assert [n for n in names if tagger._asf_key(n) not in tagger._ASF_NAMES] == []
+
+
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0, reason="root writes read-only files"
+)
+def test_a_read_only_file_is_left_alone_without_a_backup(tmp_path: Path):
+    song = _make(tmp_path, "v24.mp3")
+    before = song.read_bytes()
+    song.chmod(stat.S_IREAD)
+    try:
+        with pytest.raises(MornyeError) as error:
+            _save(song, {"ALBUM": "New"})
+        assert "put back" not in str(error.value)
+        assert song.read_bytes() == before
+        assert sorted(p.name for p in tmp_path.glob("v24.mp3*")) == ["v24.mp3"]
+    finally:
+        song.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+
+def test_a_backup_that_cannot_be_put_back_is_kept(tmp_path: Path, monkeypatch):
+    song = _make(tmp_path, "v24.mp3")
+    before = song.read_bytes()
+
+    def half_written(original, written, path, *args):
+        path.write_bytes(b"half")
+        monkeypatch.setattr(shutil, "copy2", refuse)
+        raise OSError("disk gone")
+
+    def refuse(*args, **kwargs):
+        raise OSError("still gone")
+
+    monkeypatch.setattr(tag_editor, "merge_native_tags", half_written)
+    with pytest.raises(MornyeError, match="kept as v24.mp3.bak"):
+        _save(song, {"ALBUM": "New"})
+    assert (tmp_path / "v24.mp3.bak").read_bytes() == before

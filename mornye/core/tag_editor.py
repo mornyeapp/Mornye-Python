@@ -9,8 +9,11 @@ they are, and put the original back if the write fails.
 from __future__ import annotations
 
 import asyncio
+import filecmp
 import logging
+import os
 import shutil
+import stat
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -247,8 +250,7 @@ async def write_changes_async(
     except Exception as exc:
         logger.warning("[tag_editor] write failed for %s: %s", p.name, exc)
         if backup_path and backup_path.exists():
-            await asyncio.to_thread(shutil.copy2, backup_path, p)
-            await asyncio.to_thread(backup_path.unlink)
+            await asyncio.to_thread(_put_back, backup_path, p, exc)
         if isinstance(exc, MornyeError):
             raise
         raise MornyeError(
@@ -260,6 +262,31 @@ async def write_changes_async(
             await asyncio.to_thread(backup_path.unlink)
         except OSError:  # a stray .bak is harmless
             logger.debug("[tag_editor] could not remove %s", backup_path)
+
+
+def _put_back(backup: Path, p: Path, cause: Exception) -> None:
+    """Gives `p` its original back after a failed write and removes `backup`.
+    A file that was not changed (a read-only one) is not written again."""
+    try:
+        same = filecmp.cmp(backup, p, shallow=False)
+    except OSError:
+        same = False
+    if not same:
+        try:
+            shutil.copy2(backup, p)
+        except OSError:
+            raise MornyeError(
+                ErrorKind.FILE_IO,
+                f"Failed to write tags to {p.name}, and the original could not be "
+                f"put back: it is kept as {backup.name}. ({cause})",
+                cause=cause,
+            ) from cause
+    try:
+        # The copy took the read-only mark with it, which Windows obeys.
+        os.chmod(backup, backup.stat().st_mode | stat.S_IWRITE)
+        backup.unlink()
+    except OSError:  # a stray .bak is harmless
+        logger.debug("[tag_editor] could not remove %s", backup)
 
 
 async def restore_file_tags_async(
