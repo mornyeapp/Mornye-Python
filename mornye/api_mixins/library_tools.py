@@ -335,7 +335,6 @@ class LibraryToolsMixin:
     ) -> dict:
         """Writes the edited fields (empty value = remove the tag). `lyrics`
         None keeps the lyrics; `cover_data_url` replaces the artwork."""
-        from ..core.tag_editor import save_file_tags_async
 
         if not self._is_approved_path(path):
             return {"status": "error", "error": "Path is outside approved directories"}
@@ -349,9 +348,26 @@ class LibraryToolsMixin:
                 return {"status": "error", "error": "The cover image is not valid"}
         from ..core import network_library
 
-        from ..core import edit_history
+        from ..core.tag_lock import file_lock
 
         remote = path if network_library.is_remote(path) else ""
+        with file_lock(path):
+            return self._save_tags_locked(
+                path, remote, edits, lyrics, cover, remove_cover
+            )
+
+    def _save_tags_locked(
+        self,
+        path: str,
+        remote: str,
+        edits: dict,
+        lyrics: str | None,
+        cover: bytes | None,
+        remove_cover: bool,
+    ) -> dict:
+        from ..core import edit_history, network_library
+        from ..core.tag_editor import save_file_tags_async
+
         try:
             target = str(network_library.materialize(remote)) if remote else path
             # Kept for Undo; a file read over the network is not (its copy

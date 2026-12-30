@@ -240,6 +240,10 @@ ALLOWED_METHODS: set[str] = {
     # save_file_tags for many songs, lyrics only (api_mixins/bulk_lyrics.py).
     "start_find_lyrics",
     "cancel_find_lyrics",
+    # The same fields written into many songs (api_mixins/bulk_tags.py).
+    "start_bulk_tag_edit",
+    "start_bulk_tag_undo",
+    "cancel_bulk_tag_edit",
     "get_library_edits",
     "undo_library_edit",
     "analyze_audio_file",

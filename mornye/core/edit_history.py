@@ -36,6 +36,7 @@ from typing import Any
 
 from . import db
 from .paths import data_path, inside_roots
+from .tag_lock import file_lock
 
 logger = logging.getLogger(__name__)
 
@@ -507,6 +508,19 @@ def _undo_lyrics(path: str, values: list[str]) -> None:
         af.mark_fixed(path)
 
 
+def path_of(owner: str, edit_id: int) -> str:
+    """The file edit `edit_id` of `owner` changed, or ""."""
+    row = (
+        db.connection()
+        .execute(
+            "SELECT path FROM library_edits WHERE id = ? AND owner = ?",
+            (int(edit_id), owner or ""),
+        )
+        .fetchone()
+    )
+    return row["path"] if row else ""
+
+
 def undo(
     owner: str,
     edit_id: int,
@@ -517,6 +531,13 @@ def undo(
     """Puts back what edit `edit_id` changed. Raises UndoError
     with the reason when it cannot be undone. `run` runs the write (the
     API's own runner, which works from any thread)."""
+    with file_lock(path_of(owner, edit_id)):
+        return _undo(owner, edit_id, run, roots)
+
+
+def _undo(
+    owner: str, edit_id: int, run: Runner, roots: list[Path] | None
+) -> dict[str, Any]:
     from .tag_editor import restore_file_tags_async
 
     row = (

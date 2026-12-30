@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Edit the tags of several songs at once**: **Edit Tags…** in the menu of an album, artist or playlist changes artist, album, album artist, date, genre, composer, copyright and the cover, for up to 500 songs per run. An empty box leaves the field as it is. Each song can be undone, or all of them together.
 - **lrc.red lyrics are found by title and artist** too, not only for songs with an ISRC. A lyrics service that is overloaded is asked again next time, instead of being remembered for six hours as having none.
 - **A song with several artists is listed under each of them**, in the Library and in Subsonic apps. "Tyler, The Creator" and other known names with a comma stay whole. The library is read again once after the update, which can take a while on a network share.
 - **Missing songs of an album**: its page says how many there are and downloads them.
@@ -141,6 +142,7 @@
 ### Fixed
 
 - Saving the tags of a read-only file no longer leaves a `.bak` copy beside it.
+- Two people editing the same song at the same moment no longer lose one of the two changes.
 - **Editing one tag leaves the others alone.** Changing a field in the tag editor dropped what Mornye does not show, such as comments, ratings and custom frames, kept only the first of several artists or genres, and could give an MP3 track 0 and disc 1. Undo now brings back every value of a field, too.
 - **Fix Local Files keeps what the match does not know**: comments, ratings, custom fields, further artists or genres, and the lyrics and cover when no new ones are found. Codes of the old song, such as its ISRC, go when the new one has none, and a full date is no longer cut to its year. Undo gives back only what a change had touched.
 - **Converting a file keeps all its tags**: comments, every artist and genre, custom fields and, between formats of the same kind, ratings and all the pictures. The original is deleted by default, and they went with it. Editing the lyrics of an MP3 leaves those in other languages, a song received over Mornye Link keeps the tags it came with, and a metadata extension that damages a FLAC during Fix Local Files is undone.

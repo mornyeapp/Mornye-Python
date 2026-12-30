@@ -287,6 +287,17 @@ def _int(value: Any) -> int:
         return 0
 
 
+def album_id_of(row: dict[str, Any]) -> str:
+    """The id of the album the library row `row` is listed in."""
+    owner = (
+        _id_artists(str(row.get("album_artist", "")))
+        or _id_artists(str(row.get("artist", "")))
+        or [UNKNOWN_ARTIST]
+    )
+    name = str(row.get("album", "")).strip() or UNKNOWN_ALBUM
+    return _id("al-", owner[0], name)
+
+
 def build_index(rows: list[tuple[str, int, dict[str, Any]]]) -> Index:
     """The Subsonic view of the stored library rows."""
     songs: dict[str, Song] = {}
@@ -313,8 +324,7 @@ def build_index(rows: list[tuple[str, int, dict[str, Any]]]) -> Index:
             or track_artists
         )
         album_name = str(row.get("album", "")).strip() or UNKNOWN_ALBUM
-        owner = _id_artists(album_artist) or _id_artists(artist) or [UNKNOWN_ARTIST]
-        album_id = _id("al-", owner[0], album_name)
+        album_id = album_id_of(row)
         song = Song(
             id=song_id(path),
             path=path,

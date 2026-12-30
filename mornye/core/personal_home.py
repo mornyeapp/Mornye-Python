@@ -245,6 +245,22 @@ def repoint_paths(conn, new_path: Callable[[str], str | None]) -> None:
             )
 
 
+def follow_albums(owner: str, moves: dict[str, tuple[str, dict]]) -> None:
+    """Moves album pins to the albums' new keys, after their tags were edited.
+    `moves` maps an old key to (new key, a library row of the album)."""
+    pins = load_pins(owner)
+    changed = False
+    for pin in pins:
+        if pin["kind"] != "album" or pin["id"] not in moves:
+            continue
+        key, row = moves[pin["id"]]
+        title = (row.get("album") or "").strip() or "Unknown album"
+        pin.update(id=key, title=title, subtitle=artist_of(row))
+        changed = True
+    if changed:
+        _save_pins(owner, decode_pins(pins))
+
+
 def add_pin(owner: str, pin: dict) -> tuple[bool, list[dict]]:
     """Pins `pin` after the others. False when Home already holds the limit
     (a pin already there is True)."""

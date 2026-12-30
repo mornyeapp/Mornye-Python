@@ -19,7 +19,7 @@
 // WebSocket upgrade, which fetch/caches can't represent anyway) would be
 // actively wrong, not just unhelpful.
 
-const CACHE_NAME = "mornye-shell-v35";
+const CACHE_NAME = "mornye-shell-v36";
 const SHELL_FILES = [
   "./",
   "index.html",
@@ -86,6 +86,7 @@ const SHELL_FILES = [
   "js/radio.js",
   "js/tools-grid.js",
   "js/upkeep.js",
+  "js/bulk-tags.js",
   "js/link-owned.js",
   "js/import-review.js",
   "palette.js",

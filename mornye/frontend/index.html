@@ -2517,6 +2517,36 @@
     </div>
   </div>
 
+  <div id="bulktag-modal" class="api-modal hidden" role="dialog" aria-modal="true" aria-labelledby="bulktag-title">
+    <div class="api-modal-backdrop" data-onclick="closeBulkTags()"></div>
+    <div class="api-modal-card u-maxw-620">
+      <div class="api-modal-header">
+        <div id="bulktag-title" class="s-title">Edit tags of several songs</div>
+        <button class="close-btn" type="button" data-onclick="closeBulkTags()">✕</button>
+      </div>
+      <div class="api-modal-body u-maxh-62vh u-oy-auto">
+        <div class="u-gap-14 u-items-flex-start u-mb-12" style="display:flex;">
+          <img class="u-w-96 u-h-96 u-fit-cover u-r-8 u-bg-surface3" id="bulktag-cover" alt="New cover">
+          <div class="u-dir-column u-gap-6" style="display:flex;">
+            <button class="act-btn secondary" type="button" data-onclick="$('bulktag-cover-file').click()">Cover for all…</button>
+            <button class="act-btn secondary" type="button" data-onclick="clearBulkTagCover()">Leave covers as they are</button>
+            <input type="file" id="bulktag-cover-file" accept="image/*" class="hidden" data-onchange="pickBulkTagCover(this)">
+          </div>
+        </div>
+        <div class="u-cols-1fr-1fr u-gap-10" id="bulktag-fields" style="display:grid;"></div>
+        <div class="u-mt-12 u-maxh-260 u-oy-auto" id="bulktag-songs"></div>
+        <div class="u-fs-12 u-c-muted u-mt-8" id="bulktag-note"></div>
+      </div>
+      <div class="api-modal-actions">
+        <span class="u-fs-11_5 u-c-muted">An empty box leaves the field as it is.</span>
+        <div class="u-gap-10 u-wrap-wrap" style="display:flex;">
+          <button class="act-btn secondary" type="button" data-onclick="closeBulkTags()">Cancel</button>
+          <button class="act-btn primary" type="button" data-onclick="saveBulkTags()" id="bulktag-save-btn">Edit</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="tagedit-modal" class="api-modal hidden" role="dialog" aria-modal="true" aria-labelledby="tagedit-title">
     <div class="api-modal-backdrop" data-onclick="leaveTagEditor()"></div>
     <div class="api-modal-card u-maxw-620">

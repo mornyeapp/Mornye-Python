@@ -2,6 +2,10 @@
 
 Each file is written as the tag editor writes it (core/tag_editor.py) and
 recorded in the edit history, so every change can be undone on its own.
+
+The bulk tag editor (api_mixins/bulk_tags.py) runs through the same
+functions: an account has one run at a time, of either kind, and the end of
+the process waits for the file either is writing.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..core import cue_play, db, edit_history, network_library, player_library, upkeep
 from ..core.loop_runner import run_sync
+from ..core.tag_lock import file_lock
 
 logger = logging.getLogger(__name__)
 
@@ -29,8 +34,10 @@ MAX_WRITTEN = 500
 _EVENT = "app_bulk_lyrics_progress"
 
 _runs_lock = threading.Lock()
-#: owner -> the latest run's cancel flag and thread.
-_runs: dict[str, tuple[threading.Event, threading.Thread]] = {}
+#: owner -> the latest run's cancel flag, thread and kind.
+_runs: dict[str, tuple[threading.Event, threading.Thread, str]] = {}
+#: What a run of each kind says to one of the other.
+_BUSY = {"lyrics": "Lyrics are being looked up.", "tags": "Tags are being edited."}
 #: Files being written now; the process does not end while there are any.
 _writing = 0
 _idle = threading.Condition()
@@ -49,8 +56,8 @@ def stop_all() -> bool:
     with _runs_lock:
         if _deadline is None:
             _deadline = time.monotonic() + STOP_WAIT_S
-        for cancel, _thread in _runs.values():
-            cancel.set()
+        for run in _runs.values():
+            run[0].set()
     while True:
         try:
             with _idle:
@@ -59,6 +66,68 @@ def stop_all() -> bool:
                 )
         except KeyboardInterrupt:  # a second Ctrl+C must not cut a write
             continue
+
+
+def start_run(owner: str, kind: str, target: Any, job: Any) -> dict:
+    """Runs `target(job, cancel, previous)` on a thread as `owner`'s run."""
+    with _runs_lock:
+        if _deadline is not None:
+            return {"status": "error", "error": "Mornye is closing."}
+        previous = _runs.get(owner)
+        if previous is not None and not previous[0].is_set():
+            if previous[2] == kind:
+                return {"status": "ok", "started": False}
+            error = f"{_BUSY[previous[2]]} Wait for it to finish, or cancel it."
+            return {"status": "error", "error": error}
+        cancel = threading.Event()
+        thread = threading.Thread(
+            target=target,
+            args=(job, cancel, previous[1] if previous else None),
+            daemon=True,
+        )
+        _runs[owner] = (cancel, thread, kind)
+        thread.start()
+    return {"status": "ok", "started": True}
+
+
+def cancel_run(owner: str, kind: str) -> dict:
+    with _runs_lock:
+        run = _runs.get(owner)
+    found = run is not None and run[2] == kind
+    if run is not None and found:
+        run[0].set()
+    return {"status": "ok", "cancelled": found}
+
+
+def finish_run(owner: str, cancel: threading.Event) -> str:
+    """Forgets the run of `cancel`. If a later one replaced it, returns its
+    kind."""
+    with _runs_lock:
+        run = _runs.get(owner)
+        if run is None or run[0] is not cancel:
+            return run[2] if run else ""
+        del _runs[owner]
+    return ""
+
+
+def begin_write(
+    cancel: threading.Event, places: threading.Semaphore | None = None
+) -> bool:
+    """Counts a file about to be written; False once cancelled, or when
+    `places` has none left. Each True needs one `end_write`."""
+    global _writing
+    with _idle:
+        if cancel.is_set() or (places and not places.acquire(blocking=False)):
+            return False
+        _writing += 1
+    return True
+
+
+def end_write() -> None:
+    global _writing
+    with _idle:
+        _writing -= 1
+        _idle.notify_all()
 
 
 def _stop_at_exit() -> None:
@@ -101,28 +170,10 @@ class BulkLyricsMixin:
         if not isinstance(paths, list) or not paths:
             return {"status": "error", "error": "No songs to look up."}
         wanted = list(dict.fromkeys(str(p) for p in paths if p))
-        with _runs_lock:
-            if _deadline is not None:
-                return {"status": "error", "error": "Mornye is closing."}
-            previous = _runs.get(self.owner)
-            if previous is not None and not previous[0].is_set():
-                return {"status": "ok", "started": False}
-            cancel = threading.Event()
-            thread = threading.Thread(
-                target=self._find_lyrics_thread,
-                args=(wanted, cancel, previous[1] if previous else None),
-                daemon=True,
-            )
-            _runs[self.owner] = (cancel, thread)
-            thread.start()
-        return {"status": "ok", "started": True}
+        return start_run(self.owner, "lyrics", self._find_lyrics_thread, wanted)
 
     def cancel_find_lyrics(self) -> dict:
-        with _runs_lock:
-            run = _runs.get(self.owner)
-        if run is not None:
-            run[0].set()
-        return {"status": "ok", "cancelled": run is not None}
+        return cancel_run(self.owner, "lyrics")
 
     def _find_lyrics_thread(
         self,
@@ -190,12 +241,10 @@ class BulkLyricsMixin:
         except Exception as e:
             self.log(f"[lyrics] the search stopped: {e}", "error")
         finally:
-            with _runs_lock:
-                latest = _runs.get(self.owner, (None,))[0] is cancel
-                if latest:
-                    del _runs[self.owner]
+            replaced_by = finish_run(self.owner, cancel)
             db.close_thread_connection()
-        if latest:
+        # A later search goes on in this one's toast; anything else does not.
+        if replaced_by != "lyrics":
             self._push(_EVENT, state(False))
 
     def _find_lyrics_for(
@@ -256,28 +305,24 @@ class BulkLyricsMixin:
                 p for p in providers if p != "spotify" and not p.startswith("flacora:")
             }
             return "unavailable" if asked and asked <= set(errors) else "not_found"
-        global _writing
-        with _idle:
-            if cancel.is_set() or not places.acquire(blocking=False):
+        with file_lock(path, cancel) as held:
+            if not held or not begin_write(cancel, places):
                 return ""
-            _writing += 1
-        written = False
-        try:
-            # Read again: the song may have gained lyrics during the lookup.
-            before = edit_history.capture(path)
-            if before is None:
-                return "failed"
-            if _has_lyrics(path, before):
-                return "skipped"
-            run_sync(save_file_tags_async(path, {}, lyrics=text))
-            written = True
-            edit_history.record(self.owner or "", path, "Find lyrics", before)
-        finally:
-            if not written:
-                places.release()
-            with _idle:
-                _writing -= 1
-                _idle.notify_all()
+            written = False
+            try:
+                # Read again: the song may have gained lyrics during the lookup.
+                before = edit_history.capture(path)
+                if before is None:
+                    return "failed"
+                if _has_lyrics(path, before):
+                    return "skipped"
+                run_sync(save_file_tags_async(path, {}, lyrics=text))
+                written = True
+                edit_history.record(self.owner or "", path, "Find lyrics", before)
+            finally:
+                if not written:
+                    places.release()
+                end_write()
         self._refresh_lyrics_rows(path)
         return "found"
 

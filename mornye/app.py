@@ -26,6 +26,7 @@ import webview
 from .api_mixins.backup import BackupMixin
 from .api_mixins import bulk_lyrics
 from .api_mixins.bulk_lyrics import BulkLyricsMixin
+from .api_mixins.bulk_tags import BulkTagsMixin
 from .api_mixins.covers_lyrics import CoversLyricsMixin
 from .api_mixins.csv_import import CsvImportMixin
 from .api_mixins.dedup import DedupMixin
@@ -361,6 +362,7 @@ class MornyeAPI(
     SetupMixin,
     UpkeepMixin,
     BulkLyricsMixin,
+    BulkTagsMixin,
 ):
     """pywebview/`--web` bridge — every method here (plus the two mixins
     above) becomes a callable the frontend invokes as `pywebview.api.<name>`

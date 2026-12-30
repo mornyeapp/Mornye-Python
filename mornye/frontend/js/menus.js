@@ -450,6 +450,9 @@ function groupMenuItems(kind, key) {
     if (playable.length && window.pywebview?.api?.start_find_lyrics) {
       items.push({ label: 'Find Lyrics', action: () => findLyricsFor(playable.map(t => t.path)) });
     }
+    if (playable.length && window.pywebview?.api?.start_bulk_tag_edit) {
+      items.push({ label: 'Edit Tags…', action: () => openBulkTags(playable) });
+    }
     owners.slice(0, 3).forEach(name => items.push({ label: owners.length > 1 ? `Go to ${name}` : 'Go to Artist', action: () => npGoArtist(name) }));
     if (libAlbumMissing(tracks) && window.pywebview?.api?.find_missing_album_songs) {
       items.push({ label: 'Download Missing Songs', action: () => downloadMissingAlbumSongs(null, tracks[0].path) });
@@ -470,6 +473,8 @@ function groupMenuItems(kind, key) {
       { label: 'Edit Playlist…', action: () => openPlayerPlaylistEditor(key) },
       ...(tracks.some(t => !libTrackMissing(t)) && window.pywebview?.api?.start_find_lyrics
         ? [{ label: 'Find Lyrics', action: () => findLyricsFor(tracks.filter(t => !libTrackMissing(t)).map(t => t.path)) }] : []),
+      ...(tracks.some(t => !libTrackMissing(t)) && window.pywebview?.api?.start_bulk_tag_edit
+        ? [{ label: 'Edit Tags…', action: () => openBulkTags(tracks.filter(t => !libTrackMissing(t))) }] : []),
       ...(playlist ? [homePinMenuItem({ kind: 'playlist', id: key, title: playlist.name, subtitle: 'Playlist', cover_path: tracks.find(t => !libTrackMissing(t))?.path || '' })] : []),
       ...(playlist ? [{ label: 'Share', submenu: () => playlistShareItems(playlist) }] : []),
       { label: 'Export M3U8…', action: () => exportPlayerPlaylist(key) },
@@ -489,6 +494,8 @@ function groupMenuItems(kind, key) {
     { label: 'All Songs', action: () => { $('player-search').value = artist?.name || ''; setPlayerTab('songs'); } },
     ...(tracks.length && window.pywebview?.api?.start_find_lyrics
       ? [{ label: 'Find Lyrics', action: () => findLyricsFor(tracks.map(t => t.path)) }] : []),
+    ...(tracks.length && window.pywebview?.api?.start_bulk_tag_edit
+      ? [{ label: 'Edit Tags…', action: () => openBulkTags(tracks) }] : []),
     ...(artist ? [homePinMenuItem({ kind: 'artist', id: artist.name.toLowerCase(), title: artist.name, subtitle: 'Artist', cover_path: tracks[0]?.path || '' })] : []),
   ];
 }
