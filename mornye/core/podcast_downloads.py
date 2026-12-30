@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
-from . import spoken
+from . import spoken, transcripts
 from .paths import data_path
 
 logger = logging.getLogger(__name__)
@@ -389,6 +389,17 @@ def _run(
             state["downloads"] = have
             spoken.save(owner, state)
         downloaded += 1
+        # Its transcript too, to be there offline.
+        try:
+            transcripts.load(
+                owner,
+                show["id"],
+                ep,
+                show.get("language", ""),
+                allow_private=allow_private,
+            )
+        except Exception as exc:  # whatever it is, the downloads go on
+            logger.warning("[podcasts] no transcript for %s: %s", ep["key"], exc)
     return {
         "busy": False,
         "downloaded": downloaded,

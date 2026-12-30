@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from ..core import podcast_downloads, spoken
+from ..core import podcast_downloads, spoken, transcripts
 from ..core.paths import inside_roots
 
 logger = logging.getLogger(__name__)
@@ -188,6 +188,8 @@ class SpokenMixin:
                 }
             podcast_downloads.forget(state, sid, self._podcast_base())
             spoken.save(self._spoken_owner(), state)
+            if show:
+                transcripts.forget(self._spoken_owner(), sid)
         self._podcast_download_soon()
         return _ok()
 
@@ -236,7 +238,13 @@ class SpokenMixin:
         with spoken._lock:
             state = spoken.load(self._spoken_owner())
             for sid, show in fresh["podcasts"].items():
-                if sid in state["podcasts"]:
+                # Not over a reading made meanwhile by someone else.
+                known = state["podcasts"].get(sid)
+                if not known:
+                    continue
+                read = known.get("refreshed_ms", 0)
+                # A time still to come is a clock since corrected.
+                if read > spoken.now_ms() or show.get("refreshed_ms", 0) >= read:
                     state["podcasts"][sid] = show
             spoken.save(self._spoken_owner(), state)
 
@@ -249,6 +257,46 @@ class SpokenMixin:
             return _ok(chapters=spoken.parse_podcast_chapters(json.loads(raw)))
         except (spoken.SpokenError, ValueError) as exc:
             return _err(exc)
+
+    def _podcast_episode(self, key: str) -> tuple[dict, dict] | None:
+        """(show, episode) of this account's followed shows."""
+        for show in spoken.load(self._spoken_owner())["podcasts"].values():
+            for episode in show.get("episodes") or []:
+                if episode.get("key") == key:
+                    return show, episode
+        return None
+
+    def podcast_transcript(self, key: str) -> dict:
+        """An episode's transcript as [{start, end, text, speaker}], [] when
+        it has none. Takes the episode's key, never an address."""
+        key = str(key or "")
+        found = self._podcast_episode(key)
+        if not found:
+            return _err("Unknown episode.")
+        # Saved before feeds were read for transcripts: read this one again,
+        # once while the app runs.
+        if "transcripts" not in found[1]:
+            sid = found[0]["id"]
+            tried = self.__dict__.setdefault("_transcript_refreshed", set())
+            locks = self.__dict__.setdefault("_transcript_locks", {})
+            # Another episode of the show waits for the reading under way.
+            with locks.setdefault(sid, threading.Lock()):
+                if sid not in tried:
+                    self.podcast_refresh(sid)
+                    tried.add(sid)
+            found = self._podcast_episode(key) or found
+        show, episode = found
+        try:
+            lines = transcripts.load(
+                self._spoken_owner(),
+                show["id"],
+                episode,
+                show.get("language", ""),
+                allow_private=self._spoken_allow_private(),
+            )
+        except spoken.SpokenError as exc:
+            return _err(exc)
+        return _ok(lines=lines)
 
     # -- where a show or book was left ------------------------------------------
 

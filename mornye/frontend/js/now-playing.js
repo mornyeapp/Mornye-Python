@@ -158,6 +158,7 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
   // Taken now: a load that fails or is overtaken must not leave it behind.
   const start = castStartAt; castStartAt = 0;
   if (typeof spokenLoadChapters === 'function') spokenLoadChapters(item);
+  if (typeof spokenLoadTranscript === 'function') spokenLoadTranscript(item);
   const audio = playerEngine;
   const remote = audio.kind === 'remote';
   const cast = audio.kind === 'cast' || remote;
@@ -2000,7 +2001,7 @@ var npPane = window.matchMedia?.('(max-width: 700px)').matches ? '' : 'lyrics';
 function npShow(which) {
   // Spoken word has no lyrics: the queue stays (the lyrics button is hidden
   // for it too, but a key or the bar's lyrics shortcut can still ask).
-  const spokenNow = !!$('np-view')?.dataset.spoken;
+  const spokenNow = !!$('np-view')?.dataset.spoken && !$('np-view').dataset.transcript;
   if (which === 'lyrics' && spokenNow) which = 'queue';
   // A pane chosen by hand stays when the next song starts.
   if (which !== npPane) npSpokenQueueShown = false;
@@ -2033,7 +2034,7 @@ function npSyncPane() {
   }
   const lyrics = $('np-tab-lyrics');
   lyrics.disabled = !npLines.length;
-  lyrics.title = npLines.length ? 'Lyrics' : 'No lyrics for this song';
+  lyrics.title = npLines.length ? npPaneName() : 'No lyrics for this song';
 }
 
 function npRenderInfo() {
@@ -2607,6 +2608,34 @@ function npCanvasSync() {
   else video.pause();
 }
 
+// The transcript of a podcast episode (spokenLoadTranscript in js/radio.js)
+// takes the lyrics' place in Now Playing and the side panel.
+function npTranscript(item) {
+  return (item?.kind === 'podcast' && spoken.transcripts[item.spokenKey]) || null;
+}
+
+function npPaneName() { return $('np-view').dataset.transcript ? 'Transcript' : 'Lyrics'; }
+
+// The transcript's rows as npLines; a speaker is named where it changes.
+function npTranscriptLines(rows) {
+  const synced = rows[0].start != null;
+  let speaker = '';
+  const lines = rows.map(r => {
+    const name = r.speaker && r.speaker !== speaker ? r.speaker : '';
+    speaker = r.speaker || speaker;
+    return { t: synced ? r.start : null, text: r.text, name, words: null, voice: 1, bg: '', tr: '', rom: '' };
+  });
+  return { synced, wordSynced: false, lines };
+}
+
+// A transcript that arrives while its episode is already shown.
+function npShowTranscript(item) {
+  npApplySpokenMode(item);
+  npFillLines(item, NP.song.res);
+  if (npSynced) npUpdate(npLyricsTime(playerEngine.currentTime), true);
+  if (typeof sideShowTranscript === 'function') sideShowTranscript();
+}
+
 // What kind of listening this is: "live" (a radio station), "podcast", "book"
 // (an audiobook) or "" (a song). Spoken word and radio have no lyrics: the
 // lyrics pane, its button and the favourite star go away and the right side
@@ -2623,15 +2652,24 @@ let npSpokenQueueShown = false; // the queue took the lyrics' place for spoken w
 
 function npApplySpokenMode(item) {
   const mode = npSpokenMode(item);
+  const transcript = !!npTranscript(item);
   for (const el of [$('np-view'), $('player-bar')]) {
     if (!el) continue;
     if (mode) el.dataset.spoken = mode;
     else delete el.dataset.spoken;
+    if (transcript) el.dataset.transcript = '1';
+    else delete el.dataset.transcript;
   }
-  if (mode && npPane === 'lyrics') {
+  const name = npPaneName();
+  const label = $('np-tab-lyrics')?.querySelector('span');
+  if (label) label.textContent = name;
+  if ($('sp-tab-lyrics')) $('sp-tab-lyrics').textContent = name;
+  $('pl-lyrics-btn')?.setAttribute('title', name);
+  $('pl-lyrics-btn')?.setAttribute('aria-label', name);
+  if (mode && !transcript && npPane === 'lyrics') {
     npShow('queue');
     npSpokenQueueShown = true;
-  } else if (!mode && npSpokenQueueShown) {
+  } else if ((!mode || transcript) && npSpokenQueueShown) {
     npShow('lyrics');
     npSpokenQueueShown = false;
   }
@@ -2666,10 +2704,20 @@ function fillNowPlaying(item, res) {
   npPaintSeek();
   $('np-cur').textContent = '0:00';
   $('np-rem').textContent = '-0:00';
-  const parsed = parseLyrics(res.lyrics);
+  npFillLines(item, res);
+  if (!$('np-queue').classList.contains('hidden')) npRenderQueue();
+  if (npPane === 'info') npRenderInfo();
+  if (npSynced) npUpdate(npLyricsTime(playerEngine.currentTime), true);
+}
+
+// The lyrics pane: the song's lyrics, or the episode's transcript.
+function npFillLines(item, res) {
+  const transcript = npTranscript(item);
+  if (transcript) npResetSync(); // no offset: it is timed to this audio
+  const parsed = transcript ? npTranscriptLines(transcript) : parseLyrics(res.lyrics);
   // Before the first line there is an intro: three dots stand in for it and
   // fill up until the words start, like in the mobile app.
-  if (parsed.synced && parsed.lines.length && parsed.lines[0].t > 3) {
+  if (!transcript && parsed.synced && parsed.lines.length && parsed.lines[0].t > 3) {
     parsed.lines.unshift({ t: 0, text: '', words: null, voice: 1, bg: '', tr: '', rom: '' });
   }
   npLines = parsed.lines;
@@ -2712,7 +2760,7 @@ function fillNowPlaying(item, res) {
         l.end = Math.max(l.end, l.bgWords[l.bgWords.length - 1].e);
       }
     });
-    if (npSynced) npLines = npAddRests(npLines);
+    if (npSynced && !transcript) npLines = npAddRests(npLines);
     box.innerHTML = npLines.map((l, i) => {
       if (npSynced && !l.text) {
         return `<div class="np-line gap" data-i="${i}"><span class="gd"></span><span class="gd"></span><span class="gd"></span></div>`;
@@ -2725,7 +2773,8 @@ function fillNowPlaying(item, res) {
         const tail = w.text.slice(lead.length + core.length);
         return `${escHtml(lead)}<span class="w" data-s="${w.s}" data-e="${w.e}" data-t="${escHtml(core)}">${escHtml(core)}</span>${escHtml(tail)}`;
       }).join('');
-      const body = l.words ? wordSpans(l.words) : escHtml(l.text);
+      const speaker = l.name ? `<div class="np-speaker">${escHtml(l.name)}</div>` : '';
+      const body = speaker + (l.words ? wordSpans(l.words) : escHtml(l.text));
       const extra = (l.rom ? `<div class="np-sub">${escHtml(l.rom)}</div>` : '')
         + (l.tr ? `<div class="np-sub">${escHtml(l.tr)}</div>` : '')
         + (l.bgWords ? `<div class="np-sub bg">${wordSpans(l.bgWords)}</div>` : l.bg ? `<div class="np-sub bg">${escHtml(l.bg)}</div>` : '');
@@ -2733,13 +2782,14 @@ function fillNowPlaying(item, res) {
     }).join('');
     box.querySelectorAll('.np-line').forEach(el => el.addEventListener('click', () => {
       const l = npLines[parseInt(el.dataset.i)];
-      if (npSynced && l && l.t != null) { playerEngine.currentTime = npAudioTimeForLyrics(l.t); playerEngine.play(); }
+      if (npSynced && l && l.t != null) {
+        if (transcript && typeof sleepSeeked === 'function') sleepSeeked(l.t);
+        playerEngine.currentTime = npAudioTimeForLyrics(l.t);
+        playerEngine.play();
+      }
     }));
     npLayoutLyrics();
   }
-  if (!$('np-queue').classList.contains('hidden')) npRenderQueue();
-  if (npPane === 'info') npRenderInfo();
-  if (npSynced) npUpdate(npLyricsTime(playerEngine.currentTime), true);
 }
 
 // How long a pause between two lines has to be before the intro's three
@@ -2984,7 +3034,14 @@ function npUpdate(time, force) {
   if (force || focus !== NP.focus || sig !== NP.sig) {
     const leaving = [...(NP.set || [])].filter(i => !set.has(i));
     NP.set = set; NP.sig = sig;
-    for (let i = 0; i < els.length; i++) {
+    // A transcript has thousands of rows and no blur: only those that
+    // change are touched.
+    const few = !!$('np-view')?.dataset.transcript;
+    if (few) {
+      leaving.forEach(i => els[i]?.classList.remove('active'));
+      set.forEach(i => els[i].classList.add('active'));
+    }
+    for (let i = 0; !few && i < els.length; i++) {
       const active = set.has(i);
       els[i].classList.toggle('active', active);
       const dist = focus < 0 ? 9 : Math.abs(i - focus);

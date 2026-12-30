@@ -1183,11 +1183,15 @@ html:root #player-bar #pl-cast-btn.on:hover { color: var(--signal); }
    position: the seek bar, the times, shuffle and repeat go too, their space
    kept so the controls do not jump. */
 #np-view[data-spoken] .np-lyrics-toolbar,
-#np-view[data-spoken] #np-lyrics,
-#np-view[data-spoken] #np-tab-lyrics,
+#np-view[data-spoken]:not([data-transcript]) #np-lyrics,
+#np-view[data-spoken]:not([data-transcript]) #np-tab-lyrics,
 #np-view[data-spoken] .np-fav,
 #np-view[data-spoken] #np-queue-save,
-#player-bar[data-spoken] #pl-lyrics-btn { display: none !important; }
+#player-bar[data-spoken]:not([data-transcript]) #pl-lyrics-btn { display: none !important; }
+/* A transcript (js/now-playing.js) is read, and long: every row sharp, and
+   no compositor layer for each. */
+#np-view[data-transcript] .np-line { filter: none; will-change: auto; }
+.np-speaker { font-size: .5em; font-weight: 600; opacity: .7; margin-bottom: 2px; }
 #np-view[data-spoken="live"] .np-seek-wrap,
 #np-view[data-spoken="live"] #np-cur,
 #np-view[data-spoken="live"] #np-rem,
@@ -1277,6 +1281,7 @@ body.side-open { --side-w: 340px; }
 .sp-line.active { opacity: 1; }
 .sp-line.v2 { text-align: right; }
 .sp-line.gap { font-size: 13px; letter-spacing: 2px; }
+.sp-speaker { margin-bottom: 2px; font-size: 12px; font-weight: 600; opacity: .7; }
 .sp-sub { margin-top: 2px; font-size: 14px; font-weight: 500; }
 .sp-lyrics.plain .sp-line { opacity: .85; cursor: default; font-size: 16px; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .sp-line { transition: none; } }

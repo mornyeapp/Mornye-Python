@@ -423,6 +423,7 @@ ALLOWED_METHODS: set[str] = {
     "podcast_show",
     "podcast_refresh",
     "podcast_chapters",
+    "podcast_transcript",
     "podcast_downloads_status",
     "podcast_set_auto_download",
     "podcast_set_download_limits",

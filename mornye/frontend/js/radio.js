@@ -12,6 +12,7 @@ const spoken = {
   tab: 'stations',
   popular: {},        // country code ('' = the world) → its most played stations
   chapters: {},       // chapters_url → an episode's chapters
+  transcripts: {},    // episode key → its transcript's rows
   countries: null,
   stationResults: null,
   stationQuery: '',
@@ -1028,6 +1029,21 @@ async function spokenLoadChapters(item) {
   if (token !== playerToken || res?.status !== 'ok') return;
   spoken.chapters[url] = res.chapters || [];
   if (!$('np-queue').classList.contains('hidden')) npRenderQueue();
+}
+
+// An episode's transcript, asked for by its key (the server keeps it). It is
+// shown only while that episode is still the one in the player: also when it
+// was opened again while the answer was on its way.
+async function spokenLoadTranscript(item) {
+  const key = item.kind === 'podcast' && item.spokenKey;
+  if (!key || spoken.transcripts[key]) return;
+  const res = await apiSafe(spokenApi()?.podcast_transcript?.(key));
+  // Asked twice (another episode in between): the first answer is enough.
+  if (res?.status !== 'ok' || !res.lines?.length || spoken.transcripts[key]) return;
+  spoken.transcripts[key] = res.lines;
+  // Else fillNowPlaying, still to come, shows it.
+  const shown = NP.song?.item;
+  if (shown?.spokenKey === key && playerQueue[playerIndex]?.spokenKey === key) npShowTranscript(shown);
 }
 
 // Where the item about to load starts: what was asked for (a chapter, a

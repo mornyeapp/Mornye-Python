@@ -14,7 +14,14 @@ function sideHasRoom() {
   return SIDE_WIDE.matches && document.documentElement.dataset.style === 'music';
 }
 
-function sideSpoken() { return !!$('np-view')?.dataset.spoken; }
+// Spoken word has no Lyrics tab, unless an episode has a transcript.
+function sideSpoken() { return !!$('np-view')?.dataset.spoken && !$('np-view').dataset.transcript; }
+
+// A transcript arrived: back to the tab it was moved off, if it was.
+function sideShowTranscript() {
+  if (side.moved) { side.tab = 'lyrics'; side.moved = false; }
+  sideRender();
+}
 
 // The bar's buttons: the same tab again closes the column.
 function playerSideToggle(tab) {
@@ -28,6 +35,7 @@ function openSidePanel(tab = side.tab) {
   side.open = true;
   side.wasOpen = true;
   side.tab = tab;
+  side.moved = false;
   document.body.classList.add('side-open');
   $('side-panel').classList.remove('hidden');
   sideSave();
@@ -90,9 +98,10 @@ function sideRenderLyrics() {
   box.classList.toggle('plain', !npSynced);
   box.innerHTML = npLines.map((l, i) => {
     if (npSynced && !l.text) return `<div class="sp-line gap" data-i="${i}" aria-hidden="true">• • •</div>`;
+    const speaker = l.name ? `<div class="sp-speaker">${escHtml(l.name)}</div>` : '';
     const extra = (l.rom ? `<div class="sp-sub">${escHtml(l.rom)}</div>` : '')
       + (l.tr ? `<div class="sp-sub">${escHtml(l.tr)}</div>` : '');
-    return `<div class="sp-line${l.voice === 2 ? ' v2' : ''}" data-i="${i}">${escHtml(l.text)}${extra}</div>`;
+    return `<div class="sp-line${l.voice === 2 ? ' v2' : ''}" data-i="${i}">${speaker}${escHtml(l.text)}${extra}</div>`;
   }).join('');
   sideUpdateLyrics(true);
 }
@@ -336,6 +345,7 @@ function sideQueueMenu(anchor, n, at = null) {
     const el = e.target.closest('.sp-line');
     const l = el && npLines[Number(el.dataset.i)];
     if (!npSynced || !l || l.t == null) return;
+    if ($('np-view').dataset.transcript && typeof sleepSeeked === 'function') sleepSeeked(l.t);
     playerEngine.currentTime = npAudioTimeForLyrics(l.t);
     playerEngine.play();
     side.userScroll = 0;
@@ -409,7 +419,8 @@ function sideQueueMenu(anchor, n, at = null) {
   };
   after('fillNowPlaying', () => {
     if (!side.open) return;
-    if (side.tab === 'lyrics' && sideSpoken()) side.tab = 'queue';
+    if (side.tab === 'lyrics' && sideSpoken()) { side.tab = 'queue'; side.moved = true; }
+    else if ($('np-view').dataset.transcript) { sideShowTranscript(); return; }
     sideRender();
   });
   after('playerRefreshNext', () => { if (side.open && side.tab === 'queue') sideRenderQueue(); });
