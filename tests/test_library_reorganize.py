@@ -47,7 +47,7 @@ class _Api(LibraryToolsMixin):
 
 def _file(path: Path) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(path.name)
+    path.write_text(path.name, encoding="utf-8")
     return str(path)
 
 
@@ -660,7 +660,7 @@ def test_upkeep_checks_still_count_after_a_move(tmp_path: Path) -> None:
     assert checked() == {new: True, other: False}
     player_library.sync([str(root)])  # the rows are read again
     assert checked() == {new: True, other: False}
-    os.utime(new, ns=(1, 1))
+    os.utime(new, (1, 1))  # not 1 ns: Windows rounds that to 0
     player_library.sync([str(root)])
     assert checked()[new] is False
 
