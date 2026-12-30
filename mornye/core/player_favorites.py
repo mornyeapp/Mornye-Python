@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import time
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from . import db
@@ -83,6 +83,35 @@ def set_favorite(owner: str, paths: Iterable[str], on: bool) -> list[dict[str, A
     if wanted:
         _changed(owner, wanted, on)
     return list_favorites(owner)
+
+
+def move(conn, owner: str, moves: Mapping[str, str]) -> Callable[[], None]:
+    """Moves `owner`'s favorites from the paths of `moves` to their values.
+    Runs in the caller's transaction; call what it returns after the commit."""
+    moved = []
+    for old, new in moves.items():
+        row = conn.execute(
+            "SELECT added_at FROM player_favorites WHERE owner = ? AND path = ?",
+            (owner, old),
+        ).fetchone()
+        if row is None:
+            continue
+        conn.execute(
+            "DELETE FROM player_favorites WHERE owner = ? AND path = ?", (owner, old)
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO player_favorites (owner, path, added_at) "
+            "VALUES (?, ?, ?)",
+            (owner, new, row["added_at"]),
+        )
+        moved.append((old, new))
+
+    def announce() -> None:
+        if moved:
+            _changed(owner, [old for old, _new in moved], False)
+            _changed(owner, [new for _old, new in moved], True)
+
+    return announce
 
 
 def repoint_paths(conn, new_path: Callable[[str], str | None]) -> Callable[[], None]:

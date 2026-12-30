@@ -1190,14 +1190,22 @@ function playlistLibraryLinks(remote, items) {
 let playlistLinkBusy = false;
 async function linkPlaylistTracksToLibrary() {
   if (playlistLinkBusy || !lib.items.length || !lib.playlists.length) return;
-  const remote = lib.playlists.flatMap(p => p.tracks.filter(t => t.downloaded === false));
-  if (!remote.length) return;
-  const links = playlistLibraryLinks(remote, lib.items);
+  const missing = lib.playlists.flatMap(p => p.tracks.filter(libTrackMissing));
+  if (!missing.length) return;
+  // A song whose file is gone is only named: the server checks that it is,
+  // and looks for its new file by link or ISRC.
+  const links = [
+    ...playlistLibraryLinks(missing.filter(t => t.downloaded === false), lib.items),
+    ...[...new Set(missing.filter(t => t.downloaded !== false).map(t => t.path))].map(key => ({ key })),
+  ];
   if (!links.length) return;
   playlistLinkBusy = true;
   try {
-    const res = await window.pywebview?.api?.link_player_playlist_tracks?.(links);
-    if (res?.status === 'ok' && res.linked) await refreshPlayerPlaylists(lib.playlist || undefined);
+    const res = await window.pywebview?.api?.link_player_playlist_tracks?.(links, libFolders());
+    if (res?.status === 'ok' && res.linked) {
+      await refreshPlayerPlaylists(lib.playlist || undefined);
+      refreshPlayerFavorites();
+    }
   } catch (e) {
     console.warn('[playlists] could not link downloaded tracks:', e);
   } finally {

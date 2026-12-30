@@ -1511,14 +1511,15 @@ async function downloadPlayerPlaylistTracks(playlistId, tracks = null) {
   const config = await chooseProviderForBatch(buildConfig());
   if (!config) return;
   try {
-    const res = await api.download_player_playlist_tracks(playlist.id, chosen.map(t => t.path), config);
+    const res = await api.download_player_playlist_tracks(playlist.id, chosen.map(t => t.path), config, libFolders());
     if (!res || res.status !== 'ok') {
       toastMgr.error(res?.error || 'Could not start the download.');
       return;
     }
     const what = chosen.length === 1 ? `“${chosen[0].title}”` : plural(res.queued, 'song');
     const skipped = res.skipped ? ` ${plural(res.skipped, 'song')} had no link to download from.` : '';
-    toastMgr.info(`Downloading ${what}.${skipped}`);
+    const offline = res.offline ? ` ${plural(res.offline, 'song')} left out: the music folder is offline or empty.` : '';
+    toastMgr.info(`Downloading ${what}.${skipped}${offline}`);
   } catch (e) {
     toastMgr.error(e?.message || 'Could not start the download.');
   }

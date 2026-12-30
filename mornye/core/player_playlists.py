@@ -18,7 +18,7 @@ import uuid
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from . import db
+from . import db, player_favorites
 
 logger = logging.getLogger(__name__)
 
@@ -418,7 +418,11 @@ def set_tracks(
     return get_playlist(playlist_id, owner)
 
 
-def link_tracks(owner: str, links: Mapping[str, Mapping[str, Any]]) -> int:
+def link_tracks(
+    owner: str,
+    links: Mapping[str, Mapping[str, Any]],
+    vanished: Iterable[str] = (),
+) -> int:
     """Point not-downloaded entries at the files that now hold them.
 
     `links` maps a ``remote:`` key to a library track (a dict with `path`
@@ -426,8 +430,12 @@ def link_tracks(owner: str, links: Mapping[str, Mapping[str, Any]]) -> int:
     in that place, under the file's own title, artist and album. When the
     file is already in that playlist, the remote entry is dropped rather
     than listing the song twice. Returns how many entries changed.
+
+    A key may also be the path of a file that is gone, when the caller has
+    confirmed it and names it in `vanished`; `owner`'s favorite moves along.
     """
-    wanted = {key: track for key, track in links.items() if is_remote(key)}
+    gone = set(vanished)
+    wanted = {k: t for k, t in links.items() if is_remote(k) or k in gone}
     if not wanted:
         return 0
     changed = 0
@@ -465,7 +473,11 @@ def link_tracks(owner: str, links: Mapping[str, Mapping[str, Any]]) -> int:
             # song that was already there as a file is not listed twice.
             _replace_tracks(conn, playlist_id, updated)
             _touch(conn, playlist_id)
+        announce = player_favorites.move(
+            conn, owner, {k: str(t["path"]) for k, t in wanted.items() if k in gone}
+        )
     _changed(owner, playlist_ids)
+    announce()
     return changed
 
 
