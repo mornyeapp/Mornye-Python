@@ -559,17 +559,21 @@ async def _run_extensions_safely(
             await asyncio.to_thread(_restore_if_damaged, path, before, audio)
 
 
-async def retag_keeping_async(
+@dataclass
+class FoundMatch:
+    """What the lookups for a match gave, ready to write over the file."""
+
+    match: FileTags
+    numbers: dict[str, str]
+
+
+async def _look_up_async(
     path: Path,
     metadata: TrackMetadata,
     opts: EmbedOptions,
-    *,
     cover_data: bytes | None = None,
-    same_recording: bool = False,
-) -> None:
-    """Tags `path` with `metadata`, keeping what the match does not supply.
-    `cover_data` is used instead of looking the artwork up, and
-    `same_recording` says `metadata` describes the recording in the file."""
+) -> FoundMatch:
+    """Writes `metadata` to a copy of `path` and reads it back."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         copy = Path(folder) / path.name
         await asyncio.to_thread(shutil.copyfile, path, copy)
@@ -579,12 +583,50 @@ async def retag_keeping_async(
         numbers = await embed_metadata_async(
             path, metadata, opts, cover_data=cover_data, write_to=copy
         )
-        match = await asyncio.to_thread(read_file_tags, copy)
-    await _merge_match_async(path, match, numbers, same_recording)
+        return FoundMatch(await asyncio.to_thread(read_file_tags, copy), numbers)
+
+
+async def retag_keeping_async(
+    path: Path,
+    metadata: TrackMetadata,
+    opts: EmbedOptions,
+    *,
+    cover_data: bytes | None = None,
+    same_recording: bool = False,
+    found: FoundMatch | None = None,
+) -> None:
+    """Tags `path` with `metadata`, keeping what the match does not supply.
+    `cover_data` is used instead of looking the artwork up, and
+    `same_recording` says `metadata` describes the recording in the file.
+    `found` is the lookups' answer when they were made before."""
+    if found is None:
+        found = await _look_up_async(path, metadata, opts, cover_data)
+    await _merge_match_async(path, found.match, found.numbers, same_recording)
     # Metadata extensions work on the file itself: they may read and save
     # what lies beside it, so not before the file is the matched one.
     if opts.enrich and path.suffix.lower() == ".flac":
         await _run_extensions_safely(path, metadata, opts)
+
+
+async def find_match_async(
+    file_path: str | Path, metadata: TrackMetadata, opts: EmbedOptions
+) -> FoundMatch:
+    """The slow half of :func:`retag_local_file_async`: asks MusicBrainz and
+    the cover and lyrics services, and leaves the file as it is."""
+    path = Path(file_path)
+    if not path.exists():
+        raise FileNotFoundError("File not found")
+
+    opts = await _with_musicbrainz_tags(metadata, opts)
+
+    acoustid_id = ""
+    with contextlib.suppress(Exception):
+        acoustid_id = str((metadata.extra_info or {}).get("acoustid_id") or "")
+    if acoustid_id:
+        opts = replace(
+            opts, extra_tags={"ACOUSTID_ID": acoustid_id, **(opts.extra_tags or {})}
+        )
+    return await _look_up_async(path, metadata, opts)
 
 
 async def retag_local_file_async(
@@ -592,6 +634,7 @@ async def retag_local_file_async(
     metadata: TrackMetadata,
     opts: EmbedOptions,
     *,
+    found: FoundMatch | None = None,
     backup: bool = True,
     keep_backup: bool = False,
 ) -> RetagResult:
@@ -600,12 +643,22 @@ async def retag_local_file_async(
     the backup is restored over the (possibly partially-written) file before
     returning, so a crash mid-write can't leave the file corrupted. On
     success the backup is deleted unless `keep_backup=True`.
+
+    `found` is what :func:`find_match_async` gave. A caller that shares the
+    file with other writers asks for it first, then holds the file's lock
+    (core/tag_lock.py) around this call.
     """
     path = Path(file_path)
     backup_path: Path | None = None
 
     if not path.exists():
         return RetagResult(str(path), success=False, error="File not found")
+
+    if found is None:
+        try:
+            found = await find_match_async(path, metadata, opts)
+        except Exception as exc:
+            return RetagResult(str(path), success=False, error=str(exc))
 
     if backup:
         # Find an unused backup path to avoid overwriting existing backups
@@ -623,18 +676,8 @@ async def retag_local_file_async(
                 error=f"Could not create backup, aborting before any write: {exc}",
             )
 
-    opts = await _with_musicbrainz_tags(metadata, opts)
-
-    acoustid_id = ""
-    with contextlib.suppress(Exception):
-        acoustid_id = str((metadata.extra_info or {}).get("acoustid_id") or "")
-    if acoustid_id:
-        opts = replace(
-            opts, extra_tags={"ACOUSTID_ID": acoustid_id, **(opts.extra_tags or {})}
-        )
-
     try:
-        await retag_keeping_async(path, metadata, opts)
+        await retag_keeping_async(path, metadata, opts, found=found)
     except Exception as exc:
         logger.warning("[local_processor] retag failed for %s: %s", path.name, exc)
         if backup_path and backup_path.exists():

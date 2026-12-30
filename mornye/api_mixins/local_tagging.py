@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..core.loop_runner import run_sync
 from ..core.paths import inside_roots
+from ..core.tag_lock import file_lock
 
 logger = logging.getLogger(__name__)
 
@@ -333,8 +334,10 @@ class LocalTaggingMixin:
         a scheduled run leaves it alone until it changes (core/local_autofix)."""
         try:
             from ..core import edit_history
+            from ..core.local_autofix import mark_fixed
             from ..core.local_processor import (
                 default_embed_options,
+                find_match_async,
                 retag_local_file_async,
             )
             from ..core.models import TrackMetadata
@@ -367,19 +370,24 @@ class LocalTaggingMixin:
 
                 try:
                     metadata = TrackMetadata.model_validate(metadata_dict)
-                    before = edit_history.capture(file_path)
-                    result = run_sync(
-                        retag_local_file_async(
-                            file_path, metadata, opts, backup=backup
-                        ),
-                    )
-                    if result.success:
-                        edit_history.record(
-                            getattr(self, "owner", "") or "",
-                            result.file_path,
-                            "Auto-fix" if remember else "Fix Local Files",
-                            before,
+                    # Looked up first: other writers do not wait for the network.
+                    found = run_sync(find_match_async(file_path, metadata, opts))
+                    with file_lock(file_path):
+                        before = edit_history.capture(file_path)
+                        result = run_sync(
+                            retag_local_file_async(
+                                file_path, metadata, opts, found=found, backup=backup
+                            ),
                         )
+                        if result.success:
+                            edit_history.record(
+                                getattr(self, "owner", "") or "",
+                                result.file_path,
+                                "Auto-fix" if remember else "Fix Local Files",
+                                before,
+                            )
+                            if remember:
+                                mark_fixed(result.file_path)
                     results.append(
                         {
                             "file_path": result.file_path,
@@ -387,11 +395,8 @@ class LocalTaggingMixin:
                             "error": result.error,
                         },
                     )
-                    if remember and result.success:
-                        from ..core.local_autofix import mark_fixed
-
-                        mark_fixed(result.file_path)
                 except Exception as e:
+                    logger.warning("[local-tagger] %s: %s", file_path, e)
                     results.append(
                         {"file_path": file_path, "success": False, "error": str(e)},
                     )
@@ -413,6 +418,7 @@ class LocalTaggingMixin:
 
     def _restore_one(self, path: str, remember: bool):
         """The outcome for one file."""
+        from ..core import edit_history
         from ..core import local_autofix as af
         from ..core.local_uncensor import Outcome, restore_file_async
 
@@ -421,17 +427,20 @@ class LocalTaggingMixin:
             return Outcome(path, "failed", error=error, skipped=True)
         try:
             settings = self.load_settings()
-            was_fixed = af.already_fixed(path)
             outcome = run_sync(
                 restore_file_async(
                     path,
                     providers=settings.get("lyrics_providers"),
                     apple_word_by_word=settings.get("apple_lyrics_word_by_word", True),
+                    record=lambda done: edit_history.record_lyrics(
+                        getattr(self, "owner", "") or "",
+                        path,
+                        "Auto-fix" if remember else "Fix Local Files",
+                        done.before,
+                        done.after,
+                    ),
                 )
             )
-            # Still the file auto-fix retagged: not to be retagged again.
-            if outcome.written and was_fixed:
-                af.mark_fixed(path)
             if remember and outcome.searched and outcome.status != "failed":
                 af.mark_censored_tried(path)
         except Exception as e:
@@ -444,7 +453,6 @@ class LocalTaggingMixin:
         leaves files it cannot work on out without a word."""
         from concurrent.futures import ThreadPoolExecutor, as_completed
 
-        from ..core import edit_history
         from ..core import local_scan_cache as cache
 
         try:
@@ -462,14 +470,6 @@ class LocalTaggingMixin:
                         )
                         continue
                     if outcome.written:
-                        if outcome.before:
-                            edit_history.record_lyrics(
-                                getattr(self, "owner", "") or "",
-                                outcome.file_path,
-                                "Auto-fix" if remember else "Fix Local Files",
-                                outcome.before,
-                                outcome.after,
-                            )
                         # A sidecar alone changing leaves the audio file's
                         # stamp as it was: the stored scan result must go.
                         cache.forget([outcome.file_path])
