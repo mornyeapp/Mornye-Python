@@ -1824,7 +1824,7 @@ document.addEventListener('keydown', (e) => {
   const t = e.target;
   if (t instanceof Element && (t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')
     || (t.closest('button, [data-activate]') && (e.key === ' ' || e.key === 'Enter')))) return;
-  if (document.querySelector('.modal:not(.hidden):not(#player-stats-modal)')) return;
+  if (document.querySelector('.modal:not(.hidden):not(#player-stats-modal), .api-modal:not(.hidden)')) return;
   const action = playerShortcutAction(e);
   if (!action) return;
   e.preventDefault();

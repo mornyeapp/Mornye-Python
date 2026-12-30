@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import os
+from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from ..core import db
@@ -352,6 +353,27 @@ class PersonalMixin:
         return {"status": "ok", "songs": songs}
 
     # ── Listener profile ────────────────────────────────────────────────────
+
+    def get_listening_rewind(self, year: int) -> dict:
+        """The caller's "year in music" (core/listener_profile.py
+        `rewind`)."""
+        from ..core import listener_profile
+
+        # bool is an int, and not a year.
+        if type(year) is not int or not 1970 <= year <= date.today().year:
+            return {"status": "error", "error": "Invalid year."}
+        try:
+            return {
+                "status": "ok",
+                **listener_profile.rewind(
+                    self._personal_owner(),
+                    year,
+                    roots=getattr(self, "account_roots", None),
+                ),
+            }
+        except Exception as e:
+            self.log(f"[rewind] could not read the listening record: {e}", "error")
+            return {"status": "error", "error": str(e)}
 
     def get_listener_profile(self) -> dict:
         """Totals and streaks, the last 30 days and 12 months, taste,

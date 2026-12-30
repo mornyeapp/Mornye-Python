@@ -3064,6 +3064,24 @@
   </div>
 </div>
 
+<!-- Rewind, "your year in music" (js/rewind.js). -->
+<div id="rewind-modal" class="api-modal rw-modal hidden" role="dialog" aria-modal="true" aria-labelledby="rewind-title" data-onkeydown="rewindKey(event)">
+  <div class="api-modal-backdrop" data-onclick="closeRewind()"></div>
+  <div class="api-modal-card">
+    <div class="rw-head">
+      <h2 id="rewind-title" class="s-title">Your year in music</h2>
+      <select id="rewind-year" class="hidden" aria-label="Year" data-onchange="openRewind(this.value)"></select>
+      <button type="button" class="close-btn" data-onclick="closeRewind()" aria-label="Close">×</button>
+    </div>
+    <div id="rewind-page" tabindex="-1"></div>
+    <div class="rw-nav">
+      <button type="button" id="rewind-prev" class="act-btn secondary hidden" data-onclick="rewindStep(-1)">Previous</button>
+      <p id="rewind-position" role="status" aria-live="polite"></p>
+      <button type="button" id="rewind-next" class="act-btn primary hidden" data-onclick="rewindStep(1)">Next</button>
+    </div>
+  </div>
+</div>
+
 <div id="np-view" class="hidden" role="dialog" aria-modal="true" aria-label="Now playing">
   <div id="np-bg"></div>
   <!-- The view covers the titlebar, so it brings its own strip to drag the

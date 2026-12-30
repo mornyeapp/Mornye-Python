@@ -39,6 +39,7 @@
     'js/device-copy.js',
     'js/link-owned.js',
     'js/import-review.js',
+    'js/rewind.js',
   ];
   // inline-handlers.js first: it binds the data-on<event>="…" handlers of
   // the markup above, which a Content-Security-Policy without

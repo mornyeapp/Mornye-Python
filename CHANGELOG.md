@@ -5,6 +5,7 @@
 ### Added
 
 - **Headphone corrections** (Settings › Sound, desktop window): find your headphones among the measurements of [AutoEq](https://github.com/jaakkopasanen/AutoEq) and apply their correction under your own equalizer, which stays as it is. Each audio output keeps its own. The list is fetched from GitHub when you open it, and the correction you choose works offline. Not applied to streamed podcasts and radio, to Dolby songs played through Windows or on cast devices.
+- **Your year in music**: the minutes, months, artists, songs, album, discoveries and habits of a year, one page each, from Home › Stats. Home offers it from December to the end of January.
 - **Podcast transcripts** in Now Playing and in the side panel, for the shows that publish them: the text follows the episode, says who is speaking, and a click goes to that point. A downloaded episode keeps its transcript offline.
 - **Edit the tags of several songs at once**: **Edit Tags…** in the menu of an album, artist or playlist changes artist, album, album artist, date, genre, composer, copyright and the cover, for up to 500 songs per run. An empty box leaves the field as it is. Each song can be undone, or all of them together.
 - **Playlist files in your folders**: the `.m3u` and `.m3u8` files of the library folders are listed with your playlists, and follow the file. Mornye never changes them: **Save as Playlist** makes a copy you can edit. Songs that are not found, or that could be more than one, are counted and left out.
@@ -148,6 +149,7 @@
 ### Fixed
 
 - **The equalizer no longer distorts loud songs**: neighbouring bands add up, and the level was lowered only for the highest one, so several raised bands could go up to 7 dB too far. Such settings now play a little quieter.
+- **Keyboard shortcuts of the player stay quiet behind an open dialog.**
 - **A podcast whose connection drops half-way** shows an error instead of failing without one.
 - Saving the tags of a read-only file no longer leaves a `.bak` copy beside it.
 - Two people editing the same song at the same moment no longer lose one of the two changes.

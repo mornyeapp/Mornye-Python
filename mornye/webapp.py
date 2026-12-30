@@ -312,6 +312,7 @@ ALLOWED_METHODS: set[str] = {
     "move_home_pin",
     "get_home_pin_songs",
     "get_listener_profile",
+    "get_listening_rewind",
     "get_similar_songs",
     "save_translated_lyrics",
     "get_dedup_status",

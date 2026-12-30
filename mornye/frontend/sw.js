@@ -73,6 +73,7 @@ const SHELL_FILES = [
   "js/now-playing.js",
   "js/sleep-timer.js",
   "js/equalizer.js",
+  "js/rewind.js",
   "js/listen.js",
   "js/setup.js",
   "js/library.js",

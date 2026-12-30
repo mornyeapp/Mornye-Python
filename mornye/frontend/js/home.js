@@ -100,6 +100,7 @@ function drawPersonalHome() {
   if (!wrap || !personalHome) return;
   wrap.classList.add('m-personal');
   drawHomeHead();
+  renderRewindHomeCard();
   rescueRecentSongs();
   const order = personalHome.order || [];
   const all = (personalHome.layout || []).map(s => s.id);
