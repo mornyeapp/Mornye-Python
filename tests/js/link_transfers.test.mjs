@@ -102,3 +102,8 @@ test('saving says what it left out', async () => {
   await linkSendItems([songs[1]])[0].action();
   assert.match(said[0], /^Saving 1 song to this computer\. 2 left out: /);
 });
+
+test('a refusal by this computer reads as one', () => {
+  const view = load().linkTransferView({ ...running, state: 'failed', reason: 'host_forbidden' });
+  assert.match(view.detail, /this computer does not allow that phone to copy songs/);
+});

@@ -204,6 +204,15 @@ async def _receive_file(
         header = request.headers.get("authorization")
         return link.authenticate_bearer(server.store, header)
 
+    def narrowed(device_id: str) -> JSONResponse | None:
+        need = link_permissions.for_op(
+            f"files/{name}", "PUT", request.query_params.get("for", "")
+        )
+        refused = server.store.refusal(device_id, need)
+        if refused is None:
+            return None
+        return JSONResponse(link_permissions.forbidden(refused), status_code=403)
+
     tmp = ""
     growing = whole = False
     out: Any = None
@@ -224,6 +233,8 @@ async def _receive_file(
             device = sender()
             if device is None:
                 return _error(401, "unauthorized")
+            if refusal := narrowed(device.deviceId):
+                return refusal
             await run_in_threadpool(out.write, chunk)
             # By time too: a slow phone is not a silent one.
             now = time.monotonic()
@@ -241,6 +252,8 @@ async def _receive_file(
         device = sender()
         if device is None:
             return _error(401, "unauthorized")
+        if refusal := narrowed(device.deviceId):
+            return refusal
         # A file here already stays unless this device was asked for it: it
         # may be another device's song under the same name.
         if target.is_file() and not server.connect.files.asked(device.deviceId, name):

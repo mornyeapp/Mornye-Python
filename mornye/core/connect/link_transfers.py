@@ -28,7 +28,14 @@ from urllib.parse import urlsplit
 from ..device_copy import _remove_leftovers, _rename_new, safe_name
 from ..models import MAX_FILENAME_BYTES
 from . import link_direct, link_send_format
-from .link_file_requests import MAX_UPLOAD, FileRequests, is_no_space
+from .link_file_requests import (
+    HOST_FORBIDDEN,
+    MAX_UPLOAD,
+    NOT_ALLOWED,
+    STALE_PART_S,
+    FileRequests,
+    is_no_space,
+)
 from .model import CommandError
 
 logger = logging.getLogger(__name__)
@@ -161,6 +168,7 @@ class LinkTransfers:
         requests: FileRequests | None = None,
         device_name: Callable[[str], str] = lambda _device: "Phone",
         may_stream: Callable[[str], bool] = lambda _device: True,
+        may_receive: Callable[[str], bool] = lambda _device: True,
     ) -> None:
         self.send = send
         self.connected = connected
@@ -172,6 +180,7 @@ class LinkTransfers:
         self.requests = requests or FileRequests(received_dir, send, connected)
         self.device_name = device_name
         self.may_stream = may_stream
+        self.may_receive = may_receive
         self.window_s = WAIT_S
         self.lock = threading.RLock()
         #: Held while a song is written to the library.
@@ -255,6 +264,8 @@ class LinkTransfers:
 
     def receive(self, device_id: str, songs: list[dict[str, Any]]) -> int:
         """ "Save to this computer": songs of a phone's library, asked here."""
+        if not self.may_receive(device_id):
+            raise CommandError("forbidden", NOT_ALLOWED)
         parsed = [song for raw in songs if (song := self._parse_song(raw))]
         for start in range(0, len(parsed), MAX_SONGS):
             self._start(
@@ -948,6 +959,10 @@ class LinkTransfers:
             if transfer.device not in self.connected():
                 self._lost(transfer)
                 return
+            # Narrowed between the offer or an earlier song and this one.
+            if not self.may_receive(transfer.device):
+                self._finish(transfer, "failed", HOST_FORBIDDEN)
+                return
             index = transfer.index
             song = transfer.songs[index]
             transfer.received, transfer.size = 0, song["size"] or None
@@ -1015,8 +1030,8 @@ class LinkTransfers:
                     return None
                 if error.code == "no_space":
                     return "no_space"
-                if error.code == "forbidden":
-                    self._finish(transfer, "failed", "forbidden")
+                if error.code in ("forbidden", HOST_FORBIDDEN):
+                    self._finish(transfer, "failed", error.code)
                     return None
                 # An upload the drop cut off fails late: asked once more.
                 if transfer.dropped and not transfer.asked_again:
@@ -1095,7 +1110,8 @@ class LinkTransfers:
         from ..tagger import SUPPORTED_SUFFIXES, EmbedOptions, read_embedded_tags
 
         folder.mkdir(parents=True, exist_ok=True)
-        _remove_leftovers(str(folder), _LEFTOVER)
+        # Only old ones: another computer may be writing to this NAS folder.
+        _remove_leftovers(str(folder), _LEFTOVER, STALE_PART_S)
         token = secrets.token_hex(16)
         # Tagged as a copy: the received file may be playing. Both temporary
         # names are ones no library scan shows.
@@ -1124,10 +1140,13 @@ class LinkTransfers:
         finally:
             work.unlink(missing_ok=True)
             temp.unlink(missing_ok=True)
-        if source.name not in self.requests.in_use():
-            # The song is saved: a player holding it open changes nothing.
-            with contextlib.suppress(OSError):
+        # The song is saved whatever happens here: when in doubt, or while a
+        # player holds it open, the received file stays.
+        try:
+            if source.name not in self.requests.in_use():
                 source.unlink(missing_ok=True)
+        except Exception:
+            logger.warning("[link] kept a received file", exc_info=True)
         return result
 
     @staticmethod

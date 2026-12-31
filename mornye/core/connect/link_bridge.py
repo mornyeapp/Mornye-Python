@@ -279,6 +279,7 @@ class LinkConnect:
         self.allows: Callable[[str, str], bool] = lambda _device, _permission: True
         self.transfers: Any = None
         self.library_jobs: Any = None
+        self.phone_library.may_receive = lambda d: self.allows(d, "transfers")
         self.router = LinkHostRouter()
         self._register_ops()
 
@@ -682,6 +683,7 @@ class LinkConnect:
             requests=self.files,
             device_name=self._phone_name,
             may_stream=lambda device: self.allows(device, "stream"),
+            may_receive=lambda device: self.allows(device, "transfers"),
         )
 
     def _phone_name(self, device_id: str) -> str:
@@ -768,11 +770,17 @@ class LinkConnect:
             found = self.phone_library.shared_song(path)
             if found is not None:
                 by_device.setdefault(found[0], []).append(found[1])
-        saving = sum(
-            transfers.receive(device, songs) for device, songs in by_device.items()
-        )
+        saving = 0
+        refused: CommandError | None = None
+        for device, songs in by_device.items():
+            try:
+                saving += transfers.receive(device, songs)
+            except CommandError as error:
+                refused = error
         if not saving:
-            raise CommandError("not_found", "None of those songs can be saved")
+            raise refused or CommandError(
+                "not_found", "None of those songs can be saved"
+            )
         left = len(paths) - saving
         return {"saving": saving, **({"left": left} if left else {})}
 
@@ -1288,6 +1296,8 @@ class LinkConnect:
         self.together.close()
         if self.transfers is not None:
             self.transfers.close()
+        # After the transfers: a song being played is fetched too.
+        self.files.close()
         if self.library_jobs is not None:
             self.library_jobs.close()
         if self._download_unlisten is not None:

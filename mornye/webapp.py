@@ -30,6 +30,7 @@ import logging
 import os
 import re
 import secrets
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -2171,6 +2172,23 @@ def _warn_if_exposed(host: str, token: str | None) -> None:
         )
 
 
+def _web_server(config: Any) -> Any:
+    """uvicorn's server, ending what waits on a phone as soon as it is told to
+    stop: it lets open requests finish before the app's shutdown, and playing
+    a phone's song holds one for minutes."""
+    import uvicorn
+
+    from .link_server import close_link_transfers
+
+    class Server(uvicorn.Server):
+        def handle_exit(self, sig: int, frame: Any) -> None:
+            # Not in the signal handler: closing takes locks.
+            threading.Thread(target=close_link_transfers, daemon=True).start()
+            super().handle_exit(sig, frame)
+
+    return Server(config)
+
+
 async def run_async(
     host: str = "127.0.0.1",
     port: int = 8000,
@@ -2202,8 +2220,7 @@ async def run_async(
         port=port,
         log_level="info",
     )
-    server = uvicorn.Server(config)
-    await server.serve()
+    await _web_server(config).serve()
 
 
 def run(
@@ -2223,12 +2240,17 @@ def run(
 
     configure_console_logging(saved_log_level())
     _warn_if_exposed(host, token)
-    uvicorn.run(
+    config = uvicorn.Config(
         create_app(token=token, multiuser=multiuser),
         host=host,
         port=port,
         log_level="info",
     )
+    server = _web_server(config)
+    with contextlib.suppress(KeyboardInterrupt):
+        server.run()
+    if not server.started:
+        sys.exit(3)  # as uvicorn.run: a failed start is no clean exit
 
 
 if __name__ == "__main__":

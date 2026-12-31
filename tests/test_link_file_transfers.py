@@ -22,6 +22,7 @@ import pytest
 from mornye.core import subsonic
 from mornye.core.connect import link_transfers
 from mornye.core.connect.hub import get_connect_hub, reset_connect_hubs
+from mornye.core.connect.model import CommandError
 from mornye.core.connect.resolver import Catalog
 from mornye.link_server import LinkServer
 
@@ -1108,11 +1109,16 @@ def test_leftovers_of_a_crashed_save_are_removed(host):
     other = host.music / ".mornye-link-mine.part"
     left.write_bytes(b"x")
     other.write_bytes(b"x")
+    os.utime(left, (1, 1))
+    os.utime(other, (1, 1))
+    # Recent: another computer saving into the same folder on a NAS.
+    busy = host.music / f".mornye-link-{fid(8)}.part"
+    busy.write_bytes(b"x")
     phone = host.phone()
     phone.has(1)
     phone.offer([offered(1)])
     phone.ended()
-    assert not left.exists() and other.exists()
+    assert not left.exists() and other.exists() and busy.exists()
 
 
 def test_one_bad_song_does_not_refuse_the_offer(host):
@@ -1147,7 +1153,9 @@ def test_saving_from_the_library_says_what_it_leaves_out(host):
     assert host.connect.save_phone_songs(paths) == {"saving": 1, "left": 1}
 
 
-def test_only_the_last_finished_transfers_are_kept(host):
+def test_only_the_last_finished_transfers_are_kept(host, monkeypatch):
+    # No phone is paired here: only the bookkeeping is looked at.
+    monkeypatch.setattr(host.transfers, "may_receive", lambda _device: True)
     for n in range(250):
         tid = f"{n:032x}"
         host.transfers.receive("phone-1", [offered(1)])
@@ -1164,3 +1172,154 @@ def test_an_unasked_upload_does_not_replace_a_received_file(host):
     assert other.puts.get(timeout=5).status_code == 200
     assert theirs.read_bytes() == audio(1)
     assert not list(host.received.glob(".*"))
+
+
+def _library(phone, *songs) -> None:
+    body = {"version": "1", "offset": 0, "total": len(songs), "songs": list(songs)}
+    response = phone.http.post(
+        f"{phone.base}/phone/catalog", headers=phone.bearer, json=body
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_closing_ends_a_song_fetched_to_play(host):
+    phone = host.phone()
+    _library(phone, offered(1))
+    phone.answers[f"{fid(1)}.webm"] = "silent"
+    path = host.connect.phone_library_rows()[0]["path"]
+    refused: list[str] = []
+
+    def play() -> None:
+        try:
+            host.connect.resolve_phone_song(path)
+        except CommandError as error:
+            refused.append(error.code)
+
+    thread = threading.Thread(target=play, daemon=True)
+    thread.start()
+    until(lambda: phone.requested())
+    host.connect.close()
+    thread.join(2)
+    assert refused == ["cancelled"]
+    # None starts after it either.
+    play()
+    assert refused == ["cancelled", "cancelled"]
+
+
+def test_the_web_server_told_to_stop_ends_the_waits(monkeypatch):
+    import signal
+
+    import uvicorn
+
+    import mornye.link_server as module
+    from mornye import webapp
+
+    closed = threading.Event()
+    monkeypatch.setattr(module, "close_link_transfers", closed.set)
+    server = webapp._web_server(uvicorn.Config(lambda *_: None))
+    server.handle_exit(signal.SIGINT, None)
+    assert closed.wait(2) and server.should_exit
+
+
+def test_host_forbidden_ends_the_whole_transfer(host):
+    phone = host.phone()
+
+    def refused(phone, name):
+        phone.say(
+            {
+                "type": "files.failed",
+                "name": name,
+                "reason": "host_forbidden",
+                "permission": "transfers",
+            }
+        )
+
+    phone.answers[f"{fid(1)}.webm"] = refused
+    phone.offer([offered(1), offered(2)])
+    end = phone.ended()
+    assert (end["state"], end["reason"]) == ("failed", "host_forbidden")
+    assert phone.requested() == [f"{fid(1)}.webm"]
+
+
+def test_saving_and_playing_are_refused_before_asking_the_phone(host):
+    phone = host.phone()
+    _library(phone, offered(1))
+    path = host.connect.phone_library_rows()[0]["path"]
+    host.server.set_permissions("phone-1", {"transfers": False})
+    for run in (
+        lambda: host.connect.save_phone_songs([path]),
+        lambda: host.connect.resolve_phone_song(path),
+    ):
+        with pytest.raises(CommandError, match="Copy songs") as error:
+            run()
+        assert error.value.code == "forbidden"
+    assert phone.requested() == []
+
+
+def test_what_is_in_use_being_unknown_fails_nothing(host, monkeypatch):
+    from mornye.core import listening
+
+    def broken():
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(listening, "resume_paths", broken)
+    host.connect.files.max_bytes = 0
+    old = _file(host, 9)
+    phone = host.phone()
+    phone.has(1)
+    phone.offer([offered(1)])
+    assert phone.ended()["failed"] == []
+    assert phone.puts.get(timeout=5).status_code == 200
+    assert list(saved(host)) == ["Song 1 - Ann.webm"]
+    # Neither pruned nor removed after saving.
+    assert old.exists() and (host.received / f"{fid(1)}.webm").exists()
+
+
+def test_narrowing_during_an_upload_cuts_it_off(host):
+    phone = host.phone()
+
+    def body():
+        yield b"x" * 1000
+        until(lambda: list(host.received.glob(".arriving-*")))
+        host.server.set_permissions("phone-1", {"transfers": False, "player": False})
+        for _ in range(3):
+            time.sleep(0.1)
+            yield b"x" * 1000
+
+    response = phone.http.put(
+        f"{phone.base}/files/{fid(9)}.webm?for=transfers",
+        headers=phone.bearer,
+        content=body(),
+    )
+    assert response.status_code == 403 and response.json()["error"] == "forbidden"
+    assert not list(host.received.iterdir())
+
+
+def test_each_song_checks_the_permission_again(host, monkeypatch):
+    # Narrowed just before the offer is taken: nothing stops it from outside.
+    real = host.transfers.op
+
+    def narrowed_first(*args):
+        host.server.set_permissions("phone-1", {"transfers": False})
+        return real(*args)
+
+    monkeypatch.setattr(host.transfers, "op", narrowed_first)
+    _file(host, 1)
+    phone = host.phone()
+    phone.offer([offered(1)])
+    end = phone.ended()
+    assert (end["state"], end["reason"]) == ("failed", "host_forbidden")
+    assert saved(host) == {}
+
+
+def test_a_web_server_that_cannot_start_exits_with_an_error(monkeypatch):
+    from types import SimpleNamespace
+
+    from mornye import webapp
+
+    failed = SimpleNamespace(run=lambda: None, started=False)
+    monkeypatch.setattr(webapp, "create_app", lambda **_kwargs: None)
+    monkeypatch.setattr(webapp, "_web_server", lambda _config: failed)
+    with pytest.raises(SystemExit) as stopped:
+        webapp.run(port=0)
+    assert stopped.value.code == 3

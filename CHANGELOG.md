@@ -5,6 +5,7 @@
 ### Added
 
 - **Permissions for each paired device** (Settings › Mornye Link): choose whether a phone or computer may control the player, browse the library, play songs, copy songs, sync playlists and settings, or change and delete files. A change applies at once. Devices already paired keep full access until you change it, and pairing again keeps your choices. Unpairing a device now also stops the file changes it had asked for.
+- **Copy songs between a phone and this computer** (Mornye Link), also from the desktop window: **Send to** your phone on songs, albums and playlists, **Save to this computer** on the songs of a phone's library, and the songs a phone sends. Settings › Mornye Link lists the transfers with a progress bar, **Stop**, **Retry** and **Clear finished**. A dropped connection is waited for up to three minutes, and songs already copied are not sent again. A received song never overwrites a file.
 - **Headphone corrections** (Settings › Sound, desktop window): find your headphones among the measurements of [AutoEq](https://github.com/jaakkopasanen/AutoEq) and apply their correction under your own equalizer, which stays as it is. Each audio output keeps its own. The list is fetched from GitHub when you open it, and the correction you choose works offline. Not applied to streamed podcasts and radio, to Dolby songs played through Windows or on cast devices.
 - **Your year in music**: the minutes, months, artists, songs, album, discoveries and habits of a year, one page each, from Home › Stats. Home offers it from December to the end of January.
 - **Podcast transcripts** in Now Playing and in the side panel, for the shows that publish them: the text follows the episode, says who is speaking, and a click goes to that point. A downloaded episode keeps its transcript offline.
@@ -150,6 +151,8 @@
 
 ### Fixed
 
+- **Songs sent from a phone now arrive**: this computer accepted them but never asked for the files. **Send queue** to a phone works too, long songs no longer time out while they are arriving, and a full disk stops the transfer and says so.
+- **Mornye no longer crashes when the player closes while a song is playing**, as when quitting.
 - **The equalizer no longer distorts loud songs**: neighbouring bands add up, and the level was lowered only for the highest one, so several raised bands could go up to 7 dB too far. Such settings now play a little quieter.
 - **Keyboard shortcuts of the player stay quiet behind an open dialog.**
 - **A podcast whose connection drops half-way** shows an error instead of failing without one.

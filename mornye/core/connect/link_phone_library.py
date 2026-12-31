@@ -18,11 +18,12 @@ import re
 import secrets
 import socket
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from .link_file_requests import FileRequests
+from .link_file_requests import NOT_ALLOWED, FileRequests
 from .model import CommandError
 
 logger = logging.getLogger(__name__)
@@ -120,6 +121,8 @@ class LinkPhoneLibrary:
         self.received_dir = received_dir
         self.send = send
         self.connected = connected
+        #: Whether a phone may send songs here (its "transfers" permission).
+        self.may_receive: Callable[[str], bool] = lambda _device: True
         self.requests = requests or FileRequests(
             received_dir,
             lambda device, message: self.send(device, message),
@@ -504,6 +507,8 @@ class LinkPhoneLibrary:
         )
         if device_id is None:
             raise CommandError("unavailable", "That phone is not connected")
+        if not self.may_receive(device_id):
+            raise CommandError("forbidden", NOT_ALLOWED)
         arrived = self.requests.fetch(device_id, name, silence_s=timeout)
         self.requests.hold(arrived.name)
         return arrived

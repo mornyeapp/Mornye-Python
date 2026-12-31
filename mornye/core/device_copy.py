@@ -14,6 +14,7 @@ import re
 import stat
 import tempfile
 import threading
+import time
 import unicodedata
 import uuid
 from collections.abc import Callable, Iterable
@@ -384,13 +385,17 @@ def _is_file(path: str) -> bool:
         return False
 
 
-def _remove_leftovers(folder: str, name: re.Pattern[str] = _TEMP_NAME) -> None:
+def _remove_leftovers(
+    folder: str, name: re.Pattern[str] = _TEMP_NAME, older_than_s: float = 0
+) -> None:
     with suppress(OSError):
         with os.scandir(folder) as entries:
             for entry in entries:
                 if name.match(entry.name) and entry.is_file(follow_symlinks=False):
                     with suppress(OSError):
-                        os.unlink(entry.path)
+                        age = time.time() - entry.stat().st_mtime
+                        if not older_than_s or age > older_than_s:
+                            os.unlink(entry.path)
 
 
 def _plan(

@@ -82,7 +82,8 @@ force are sent, in the order above.
 
 A `hello` with `permissions` in its `features` gets `"permissions": [...]` in
 the `welcome` and `{"type": "permissions", "permissions": [...]}` at each
-change, which applies at once. A regained permission is followed by whole
+change, which applies at once: an upload under way is cut off with the 403
+and nothing of it stays. A regained permission is followed by whole
 snapshots, not deltas. What is refused:
 
 - `/mornye/v1`: 403 `{"error": "forbidden", "permission": "<name>",
@@ -603,7 +604,8 @@ track, disc and length), and otherwise numbered. The socket receives `transfers.
 `catalog.changed` after saved files are scanned.
 
 A transfer fails as a whole with `reason` `no_space` (full disk),
-`forbidden` (the phone refused), `timeout` (three songs in a row unanswered)
+`forbidden` (the phone refused), `host_forbidden` (this computer's permissions
+refuse it, checked before each song), `timeout` (three songs in a row unanswered)
 or `disconnected`. `transfers.cancel` from the phone, or Stop in Settings,
 ends it. Unpairing ends both directions. The last 200 finished transfers each
 way are listed.

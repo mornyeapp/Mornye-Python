@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import logging
 import re
 import threading
 import time
@@ -20,6 +21,8 @@ from pathlib import Path
 from typing import Any
 
 from .model import CommandError
+
+logger = logging.getLogger("mornye")
 
 #: A request ends after this long without a sign of the phone: no answer, no
 #: ``files.preparing``, no bytes. Never a limit on the whole song.
@@ -31,6 +34,13 @@ PREPARING_LIMIT_S = 600.0
 #: A request the phone has not answered is sent again this often: a phone
 #: ignores one for a file it is still finishing.
 RESEND_S = 3.0
+#: What a phone says when this computer refused its upload, and the reason a
+#: transfer then ends with (linkHostForbiddenCode of the app).
+HOST_FORBIDDEN = "host_forbidden"
+NOT_ALLOWED = (
+    "This computer does not allow that phone to copy songs. Turn on Copy songs "
+    "for it in Settings › Mornye Link › Permissions."
+)
 #: The largest upload taken (files.rs of the app).
 MAX_UPLOAD = 2 << 30
 #: The received files kept, oldest first to go (files.rs of the app).
@@ -100,6 +110,7 @@ class FileRequests:
         self._pending: dict[tuple[str, str], _Request] = {}
         #: Files last handed to the player: never pruned.
         self._held: deque[str] = deque(maxlen=64)
+        self._closed = False
 
     def fetch(
         self,
@@ -117,7 +128,7 @@ class FileRequests:
         the song itself, not a smaller copy to play. Callers asking for the
         same file meanwhile share the request. Raises CommandError:
         ``disconnected``, ``timeout``, ``cancelled``, ``no_space``,
-        ``forbidden`` or ``unavailable``."""
+        ``forbidden``, ``host_forbidden`` or ``unavailable``."""
         while True:
             path, asked_to_keep = self._fetch(
                 device_id, name, keep, size, cancel, progress, silence_s
@@ -149,6 +160,8 @@ class FileRequests:
         if device_id not in self.connected():
             raise CommandError("disconnected", "That phone is not connected")
         with self._changed:
+            if self._closed:
+                raise CommandError("cancelled", "Mornye is closing")
             request = self._pending.setdefault(key, fresh)
             request.waiters += 1
         try:
@@ -219,8 +232,10 @@ class FileRequests:
                 return True
             if kind == "files.failed":
                 reason = str(message.get("reason") or "")[:200]
-                code = reason if reason in ("no_space", "forbidden") else "unavailable"
-                request.error = (code, reason or "The phone could not send that song")
+                known = ("no_space", "forbidden", HOST_FORBIDDEN)
+                code = reason if reason in known else "unavailable"
+                text = NOT_ALLOWED if code == HOST_FORBIDDEN else reason
+                request.error = (code, text or "The phone could not send that song")
             elif kind == "files.sending":
                 file, size = message.get("file"), message.get("size")
                 if isinstance(file, str):
@@ -297,6 +312,14 @@ class FileRequests:
         for request in owed:
             self._ask(device_id, request)
 
+    def close(self) -> None:
+        """Ends every wait and refuses new ones: each holds a thread."""
+        with self._changed:
+            self._closed = True
+            for request in self._pending.values():
+                request.error = ("cancelled", "Mornye is closing")
+            self._changed.notify_all()
+
     def disconnected(self, device_id: str) -> None:
         with self._changed:
             for key in [k for k in self._pending if k[0] == device_id]:
@@ -327,7 +350,14 @@ class FileRequests:
     def prune(self, keep: set[str]) -> None:
         """Removes temporary files left behind, then the oldest received
         files until the rest fit; ``keep`` and what is in use stay."""
-        keep = keep | self.in_use()
+        try:
+            keep = keep | self.in_use()
+        except Exception:
+            # Not knowing what is in use: nothing goes this time.
+            logger.warning(
+                "[link] could not tell which files are in use", exc_info=True
+            )
+            return
         total = 0
         files: list[tuple[float, int, Path]] = []
         for path in self.received_dir().glob("*"):
@@ -353,4 +383,10 @@ class FileRequests:
                 total -= size
 
 
-__all__ = ["MAX_UPLOAD", "FileRequests", "is_no_space"]
+__all__ = [
+    "HOST_FORBIDDEN",
+    "MAX_UPLOAD",
+    "NOT_ALLOWED",
+    "FileRequests",
+    "is_no_space",
+]

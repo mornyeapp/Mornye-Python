@@ -1398,6 +1398,7 @@ async function setLinkPermission(input) {
 const LINK_TRANSFER_REASONS = {
   disconnected: 'the phone disconnected', timeout: 'the phone stopped answering',
   no_space: 'no space left', no_folder: 'no download folder', forbidden: 'the phone does not allow it',
+  host_forbidden: 'this computer does not allow that phone to copy songs',
   unpaired: 'the phone was unpaired', busy: 'the phone is busy',
 };
 const LINK_TRANSFER_STATES = {
