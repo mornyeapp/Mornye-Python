@@ -229,6 +229,7 @@
     'link_computers', 'link_find_computers', 'link_pair_computer', 'link_remove_computer',
     'link_answer_pair_request', 'link_set_trust_network', 'link_set_accept_downloads', 'link_set_send_format', 'link_set_direct_source', 'link_check_direct_source', 'link_set_direct_serve', 'link_direct_serve_secret', 'link_sync_status', 'link_set_sync', 'link_set_profile', 'link_set_synced_setting', 'link_connect_computer', 'link_agree_computer',
     'link_send_tracks', 'link_transfer_status', 'link_library_jobs',
+    'link_save_phone_songs', 'link_transfer_cancel', 'link_transfer_retry', 'link_transfers_clear',
     'storage_usage', 'storage_clear', 'storage_compact',
     // Mornye Connect: this account's devices (api_mixins/connect.py).
     'connect_register', 'connect_heartbeat', 'connect_unregister', 'connect_rename',

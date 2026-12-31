@@ -295,7 +295,7 @@ function connectPanelEntries() {
     entries.push({
       id: d.id, name: d.name, icon: icons[d.kind] || 'speaker', note: notes[d.kind] || '',
       run: () => connectTransferTo(d),
-      sendQueue: window.__mornyeWeb && d.kind === 'phone'
+      sendQueue: d.kind === 'phone'
         && typeof window.pywebview?.api?.link_send_tracks === 'function'
         ? () => connectSendQueueToPhone(d) : null,
     });
@@ -922,13 +922,38 @@ async function connectTransferTo(device) {
 }
 
 async function connectSendQueueToPhone(device) {
-  const api = window.pywebview?.api;
-  if (!api?.link_send_tracks) return;
   const songs = playerOrder.map(i => playerQueue[i]).filter(q => q?.path);
   if (!songs.length) { toastMgr.info('There are no local songs in this queue.'); return; }
-  const result = await apiSafe(api.link_send_tracks(device.id, songs.map(q => q.path)));
-  if (result?.error) { toastMgr.error(result.message || 'Could not send this queue.'); return; }
+  await linkSendPaths(device, songs.map(q => q.path));
+}
+
+async function linkSendPaths(device, paths) {
+  const api = window.pywebview?.api;
+  if (!api?.link_send_tracks) return;
+  const result = await apiSafe(api.link_send_tracks(device.id, paths));
+  if (!result || result.error) { toastMgr.error(result?.message || 'Could not send those songs.'); return; }
   toastMgr.success(`Sending ${result.offered} song${result.offered === 1 ? '' : 's'} to ${device.name}.`);
+}
+
+// "Send to <phone>" for songs of this computer, "Save to this computer" for
+// songs of a phone's library; both only while a phone is connected.
+function linkSendItems(tracks) {
+  const api = window.pywebview?.api;
+  const phones = connect.devices.filter(d => d.kind === 'phone');
+  if (!phones.length || !api?.link_send_tracks) return [];
+  const paths = tracks.map(t => t.path).filter(Boolean);
+  const theirs = paths.filter(p => p.startsWith('phone://'));
+  const ours = paths.filter(p => !p.startsWith('phone://'));
+  const items = ours.length
+    ? phones.map(d => ({ label: `Send to ${d.name}`, action: () => linkSendPaths(d, ours) })) : [];
+  if (theirs.length && api.link_save_phone_songs) {
+    items.push({ label: 'Save to this computer', action: async () => {
+      const res = await apiSafe(api.link_save_phone_songs(theirs));
+      if (!res || res.error) toastMgr.error(res?.message || 'Could not save those songs.');
+      else toastMgr.success(`Saving ${res.saving} song${res.saving === 1 ? '' : 's'} to this computer.`);
+    } });
+  }
+  return items;
 }
 
 async function connectPlayHere() {

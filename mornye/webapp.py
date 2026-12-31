@@ -404,6 +404,10 @@ ALLOWED_METHODS: set[str] = {
     "link_set_profile",
     "link_set_synced_setting",
     "link_send_tracks",
+    "link_save_phone_songs",
+    "link_transfer_cancel",
+    "link_transfer_retry",
+    "link_transfers_clear",
     "link_transfer_status",
     "link_library_jobs",
     # The Radio tab (api_mixins/spoken.py): live radio, podcasts and
@@ -512,6 +516,10 @@ LINK_ADMIN_METHODS = {
     "link_set_profile",
     "link_set_synced_setting",
     "link_send_tracks",
+    "link_save_phone_songs",
+    "link_transfer_cancel",
+    "link_transfer_retry",
+    "link_transfers_clear",
     "link_transfer_status",
     "link_library_jobs",
 }

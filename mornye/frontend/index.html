@@ -1790,8 +1790,8 @@
               </div>
               <div class="s-section" id="link-transfers-section">
                 <div class="s-title">Transfers</div>
-                <div class="s-row"><span class="s-label">Phone transfers<small>Recent tracks sent to or received from paired phones.</small></span><button class="act-btn secondary" type="button" data-onclick="loadLinkTransferStatus()">Refresh</button></div>
-                <div id="link-transfer-status" class="link-devices hidden" aria-live="polite"></div>
+                <div class="s-row"><span class="s-label">Phone transfers<small>Recent tracks sent to or received from paired phones.</small></span><span class="link-device-actions"><button class="act-btn secondary" type="button" data-onclick="clearLinkTransfers()">Clear finished</button><button class="act-btn secondary" type="button" data-onclick="loadLinkTransferStatus()">Refresh</button></span></div>
+                <div id="link-transfer-status" class="link-devices hidden"></div>
               </div>
               <div class="s-section" id="link-jobs-section">
                 <div class="s-title">File jobs</div>

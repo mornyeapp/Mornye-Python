@@ -372,6 +372,9 @@ class LinkServer:
                 features.append("downloads.jobs")
         if self.connect.library_jobs is not None:
             features.append("library.jobs")
+        if self.connect.transfers is not None:
+            # A phone's transfer waits through a drop and goes on.
+            features.append("transfers.wait")
         body["features"] = features
         if self.public_tls:
             body["public"] = {"url": self.public_url, "tls": "public"}
@@ -859,6 +862,7 @@ class LinkServer:
 
     def revoke(self, device_id: str) -> dict[str, Any]:
         if self.store.revoke(device_id):
+            self.connect.forget_device(device_id)
             self.disconnect(device_id, CLOSE_UNAUTHORIZED, "revoked")
         return self.status()
 

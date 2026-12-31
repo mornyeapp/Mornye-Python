@@ -1315,27 +1315,93 @@ function renderLink(s) {
   loadLinkLibraryJobs();
 }
 
+const LINK_TRANSFER_REASONS = {
+  disconnected: 'the phone disconnected', timeout: 'the phone stopped answering',
+  no_space: 'no space left', no_folder: 'no download folder', forbidden: 'the phone does not allow it',
+  unpaired: 'the phone was unpaired', busy: 'the phone is busy',
+};
+const LINK_TRANSFER_STATES = {
+  queued: 'Waiting its turn', running: 'Copying', done: 'Done', cancelled: 'Stopped', failed: 'Failed',
+};
+
+// What one row says: every text as plain text, and which buttons it has.
+function linkTransferView(t) {
+  const active = t.state === 'queued' || t.state === 'running';
+  const total = t.total || 0;
+  const index = t.index || 0;
+  const part = active && t.size > 0 ? Math.min(1, (t.received || 0) / t.size) : 0;
+  const reason = t.reason ? LINK_TRANSFER_REASONS[t.reason] || 'something went wrong' : '';
+  const state = active && t.waiting ? 'Waiting for the phone' : LINK_TRANSFER_STATES[t.state] || 'Waiting its turn';
+  const counts = [t.skipped?.length ? `${t.skipped.length} already there` : '',
+    t.failed?.length ? `${t.failed.length} failed` : ''].filter(Boolean);
+  const position = total ? `song ${Math.min(index + (active ? 1 : 0), total)} of ${total}` : '';
+  return {
+    active,
+    title: `${t.direction === 'outgoing' ? 'To' : 'From'} ${t.deviceName || 'phone'} · ${t.title || ''}`,
+    detail: [reason ? `${state}: ${reason}` : state, position, ...counts].filter(Boolean).join(' · '),
+    value: t.state === 'done' || !total ? 1 : Math.min(1, (index + part) / total),
+    button: active ? 'Stop' : t.retry?.length ? 'Retry' : '',
+  };
+}
+
+function linkTransferButton(id, label) {
+  if (!label) return '';
+  const run = label === 'Stop' ? 'stopLinkTransfer' : 'retryLinkTransfer';
+  return `<button class="act-btn secondary" type="button" data-transfer="${escHtml(id)}" data-onclick="${run}(this)">${label}</button>`;
+}
+
+function linkTransferRow(t) {
+  const v = linkTransferView(t);
+  return `<div class="link-device link-transfer" data-row="${escHtml(t.transferId)}">`
+    + `<span class="link-device-dot${v.active ? ' on' : ''}" aria-hidden="true"></span>`
+    + `<span class="link-device-name"><span data-part="title">${escHtml(v.title)}</span>`
+    + `<small data-part="detail">${escHtml(v.detail)}</small>`
+    + `<progress max="1" value="${v.value}" aria-label="Transfer progress"></progress></span>`
+    + `<span class="link-device-actions" data-part="button" data-button="${v.button}">${linkTransferButton(t.transferId, v.button)}</span></div>`;
+}
+
 async function loadLinkTransferStatus() {
   const box = $('link-transfer-status');
   if (!box) return;
   const result = await linkCall('link_transfer_status');
   const transfers = result?.transfers || [];
   box.classList.toggle('hidden', !transfers.length);
-  box.innerHTML = transfers.slice().reverse().map(t => {
-    const direction = t.direction === 'outgoing' ? 'Sent to phone' : 'Received from phone';
-    const count = `${t.index || 0}/${t.total || 0} songs`;
-    const issues = (t.skipped?.length || 0) + (t.failed?.length || 0);
-    const detail = t.reason ? ` · ${t.reason}` : (issues ? ` · ${issues} skipped or failed` : '');
-    return `<div class="link-device"><span class="link-device-dot${['done','failed','cancelled'].includes(t.state) ? '' : ' on'}" aria-hidden="true"></span><span class="link-device-name">${direction}<small>${escHtml(count)} · ${escHtml(t.state || 'queued')}${escHtml(detail)}</small></span></div>`;
-  }).join('');
+  box.innerHTML = transfers.slice().reverse().map(linkTransferRow).join('');
 }
+
+// One row changes in place, so a button under the pointer stays put.
+function updateLinkTransfer(t) {
+  const box = $('link-transfer-status');
+  if (!box) return;
+  const row = t && [...box.querySelectorAll('[data-row]')].find(r => r.dataset.row === t.transferId);
+  if (!row) return loadLinkTransferStatus();
+  const v = linkTransferView(t);
+  row.querySelector('.link-device-dot').classList.toggle('on', v.active);
+  row.querySelector('[data-part="title"]').textContent = v.title;
+  row.querySelector('[data-part="detail"]').textContent = v.detail;
+  row.querySelector('progress').value = v.value;
+  const actions = row.querySelector('[data-part="button"]');
+  if (actions.dataset.button !== v.button) {
+    actions.dataset.button = v.button;
+    actions.innerHTML = linkTransferButton(t.transferId, v.button);
+  }
+}
+
+async function linkTransferAction(name, ...args) {
+  const res = await apiSafe(window.pywebview?.api?.[name]?.(...args));
+  if (res?.error) toastMgr.error(res.message || 'That did not work.');
+  loadLinkTransferStatus();
+}
+function stopLinkTransfer(btn) { return linkTransferAction('link_transfer_cancel', btn.dataset.transfer); }
+function retryLinkTransfer(btn) { return linkTransferAction('link_transfer_retry', btn.dataset.transfer); }
+function clearLinkTransfers() { return linkTransferAction('link_transfers_clear'); }
 
 async function toggleLink(on) {
   $('link-error').textContent = on ? 'Starting…' : '';
   const status = await linkCall('link_set_enabled', !!on);
   if (status) renderLink(status);
 }
-window.app_link_transfer_changed = () => { loadLinkTransferStatus(); };
+window.app_link_transfer_changed = (t) => { updateLinkTransfer(t); };
 
 async function loadLinkLibraryJobs() {
   const box = $('link-library-jobs');

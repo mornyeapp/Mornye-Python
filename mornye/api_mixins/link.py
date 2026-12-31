@@ -46,6 +46,9 @@ class LinkMixin:
 
             try:
                 server = self._link()
+                # The desktop window has no download queue to bring them
+                # (--web set them up with its own accounts).
+                server.connect.configure_transfers(lambda _owner: self)
                 # MORNYE_LINK=1/0 decides over the saved switch (link_env.py);
                 # 1 also turns the switch on, so the page shows it on.
                 wanted = link_env().enabled
@@ -187,12 +190,10 @@ class LinkMixin:
         """Unpairs a device: its key stops working at once."""
         return self._link().revoke(str(device_id or ""))
 
-    def link_send_tracks(self, device_id: str, song_ids: list[str]) -> dict[str, Any]:
-        """Offers library tracks to one connected Link phone."""
+    def _link_transfer(self, run: Any) -> dict[str, Any]:
+        """``run(connect)``, its refusal as ``{"error", "message"}``."""
         try:
-            return self._link().connect.send_tracks_to_phone(
-                str(device_id or ""), song_ids
-            )
+            return run(self._link().connect) or {"status": "ok"}
         except Exception as exc:
             from ..core.connect.model import CommandError
 
@@ -200,6 +201,27 @@ class LinkMixin:
                 return {"error": exc.code, "message": exc.message}
             self.log("Could not send Link transfer", "warn")
             return {"error": "unavailable", "message": "Transfer could not start"}
+
+    def link_send_tracks(self, device_id: str, song_ids: list[str]) -> dict[str, Any]:
+        """Offers library tracks to one connected Link phone."""
+        return self._link_transfer(
+            lambda c: c.send_tracks_to_phone(str(device_id or ""), song_ids)
+        )
+
+    def link_save_phone_songs(self, paths: list[str]) -> dict[str, Any]:
+        """Copies songs of a phone's library into the download folder."""
+        return self._link_transfer(
+            lambda c: c.save_phone_songs([str(p) for p in paths or []])
+        )
+
+    def link_transfer_cancel(self, transfer_id: str) -> dict[str, Any]:
+        return self._link_transfer(lambda c: c.cancel_transfer(str(transfer_id)))
+
+    def link_transfer_retry(self, transfer_id: str) -> dict[str, Any]:
+        return self._link_transfer(lambda c: c.retry_transfer(str(transfer_id)))
+
+    def link_transfers_clear(self) -> dict[str, Any]:
+        return self._link_transfer(lambda c: c.clear_transfers())
 
     def link_transfer_status(self) -> dict[str, Any]:
         """The transfers the current Link process still remembers."""

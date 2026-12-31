@@ -186,48 +186,70 @@ def _open_incoming(path: Any) -> tuple[int, str]:
 async def _receive_file(
     server: LinkServer, request: Request, name: str
 ) -> JSONResponse:
-    """``PUT files/<32 hex>.<ext>``: a song the phone sends for a hand-off,
-    kept in ``received/`` where hand-offs find it by its file id."""
+    """``PUT files/<32 hex>.<ext>``: a song the phone sends, asked for
+    (``files.request``) or for a hand-off, kept in ``received/`` where it is
+    found by its file id. Disk work runs off the event loop."""
     import os
     import tempfile
 
     from ..core.connect.link_bridge import MAX_UPLOAD
+    from ..core.connect.link_file_requests import is_no_space
 
     target = server.connect.upload_path(name)
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > MAX_UPLOAD:
         return _error(413, "too_large")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = _open_incoming(server.connect.incoming_path(name))
-    growing = fd >= 0
-    if not growing:
-        fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".upload-")
+
+    def paired() -> bool:
+        header = request.headers.get("authorization")
+        return link.authenticate_bearer(server.store, header) is not None
+
+    tmp = ""
+    growing = whole = False
+    out: Any = None
     size = 0
-    last_reported = 0
+    last_reported, reported_at = 0, 0.0
     try:
-        with os.fdopen(fd, "wb") as out:
-            async for chunk in request.stream():
-                size += len(chunk)
-                if size > MAX_UPLOAD:
-                    raise OverflowError
-                out.write(chunk)
-                if size - last_reported >= 1 << 20:
-                    server.connect.file_progress(name, size)
-                    last_reported = size
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = _open_incoming(server.connect.incoming_path(name))
+        growing = fd >= 0
+        if not growing:
+            fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".upload-")
+        out = os.fdopen(fd, "wb")
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > MAX_UPLOAD:
+                return _error(413, "too_large")
+            # Unpaired while it was sending: nothing of it stays.
+            if not paired():
+                return _error(401, "unauthorized")
+            await run_in_threadpool(out.write, chunk)
+            # By time too: a slow phone is not a silent one.
+            now = time.monotonic()
+            if size - last_reported >= 1 << 20 or now - reported_at >= 0.25:
+                await run_in_threadpool(server.connect.file_progress, name, size)
+                last_reported, reported_at = size, now
+        await run_in_threadpool(out.close)
+        if not paired():
+            return _error(401, "unauthorized")
         os.replace(tmp, target)
-        server.connect.file_progress(name, size, final=True)
-    except OverflowError:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        if growing:
-            server.connect.upload_aborted(name)
-        return _error(413, "too_large")
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        if growing:
-            server.connect.upload_aborted(name)
-        raise
+        whole = True
+        await run_in_threadpool(server.connect.file_progress, name, size, final=True)
+    except OSError as exc:
+        if not is_no_space(exc):
+            raise
+        server.connect.upload_full(target.name)
+        return _error(507, "no_space", "The computer has no room for the file")
+    finally:
+        if not whole:
+            if out is not None:
+                with contextlib.suppress(OSError):
+                    out.close()
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+            if growing:
+                server.connect.upload_aborted(name)
+    await run_in_threadpool(server.connect.prune_received, target.name)
     return JSONResponse({"name": target.name, "size": size})
 
 

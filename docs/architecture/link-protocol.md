@@ -17,6 +17,7 @@ that uses it checks `features` first.
 | `pair.compare` | Pairing without a PIN: a code compared on both screens, or trusted network |
 | `downloads`, `open` | Queue downloads on the host and open an HTTP(S) link in its browser |
 | `downloads.jobs` | The download queue as whole jobs with their progress; pause, resume, cancel, retry |
+| `transfers.wait` | A phone's song transfer waits through a drop and goes on |
 
 `collections` is part of Link protocol 1 and is available without a feature
 flag.
@@ -507,33 +508,77 @@ later `downloads.subscribe` without `jobs` switches it back to the flat list.
 `POST /mornye/v1/open` accepts `{"url":"https://…"}` and opens an HTTP(S)
 link with the host's browser handler. Other schemes are rejected.
 
-## Incoming transfers: `transfers/offer`
+## Transfers: songs copied both ways
 
-`POST /mornye/v1/transfers/offer` accepts a 32-character lowercase hex
-`transferId` and up to 1000 song records (`fileId`, `suffix`, `title` and
-metadata). The host replies with `accepted`, then waits for each audio file at
-`PUT /mornye/v1/files/<fileId>.<suffix>`. Uploaded tracks are tagged from the
-offer, placed under the Link account's download/library folder using the
-configured safe output layout, and trigger a library scan. The socket receives
-`transfers.status` progress and a `catalog.changed` frame after saved files
-are scanned. `transfers.cancel` cancels a running or queued receive.
+The desktop window and `--web` both run them. State is in memory and ends
+with the Link process.
 
-Incoming transfer status is in memory and expires with the Link process; the
-audio files themselves are moved into the account's normal library folder.
+### Asking a phone for a file
+
+A phone uploads only when asked. Playback and transfers share one request per
+phone and file: `files.request` `{"name": "<fileId>.<suffix>"}`, with
+`"keep": true` when the song is to be kept. The phone answers
+`files.preparing` (still getting it ready), `files.sending`
+`{"name", "file", "size"}` followed by `PUT files/<file>`, or `files.failed`
+`{"name", "reason"}`. `file` has the same id and may have another audio
+extension. A request ends after 60 seconds of silence (no answer, no
+`files.preparing`, no bytes) or 10 minutes of preparing; a whole song has no
+time limit while bytes arrive. Unstarted requests are sent again when the
+phone's socket returns.
+
+`PUT files/<name>` answers 507 `{"error": "no_space"}` on a full disk, and
+401 when the phone is unpaired while sending; nothing of the upload stays.
+`received/` keeps at most 4 GiB, oldest first to go; files being played,
+asked for or transferred stay.
+
+### `POST transfers/offer` (phone to computer)
+
+`{"transferId", "songs", "wait"?}`: a 32-character lowercase hex id and up to
+1000 song records (`fileId`, `suffix`, `title` and metadata). The host replies
+`{"accepted": n}` and takes the songs one at a time. A song the library has is
+`skipped` without being asked for. Each other one is requested with `keep`,
+tagged from the offer and put under the Link account's download folder with a
+name Windows accepts too. Nothing is overwritten: a different song of the
+same name is numbered. The socket receives `transfers.status`
+(`state`, `total`, `index`, `received`, `size`, `skipped`, `failed`,
+`reason`, `waiting`), with byte progress at most four times a second, and
+`catalog.changed` after saved files are scanned.
+
+A transfer fails as a whole with `reason` `no_space` (full disk),
+`forbidden` (the phone refused), `timeout` (three songs in a row unanswered)
+or `disconnected`. `transfers.cancel` from the phone, or Stop in Settings,
+ends it. Unpairing ends both directions.
+
+### `transfers.wait` (a feature flag)
+
+A transfer offered with `"wait": true` survives a drop: its status says
+`waiting`, the host keeps it three minutes, and it goes on with the song it
+was copying when the phone is back. The phone posts the same offer again,
+which the host answers with the transfer's status. One that gave up can be
+taken up by that offer for a day. Finished songs are not asked for again.
+Without `wait`, a drop fails the transfer as `disconnected`.
+
+Resumable uploads and downloads (`upload.resume`, `download.resume`) are not
+offered: an interrupted song is sent whole again.
+
+### Computer to phone: `transfers.offer`
+
+**Send to <phone>** (a song, album or playlist) and **Send queue** in the
+**Play on** panel offer library songs in batches of at most 1000, with Link
+library IDs (`l:<song id>`). The phone fetches audio and covers through its
+paired Subsonic key and reports `transfers.status`. A phone that drops is
+waited for three minutes. **Stop** sends `transfers.cancel` (kept until the
+phone is back if it is away); **Retry** offers the failed or unreached songs
+as a new transfer and cancels the old id. **Save to this computer**, on songs
+of a phone's library, is an incoming transfer the host starts itself, asking
+with `files.request`. Mornye accepts the `l:` prefix on Subsonic `getSong`,
+`stream`, `download` and `getCoverArt` requests.
 
 While Link is running, a `watchdog` observer watches the configured library
 roots (`MORNYE_DOWNLOAD_DIR` and `MORNYE_LIBRARY_SCAN_DIRS`) for audio and
 supported sidecar changes. It coalesces events, allows at least 30 seconds
 between scans, retries after 10 seconds if a scan is already active, and
 broadcasts `catalog.changed` when the scan completes.
-
-The Player's **Play on** panel also has **Send queue** for a connected phone.
-It offers local library tracks in batches of at most 1000, with Link library
-IDs (`l:<song id>`). The phone fetches audio and covers through its paired
-Subsonic key. `transfers.status` and `transfers.cancel` frames update the
-server's in-memory transfer list; Settings › Mornye Link shows recent
-transfers, progress and skipped or failed counts. Mornye accepts the `l:`
-prefix on Subsonic `getSong`, `stream`, `download` and `getCoverArt` requests.
 
 For later tag edits, the phone compares its saved copies against the computer's
 Subsonic catalog. The catalog exposes title, artist, album, album artist, genre,
@@ -551,11 +596,10 @@ already present in local library rows are omitted. If a cover is absent from
 `phone/covers`, the host may download `coverUrl` from a public HTTP(S) address,
 without redirects, with a timeout and a 5 MiB limit; the result is cached.
 
-The first play sends `files.request` and waits for `files.sending` plus the
-upload under `files/<fileId>.<suffix>`; `files.failed` and disconnects end the
-request. Audio is copied to the playback cache after upload completes.
-Although the upstream sender can label a file `streamable`, this host opens a
-closed cache copy and has no path for reading a growing upload. Lyrics use
+The first play asks for the file as above (without `keep`, so the phone may
+send a smaller `.mp4` copy) and opens it once the upload is complete; this
+host has no path for reading a growing upload.
+Lyrics use
 `files.lyrics.request`; `delete_phone_song` waits for `files.deleted` and keeps
 a tombstone until the next catalog replaces it.
 
