@@ -58,7 +58,9 @@ class ResolveStep:
         # Checking only Spotify here rejected every Apple Music, Tidal,
         # YouTube… link with source_not_supported before any provider was
         # tried, although the engine reads them all.
-        if not is_supported_source(context.source):
+        # A song that came with its metadata has no link to read: one a phone
+        # sent is known by a key of its own (tracklist.described_track_key).
+        if context.metadata is None and not is_supported_source(context.source):
             context.errors.append("source_not_supported")
         return context
 

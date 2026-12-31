@@ -167,3 +167,38 @@ def test_other_jobs_still_look_their_tracks_up(run_job) -> None:
     spotify = "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"
     assert call["url"] in (spotify, [spotify])
     assert call["prefetched_tracks"] is None
+
+
+@pytest.mark.parametrize(
+    "link", ["", "https://www.deezer.com/track/3135556"], ids=["no link", "unread link"]
+)
+def test_a_described_song_reaches_the_provider(tmp_path, monkeypatch, link) -> None:
+    """Through the real download service, which refused it as
+    "source_not_supported": it has no link this computer can read."""
+    from mornye.core.models import DownloadResult
+    from mornye.downloader import MornyeDownloader
+
+    asked: list[str] = []
+
+    async def run_tracks_async(self, urls, prefetched=None):
+        asked.extend(prefetched[url].title for url in urls)
+        return DownloadResult.ok("tidal", str(tmp_path / "song.flac"))
+
+    monkeypatch.setattr(MornyeDownloader, "run_tracks_async", run_tracks_async)
+    api = MornyeAPI()
+    api.download_dir = str(tmp_path)
+    logged: list[str] = []
+    monkeypatch.setattr(api, "log", lambda text, *_a, **_k: logged.append(str(text)))
+    api._run_download_job(
+        {
+            "indices": [0],
+            "tracks": [_song(external_url=link).model_dump(mode="json")],
+            "source_url": "",
+            "whole": True,
+            "config": {"services": ["tidal"]},
+            "described": True,
+        }
+    )
+
+    assert asked == ["Ti ricordi"]
+    assert not any("source_not_supported" in line for line in logged)

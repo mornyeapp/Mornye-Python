@@ -153,6 +153,7 @@
 ### Fixed
 
 - **Songs sent from a phone now arrive**: this computer accepted them but never asked for the files. **Send queue** to a phone works too, long songs no longer time out while they are arriving, and a full disk stops the transfer and says so.
+- **Songs sent from the phone app download again** when they come from a service this computer has no link for (Amazon Music, Deezer, Qobuz…): they stopped at "Nothing was downloaded — source_not_supported" before any extension was asked.
 - **The first start no longer loses data** when several parts of Mornye open the new database at the same moment ("database is locked").
 - **Mornye no longer crashes when the player closes while a song is playing**, as when quitting.
 - **The equalizer no longer distorts loud songs**: neighbouring bands add up, and the level was lowered only for the highest one, so several raised bands could go up to 7 dB too far. Such settings now play a little quieter.
