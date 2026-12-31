@@ -154,6 +154,11 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
   if (playerOrder.length !== playerQueue.length) playerBuildOrder(index);
   else playerPos = playerOrder.indexOf(index);
   const token = ++playerToken;
+  if (advanced) playerLoadedToken = token; // the engine already holds it
+  // Taken now: a load that fails or is overtaken must not leave it behind.
+  const start = castStartAt; castStartAt = 0;
+  if (typeof spokenLoadChapters === 'function') spokenLoadChapters(item);
+  if (typeof spokenLoadTranscript === 'function') spokenLoadTranscript(item);
   const audio = playerEngine;
   const remote = audio.kind === 'remote';
   const cast = audio.kind === 'cast' || remote;
@@ -201,13 +206,15 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
     return;
   }
   if (wantNative && !advanced) native = playerUseEngineFor(res);
+  // The sleep timer went off while this was being prepared. Asked before the
+  // load, which says "play" itself on libmpv and a receiver.
+  const halted = typeof sleepStoppedThis === 'function' && sleepStoppedThis();
   if (!advanced && remote) {
     // The jump went out above: this only shows the file.
     playerRemote.silent = true;
     audio.load(res.path, undefined, { index });
     playerRemote.silent = false;
   } else if (!advanced && cast) {
-    const start = castStartAt; castStartAt = 0;
     audio.load(res.path, undefined, {
       title: res.title || item.title, artist: res.artist || item.artist || '', album: res.album || item.album || '',
       duration: item.duration_s || res.info?.duration || 0, start,
@@ -218,6 +225,7 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
   } else {
     playerRefreshNext();
   }
+  playerLoadedToken = token;
   playerSourceQuality = res.quality;
   playerShowQuality();
   // A listen is counted where the music plays, not on a remote.
@@ -226,7 +234,8 @@ async function loadPlayerTrack(index, { advanced = false } = {}) {
     listenAdvance(listenState, performance.now(), !audio.paused);
   }
   fillNowPlaying(item, res);
-  if (!advanced && !remote) {
+  if (halted && !remote) audio.pause(); // libmpv and receivers start on load
+  else if (!advanced && !remote) {
     try { await audio.play(); } catch (e) { /* autoplay blocked: the play button works */ }
   }
   playerMediaMetadata(item, res, artist);
@@ -401,6 +410,11 @@ function playerEnded() {
   const heard = listenState;
   listenFinish({ ended: true });
   const audio = playerEngine;
+  if (typeof sleepSongEnded === 'function' && sleepSongEnded()) {
+    // Played again from the bar, it is a new listen.
+    if (heard) listenState = listenNew(heard.item, heard.quality);
+    return;
+  }
   if (playerRepeat === 'one') {
     // The same song again is a new listen.
     if (heard) listenState = listenNew(heard.item, heard.quality);
@@ -420,7 +434,8 @@ async function playerPlaySimilar() {
   const res = await apiSafe(window.pywebview?.api?.get_similar_songs?.(seed.path, queue.map(q => q.path).filter(Boolean)));
   // Something else was started, queued or resumed meanwhile: drop the answer.
   if (token !== playerToken || queue !== playerQueue || length !== playerOrder.length
-    || playerRepeat !== 'off' || !playerAutoplaySimilar || playerEngine.kind === 'remote' || !playerEngine.paused) return;
+    || playerRepeat !== 'off' || !playerAutoplaySimilar || playerEngine.kind === 'remote' || !playerEngine.paused
+    || (typeof sleepStoppedThis === 'function' && sleepStoppedThis())) return;
   const items = libQueueItems(res?.songs || []);
   if (!items.length) return;
   const start = queue.length;
@@ -532,6 +547,7 @@ playerEngine.addEventListener('timeupdate', () => {
   if (playerEngine.currentTime >= b) playerEngine.currentTime = a;
 });
 playerEngine.addEventListener('advanced', (d) => playerOnAdvanced(d?.path));
+playerEngine.addEventListener('timeupdate', () => npSyncChapter());
 playerEngine.addEventListener('output', playerShowQuality);
 // The Canvas moves only while the music does, as in Spotify.
 playerEngine.addEventListener('play', () => npCanvasSync());
@@ -696,7 +712,7 @@ function npPeqShowMode(mode) {
   const hint = $('np-eq-mode-hint');
   if (hint) hint.textContent = parametric
     ? 'Parametric: up to 20 filters, 20 Hz to 20 kHz, ±24 dB, Q 0.1 to 20.'
-    : 'Graphic: ten bands, lowered by the largest boost so they cannot clip.';
+    : 'Graphic: ten bands, lowered by the highest point of the curve so they cannot clip.';
   npEqRefresh();
 }
 
@@ -827,6 +843,7 @@ async function loadPlayerSettings() {
   try { playerNativeStatus = await api.native_player_status(); } catch (e) { playerNativeStatus = null; }
   npOptFill(playerNativeStatus?.options);
   if (!playerNativeStatus?.available) return;
+  npHeadphonesRefresh();
   try {
     const res = await api.native_player_devices();
     const select = $('np-opt-audio_device');
@@ -1288,14 +1305,140 @@ function renderLink(s) {
   $('link-send-format').value = s.sendFormat || '';
   renderLinkDirect(s);
 
-  $('link-devices').innerHTML = (s.devices || []).map(d => `
-    <div class="link-device">
-      <span class="link-device-dot${d.connected ? ' on' : ''}" aria-hidden="true"></span>
-      <span class="link-device-name">${escHtml(d.name)}<small>${escHtml(d.platform)} · ${d.connected ? 'connected' : `seen ${escHtml(linkAgo(d.lastSeenMs))}`}</small></span>
-      <button class="act-btn secondary" type="button" data-device="${escHtml(d.deviceId)}" data-name="${escHtml(d.name)}" data-onclick="revokeLinkDevice(this)">Unpair</button>
-    </div>`).join('');
+  renderLinkDevices(s.devices || []);
   loadLinkTransferStatus();
   loadLinkLibraryJobs();
+}
+
+// What a paired device may do here (core/link_permissions.py): the groups
+// of the page, and what each switch needs on first.
+const LINK_PERMISSIONS = [
+  { group: 'Playback', name: 'player', title: 'Control the player', needs: [],
+    hint: 'See what plays here, play, pause, skip, change the queue and play together' },
+  { group: 'Library', name: 'catalog', title: 'Browse the Library', needs: [],
+    hint: 'Browse and search the songs here, with their covers and lyrics' },
+  { group: 'Library', name: 'stream', title: 'Play songs', needs: ['catalog'],
+    hint: 'Play and download the songs here' },
+  { group: 'Library', name: 'transfers', title: 'Copy songs', needs: ['catalog', 'stream'],
+    hint: 'Copy songs between the devices, show its own songs here and send links here to download or open' },
+  { group: 'Sync', name: 'collections', title: 'Playlists, Loved songs and history', needs: ['catalog'],
+    hint: 'Keep playlists, Loved songs, favorite artists and listening history the same on both' },
+  { group: 'Sync', name: 'settings', title: 'Profile and settings', needs: [],
+    hint: 'Keep the name, picture, sound and app settings the same on both' },
+  { group: 'Files', name: 'files', title: 'Change and delete files', needs: ['catalog'],
+    hint: 'Edit tags, convert, rename and delete the song files here' },
+];
+const linkPermissionsOpen = new Set();
+let linkDevices = [];
+let linkDevicesHtml = '';
+
+function linkPermissionRows(d) {
+  let group = '';
+  return LINK_PERMISSIONS.map(p => {
+    const missing = LINK_PERMISSIONS.find(o => p.needs.includes(o.name) && !d.chosen.includes(o.name));
+    const heading = p.group === group ? '' : `<div class="link-permission-group">${p.group}</div>`;
+    group = p.group;
+    return `${heading}<label class="s-row">
+        <span class="s-label">${p.title}<small>${missing ? `Turn on ${missing.title} first` : p.hint}</small></span>
+        <span class="toggle">
+          <input type="checkbox" data-key="${escHtml(d.deviceId)} ${p.name}" data-device="${escHtml(d.deviceId)}" data-permission="${p.name}" data-onchange="setLinkPermission(this)"${d.permissions.includes(p.name) ? ' checked' : ''}${missing ? ' disabled' : ''}>
+          <span class="toggle-sl"></span>
+        </span>
+      </label>`;
+  }).join('');
+}
+
+function linkDeviceRow(d) {
+  const id = escHtml(d.deviceId);
+  const name = escHtml(d.name);
+  const open = linkPermissionsOpen.has(d.deviceId);
+  const limited = LINK_PERMISSIONS.some(p => !d.permissions.includes(p.name));
+  return `
+    <div class="link-device">
+      <span class="link-device-dot${d.connected ? ' on' : ''}" aria-hidden="true"></span>
+      <span class="link-device-name">${name}<small>${escHtml(d.platform)} · ${d.connected ? 'connected' : `seen ${escHtml(linkAgo(d.lastSeenMs))}`}${limited ? ' · Limited access' : ''}</small></span>
+      <span class="link-device-actions">
+        <button class="act-btn secondary" type="button" aria-expanded="${open}" aria-label="Permissions of ${name}" data-key="${id} permissions" data-device="${id}" data-onclick="toggleLinkPermissions(this)">Permissions</button>
+        <button class="act-btn secondary" type="button" data-key="${id} unpair" data-device="${id}" data-name="${name}" data-onclick="revokeLinkDevice(this)">Unpair</button>
+      </span>
+    </div>${open ? `
+    <div class="link-permissions" role="group" aria-label="Permissions of ${name}">
+      <p>What ${name} may do here. A change applies at once, also while it is connected.</p>
+      ${linkPermissionRows(d)}
+    </div>` : ''}`;
+}
+
+// Drawn again only when something changed, with the focus where it was: the
+// status comes every two seconds.
+function renderLinkDevices(devices) {
+  linkDevices = devices;
+  const html = devices.map(linkDeviceRow).join('');
+  const box = $('link-devices');
+  if (html === linkDevicesHtml) return;
+  linkDevicesHtml = html;
+  const key = box.contains(document.activeElement) ? document.activeElement.dataset.key : '';
+  box.innerHTML = html;
+  if (key) [...box.querySelectorAll('[data-key]')].find(el => el.dataset.key === key)?.focus();
+}
+
+function toggleLinkPermissions(btn) {
+  const id = btn.dataset.device;
+  if (!linkPermissionsOpen.delete(id)) linkPermissionsOpen.add(id);
+  renderLinkDevices(linkDevices);
+}
+
+async function setLinkPermission(input) {
+  const status = await linkCall('link_set_permissions', input.dataset.device, { [input.dataset.permission]: input.checked });
+  if (status) { renderLink(status); return; }
+  toastMgr.error('The permission was not changed.');
+  linkDevicesHtml = ''; // The switch moved: draw what is in force.
+  renderLinkDevices(linkDevices);
+}
+
+const LINK_TRANSFER_REASONS = {
+  disconnected: 'the phone disconnected', timeout: 'the phone stopped answering',
+  no_space: 'no space left', no_folder: 'no download folder', forbidden: 'the phone does not allow it',
+  host_forbidden: 'this computer does not allow that phone to copy songs',
+  unpaired: 'the phone was unpaired', busy: 'the phone is busy',
+};
+const LINK_TRANSFER_STATES = {
+  queued: 'Waiting its turn', running: 'Copying', done: 'Done', cancelled: 'Stopped', failed: 'Failed',
+};
+
+// What one row says: every text as plain text, and which buttons it has.
+function linkTransferView(t) {
+  const active = t.state === 'queued' || t.state === 'running';
+  const total = t.total || 0;
+  const index = t.index || 0;
+  const part = active && t.size > 0 ? Math.min(1, (t.received || 0) / t.size) : 0;
+  const reason = t.reason ? LINK_TRANSFER_REASONS[t.reason] || 'something went wrong' : '';
+  const state = active && t.waiting ? 'Waiting for the phone' : LINK_TRANSFER_STATES[t.state] || 'Waiting its turn';
+  const counts = [t.skipped?.length ? `${t.skipped.length} already there` : '',
+    t.failed?.length ? `${t.failed.length} failed` : ''].filter(Boolean);
+  const position = total ? `song ${Math.min(index + (active ? 1 : 0), total)} of ${total}` : '';
+  return {
+    active,
+    title: `${t.direction === 'outgoing' ? 'To' : 'From'} ${t.deviceName || 'phone'} · ${t.title || ''}`,
+    detail: [reason ? `${state}: ${reason}` : state, position, ...counts].filter(Boolean).join(' · '),
+    value: t.state === 'done' || !total ? 1 : Math.min(1, (index + part) / total),
+    button: active ? 'Stop' : t.retry?.length ? 'Retry' : '',
+  };
+}
+
+function linkTransferButton(id, label) {
+  if (!label) return '';
+  const run = label === 'Stop' ? 'stopLinkTransfer' : 'retryLinkTransfer';
+  return `<button class="act-btn secondary" type="button" data-transfer="${escHtml(id)}" data-onclick="${run}(this)">${label}</button>`;
+}
+
+function linkTransferRow(t) {
+  const v = linkTransferView(t);
+  return `<div class="link-device link-transfer" data-row="${escHtml(t.transferId)}">`
+    + `<span class="link-device-dot${v.active ? ' on' : ''}" aria-hidden="true"></span>`
+    + `<span class="link-device-name"><span data-part="title">${escHtml(v.title)}</span>`
+    + `<small data-part="detail">${escHtml(v.detail)}</small>`
+    + `<progress max="1" value="${v.value}" aria-label="Transfer progress"></progress></span>`
+    + `<span class="link-device-actions" data-part="button" data-button="${v.button}">${linkTransferButton(t.transferId, v.button)}</span></div>`;
 }
 
 async function loadLinkTransferStatus() {
@@ -1304,21 +1447,42 @@ async function loadLinkTransferStatus() {
   const result = await linkCall('link_transfer_status');
   const transfers = result?.transfers || [];
   box.classList.toggle('hidden', !transfers.length);
-  box.innerHTML = transfers.slice().reverse().map(t => {
-    const direction = t.direction === 'outgoing' ? 'Sent to phone' : 'Received from phone';
-    const count = `${t.index || 0}/${t.total || 0} songs`;
-    const issues = (t.skipped?.length || 0) + (t.failed?.length || 0);
-    const detail = t.reason ? ` · ${t.reason}` : (issues ? ` · ${issues} skipped or failed` : '');
-    return `<div class="link-device"><span class="link-device-dot${['done','failed','cancelled'].includes(t.state) ? '' : ' on'}" aria-hidden="true"></span><span class="link-device-name">${direction}<small>${escHtml(count)} · ${escHtml(t.state || 'queued')}${escHtml(detail)}</small></span></div>`;
-  }).join('');
+  box.innerHTML = transfers.slice().reverse().map(linkTransferRow).join('');
 }
+
+// One row changes in place, so a button under the pointer stays put.
+function updateLinkTransfer(t) {
+  const box = $('link-transfer-status');
+  if (!box) return;
+  const row = t && [...box.querySelectorAll('[data-row]')].find(r => r.dataset.row === t.transferId);
+  if (!row) return loadLinkTransferStatus();
+  const v = linkTransferView(t);
+  row.querySelector('.link-device-dot').classList.toggle('on', v.active);
+  row.querySelector('[data-part="title"]').textContent = v.title;
+  row.querySelector('[data-part="detail"]').textContent = v.detail;
+  row.querySelector('progress').value = v.value;
+  const actions = row.querySelector('[data-part="button"]');
+  if (actions.dataset.button !== v.button) {
+    actions.dataset.button = v.button;
+    actions.innerHTML = linkTransferButton(t.transferId, v.button);
+  }
+}
+
+async function linkTransferAction(name, ...args) {
+  const res = await apiSafe(window.pywebview?.api?.[name]?.(...args));
+  if (res?.error) toastMgr.error(res.message || 'That did not work.');
+  loadLinkTransferStatus();
+}
+function stopLinkTransfer(btn) { return linkTransferAction('link_transfer_cancel', btn.dataset.transfer); }
+function retryLinkTransfer(btn) { return linkTransferAction('link_transfer_retry', btn.dataset.transfer); }
+function clearLinkTransfers() { return linkTransferAction('link_transfers_clear'); }
 
 async function toggleLink(on) {
   $('link-error').textContent = on ? 'Starting…' : '';
   const status = await linkCall('link_set_enabled', !!on);
   if (status) renderLink(status);
 }
-window.app_link_transfer_changed = () => { loadLinkTransferStatus(); };
+window.app_link_transfer_changed = (t) => { updateLinkTransfer(t); };
 
 async function loadLinkLibraryJobs() {
   const box = $('link-library-jobs');
@@ -1382,7 +1546,7 @@ async function answerLinkRequest(btn, allow) {
 
 async function toggleLinkTrust(on) {
   if (on) {
-    const ok = await askConfirm('New phones and computers on this network will connect without a PIN and without asking you. Anyone on it could then browse, download and play this library.',
+    const ok = await askConfirm('New phones and computers on this network will connect without a PIN and without asking you. Anyone on it could then browse, download and play this library, with full access until you limit it with its Permissions button.',
       { title: 'Trust this network?', ok: 'Trust it', danger: true });
     if (!ok) { $('link-trust').checked = false; return; }
   }
@@ -1680,6 +1844,7 @@ async function npOptFlush() {
   // Values out of range come back clamped; redraw unless a row is being typed in.
   if ('eq_filters' in patch && !$('np-peq-list')?.contains(document.activeElement)) npPeqRender(res.options.eq_filters || []);
   if ('engine' in patch) { npOptState(res.options); playerSetupEngine(); }
+  if ('audio_device' in patch) npHeadphonesRefresh();
 }
 
 (function initPlayerSettings() {
@@ -1806,7 +1971,7 @@ document.addEventListener('keydown', (e) => {
   const t = e.target;
   if (t instanceof Element && (t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')
     || (t.closest('button, [data-activate]') && (e.key === ' ' || e.key === 'Enter')))) return;
-  if (document.querySelector('.modal:not(.hidden):not(#player-stats-modal)')) return;
+  if (document.querySelector('.modal:not(.hidden):not(#player-stats-modal), .api-modal:not(.hidden)')) return;
   const action = playerShortcutAction(e);
   if (!action) return;
   e.preventDefault();
@@ -1868,8 +2033,8 @@ function npSetSync(kind, rawValue) {
   const value = Number(rawValue);
   if (!Number.isFinite(value)) return;
   if (kind === 'offset') {
-    NP_SYNC.offset = Math.max(-5, Math.min(5, value));
-    $('np-sync-offset-value').textContent = `${NP_SYNC.offset > 0 ? '+' : ''}${NP_SYNC.offset.toFixed(1)} s`;
+    npShowOffset(value);
+    npSaveOffset(npSongOffsetKey(), Math.round(NP_SYNC.offset * 1000));
   } else if (kind === 'speed') {
     NP_SYNC.speed = Math.max(0.9, Math.min(1.1, value));
     $('np-sync-speed-value').textContent = `${NP_SYNC.speed.toFixed(2)}×`;
@@ -1880,11 +2045,49 @@ function npSetSync(kind, rawValue) {
   npUpdate(npLyricsTime(playerEngine.currentTime), true);
 }
 
-function npResetSync() {
-  NP_SYNC.offset = 0;
+function npShowOffset(seconds) {
+  NP_SYNC.offset = Math.max(-5, Math.min(5, seconds));
+  $('np-sync-offset-value').textContent = `${NP_SYNC.offset > 0 ? '+' : ''}${NP_SYNC.offset.toFixed(1)} s`;
+}
+
+// The offset set for each song, kept in this browser: {key: [ms, editedAt]}.
+const NP_OFFSETS_KEY = 'mornye-lyrics-offsets';
+const NP_OFFSETS_MAX = 500;
+
+function npOffsetKey(title, artist) {
+  return title ? `${title}\u0000${artist || ''}`.toLowerCase() : '';
+}
+
+function npSongOffsetKey() {
+  const { item, res } = NP.song || {};
+  return item ? npOffsetKey(res.title || item.title, res.artist || item.artist) : '';
+}
+
+function npReadOffsets() {
+  try {
+    const all = JSON.parse(localStorage.getItem(NP_OFFSETS_KEY) || '{}');
+    return Object.fromEntries(Object.entries(all || {})
+      .filter(([, v]) => Array.isArray(v) && v.every(Number.isFinite)));
+  } catch (e) { return {}; }
+}
+
+function npSaveOffset(key, ms) {
+  if (!key) return;
+  const all = npReadOffsets();
+  if (ms) all[key] = [ms, Date.now()];
+  else delete all[key];
+  const keys = Object.keys(all);
+  if (keys.length > NP_OFFSETS_MAX) {
+    keys.sort((a, b) => all[a][1] - all[b][1]).slice(0, keys.length - NP_OFFSETS_MAX).forEach(k => delete all[k]);
+  }
+  try { localStorage.setItem(NP_OFFSETS_KEY, JSON.stringify(all)); } catch (e) {}
+}
+
+// The offset goes back to the one saved for `key`; speed is never kept.
+function npResetSync(key = '') {
   NP_SYNC.speed = 1;
-  $('np-sync-offset').value = '0';
-  $('np-sync-offset-value').textContent = '0.0 s';
+  npShowOffset((npReadOffsets()[key]?.[0] || 0) / 1000);
+  $('np-sync-offset').value = String(NP_SYNC.offset);
   $('np-sync-speed').value = '1';
   $('np-sync-speed-value').textContent = '1.00×';
   npCloseSync();
@@ -1924,6 +2127,8 @@ function npPlaybackItems() {
     { label: 'Lyrics Timing…', disabled: !npSynced || !npLines.length || !!$('np-view').dataset.spoken, action: npOpenSync },
   ];
   if (!window.__mornyeWeb) items.push({ label: 'Equalizer…', action: () => { closeNowPlaying(); openSetting('np-opt-eq_enabled'); } });
+  // Not while another device plays: the timer stops this one's player.
+  if (playerEngine.kind !== 'remote') items.push(sleepMenuItem());
   if (npCanvasUrl(npCanvasRes)) items.push({ label: canvasEnabled() ? 'Hide Canvas' : 'Show Canvas', action: () => setCanvasEnabled(!canvasEnabled()) });
   return items;
 }
@@ -1943,7 +2148,7 @@ var npPane = window.matchMedia?.('(max-width: 700px)').matches ? '' : 'lyrics';
 function npShow(which) {
   // Spoken word has no lyrics: the queue stays (the lyrics button is hidden
   // for it too, but a key or the bar's lyrics shortcut can still ask).
-  const spokenNow = !!$('np-view')?.dataset.spoken;
+  const spokenNow = !!$('np-view')?.dataset.spoken && !$('np-view').dataset.transcript;
   if (which === 'lyrics' && spokenNow) which = 'queue';
   // A pane chosen by hand stays when the next song starts.
   if (which !== npPane) npSpokenQueueShown = false;
@@ -1976,7 +2181,7 @@ function npSyncPane() {
   }
   const lyrics = $('np-tab-lyrics');
   lyrics.disabled = !npLines.length;
-  lyrics.title = npLines.length ? 'Lyrics' : 'No lyrics for this song';
+  lyrics.title = npLines.length ? npPaneName() : 'No lyrics for this song';
 }
 
 function npRenderInfo() {
@@ -2444,7 +2649,7 @@ function npFillCredits(item, res) {
     return;
   }
   const libItem = lib.items.find(t => t.path === item.path);
-  const names = artistNames(res.artist).length ? artistNames(res.artist) : (libItem?.artist_names || []);
+  const names = libItem?.artist_names?.length ? libItem.artist_names : artistNames(res.artist);
   const album = (res.album || item.album || '').trim();
   NP.albumKey = libItem ? libAlbumKey(libItem) : '';
   NP.albumName = album;
@@ -2550,6 +2755,34 @@ function npCanvasSync() {
   else video.pause();
 }
 
+// The transcript of a podcast episode (spokenLoadTranscript in js/radio.js)
+// takes the lyrics' place in Now Playing and the side panel.
+function npTranscript(item) {
+  return (item?.kind === 'podcast' && spoken.transcripts[item.spokenKey]) || null;
+}
+
+function npPaneName() { return $('np-view').dataset.transcript ? 'Transcript' : 'Lyrics'; }
+
+// The transcript's rows as npLines; a speaker is named where it changes.
+function npTranscriptLines(rows) {
+  const synced = rows[0].start != null;
+  let speaker = '';
+  const lines = rows.map(r => {
+    const name = r.speaker && r.speaker !== speaker ? r.speaker : '';
+    speaker = r.speaker || speaker;
+    return { t: synced ? r.start : null, text: r.text, name, words: null, voice: 1, bg: '', tr: '', rom: '' };
+  });
+  return { synced, wordSynced: false, lines };
+}
+
+// A transcript that arrives while its episode is already shown.
+function npShowTranscript(item) {
+  npApplySpokenMode(item);
+  npFillLines(item, NP.song.res);
+  if (npSynced) npUpdate(npLyricsTime(playerEngine.currentTime), true);
+  if (typeof sideShowTranscript === 'function') sideShowTranscript();
+}
+
 // What kind of listening this is: "live" (a radio station), "podcast", "book"
 // (an audiobook) or "" (a song). Spoken word and radio have no lyrics: the
 // lyrics pane, its button and the favourite star go away and the right side
@@ -2566,15 +2799,24 @@ let npSpokenQueueShown = false; // the queue took the lyrics' place for spoken w
 
 function npApplySpokenMode(item) {
   const mode = npSpokenMode(item);
+  const transcript = !!npTranscript(item);
   for (const el of [$('np-view'), $('player-bar')]) {
     if (!el) continue;
     if (mode) el.dataset.spoken = mode;
     else delete el.dataset.spoken;
+    if (transcript) el.dataset.transcript = '1';
+    else delete el.dataset.transcript;
   }
-  if (mode && npPane === 'lyrics') {
+  const name = npPaneName();
+  const label = $('np-tab-lyrics')?.querySelector('span');
+  if (label) label.textContent = name;
+  if ($('sp-tab-lyrics')) $('sp-tab-lyrics').textContent = name;
+  $('pl-lyrics-btn')?.setAttribute('title', name);
+  $('pl-lyrics-btn')?.setAttribute('aria-label', name);
+  if (mode && !transcript && npPane === 'lyrics') {
     npShow('queue');
     npSpokenQueueShown = true;
-  } else if (!mode && npSpokenQueueShown) {
+  } else if ((!mode || transcript) && npSpokenQueueShown) {
     npShow('lyrics');
     npSpokenQueueShown = false;
   }
@@ -2583,7 +2825,7 @@ function npApplySpokenMode(item) {
 function fillNowPlaying(item, res) {
   npApplySpokenMode(item);
   setPlayerArtwork(res.cover || '');
-  npResetSync();
+  npResetSync(npOffsetKey(res.title || item.title, res.artist || item.artist));
   $('np-title').textContent = res.title || item.title;
   marqueeFit($('np-title'));
   npFillCredits(item, res);
@@ -2609,10 +2851,20 @@ function fillNowPlaying(item, res) {
   npPaintSeek();
   $('np-cur').textContent = '0:00';
   $('np-rem').textContent = '-0:00';
-  const parsed = parseLyrics(res.lyrics);
+  npFillLines(item, res);
+  if (!$('np-queue').classList.contains('hidden')) npRenderQueue();
+  if (npPane === 'info') npRenderInfo();
+  if (npSynced) npUpdate(npLyricsTime(playerEngine.currentTime), true);
+}
+
+// The lyrics pane: the song's lyrics, or the episode's transcript.
+function npFillLines(item, res) {
+  const transcript = npTranscript(item);
+  if (transcript) npResetSync(); // no offset: it is timed to this audio
+  const parsed = transcript ? npTranscriptLines(transcript) : parseLyrics(res.lyrics);
   // Before the first line there is an intro: three dots stand in for it and
   // fill up until the words start, like in the mobile app.
-  if (parsed.synced && parsed.lines.length && parsed.lines[0].t > 3) {
+  if (!transcript && parsed.synced && parsed.lines.length && parsed.lines[0].t > 3) {
     parsed.lines.unshift({ t: 0, text: '', words: null, voice: 1, bg: '', tr: '', rom: '' });
   }
   npLines = parsed.lines;
@@ -2655,7 +2907,7 @@ function fillNowPlaying(item, res) {
         l.end = Math.max(l.end, l.bgWords[l.bgWords.length - 1].e);
       }
     });
-    if (npSynced) npLines = npAddRests(npLines);
+    if (npSynced && !transcript) npLines = npAddRests(npLines);
     box.innerHTML = npLines.map((l, i) => {
       if (npSynced && !l.text) {
         return `<div class="np-line gap" data-i="${i}"><span class="gd"></span><span class="gd"></span><span class="gd"></span></div>`;
@@ -2668,7 +2920,8 @@ function fillNowPlaying(item, res) {
         const tail = w.text.slice(lead.length + core.length);
         return `${escHtml(lead)}<span class="w" data-s="${w.s}" data-e="${w.e}" data-t="${escHtml(core)}">${escHtml(core)}</span>${escHtml(tail)}`;
       }).join('');
-      const body = l.words ? wordSpans(l.words) : escHtml(l.text);
+      const speaker = l.name ? `<div class="np-speaker">${escHtml(l.name)}</div>` : '';
+      const body = speaker + (l.words ? wordSpans(l.words) : escHtml(l.text));
       const extra = (l.rom ? `<div class="np-sub">${escHtml(l.rom)}</div>` : '')
         + (l.tr ? `<div class="np-sub">${escHtml(l.tr)}</div>` : '')
         + (l.bgWords ? `<div class="np-sub bg">${wordSpans(l.bgWords)}</div>` : l.bg ? `<div class="np-sub bg">${escHtml(l.bg)}</div>` : '');
@@ -2676,13 +2929,14 @@ function fillNowPlaying(item, res) {
     }).join('');
     box.querySelectorAll('.np-line').forEach(el => el.addEventListener('click', () => {
       const l = npLines[parseInt(el.dataset.i)];
-      if (npSynced && l && l.t != null) { playerEngine.currentTime = npAudioTimeForLyrics(l.t); playerEngine.play(); }
+      if (npSynced && l && l.t != null) {
+        if (transcript && typeof sleepSeeked === 'function') sleepSeeked(l.t);
+        playerEngine.currentTime = npAudioTimeForLyrics(l.t);
+        playerEngine.play();
+      }
     }));
     npLayoutLyrics();
   }
-  if (!$('np-queue').classList.contains('hidden')) npRenderQueue();
-  if (npPane === 'info') npRenderInfo();
-  if (npSynced) npUpdate(npLyricsTime(playerEngine.currentTime), true);
 }
 
 // How long a pause between two lines has to be before the intro's three
@@ -2927,7 +3181,14 @@ function npUpdate(time, force) {
   if (force || focus !== NP.focus || sig !== NP.sig) {
     const leaving = [...(NP.set || [])].filter(i => !set.has(i));
     NP.set = set; NP.sig = sig;
-    for (let i = 0; i < els.length; i++) {
+    // A transcript has thousands of rows and no blur: only those that
+    // change are touched.
+    const few = !!$('np-view')?.dataset.transcript;
+    if (few) {
+      leaving.forEach(i => els[i]?.classList.remove('active'));
+      set.forEach(i => els[i].classList.add('active'));
+    }
+    for (let i = 0; !few && i < els.length; i++) {
       const active = set.has(i);
       els[i].classList.toggle('active', active);
       const dist = focus < 0 ? 9 : Math.abs(i - focus);
@@ -3048,9 +3309,52 @@ function npTick(now) {
 function npStartTick() { if (!npRaf) { NP_CLOCK.at = 0; NP_CLOCK.lastFrame = 0; npRaf = requestAnimationFrame(npTick); } }
 function npSyncLyrics(time) { npUpdate(npLyricsTime(playerEngine.paused ? time : npClockTime())); }
 
+// ── Chapters of an episode or a book ────────────────────────────────────────
+// A book's come with each part; an episode's are read by spokenLoadChapters.
+function npChapters(item) {
+  return item?.chapters || (item?.chapters_url && spoken.chapters[item.chapters_url]) || [];
+}
+
+// The chapter `time` falls in, -1 before the first.
+function npChapterAt(chapters, time) {
+  let at = -1;
+  while (at + 1 < chapters.length && chapters[at + 1].start <= time + 0.05) at++;
+  return at;
+}
+
+function npSeekChapter(i) {
+  const c = npChapters(playerQueue[playerIndex])[i];
+  if (!c) return;
+  if (typeof sleepSeeked === 'function') sleepSeeked(c.start);
+  playerEngine.currentTime = c.start;
+}
+
+function npSyncChapter() {
+  if ($('np-queue').classList.contains('hidden')) return;
+  const chapters = npChapters(playerQueue[playerIndex]);
+  if (!chapters.length) return;
+  const at = npChapterAt(chapters, playerEngine.currentTime || 0);
+  $('np-queue').querySelectorAll('[data-chapter]').forEach(el => {
+    const on = Number(el.dataset.chapter) === at;
+    el.classList.toggle('active', on);
+    if (on) el.setAttribute('aria-current', 'true');
+    else el.removeAttribute('aria-current');
+  });
+}
+
+function npChapterRows() {
+  const chapters = npChapters(playerQueue[playerIndex]);
+  if (!chapters.length) return [];
+  const at = npChapterAt(chapters, playerEngine.currentTime || 0);
+  return ['<div class="np-queue-head"><span>Chapters</span></div>', ...chapters.map((c, i) => `<div class="np-queue-row${i === at ? ' active' : ''}"${i === at ? ' aria-current="true"' : ''} role="button" tabindex="0" data-activate data-chapter="${i}" data-onclick="npSeekChapter(${i})">
+       <span class="t">${escHtml(c.title || `Chapter ${i + 1}`)}</span><span class="a">${fmtTime(c.start)}</span></div>`)];
+}
+
 function npRenderQueue() {
-  const rows = playerQueue.length ? [`<div class="np-queue-head"><span>Up Next</span>
-    <button type="button" class="np-queue-save" id="np-queue-save" data-onclick="npSaveQueueAsPlaylist(this)" aria-haspopup="menu" title="Save the whole queue, in its order, to a playlist">Save as Playlist</button></div>`] : [];
+  const previous = playerPrevious && playerEngine.kind !== 'remote'
+    ? '<button type="button" class="np-queue-save" data-onclick="playerRestorePrevious()">Previous queue</button>' : '';
+  const rows = playerQueue.length ? [...npChapterRows(), `<div class="np-queue-head"><span>Up Next</span>
+    <span class="np-queue-actions">${previous}<button type="button" class="np-queue-save" id="np-queue-save" data-onclick="npSaveQueueAsPlaylist(this)" aria-haspopup="menu" title="Save the whole queue, in its order, to a playlist">Save as Playlist</button></span></div>`] : [];
   for (let n = Math.max(0, playerPos); n < Math.min(playerOrder.length, Math.max(0, playerPos) + 200); n++) {
     const i = playerOrder[n], q = playerQueue[i];
     if (!q) continue;

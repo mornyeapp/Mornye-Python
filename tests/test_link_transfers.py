@@ -31,13 +31,13 @@ def test_received_transfer_is_tagged_and_saved_in_account_folder(tmp_path, monke
         scan=lambda: None,
     )
 
-    async def embed(*_args, **_kwargs):
+    async def retag(*_args, **_kwargs):
         return None
 
     monkeypatch.setattr(
         "mornye.core.tagger.read_embedded_tags", lambda _path: EmbeddedTags()
     )
-    monkeypatch.setattr("mornye.core.tagger.embed_metadata_async", embed)
+    monkeypatch.setattr("mornye.core.local_processor.retag_keeping_async", retag)
     song = {
         "fileId": "ab" * 16,
         "suffix": "flac",

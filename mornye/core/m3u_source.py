@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Iterator
 from pathlib import Path, PureWindowsPath
 
 from .csv_source import CsvDocument, CsvRow, normalize_link
@@ -105,6 +106,34 @@ def _local_path(location: str, base_dir: Path | None) -> Path | None:
         return None
 
 
+def iter_entries(
+    text: str,
+) -> Iterator[tuple[int, str, tuple[int, str, str] | None, str, str]]:
+    """(line number, location, its #EXTINF as (duration_ms, artist, title),
+    #EXTART, #EXTALB) of every entry."""
+    pending_inf: tuple[int, str, str] | None = None
+    ext_artist = ext_album = ""
+    for number, raw in enumerate((text or "").lstrip("\ufeff").splitlines(), start=1):
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("#"):
+            upper = line.upper()
+            m = _EXTINF_RE.match(line)
+            if m:
+                # At most a million: hundreds of digits would be infinite.
+                seconds = min(float(m.group(1) or 0), 1e6)
+                artist, title = _split_display(m.group(2))
+                pending_inf = (int(seconds * 1000) if seconds > 0 else 0, artist, title)
+            elif upper.startswith("#EXTART:"):
+                ext_artist = line.split(":", 1)[1].strip()
+            elif upper.startswith("#EXTALB:"):
+                ext_album = line.split(":", 1)[1].strip()
+            continue
+        yield number, line, pending_inf, ext_artist, ext_album
+        pending_inf = None
+
+
 def read_m3u_text(
     text: str,
     *,
@@ -125,26 +154,8 @@ def read_m3u_text(
 
     rows: list[CsvRow] = []
     ignored: list[int] = []
-    pending_inf: tuple[int, str, str] | None = None  # (duration_ms, artist, title)
-    ext_artist = ext_album = ""
 
-    for number, raw in enumerate((text or "").lstrip("﻿").splitlines(), start=1):
-        line = raw.strip()
-        if not line:
-            continue
-        if line.startswith("#"):
-            upper = line.upper()
-            m = _EXTINF_RE.match(line)
-            if m:
-                seconds = float(m.group(1)) if m.group(1) else 0.0
-                artist, title = _split_display(m.group(2))
-                pending_inf = (int(seconds * 1000) if seconds > 0 else 0, artist, title)
-            elif upper.startswith("#EXTART:"):
-                ext_artist = line.split(":", 1)[1].strip()
-            elif upper.startswith("#EXTALB:"):
-                ext_album = line.split(":", 1)[1].strip()
-            continue
-
+    for number, line, pending_inf, ext_artist, ext_album in iter_entries(text):
         url = ""
         if line.lower().startswith(("http://", "https://", "spotify:")):
             url = normalize_link(line)
@@ -172,7 +183,6 @@ def read_m3u_text(
             title = title_guess
         artist = artist or ext_artist
         album = album or ext_album
-        pending_inf = None
 
         row = CsvRow(
             line=number,

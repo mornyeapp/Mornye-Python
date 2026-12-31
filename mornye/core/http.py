@@ -12,6 +12,7 @@ from .env import env_value
 import asyncio
 import atexit as _atexit
 import contextlib
+from contextvars import ContextVar
 from datetime import datetime, UTC
 from email.utils import parsedate_to_datetime
 import ipaddress
@@ -196,6 +197,21 @@ def _remove_quietly(path: str) -> None:
         os.remove(path)
 
 
+#: A caller that needs to know a service was rate limiting or failing, while
+#: the code in between turns that into an empty answer, puts a list here: the
+#: status of each such response of the shared client is added to it.
+unavailable_statuses: ContextVar[list[int] | None] = ContextVar(
+    "unavailable_statuses", default=None
+)
+
+
+async def _note_unavailable(response: httpx.Response) -> None:
+    seen = unavailable_statuses.get()
+    status = response.status_code
+    if seen is not None and (status == 429 or status >= 500):
+        seen.append(status)
+
+
 # --- CONNECTION POOL MANAGER ---
 class NetworkManager:
     """Keeps connections alive (Keep-Alive) to eliminate SSL handshake time.
@@ -250,6 +266,7 @@ class NetworkManager:
                     timeout=30.0,
                     http2=True,
                     headers={"Accept-Encoding": SAFE_ACCEPT_ENCODING},
+                    event_hooks={"response": [_note_unavailable]},
                 )
                 cls._async_clients[loop] = client
         return client

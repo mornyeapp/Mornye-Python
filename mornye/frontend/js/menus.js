@@ -413,6 +413,7 @@ function trackMenuItems(track, ctx = {}) {
   if (String(t.path || '').startsWith('phone://') && window.pywebview?.api?.delete_phone_song) {
     items.push({ label: 'Delete from Phone…', danger: true, action: () => deletePhoneLibrarySong(t) });
   }
+  items.push(...linkSendItems([t]), ...deviceCopyItems([t]));
   items.push({ label: 'Share', submenu: () => shareMenuItems(t) });
   // Pin to Home: the song's genre and folder (they have no page of their
   // own to pin from).
@@ -447,24 +448,46 @@ function groupMenuItems(kind, key) {
       const allFav = playable.every(t => isPlayerFavorite(t.path));
       items.splice(3, 0, { label: allFav ? 'Remove from Favorites' : 'Add to Favorites', action: () => setPlayerFavorite(playable, !allFav) });
     }
+    if (playable.length && window.pywebview?.api?.start_find_lyrics) {
+      items.push({ label: 'Find Lyrics', action: () => findLyricsFor(playable.map(t => t.path)) });
+    }
+    if (playable.length && window.pywebview?.api?.start_bulk_tag_edit) {
+      items.push({ label: 'Edit Tags…', action: () => openBulkTags(playable) });
+    }
+    items.push(...linkSendItems(tracks), ...deviceCopyItems(tracks));
     owners.slice(0, 3).forEach(name => items.push({ label: owners.length > 1 ? `Go to ${name}` : 'Go to Artist', action: () => npGoArtist(name) }));
+    if (libAlbumMissing(tracks) && window.pywebview?.api?.find_missing_album_songs) {
+      items.push({ label: 'Download Missing Songs', action: () => downloadMissingAlbumSongs(null, tracks[0].path) });
+    }
     if (tracks[0] && window.pywebview?.api?.reveal_in_folder) items.push({ label: revealLabel(), action: () => revealLibraryFile(tracks[0].path) });
     if (album) items.push({ label: 'Share', submenu: () => albumShareItems(album) });
     if (album) items.push('-', homePinMenuItem({ kind: 'album', id: album.key, title: album.title, subtitle: album.artist, cover_path: tracks[0]?.path || '' }));
     return items;
   }
   if (kind === 'playlist') {
-    const playlist = lib.playlists.find(p => p.id === key);
+    const playlist = libPlaylistById(key);
     const tracks = playlist?.tracks || [];
+    // Read from an M3U file: nothing that would change it.
+    if (playlist?.file) return [
+      { label: 'Play Next', action: () => queueLibraryTracks(tracks, true) },
+      { label: 'Add to Queue', action: () => queueLibraryTracks(tracks, false) },
+      { label: 'Add to Another Playlist', submenu: () => playlistPickerItems(tracks) },
+      { label: 'Save as Playlist', action: () => saveFilePlaylist(key) },
+    ];
     return [
       { label: 'Play Next', action: () => queueLibraryTracks(tracks, true) },
       { label: 'Add to Queue', action: () => queueLibraryTracks(tracks, false) },
       { label: 'Add to Another Playlist', submenu: () => playlistPickerItems(tracks.filter(t => !libTrackMissing(t))) },
       '-',
       { label: 'Edit Playlist…', action: () => openPlayerPlaylistEditor(key) },
+      ...(tracks.some(t => !libTrackMissing(t)) && window.pywebview?.api?.start_find_lyrics
+        ? [{ label: 'Find Lyrics', action: () => findLyricsFor(tracks.filter(t => !libTrackMissing(t)).map(t => t.path)) }] : []),
+      ...(tracks.some(t => !libTrackMissing(t)) && window.pywebview?.api?.start_bulk_tag_edit
+        ? [{ label: 'Edit Tags…', action: () => openBulkTags(tracks.filter(t => !libTrackMissing(t))) }] : []),
       ...(playlist ? [homePinMenuItem({ kind: 'playlist', id: key, title: playlist.name, subtitle: 'Playlist', cover_path: tracks.find(t => !libTrackMissing(t))?.path || '' })] : []),
       ...(playlist ? [{ label: 'Share', submenu: () => playlistShareItems(playlist) }] : []),
       { label: 'Export M3U8…', action: () => exportPlayerPlaylist(key) },
+      ...linkSendItems(tracks), ...deviceCopyItems(tracks, key),
       ...(tracks.some(libTrackMissing) && window.pywebview?.api?.download_player_playlist_tracks ? [{ label: 'Download Missing Songs', action: () => downloadPlayerPlaylistTracks(key) }] : []),
       ...(playlist?.source_url ? [{ label: 'Check for New Songs', action: () => syncFollowedPlaylists([key]) }] : []),
       '-',
@@ -479,6 +502,11 @@ function groupMenuItems(kind, key) {
     { label: 'Add to Playlist', submenu: () => playlistPickerItems(tracks) },
     '-',
     { label: 'All Songs', action: () => { $('player-search').value = artist?.name || ''; setPlayerTab('songs'); } },
+    ...(tracks.length && window.pywebview?.api?.start_find_lyrics
+      ? [{ label: 'Find Lyrics', action: () => findLyricsFor(tracks.map(t => t.path)) }] : []),
+    ...(tracks.length && window.pywebview?.api?.start_bulk_tag_edit
+      ? [{ label: 'Edit Tags…', action: () => openBulkTags(tracks) }] : []),
+    ...deviceCopyItems(tracks),
     ...(artist ? [homePinMenuItem({ kind: 'artist', id: artist.name.toLowerCase(), title: artist.name, subtitle: 'Artist', cover_path: tracks[0]?.path || '' })] : []),
   ];
 }
@@ -587,9 +615,10 @@ function markPlayingRow() {
       }
       return;
     }
-    const t = e.target.closest('[data-artist-top],[data-play-album],[data-play-artist],[data-shuffle-album],[data-shuffle-artist],[data-artist-link],[data-player-playlist],[data-play-player-playlist],[data-shuffle-player-playlist],[data-edit-player-playlist],[data-delete-player-playlist],[data-export-player-playlist],[data-sync-player-playlist],[data-download-player-playlist],.pl-card,.pl-latest');
+    const t = e.target.closest('[data-artist-top],[data-play-album],[data-play-artist],[data-shuffle-album],[data-shuffle-artist],[data-artist-link],[data-player-playlist],[data-play-player-playlist],[data-shuffle-player-playlist],[data-edit-player-playlist],[data-delete-player-playlist],[data-export-player-playlist],[data-sync-player-playlist],[data-download-player-playlist],[data-save-file-playlist],.pl-card,.pl-latest');
     if (!t) return;
     const d = t.dataset;
+    if (d.saveFilePlaylist != null) { e.stopPropagation(); saveFilePlaylist(d.saveFilePlaylist); return; }
     if (d.editPlayerPlaylist != null) { e.stopPropagation(); openPlayerPlaylistEditor(d.editPlayerPlaylist); return; }
     if (d.deletePlayerPlaylist != null) { e.stopPropagation(); deletePlayerPlaylist(d.deletePlayerPlaylist); return; }
     if (d.exportPlayerPlaylist != null) { e.stopPropagation(); exportPlayerPlaylist(d.exportPlayerPlaylist); return; }
@@ -597,7 +626,7 @@ function markPlayingRow() {
     if (d.downloadPlayerPlaylist != null) { e.stopPropagation(); downloadPlayerPlaylistTracks(d.downloadPlayerPlaylist); return; }
     if (d.playPlayerPlaylist != null) {
       e.stopPropagation();
-      const playlist = lib.playlists.find(p => p.id === d.playPlayerPlaylist);
+      const playlist = libPlaylistById(d.playPlayerPlaylist);
       const playable = (playlist?.tracks || []).filter(t => !libTrackMissing(t));
       if (playable.length) startPlayback(libQueueItems(playable), 0, false, false, { label: playlist.name, kind: 'playlist', id: playlist.id });
       else if (playlist) toastMgr.info('None of these songs is downloaded yet.');
@@ -605,7 +634,7 @@ function markPlayingRow() {
     }
     if (d.shufflePlayerPlaylist != null) {
       e.stopPropagation();
-      const playlist = lib.playlists.find(p => p.id === d.shufflePlayerPlaylist);
+      const playlist = libPlaylistById(d.shufflePlayerPlaylist);
       const playable = (playlist?.tracks || []).filter(t => !libTrackMissing(t));
       if (playable.length) startPlayback(libQueueItems(playable), 0, true, false, { label: playlist.name, kind: 'playlist', id: playlist.id });
       else if (playlist) toastMgr.info('None of these songs is downloaded yet.');

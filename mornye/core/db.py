@@ -722,6 +722,26 @@ _MIGRATIONS: tuple[tuple[str, ...], ...] = (
         )
         """,
     ),
+    # The lyrics' words, for searching (core/upkeep.py): NULL until read,
+    # '' when there are none.
+    (
+        "ALTER TABLE upkeep_checks ADD COLUMN lyrics TEXT",
+        # Without accents, only where that differs from `lyrics` casefolded.
+        "ALTER TABLE upkeep_checks ADD COLUMN lyrics_folded TEXT",
+        "UPDATE upkeep_checks SET lyrics = '' WHERE has_lyrics = 0",
+    ),
+    # M3U files found in the library folders (core/m3u_library.py).
+    (
+        """
+        CREATE TABLE IF NOT EXISTS m3u_playlists (
+            path     TEXT PRIMARY KEY,
+            root     TEXT NOT NULL,
+            mtime_ns INTEGER NOT NULL,
+            size     INTEGER NOT NULL,
+            entries  TEXT NOT NULL
+        )
+        """,
+    ),
 )
 
 
@@ -788,13 +808,14 @@ def connection() -> sqlite3.Connection:
         except sqlite3.Error:
             pass
 
-    try:
-        conn = _new_connection(path)
-    except sqlite3.Error as exc:
-        msg = f"Could not open the Mornye database at {path}: {exc}"
-        raise DatabaseError(msg) from exc
-
     with _init_lock:
+        # Opened under the lock too: switching a new file to WAL does not wait
+        # for another thread doing the same, it fails with "database is locked".
+        try:
+            conn = _new_connection(path)
+        except sqlite3.Error as exc:
+            msg = f"Could not open the Mornye database at {path}: {exc}"
+            raise DatabaseError(msg) from exc
         if key not in _migrated:
             try:
                 _apply_migrations(conn)

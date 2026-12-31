@@ -25,15 +25,19 @@ import os
 import shutil
 import stat
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import db
+from . import local_autofix as af
 from .local_scanner import is_clean_advisory
 from .lyric_tags import sidecar_files
 from .lyrics import restore_censored_async
 from .lyrics_uncensor import count_masks, is_clean_edition
 from .output_lock import output_path_lock
+from .tag_lock import file_lock
 from .tagger import _LYRICS_TAGS
 
 logger = logging.getLogger(__name__)
@@ -220,6 +224,31 @@ def _read(path: Path) -> tuple[dict[str, str], int, list[str], list[tuple]]:
     return tags, seconds, read_lyrics(path), sidecars
 
 
+def _write_alone(
+    target: Path,
+    outcome: Outcome,
+    embedded: list[str],
+    sidecars: list[tuple],
+    restored: list[str],
+    record: Callable[[Outcome], object] | None,
+) -> None:
+    """:func:`_write`, and what is remembered of it, as the only writer."""
+    try:
+        with file_lock(target):
+            was_fixed = af.already_fixed(outcome.file_path)
+            try:
+                _write(target, outcome, embedded, sidecars, restored)
+            finally:
+                if outcome.written:
+                    if record is not None and outcome.before:
+                        record(outcome)
+                    # Still the file auto-fix retagged: not to be retagged again.
+                    if was_fixed:
+                        af.mark_fixed(outcome.file_path)
+    finally:
+        db.close_thread_connection()
+
+
 def _write(
     target: Path,
     outcome: Outcome,
@@ -251,13 +280,18 @@ async def restore_file_async(
     *,
     providers: list[str] | None = None,
     apple_word_by_word: bool = True,
+    record: Callable[[Outcome], object] | None = None,
 ) -> Outcome:
     """Restores the censored words of one file's saved lyrics. `providers` is
-    the user's lyrics ranking (None: the default; []: lyrics are off)."""
+    the user's lyrics ranking (None: the default; []: lyrics are off).
+    `record` is called when embedded lyrics changed, before another writer
+    can have the file."""
     outcome = Outcome(str(path), "nothing")
     song = os.path.splitext(os.path.realpath(path))[0]
     async with output_path_lock(song):
-        await _restore_locked(Path(path), outcome, providers, apple_word_by_word)
+        await _restore_locked(
+            Path(path), outcome, providers, apple_word_by_word, record
+        )
     return outcome
 
 
@@ -266,6 +300,7 @@ async def _restore_locked(
     outcome: Outcome,
     providers: list[str] | None,
     apple_word_by_word: bool,
+    record: Callable[[Outcome], object] | None,
 ) -> None:
     try:
         tags, seconds, embedded, sidecars = await asyncio.to_thread(_read, target)
@@ -297,7 +332,22 @@ async def _restore_locked(
         left = sum(map(count_masks, restored))
         if restored == texts:
             return
-        await asyncio.to_thread(_write, target, outcome, embedded, sidecars, restored)
+        # A thread of its own: waiting for the file in the loop's pool could
+        # leave no thread there for the writer that has it.
+        writer = ThreadPoolExecutor(1)
+        try:
+            await asyncio.get_running_loop().run_in_executor(
+                writer,
+                _write_alone,
+                target,
+                outcome,
+                embedded,
+                sidecars,
+                restored,
+                record,
+            )
+        finally:
+            writer.shutdown(wait=False)
         outcome.status = "restored"
         outcome.words, outcome.left = outcome.left - left, left
     except Exception as exc:

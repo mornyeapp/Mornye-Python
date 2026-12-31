@@ -21,10 +21,11 @@
     'js/local-tools.js',
     'js/player.js',
     'js/connect.js',
-    'js/now-playing.js', 'js/equalizer.js',
+    'js/now-playing.js', 'js/sleep-timer.js', 'js/equalizer.js',
     'js/listen.js',
     'js/setup.js',
     'js/library.js',
+    'js/library-extras.js',
     'js/menus.js',
     'js/side-panel.js',
     'js/nav-history.js',
@@ -34,8 +35,11 @@
     'js/radio.js',
     'js/tools-grid.js',
     'js/upkeep.js',
+    'js/bulk-tags.js',
+    'js/device-copy.js',
     'js/link-owned.js',
     'js/import-review.js',
+    'js/rewind.js',
   ];
   // inline-handlers.js first: it binds the data-on<event>="…" handlers of
   // the markup above, which a Content-Security-Policy without

@@ -24,8 +24,12 @@ from typing import Any, cast
 import webview
 
 from .api_mixins.backup import BackupMixin
+from .api_mixins import bulk_lyrics
+from .api_mixins.bulk_lyrics import BulkLyricsMixin
+from .api_mixins.bulk_tags import BulkTagsMixin
 from .api_mixins.covers_lyrics import CoversLyricsMixin
 from .api_mixins.csv_import import CsvImportMixin
+from .api_mixins.device_copy import DeviceCopyMixin
 from .api_mixins.dedup import DedupMixin
 from .api_mixins.queue_history import QueueHistoryMixin
 from .api_mixins.setup import SetupMixin
@@ -35,6 +39,7 @@ from .api_mixins.extension_health import ExtensionHealthMixin
 from .api_mixins.extension_settings import ExtensionSettingsMixin
 from .api_mixins.flacora import FlacoraMixin
 from .api_mixins.failed_tracks import FailedTracksMixin
+from .api_mixins.file_playlists import FilePlaylistsMixin
 from .api_mixins.integrations import IntegrationsMixin
 from .api_mixins.library_tools import LibraryToolsMixin
 from .api_mixins.link import LinkMixin
@@ -333,6 +338,7 @@ class MornyeAPI(
     LocalTaggingMixin,
     LibraryToolsMixin,
     PlayerPlaylistsMixin,
+    FilePlaylistsMixin,
     MusicExtrasMixin,
     CoversLyricsMixin,
     DiscoveryMixin,
@@ -358,6 +364,9 @@ class MornyeAPI(
     FlacoraMixin,
     SetupMixin,
     UpkeepMixin,
+    BulkLyricsMixin,
+    BulkTagsMixin,
+    DeviceCopyMixin,
 ):
     """pywebview/`--web` bridge — every method here (plus the two mixins
     above) becomes a callable the frontend invokes as `pywebview.api.<name>`
@@ -397,6 +406,8 @@ class MornyeAPI(
         # run_gui(): nothing should start downloading by itself because the
         # app was opened.
         self._download_queue = None
+        # The window's icon progress (desktop_icon.py), set by run_gui().
+        self._desktop_progress: Any = None
         # Tells this process's own download jobs from ones a queue restored
         # from an earlier process — see run_download_job().
         self._session_id = uuid.uuid4().hex
@@ -535,6 +546,11 @@ class MornyeAPI(
             self._start_local_autofix_scheduler()
         except Exception as e:
             self.log(f"Could not start the auto-fix scheduler: {e}", "warn")
+        try:
+            # Automatic backups; idle unless they are switched on.
+            self._start_auto_backup_scheduler()
+        except Exception as e:
+            self.log(f"Could not start the backup scheduler: {e}", "warn")
         # Mornye Link (api_mixins/link.py): back on if it was left on.
         self._link_autostart()
         app_version = self.app_version
@@ -1723,6 +1739,15 @@ class MornyeAPI(
             self._is_maximized = True
 
     def Quit(self) -> None:
+        # os._exit below ends the process at once: not in the middle of a write.
+        bulk_lyrics.stop_all()
+        from .link_server import close_link_transfers
+
+        close_link_transfers()
+        # Before the window goes: Windows' progress is on its taskbar button.
+        progress = getattr(self, "_desktop_progress", None)
+        if progress is not None:
+            progress.close()
         if self._window:
             with contextlib.suppress(Exception):
                 self._window.destroy()
@@ -4394,6 +4419,11 @@ def run_gui() -> None:
         background_color="#0d0d0d",  # v2 ground, dark: no flash before CSS
     )
     api.set_window(window)
+    from .desktop_icon import start_desktop_progress
+
+    api._desktop_progress = start_desktop_progress(
+        api._download_queue, window, owner=api.owner
+    )
     if window is not None:
         window.events.loaded += api._on_loaded
         window.events.shown += _activate_macos_app
@@ -4448,7 +4478,12 @@ def run_gui() -> None:
             icon=window_icon,
         )
     finally:
+        if api._desktop_progress is not None:
+            api._desktop_progress.close()
         api._close_native_player()
+        from .link_server import close_link_transfers
+
+        close_link_transfers()
 
 
 if __name__ == "__main__":

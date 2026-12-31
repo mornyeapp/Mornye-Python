@@ -25,6 +25,7 @@ import logging
 import re
 import time
 import unicodedata
+from collections.abc import Callable
 from datetime import date, datetime
 from typing import Any
 
@@ -193,6 +194,38 @@ def record(owner: str, entry: dict, *, at: float | None = None) -> bool:
     except Exception:
         logger.debug("[listening] could not record", exc_info=True)
         return False
+
+
+def repoint_paths(conn, new_path: Callable[[str], str | None]) -> None:
+    """Follow files that moved, in every account's record and in where its
+    Player stopped (``resume:<owner>``, api_mixins/personal.py). Runs in the
+    caller's transaction (core/library_reorganize.py)."""
+    conn.executemany(
+        "UPDATE listening SET path = ? WHERE rowid = ?",
+        [
+            (new, row["rowid"])
+            for row in conn.execute(
+                "SELECT rowid, path FROM listening WHERE path != ''"
+            ).fetchall()
+            if (new := new_path(row["path"]))
+        ],
+    )
+    for row in conn.execute(
+        "SELECT key, value FROM meta WHERE key LIKE 'resume:%'"
+    ).fetchall():
+        state = db.loads(row["value"], None)
+        if isinstance(state, dict) and (new := new_path(str(state.get("path") or ""))):
+            conn.execute(
+                "UPDATE meta SET value = ? WHERE key = ?",
+                (db.dumps({**state, "path": new}), row["key"]),
+            )
+
+
+def resume_paths() -> list[str]:
+    """The files every account's Player stopped on."""
+    query = "SELECT value FROM meta WHERE key LIKE 'resume:%'"
+    states = [db.loads(row["value"], None) for row in db.connection().execute(query)]
+    return [str(s.get("path") or "") for s in states if isinstance(s, dict)]
 
 
 def rows(owner: str, since: str | None = None, until: str | None = None) -> list[dict]:

@@ -20,7 +20,7 @@ const UPKEEP_JOBS = {
   },
   missing_lyrics: {
     title: 'No lyrics', good: 'lyrics', fix: '', needsCheck: true,
-    text: 'No lyrics in the file or beside it. Edit a song’s tags to look them up.',
+    text: 'No lyrics in the file or beside it. Find them all at once, or edit a song’s tags.',
   },
   duplicates: {
     title: 'Duplicate copies', good: 'no duplicates', fix: 'Review duplicates',
@@ -208,6 +208,7 @@ function upkeepJobHtml({ id, count }) {
       </div>
       <div class="up-actions">
         ${fix ? `<button type="button" class="act-btn secondary" data-up="fix">${fix}</button>` : ''}
+        ${id === 'missing_lyrics' && count ? '<button type="button" class="act-btn secondary" data-up="lyrics">Find lyrics</button>' : ''}
         ${count ? `<button type="button" class="act-btn secondary" data-up="list" aria-expanded="false" aria-controls="up-files-${id}" aria-label="Show songs: ${job.title}">Show songs</button>` : ''}
       </div>
     </div>
@@ -250,6 +251,7 @@ window.app_upkeep_progress = async function (p) {
     return;
   }
   upkeepRun = null;
+  if (typeof libLyricsReset === 'function') libLyricsReset();  // more songs may match now
   // Files it could not read are not a stopped check: the page counts them.
   if (p?.error && !p.unreachable) toastMgr.error(`The check stopped: ${p.error}`);
   const at = document.activeElement;
@@ -371,6 +373,7 @@ function onUpkeepClick(event) {
     libDedupManifest = upkeepData.last_cleanup.manifest;
     undoLibraryDedup().then(loadUpkeep);
   } else if (what === 'fix') openUpkeepFix(job);
+  else if (what === 'lyrics') findUpkeepLyrics(btn);
   else if (what === 'more') {
     if (upkeepOpen?.job === job) fetchUpkeepFiles(upkeepOpen, upkeepOpen.files.length, UPKEEP_PAGE);
   } else if (what === 'list') {
@@ -388,6 +391,71 @@ function onUpkeepClick(event) {
     }
   }
 }
+
+// Every song of the "No lyrics" list, not only the page shown.
+async function findUpkeepLyrics(btn) {
+  btn.disabled = true;
+  const paths = [];
+  let total = 1;
+  for (let offset = 0; offset < total; offset += 500) {
+    const res = await apiSafe(window.pywebview?.api?.get_upkeep_files?.('missing_lyrics', offset, 500));
+    if (res?.status !== 'ok') { btn.disabled = false; toastMgr.error(res?.error || 'Could not list those songs.'); return; }
+    total = res.total;
+    paths.push(...res.files.map(f => f.path));
+  }
+  btn.disabled = false;
+  await findLyricsFor(paths);
+}
+
+// ── Lyrics for several songs (api_mixins/bulk_lyrics.py) ────────────────────
+let bulkLyricsToast = '';
+// bulk_lyrics.MAX_WRITTEN: what one run writes, so that each change can be undone.
+const BULK_LYRICS_MAX = 500;
+
+// The songs whose file Mornye can write: not a phone's, a share's or a CUE
+// sheet's track.
+function bulkLyricsPaths(paths) {
+  return [...new Set(paths)].filter(p => libTagsEditable(p) && !/^[a-z][a-z0-9+.-]+:\/\//i.test(p));
+}
+
+async function findLyricsFor(wanted) {
+  const api = window.pywebview?.api;
+  const paths = bulkLyricsPaths(wanted);
+  if (!paths.length) { toastMgr.info('None of these songs can have lyrics written into its file.'); return; }
+  const stops = paths.length > BULK_LYRICS_MAX
+    ? ` It stops after lyrics were added to ${upkeepNumber(BULK_LYRICS_MAX)} songs.` : '';
+  const ok = await askConfirm(`Look up lyrics for ${upkeepSongs(paths.length)} and write them into the files? Songs that already have lyrics are left alone. Each change can be undone.${stops}`,
+    { title: 'Find lyrics', ok: 'Find lyrics' });
+  if (!ok) return;
+  const res = await apiSafe(api?.start_find_lyrics?.(paths));
+  if (res?.status !== 'ok') toastMgr.error(res?.error || 'The lyrics search could not be started.');
+  else if (!res.started) toastMgr.info('Lyrics are already being looked up.');
+}
+
+function bulkLyricsSummary({ found = 0, not_found: none = 0, unavailable = 0, skipped = 0, failed = 0, left = 0, cancelled }) {
+  const summary = [`${cancelled ? 'Lyrics search stopped' : 'Lyrics search done'}: ${upkeepNumber(found)} added`,
+    none ? `${upkeepNumber(none)} not found` : '',
+    unavailable ? `${upkeepNumber(unavailable)} could not be looked up` : '', skipped ? `${upkeepNumber(skipped)} skipped` : '',
+    failed ? `${upkeepNumber(failed)} failed` : '',
+    left ? `${upkeepNumber(left)} not reached` : ''].filter(Boolean).join(', ') + '.';
+  return left ? `${summary} Running it again goes on.` : summary;
+}
+
+window.app_bulk_lyrics_progress = function (p) {
+  if (p?.running) {
+    const text = `Finding lyrics: ${upkeepNumber(p.done)} of ${upkeepNumber(p.total)}`;
+    const shown = document.getElementById(bulkLyricsToast)?.querySelector('.toast-message');
+    if (shown) shown.textContent = text;
+    else bulkLyricsToast = toastMgr.loading(text, {
+      action: { label: 'Cancel', onClick: () => apiSafe(window.pywebview?.api?.cancel_find_lyrics?.()) },
+    });
+    return;
+  }
+  toastMgr.dismiss(bulkLyricsToast);
+  bulkLyricsToast = '';
+  toastMgr.info(bulkLyricsSummary(p || {}));
+  if ($('view-upkeep').classList.contains('active')) loadUpkeep();
+};
 
 // The Library reads its folders in the background; its songs are ours.
 function watchUpkeepLibrary() {

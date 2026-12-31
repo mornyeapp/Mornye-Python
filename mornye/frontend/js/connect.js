@@ -40,6 +40,9 @@ function playerCastEngine(api, clock = () => performance.now()) {
   let emit = () => {};
   let src = '', paused = true, ended = false, time = 0, at = 0, duration = NaN;
   let token = null, volume = 1, muted = false, guardUntil = 0, tick = 0, volumeTimer = 0;
+  let stale = null; // the meta of a file moved or failed: play loads it
+  let loads = 0, loading = null; // the last cast_load, until it settles
+  let loadMeta = {}, loadedBy = 0; // and what it sent, and when it is given up on
   const call = (name, ...args) => Promise.resolve(api[name](...args)).then((r) => {
     if (r && r.status && r.status !== 'ok') throw new Error(r.error || r.status);
     return r;
@@ -51,6 +54,15 @@ function playerCastEngine(api, clock = () => performance.now()) {
     paused = true; ticking(false); emit('pause');
     emit('error', { message: e.message || String(e), castRefused: true });
   };
+  // The receiver does not have this song: play loads it again. Paused, it is
+  // only said, since skipping to the next song would start the music.
+  const broke = (e) => {
+    stale = loadMeta; loads++; loading = null; // no pause left to send
+    if (paused) fail(e); else refused(e);
+  };
+  // A load is bounded by the backend (about a minute); past this, one that
+  // never answered no longer hides what the receiver says.
+  const busy = () => !!loading && clock() < loadedBy;
   const position = () => {
     if (paused || !src) return time;
     const t = time + (clock() - at) / 1000;
@@ -68,40 +80,60 @@ function playerCastEngine(api, clock = () => performance.now()) {
     get output() { return null; },
     load(path, _next, meta = {}) {
       src = path; ended = false; duration = Number(meta.duration) > 0 ? Number(meta.duration) : NaN;
-      token = null; guardUntil = clock() + 4000;
+      token = null; guardUntil = clock() + 4000; stale = null;
       settle(meta.start || 0);
       const wasPaused = paused;
       paused = false;
-      call('cast_load', path, meta, meta.start || 0, true)
-        .then((r) => { token = r.cast?.token ?? null; })
-        .catch(refused);
+      const n = ++loads;
+      loadMeta = meta; loadedBy = clock() + 90000;
+      loading = call('cast_load', path, meta, meta.start || 0, true).then(
+        (r) => { token = r.cast?.token ?? null; if (n === loads) loading = null; },
+        (e) => {
+          if (n !== loads) return; // another song's
+          loading = null;
+          if (!stale) broke(e); // the old file's: moot
+        });
       ticking(true);
       if (wasPaused) emit('play');
     },
     setNext() {},
+    // The file sent was moved. A load always plays, so while paused the
+    // receiver is sent the new path only when the user presses play.
+    moved(path, meta) {
+      if (!paused) { engine.load(path, null, { ...meta, start: position() }); return; }
+      src = path; stale = meta;
+    },
     clear() {
-      src = ''; paused = true; ended = false; ticking(false);
+      src = ''; paused = true; ended = false; stale = null; ticking(false);
+      loads++; loading = null;
       call('cast_command', 'stop').catch(() => {});
     },
     play() {
       if (!src || !paused) return Promise.resolve();
-      if (ended) { engine.load(src, null, { start: 0 }); return Promise.resolve(); }
+      if (ended || stale) { engine.load(src, null, { ...stale, start: ended ? 0 : time }); return Promise.resolve(); }
       settle(time); paused = false; guardUntil = clock() + 4000;
       ticking(true);
       emit('play');
-      return call('cast_command', 'play').catch(fail);
+      // A load still on its way plays by itself.
+      return busy() ? Promise.resolve() : call('cast_command', 'play').catch(fail);
     },
     pause() {
       if (paused) return;
       settle(position()); paused = true; ticking(false);
       emit('pause');
-      call('cast_command', 'pause').catch(fail);
+      const send = () => call('cast_command', 'pause').catch(fail);
+      // A load always plays: a pause reaching the receiver before it has
+      // finished would be lost.
+      const n = loads;
+      if (!busy()) send();
+      else loading.then(() => { if (paused && n === loads) send(); });
     },
     get paused() { return paused; },
     get currentTime() { return position(); },
     set currentTime(t) {
       settle(Math.max(0, t));
-      if (src) call('cast_command', 'seek', time).catch(fail);
+      if (stale) ended = false; // Play goes there, not to the start
+      if (src && !stale) call('cast_command', 'seek', time).catch(fail);
       emit('timeupdate'); emit('seeked');
     },
     get duration() { return duration; },
@@ -118,9 +150,11 @@ function playerCastEngine(api, clock = () => performance.now()) {
     receive(snap) {
       const s = castStateFromStatus(snap, token);
       if (s.lost) { ticking(false); stopCasting({ lost: true }); return; }
-      if (!s.ours || !src) return;
+      // While stale the receiver still has the old file, and while loading it
+      // may: nothing it says of it moves the player on or undoes a pause.
+      if (!s.ours || !src || stale || busy()) return;
       if (Number.isFinite(s.duration) && s.duration !== duration) { duration = s.duration; emit('loadedmetadata'); }
-      if (s.failed) { refused(new Error(`${snap.deviceName || 'The device'} could not play this song`)); return; }
+      if (s.failed) { broke(new Error(`${snap.deviceName || 'The device'} could not play this song`)); return; }
       if (s.finished && !ended) { ended = true; paused = true; settle(duration || s.time); ticking(false); emit('pause'); emit('ended'); return; }
       if (s.playing) {
         castRefusedRun = 0;
@@ -261,7 +295,7 @@ function connectPanelEntries() {
     entries.push({
       id: d.id, name: d.name, icon: icons[d.kind] || 'speaker', note: notes[d.kind] || '',
       run: () => connectTransferTo(d),
-      sendQueue: window.__mornyeWeb && d.kind === 'phone'
+      sendQueue: d.kind === 'phone'
         && typeof window.pywebview?.api?.link_send_tracks === 'function'
         ? () => connectSendQueueToPhone(d) : null,
     });
@@ -833,9 +867,11 @@ async function connectPlayQueue(args) {
   const wanted = Math.max(0, Number(args.index) || 0);
   const startAt = connectStartIndex(slots, wanted);
   if (startAt < 0) { toastMgr.error('None of those songs is in this library.'); return; }
-  if (playerEngine.kind === 'remote') await connectLeaveRemote({ keep: false });
+  const remote = playerEngine.kind === 'remote'; // its queue is not this page's
+  if (remote) await connectLeaveRemote({ keep: false });
   if (res.missing?.length) toastMgr.info(`${plural(res.missing.length, 'song')} not in this library ${res.missing.length === 1 ? 'was' : 'were'} skipped.`);
   const items = slots.filter(Boolean);
+  if (!remote) playerKeepQueue(items);
   playerQueue = items;
   playerOrder = items.map((_, i) => i);
   const first = slots.slice(0, startAt).filter(Boolean).length;
@@ -886,13 +922,39 @@ async function connectTransferTo(device) {
 }
 
 async function connectSendQueueToPhone(device) {
-  const api = window.pywebview?.api;
-  if (!api?.link_send_tracks) return;
   const songs = playerOrder.map(i => playerQueue[i]).filter(q => q?.path);
   if (!songs.length) { toastMgr.info('There are no local songs in this queue.'); return; }
-  const result = await apiSafe(api.link_send_tracks(device.id, songs.map(q => q.path)));
-  if (result?.error) { toastMgr.error(result.message || 'Could not send this queue.'); return; }
+  await linkSendPaths(device, songs.map(q => q.path));
+}
+
+async function linkSendPaths(device, paths) {
+  const api = window.pywebview?.api;
+  if (!api?.link_send_tracks) return;
+  const result = await apiSafe(api.link_send_tracks(device.id, paths));
+  if (!result || result.error) { toastMgr.error(result?.message || 'Could not send those songs.'); return; }
   toastMgr.success(`Sending ${result.offered} song${result.offered === 1 ? '' : 's'} to ${device.name}.`);
+}
+
+// "Send to <phone>" for songs of this computer, "Save to this computer" for
+// songs of a phone's library; both only while a phone is connected.
+function linkSendItems(tracks) {
+  const api = window.pywebview?.api;
+  const phones = connect.devices.filter(d => d.kind === 'phone');
+  if (!phones.length || !api?.link_send_tracks) return [];
+  const paths = tracks.map(t => t.path).filter(Boolean);
+  const theirs = paths.filter(p => p.startsWith('phone://'));
+  const ours = paths.filter(p => !p.startsWith('phone://'));
+  const items = ours.length
+    ? phones.map(d => ({ label: `Send to ${d.name}`, action: () => linkSendPaths(d, ours) })) : [];
+  if (theirs.length && api.link_save_phone_songs) {
+    items.push({ label: 'Save to this computer', action: async () => {
+      const res = await apiSafe(api.link_save_phone_songs(theirs));
+      if (!res || res.error) toastMgr.error(res?.message || 'Could not save those songs.');
+      else toastMgr.success(`Saving ${res.saving} song${res.saving === 1 ? '' : 's'} to this computer.`
+        + (res.left ? ` ${res.left} left out: too large, not allowed, or no longer on a connected phone.` : ''));
+    } });
+  }
+  return items;
 }
 
 async function connectPlayHere() {
@@ -1059,6 +1121,8 @@ function playerUpcomingIndex() {
 }
 
 function playerUpcomingPath() {
+  // The sleep timer stops at the end: the engine must not go on by itself.
+  if (typeof sleepHoldsNext === 'function' && sleepHoldsNext()) return null;
   const next = playerUpcomingIndex();
   return next >= 0 ? (playerQueue[next]?.path || null) : null;
 }

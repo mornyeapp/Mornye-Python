@@ -13,7 +13,7 @@ _UA = "Mornye-HealthCheck/5.0"
 _TIMEOUT = httpx.Timeout(connect=2.0, read=3.0, write=2.0, pool=2.0)
 _SERVERS = {
     "apple": "https://api.zarz.moe/apple-music/lyrics?id=6781024437&format=elrc",
-    "lyricsplus": "https://lyricsplus.prjktla.my.id/v1/lyrics/get?title=Bohemian%20Rhapsody&artist=Queen&isrc=GBUM71029604",
+    "lyricsplus": "https://lyricsplus.binimum.org/v2/lyrics/get?title=Bohemian%20Rhapsody&artist=Queen&isrc=GBUM71029604",
     "lrcred": "https://lrc.red/s/GBUM71029604.ttml",
     "lrclib": "https://lrclib.net/api/get?artist_name=Queen&track_name=Bohemian%20Rhapsody",
     "spotify": "https://spclient.wg.spotify.com/color-lyrics/v2/track/0UHB9METy4VCXNgkcGqHqS?format=json&market=from_token",

@@ -12,6 +12,8 @@ import logging
 import threading
 from typing import Any
 
+from ..core import autoeq
+from ..core.audio_output import AudioOutput
 from ..core.loop_runner import run_sync
 from ..core.native_player import (
     NativePlayer,
@@ -53,7 +55,8 @@ class NativePlayerMixin:
                 self._native_player = NativePlayer(
                     lambda event: self._push(
                         "app_native_player_event", self._native_alias(event)
-                    )
+                    ),
+                    output=self._headphone_key,
                 )
             return self._native_player
 
@@ -274,6 +277,125 @@ class NativePlayerMixin:
 
     def native_player_stats(self) -> dict:
         return self._native_call(lambda: {"stats": self._native().stats()})
+
+    # -- Headphone corrections from AutoEq (core/autoeq.py) -------------------
+
+    def _headphone_key(self, device: str) -> str | None:
+        """The key of the output mpv plays on with the `device` setting, None
+        when the system does not say. A device picked in Settings is its own
+        key; the system's default is told apart by kind and name."""
+        from ..core.audio_output import system_output
+
+        if device and device != "auto":
+            return device[:300]
+        output = system_output()
+        return f"{output['kind']}:{output['name']}"[:300] if output else None
+
+    def _headphone_output(self, device: str) -> tuple[str | None, AudioOutput | None]:
+        """The key, and {"name", "kind"} to show (or None)."""
+        from ..core.audio_output import describe_output, system_output
+
+        output = system_output()
+        if device and device != "auto":
+            player = self._native_player
+            devices = player.devices() if player is not None else []
+            return device[:300], describe_output(output, device, devices)
+        if not output:
+            return None, None
+        return f"{output['kind']}:{output['name']}"[:300], output
+
+    def _headphones_state(self, key: str, output: AudioOutput | None) -> dict:
+        chosen = self._native().options.headphones.get(key)
+        return {
+            "key": key,
+            "output": output,
+            "correction": chosen,
+            "query": autoeq.suggested_query(output),
+        }
+
+    def _set_headphones(self, key: str, correction: dict | None) -> None:
+        if not isinstance(key, str) or not key:
+            raise ValueError("No audio output was named.")
+        player = self._native()
+        with player.options_lock:
+            headphones = dict(player.options.headphones)
+            headphones.pop(key, None)  # back at the end: the newest choice
+            if correction is not None:
+                headphones[key] = correction
+            player.set_options({"headphones": headphones})
+
+    def native_player_headphones(self) -> dict:
+        """The output playing now and the correction chosen for it."""
+
+        def run():
+            player = self._native()
+            key, output = self._headphone_output(player.options.audio_device)
+            if key is not None:
+                player.use_output(key)
+            # A lookup that failed: still the last output seen.
+            return self._headphones_state(key or player.output, output)
+
+        return self._native_call(run)
+
+    def native_player_headphones_search(
+        self, query: str = "", opening: bool = False
+    ) -> dict:
+        """AutoEq's measurements matching `query`. Only `opening` the picker
+        may ask the network, for the list."""
+
+        def run():
+            self._native()  # desktop only
+            if opening:
+                entries = autoeq.load_index()
+            else:
+                kept = autoeq.kept_index()
+                if kept is None:
+                    raise autoeq.AutoEqError("The list of headphones is not here.")
+                entries = kept[0]
+            return {
+                "results": [
+                    {"name": e.name, "source": e.source, "rig": e.rig, "path": e.path}
+                    for e in autoeq.search(entries, str(query)[:200])
+                ]
+            }
+
+        return self._native_call(run)
+
+    def native_player_headphones_apply(self, path: str, key: str) -> dict:
+        """Fetches the measurement at `path` and keeps it for the output `key`."""
+
+        def run():
+            self._native()
+            kept = autoeq.kept_index()
+            entry = next((e for e in kept[0] if e.path == path), None) if kept else None
+            if entry is None:
+                raise ValueError("That measurement is not in AutoEq's list.")
+            source = f"{entry.source} on {entry.rig}" if entry.rig else entry.source
+            self._set_headphones(
+                key,
+                {
+                    "model": entry.name,
+                    "source": source,
+                    "filters": autoeq.correction(entry),
+                    "enabled": True,
+                },
+            )
+
+        return self._native_call(run)
+
+    def native_player_headphones_enable(self, key: str, enabled: bool) -> dict:
+        def run():
+            player = self._native()
+            with player.options_lock:
+                chosen = player.options.headphones.get(key)
+                if chosen is None:
+                    raise ValueError("No headphones are chosen for this output.")
+                self._set_headphones(key, {**chosen, "enabled": bool(enabled)})
+
+        return self._native_call(run)
+
+    def native_player_headphones_remove(self, key: str) -> dict:
+        return self._native_call(lambda: self._set_headphones(key, None))
 
     def _close_native_player(self) -> None:
         """Stops mpv when the window closes: python-mpv's event thread is

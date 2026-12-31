@@ -4,6 +4,26 @@
 
 ### Added
 
+- **Permissions for each paired device** (Settings › Mornye Link): choose whether a phone or computer may control the player, browse the library, play songs, copy songs, sync playlists and settings, or change and delete files. A change applies at once. Devices already paired keep full access until you change it, and pairing again keeps your choices. Unpairing a device now also stops the file changes it had asked for.
+- **Copy songs between a phone and this computer** (Mornye Link), also from the desktop window: **Send to** your phone on songs, albums and playlists, **Save to this computer** on the songs of a phone's library, and the songs a phone sends. Settings › Mornye Link lists the transfers with a progress bar, **Stop**, **Retry** and **Clear finished**. A dropped connection is waited for up to three minutes, and songs already copied are not sent again. A received song never overwrites a file.
+- **Headphone corrections** (Settings › Sound, desktop window): find your headphones among the measurements of [AutoEq](https://github.com/jaakkopasanen/AutoEq) and apply their correction under your own equalizer, which stays as it is. Each audio output keeps its own. The list is fetched from GitHub when you open it, and the correction you choose works offline. Not applied to streamed podcasts and radio, to Dolby songs played through Windows or on cast devices.
+- **Your year in music**: the minutes, months, artists, songs, album, discoveries and habits of a year, one page each, from Home › Stats. Home offers it from December to the end of January.
+- **Podcast transcripts** in Now Playing and in the side panel, for the shows that publish them: the text follows the episode, says who is speaking, and a click goes to that point. A downloaded episode keeps its transcript offline.
+- **Download progress on the app icon**: the macOS Dock, the Windows taskbar and the Linux docks that support it show how far the whole queue is, and when it is paused or failing. In the desktop window only.
+- **Edit the tags of several songs at once**: **Edit Tags…** in the menu of an album, artist or playlist changes artist, album, album artist, date, genre, composer, copyright and the cover, for up to 500 songs per run. An empty box leaves the field as it is. Each song can be undone, or all of them together.
+- **Playlist files in your folders**: the `.m3u` and `.m3u8` files of the library folders are listed with your playlists, and follow the file. Mornye never changes them: **Save as Playlist** makes a copy you can edit. Songs that are not found, or that could be more than one, are counted and left out.
+- **Copy to a player…**: songs, albums, artists and playlists go to a portable player, a USB stick or an SD card, as they are or as MP3 or AAC. Nothing already there is overwritten or deleted, and a second run copies only what is missing. In the desktop window only.
+- **Search in the lyrics**: the Library search also finds songs by the words of their lyrics, under **Found in the lyrics**. The lyrics are read once, when you ask for it.
+- **Download missing** brings back a song whose file is gone to its place in the playlist and in Favorites, also when the new file has another name or folder. A disk that is not connected is not taken for missing songs.
+- **lrc.red lyrics are found by title and artist** too, not only for songs with an ISRC. A lyrics service that is overloaded is asked again next time, instead of being remembered for six hours as having none.
+- **A song with several artists is listed under each of them**, in the Library and in Subsonic apps. "Tyler, The Creator" and other known names with a comma stay whole. The library is read again once after the update, which can take a while on a network share.
+- **Missing songs of an album**: its page says how many there are and downloads them.
+- **Find lyrics for many songs**: from Upkeep, or the menu of an album, artist or playlist. Songs that have lyrics are left alone, and each change can be undone.
+- **Automatic backups** (Settings › App): daily or weekly, keeping the last 3, 5 or 10. Off by default, and not offered with several accounts.
+- **The lyrics offset is remembered** for each song.
+- **Chapters of podcasts and audiobooks** in Now Playing's queue; click one to go to it.
+- **Previous queue**: brings back what you were playing before you started something else, at the same point. **Clear** can be undone.
+- **Sleep timer** (Now Playing › More): stops after the minutes you choose, fading out, or at the end of the song or chapter.
 - **Status tabs on Downloads**: **All**, **Downloading**, **Waiting**, **Failed** and **Done**, each with its count of songs (#331).
 - **Select several rows on Downloads**, or all of a tab, then **Retry**, **Start** or **Remove** them together. Removing a row, singly or in a group, can be undone for a few seconds (#331).
 - **Open Mornye on** (Settings › App): **Home**, **Downloads** or **Last page** (#331).
@@ -131,6 +151,23 @@
 
 ### Fixed
 
+- **Songs sent from a phone now arrive**: this computer accepted them but never asked for the files. **Send queue** to a phone works too, long songs no longer time out while they are arriving, and a full disk stops the transfer and says so.
+- **The first start no longer loses data** when several parts of Mornye open the new database at the same moment ("database is locked").
+- **Mornye no longer crashes when the player closes while a song is playing**, as when quitting.
+- **The equalizer no longer distorts loud songs**: neighbouring bands add up, and the level was lowered only for the highest one, so several raised bands could go up to 7 dB too far. Such settings now play a little quieter.
+- **Keyboard shortcuts of the player stay quiet behind an open dialog.**
+- **A podcast whose connection drops half-way** shows an error instead of failing without one.
+- Saving the tags of a read-only file no longer leaves a `.bak` copy beside it.
+- Two people editing the same song at the same moment no longer lose one of the two changes.
+- **Fix Local Files no longer undoes an edit made while it works**: tags changed in the tag editor, or in bulk, while it looked a song up could be lost when its own change failed or was undone. This holds for auto-fix and **Restore censored words** too.
+- **Editing one tag leaves the others alone.** Changing a field in the tag editor dropped what Mornye does not show, such as comments, ratings and custom frames, kept only the first of several artists or genres, and could give an MP3 track 0 and disc 1. Undo now brings back every value of a field, too.
+- **Fix Local Files keeps what the match does not know**: comments, ratings, custom fields, further artists or genres, and the lyrics and cover when no new ones are found. Codes of the old song, such as its ISRC, go when the new one has none, and a full date is no longer cut to its year. Undo gives back only what a change had touched.
+- **Converting a file keeps all its tags**: comments, every artist and genre, custom fields and, between formats of the same kind, ratings and all the pictures. The original is deleted by default, and they went with it. Editing the lyrics of an MP3 leaves those in other languages, a song received over Mornye Link keeps the tags it came with, and a metadata extension that damages a FLAC during Fix Local Files is undone.
+- **Reorganizing the library keeps playlists and favorites**: they follow the files to their new place, for every account, and `.mlrc` lyrics move with their song.
+- **Reorganizing the library keeps the rest of your data too**: download history, listening stats and resume positions, the undo of tag edits, Upkeep's checks and what Subsonic apps starred, played and queued follow the moved files, and so does the song playing. Translated lyrics move with their song, a lyrics file that cannot be moved is reported, and podcast episodes stay where they are.
+- **The CLI and the TUI offer only lyrics providers that exist**: LyricsPlus (`lyricsplus`) and lrc.red (`lrcred`) are in the list; `deezer`, `netease`, `youtube`, `musixmatch` and `amazon`, which no longer answered, are out. A script or saved profile that still names one gets a warning instead of an error.
+- **LyricsPlus works again when its first server is down**: Mornye asks a second one, as the mobile app does.
+- **Extensions can use `storage.remove` and `file.exists`**, as in the mobile app; the cleanups that call them did nothing before.
 - **A song playing on another computer shows its album, cover, quality and lyrics** in this window also when its file is not in the library here, or the folder is not mounted. They come from the computer that plays it.
 - **Scrolling fast through a long playlist** or the library is smooth to the end: it no longer stops every 150 songs while the next ones are added, nor gets jerkier the longer the list is in the desktop window on macOS.
 - **Adding some songs of a playlist to the queue downloads those songs**, not the whole playlist, also when the list is sorted; after an import, **Add to queue** no longer downloads the playlist opened before it.

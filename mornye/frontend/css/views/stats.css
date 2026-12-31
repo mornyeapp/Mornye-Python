@@ -92,3 +92,31 @@ html:root #stats-body > :is(.stat-tiles, .stats-source-note, .s-label, .skel-row
   html:root #view-stats .stats-smb-controls > * { flex: 1 1 100%; }
   html:root .st-months { gap: 2px; }
 }
+
+/* ── Rewind (js/rewind.js): a full-window dialog, and its Home card. ── */
+html:root .api-modal.rw-modal { padding: 0; align-items: stretch; }
+html:root .rw-modal .api-modal-card {
+  display: flex; flex-direction: column; gap: var(--space-4); width: 100%; max-width: none; max-height: none; height: 100%;
+  border: 0; border-radius: 0; overflow: hidden;
+  padding: calc(var(--space-5) + env(safe-area-inset-top)) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom));
+}
+html:root .rw-head, html:root .rw-nav { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%; max-width: 720px; margin: 0 auto; }
+html:root .rw-head .s-title { margin: 0 auto 0 0; }
+html:root .rw-modal :is(select, .act-btn, .close-btn) { min-height: 44px; }
+html:root .rw-modal .close-btn { min-width: 44px; }
+html:root .rw-modal .act-btn[aria-disabled="true"] { opacity: .4; cursor: default; }
+html:root #rewind-page { flex: 1; min-height: 0; overflow-y: auto; }
+html:root .st-page.rw-page { display: flex; flex-direction: column; gap: var(--space-6); max-width: 720px; margin: 0 auto; padding-inline: 0; animation: rw-fade .25s ease-out; }
+html:root .rw-cover { flex: none; width: 160px; height: 160px; }
+html:root .rw-cover > * { width: 100%; height: 100%; object-fit: cover; }
+html:root .rw-nav p { margin: 0; color: var(--text-muted); font-size: var(--text-sm); text-align: center; }
+html:root .rw-home { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); border-block: 1px solid var(--rule); padding-block: var(--space-4); }
+html:root .rw-home h3 { margin: 0; }
+html:root .rw-home p { margin: var(--space-1) 0 0; color: var(--text-muted); }
+html:root .rw-page { overflow-wrap: anywhere; }
+html:root .rw-page :is(.st-row-title, .st-row-sub) { white-space: normal; }
+html:root #rewind-page:focus { outline: none; }
+@keyframes rw-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  html:root .st-page.rw-page { animation: none; }
+}

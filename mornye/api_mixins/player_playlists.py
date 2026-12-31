@@ -18,7 +18,7 @@ from urllib.parse import unquote, urljoin, urlsplit, urlunsplit
 
 import httpx
 
-from ..core import player_playlists, smart_playlists
+from ..core import player_playlists, smart_playlists, vanished
 from ..core.errors import MornyeError
 from ..core.library_scan import source_link
 from ..core.m3u_source import read_m3u_text
@@ -1131,20 +1131,26 @@ class PlayerPlaylistsMixin:
             "removed": len(drop),
         }
 
-    def link_player_playlist_tracks(self, links: Any) -> dict:
+    def link_player_playlist_tracks(self, links: Any, folders: Any = None) -> dict:
         """Point not-downloaded playlist entries at files now in the library.
 
         `links` is a list of `{"key": <remote key>, "track": <library
-        track>}`; each track is checked like any other playlist file.
+        track>}`; each track is checked like any other playlist file. A key
+        may also be the path of an entry whose file is gone (`folders` are
+        the library's): its file is then looked for here, by link or ISRC.
         """
         if not isinstance(links, list):
             return {"status": "error", "error": "Links must be a list."}
         mapping: dict[str, dict[str, Any]] = {}
+        local: set[str] = set()
         for link in links[: player_playlists.MAX_TRACKS]:
             if not isinstance(link, dict):
                 continue
             key = link.get("key")
-            if not isinstance(key, str) or not player_playlists.is_remote(key):
+            if not isinstance(key, str):
+                continue
+            if not player_playlists.is_remote(key):
+                local.add(key)
                 continue
             checked = (
                 self._playlist_tracks([link.get("track")])
@@ -1154,7 +1160,9 @@ class PlayerPlaylistsMixin:
             if checked:
                 mapping[key] = checked[0]
         try:
-            changed = player_playlists.link_tracks(self.owner, mapping)
+            found = self._find_vanished(local, folders) if local else {}
+            mapping.update(found)
+            changed = player_playlists.link_tracks(self.owner, mapping, found)
         except (ValueError, TypeError, OSError) as exc:
             return {"status": "error", "error": str(exc)}
         return {
@@ -1165,10 +1173,94 @@ class PlayerPlaylistsMixin:
             ),
         }
 
+    # ── Songs whose file is gone (core/vanished.py) ────────────────────
+
+    def _file_state(self, path: str, folders: Any) -> str:
+        return vanished.state(path, folders, self._is_approved_path)
+
+    def _find_vanished(
+        self, paths: set[str], folders: Any
+    ) -> dict[str, dict[str, Any]]:
+        """{old path: library track} for the entries among `paths` whose file
+        is gone and that another file of the library now holds. Matched by
+        the link or ISRC the entry (or its download) had, never by title."""
+        from ..core import player_library
+
+        gone: dict[str, dict[str, Any]] = {}
+        for playlist in player_playlists.list_playlists(self.owner):
+            for track in playlist["tracks"]:
+                path = track["path"]
+                if path in paths and self._file_state(path, folders) == "gone":
+                    gone[path] = track
+        wanted: dict[str, tuple[str, str]] = {}
+        for path, (link, isrc) in self._entry_references(gone.values()).items():
+            wanted[path] = (_track_link(link), isrc)
+        if not wanted:
+            return {}
+        allowed = owner_filter(
+            self.owner, self.download_dir, getattr(self, "account_roots", None)
+        )
+        # The rows by link and by ISRC, read once however many are looked for.
+        by_link: dict[str, list] = {}
+        by_isrc: dict[str, list] = {}
+        for path, _size, row in player_library.all_rows():
+            if not allowed(path):
+                continue
+            other = str(row.get("isrc") or "").strip().upper()
+            link = _track_link(row.get("source_url") or "")
+            if link:
+                by_link.setdefault(link, []).append((path, row, other))
+            if other:
+                by_isrc.setdefault(other, []).append((path, row))
+        found = {}
+        for old, (link, isrc) in wanted.items():
+            # Same link first; never one whose ISRC differs.
+            matches = [
+                (False, path, row)
+                for path, row, other in by_link.get(link, ())
+                if not (isrc and other and other != isrc)
+            ]
+            matches += [(True, path, row) for path, row in by_isrc.get(isrc, ())]
+            for _rank, path, row in sorted(matches, key=lambda m: m[:2]):
+                checked = self._playlist_tracks([{**row, "path": path}])
+                if checked and checked[0]["path"] != old:
+                    found[old] = checked[0]
+                    break
+        return found
+
+    def _entry_references(
+        self, tracks: Iterable[dict[str, Any]]
+    ) -> dict[str, tuple[str, str]]:
+        """{path: (link, ISRC)} of local entries: their own, else what the
+        download history has for that exact path."""
+        from ..core import download_log
+
+        tracks = list(tracks)
+        history = download_log.references_for(
+            self.owner, [t["path"] for t in tracks if not t["source_url"]]
+        )
+        out = {}
+        for track in tracks:
+            link, isrc = track["source_url"], track["isrc"]
+            if not link:
+                spotify_id, known = history.get(track["path"], ("", ""))
+                if re.fullmatch(r"[A-Za-z0-9]{22}", spotify_id):
+                    link = f"https://open.spotify.com/track/{spotify_id}"
+                isrc = isrc or known
+            out[track["path"]] = (link, isrc.strip().upper())
+        return out
+
     def download_player_playlist_tracks(
-        self, playlist_id: str, paths: Any = None, config: dict | None = None
+        self,
+        playlist_id: str,
+        paths: Any = None,
+        config: dict | None = None,
+        folders: Any = None,
     ) -> dict:
         """Download a playlist's songs that are not in the library.
+
+        An entry with a file is downloaded again only when that file is gone
+        from a library folder (`folders`) that can be read.
 
         `paths` picks the entries (a missing file's path counts too); none
         means every not-downloaded one. Each is downloaded from its own
@@ -1186,10 +1278,30 @@ class PlayerPlaylistsMixin:
             chosen = [t for t in playlist["tracks"] if t["path"] in wanted]
         else:
             return {"status": "error", "error": "Paths must be a list."}
+        states = {
+            t["path"]: self._file_state(t["path"], folders)
+            for t in chosen
+            if t["downloaded"]
+        }
+        offline = sum(1 for t in chosen if states.get(t["path"]) == "offline")
+        chosen = [
+            t for t in chosen if not t["downloaded"] or states[t["path"]] == "gone"
+        ]
+        if not chosen and offline:
+            return {
+                "status": "error",
+                "error": "A music folder of these songs is offline or empty, so "
+                "they cannot be told apart from deleted ones. Check the drive or "
+                "share, then try again.",
+            }
         if not chosen:
             return {"status": "error", "error": "Nothing here to download."}
+        references = self._entry_references(t for t in chosen if t["downloaded"])
+        for track in chosen:
+            if track["downloaded"]:
+                track["source_url"], track["isrc"] = references[track["path"]]
 
-        unlinked = [t for t in chosen if not t["source_url"]]
+        unlinked = [t for t in chosen if not t["source_url"] and not t["downloaded"]]
         if unlinked and playlist.get("source_url"):
             fetched = self.fetch_player_playlist_search_import(playlist["source_url"])
             candidates = [
@@ -1227,7 +1339,10 @@ class PlayerPlaylistsMixin:
         self.log(
             f"Downloading {len(tracks)} song(s) from '{playlist['name']}'…", "debug"
         )
-        return {"status": "ok", "queued": len(tracks), "skipped": skipped}
+        answer = {"status": "ok", "queued": len(tracks), "skipped": skipped}
+        if offline:
+            answer["offline"] = offline
+        return answer
 
     def import_player_playlist(
         self,

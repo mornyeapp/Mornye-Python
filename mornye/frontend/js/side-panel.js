@@ -14,7 +14,14 @@ function sideHasRoom() {
   return SIDE_WIDE.matches && document.documentElement.dataset.style === 'music';
 }
 
-function sideSpoken() { return !!$('np-view')?.dataset.spoken; }
+// Spoken word has no Lyrics tab, unless an episode has a transcript.
+function sideSpoken() { return !!$('np-view')?.dataset.spoken && !$('np-view').dataset.transcript; }
+
+// A transcript arrived: back to the tab it was moved off, if it was.
+function sideShowTranscript() {
+  if (side.moved) { side.tab = 'lyrics'; side.moved = false; }
+  sideRender();
+}
 
 // The bar's buttons: the same tab again closes the column.
 function playerSideToggle(tab) {
@@ -28,6 +35,7 @@ function openSidePanel(tab = side.tab) {
   side.open = true;
   side.wasOpen = true;
   side.tab = tab;
+  side.moved = false;
   document.body.classList.add('side-open');
   $('side-panel').classList.remove('hidden');
   sideSave();
@@ -90,9 +98,10 @@ function sideRenderLyrics() {
   box.classList.toggle('plain', !npSynced);
   box.innerHTML = npLines.map((l, i) => {
     if (npSynced && !l.text) return `<div class="sp-line gap" data-i="${i}" aria-hidden="true">• • •</div>`;
+    const speaker = l.name ? `<div class="sp-speaker">${escHtml(l.name)}</div>` : '';
     const extra = (l.rom ? `<div class="sp-sub">${escHtml(l.rom)}</div>` : '')
       + (l.tr ? `<div class="sp-sub">${escHtml(l.tr)}</div>` : '');
-    return `<div class="sp-line${l.voice === 2 ? ' v2' : ''}" data-i="${i}">${escHtml(l.text)}${extra}</div>`;
+    return `<div class="sp-line${l.voice === 2 ? ' v2' : ''}" data-i="${i}">${speaker}${escHtml(l.text)}${extra}</div>`;
   }).join('');
   sideUpdateLyrics(true);
 }
@@ -157,7 +166,8 @@ function sideRenderQueue() {
     html += `<div class="sp-from"><span>Playing from</span>${link}</div>`;
   }
   if (cur) html += `<div class="sp-sec">Now Playing</div>${row(cur, '', true)}`;
-  html += `<div class="sp-sec"><span>Up Next</span>${upcoming.length && !remote ? '<button type="button" class="sp-clear" id="sp-clear">Clear</button>' : ''}</div>`;
+  const actions = remote ? '' : `${playerPrevious ? '<button type="button" class="sp-clear" id="sp-previous">Previous queue</button>' : ''}${upcoming.length ? '<button type="button" class="sp-clear" id="sp-clear">Clear</button>' : ''}`;
+  html += `<div class="sp-sec"><span>Up Next</span><span class="sp-actions">${actions}</span></div>`;
   html += upcoming.length
     ? `<div class="sp-list" role="list">${upcoming.map(({ n, q }) => row(q, `role="listitem" tabindex="0" data-n="${n}" draggable="${!remote}"`)).join('')}</div>`
     : '<div class="sp-empty">Nothing else is queued.<br><small>Play Next and Add to Queue put songs here.</small></div>';
@@ -243,11 +253,30 @@ function sideRemove(n) {
 
 function sideClear() {
   if (playerPos + 1 >= playerOrder.length) return;
-  playerOrder.splice(playerPos + 1);
+  const before = playerSnapshot();
+  if (before) playerPrevious = before;
+  // Out of the queue too, or shuffling would bring the cleared songs back.
+  const { queue, order, at } = playerCompact(playerQueue, playerOrder.slice(0, playerPos + 1));
+  playerQueue = queue;
+  playerOrder = order;
+  playerIndex = at.get(playerIndex) ?? -1;
   playerRefreshNext();
   connectSchedule();
   sideRenderQueue();
   if (!$('np-queue').classList.contains('hidden')) npRenderQueue();
+  if (!before) return;
+  const trimmed = playerQueue;
+  const id = toastMgr.info('Up Next cleared', {
+    duration: 8000,
+    action: {
+      label: 'Undo',
+      // Nothing once another queue has started.
+      onClick: () => {
+        toastMgr.dismiss(id);
+        if (playerQueue === trimmed && playerPrevious === before) playerRestorePrevious();
+      },
+    },
+  });
 }
 
 function sideQueueMenu(anchor, n, at = null) {
@@ -316,6 +345,7 @@ function sideQueueMenu(anchor, n, at = null) {
     const el = e.target.closest('.sp-line');
     const l = el && npLines[Number(el.dataset.i)];
     if (!npSynced || !l || l.t == null) return;
+    if ($('np-view').dataset.transcript && typeof sleepSeeked === 'function') sleepSeeked(l.t);
     playerEngine.currentTime = npAudioTimeForLyrics(l.t);
     playerEngine.play();
     side.userScroll = 0;
@@ -324,6 +354,7 @@ function sideQueueMenu(anchor, n, at = null) {
   const queue = $('sp-queue');
   queue.addEventListener('click', e => {
     if (e.target.closest('#sp-clear')) { sideClear(); return; }
+    if (e.target.closest('#sp-previous')) { playerRestorePrevious(); return; }
     if (e.target.closest('[data-sp-from]')) { openPlayerContext(); return; }
     const r = e.target.closest('.sp-row[data-n]');
     const more = e.target.closest('[data-sp-menu]');
@@ -388,7 +419,8 @@ function sideQueueMenu(anchor, n, at = null) {
   };
   after('fillNowPlaying', () => {
     if (!side.open) return;
-    if (side.tab === 'lyrics' && sideSpoken()) side.tab = 'queue';
+    if (side.tab === 'lyrics' && sideSpoken()) { side.tab = 'queue'; side.moved = true; }
+    else if ($('np-view').dataset.transcript) { sideShowTranscript(); return; }
     sideRender();
   });
   after('playerRefreshNext', () => { if (side.open && side.tab === 'queue') sideRenderQueue(); });

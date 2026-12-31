@@ -293,6 +293,16 @@ def test_the_other_computer_can_hand_playback_back(pair_of):
     assert env["hub_a"].active_id == "a-win"
 
 
+def test_pairing_a_connected_computer_again_stays_connected(pair_of):
+    _pair(pair_of)
+    a, b = pair_of["a"], pair_of["b"]
+    for _ in range(3):
+        assert _until(lambda: a.status()[0]["state"] == "connected", CONNECT_S)
+        pin = b.begin_pairing()["pairing"]["pin"]
+        a.pair("127.0.0.1", b.port, pin, b.fingerprint)
+    assert _until(lambda: a.status()[0]["state"] == "connected", CONNECT_S)
+
+
 def test_unpaired_there_stops_trying(pair_of):
     env = pair_of
     server_id = _pair(env)

@@ -141,8 +141,21 @@ def _is_direct(path: str) -> bool:
     return network_library.is_remote(path)
 
 
+def _reread_marks(path: str) -> None:
+    """The library's row and Upkeep's check of a file just changed, so that
+    the lyrics search has its words and a reorganize keeps them."""
+    from ..core import player_library, upkeep
+
+    try:
+        player_library.refresh(path)
+        upkeep.recheck(path)
+    except Exception as e:  # the file is changed all the same
+        logger.debug("[tag-editor] could not reread %s: %s", path, e)
+
+
 class LibraryToolsMixin:
     if TYPE_CHECKING:
+        _podcast_base: Any  # api_mixins/spoken.py
         download_dir: str
         log: Any
         _push: Any
@@ -334,7 +347,6 @@ class LibraryToolsMixin:
     ) -> dict:
         """Writes the edited fields (empty value = remove the tag). `lyrics`
         None keeps the lyrics; `cover_data_url` replaces the artwork."""
-        from ..core.tag_editor import save_file_tags_async
 
         if not self._is_approved_path(path):
             return {"status": "error", "error": "Path is outside approved directories"}
@@ -348,9 +360,26 @@ class LibraryToolsMixin:
                 return {"status": "error", "error": "The cover image is not valid"}
         from ..core import network_library
 
-        from ..core import edit_history
+        from ..core.tag_lock import file_lock
 
         remote = path if network_library.is_remote(path) else ""
+        with file_lock(path):
+            return self._save_tags_locked(
+                path, remote, edits, lyrics, cover, remove_cover
+            )
+
+    def _save_tags_locked(
+        self,
+        path: str,
+        remote: str,
+        edits: dict,
+        lyrics: str | None,
+        cover: bytes | None,
+        remove_cover: bool,
+    ) -> dict:
+        from ..core import edit_history, network_library
+        from ..core.tag_editor import save_file_tags_async
+
         try:
             target = str(network_library.materialize(remote)) if remote else path
             # Kept for Undo; a file read over the network is not (its copy
@@ -382,6 +411,7 @@ class LibraryToolsMixin:
         if not remote:
             from ..core.library_scan import read_track_row
 
+            _reread_marks(target)
             try:
                 # Under the path the page named, which is how it finds the song.
                 answer["row"] = {**read_track_row(Path(target)), "path": path}
@@ -426,6 +456,7 @@ class LibraryToolsMixin:
             self.log(f"[edit-history] undo failed: {e}", "error")
             return {"status": "error", "error": str(e)}
         self._library_thumb_cache.clear()
+        _reread_marks(done["path"])
         return {"status": "ok", **done}
 
     # ── Audio analysis ──────────────────────────────────────────────────────
@@ -476,6 +507,7 @@ class LibraryToolsMixin:
 
     def plan_library_reorganize(self, root: str, template: str) -> dict:
         """Dry run: the moves that would bring `root` in line with `template`."""
+        from ..core import podcast_downloads
         from ..core.library_reorganize import plan_reorganize
 
         if _is_direct(root):
@@ -483,14 +515,24 @@ class LibraryToolsMixin:
         if not self._is_approved_path(root):
             return {"status": "error", "error": "Path is outside approved directories"}
         try:
-            moves = plan_reorganize(root, template)
+            # Episodes are stored by their path (core/podcast_downloads.py).
+            podcasts = podcast_downloads.episode_folders()
+            podcasts.add(podcast_downloads.folder(self._podcast_base()))
+            moves = plan_reorganize(root, template, exclude=podcasts)
         except Exception as e:
             return {"status": "error", "error": str(e)}
         return {"status": "ok", "moves": moves}
 
     def apply_library_reorganize(self, root: str, moves: list) -> dict:
-        """Performs the moves of a plan (only the entries marked "move")."""
-        from ..core.library_reorganize import apply_reorganize
+        """Performs the moves of a plan (only the entries marked "move"),
+        then points everything stored by path at the new ones. ``paths`` maps
+        old to new, for what the page holds."""
+        from ..core.library_reorganize import (
+            apply_reorganize,
+            page_paths,
+            repoint_references,
+        )
+        from ..core.owner_scope import owner_filter
 
         if _is_direct(root):
             return {"status": "error", "error": _NEEDS_MOUNT}
@@ -501,7 +543,24 @@ class LibraryToolsMixin:
             results = apply_reorganize(root, todo)
         except Exception as e:
             return {"status": "error", "error": str(e)}
-        return {"status": "ok", "results": results}
+        answer: dict = {"status": "ok", "results": results}
+        try:
+            allowed = owner_filter(
+                getattr(self, "owner", ""),
+                getattr(self, "download_dir", ""),
+                getattr(self, "account_roots", None),
+            )
+            # Whether or not they get stored, the files have moved.
+            answer["paths"] = page_paths(root, todo, results, allowed)
+            repoint_references(root, todo, results)
+        except Exception as e:
+            # The files have moved all the same: say so, not that it failed.
+            self.log(f"[reorganize] stored paths not updated: {e}", "error")
+            answer["warning"] = (
+                "The files were moved, but playlists, favorites and history could "
+                f"not be updated: {e}"
+            )
+        return answer
 
     # ── Player ──────────────────────────────────────────────────────────────
 
@@ -577,7 +636,8 @@ class LibraryToolsMixin:
                 received = phone.resolve_phone_song(path)
                 from ..core.paths import cache_path
 
-                cache = cache_path("playback") / "phone" / Path(path).name
+                # Its own extension: a phone may send a smaller copy.
+                cache = cache_path("playback") / "phone" / received.name
                 cache.parent.mkdir(parents=True, exist_ok=True)
                 if (
                     not cache.is_file()
@@ -815,7 +875,7 @@ class LibraryToolsMixin:
         then "app_library_scan_synced"). A library never seen before is read
         and sent file by file, as it always was, and stored on the way.
         """
-        from ..core import cue_play, db, network_library, player_library
+        from ..core import cue_play, db, m3u_library, network_library, player_library
         from ..core.library_scan import iter_audio_files, read_track_row
 
         phone_source = "phone://catalog" in roots
@@ -896,6 +956,8 @@ class LibraryToolsMixin:
             # folder sits inside another.
             progress("listing", 0, 0, force=True)
             listed: list = []
+            # (folder, its M3U files, whether it has music), for core/m3u_library.
+            walked: list[tuple[str, list[Path], bool]] = []
             offset = 0  # files listed in the folders before this one
 
             def found(n: int) -> None:
@@ -909,7 +971,11 @@ class LibraryToolsMixin:
                     # Read over SMB/WebDAV, no mount (core/network_library.py).
                     listed.extend(network_library.list_audio(root, on_found=found))
                 else:
-                    listed.extend(iter_audio_files(root, on_found=found))
+                    m3us: list[Path] = []
+                    listed.extend(
+                        iter_audio_files(root, on_found=found, on_playlist=m3us.append)
+                    )
+                    walked.append((root, m3us, len(listed) > offset))
             files = list(dict.fromkeys(listed))
             total = len(files)
             progress("reading", 0, total, force=True)
@@ -998,6 +1064,8 @@ class LibraryToolsMixin:
                 else []
             )
             player_library.forget(gone)
+            for root, m3us, has_music in walked:
+                m3u_library.update(root, m3us, has_music, self._is_approved_path)
             if stored:
                 removed = [
                     *gone,

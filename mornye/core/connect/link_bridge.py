@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from .hub import ConnectHub, get_connect_hub
+from .link_file_requests import MAX_UPLOAD as MAX_UPLOAD  # link_peers reads it
 from .model import (
     CommandError,
     PlayerState,
@@ -56,7 +57,6 @@ PUSH_DEBOUNCE_S = 0.25
 #: While something plays, the state is sent again this often.
 HEARTBEAT_S = 15.0
 #: An uploaded song may be at most this big.
-MAX_UPLOAD = 1 << 30
 #: A song still arriving for a hand-off that receives nothing for this long
 #: is given up on: its player stops waiting for it.
 ARRIVAL_STALL_S = 20.0
@@ -209,6 +209,8 @@ class LinkConnect:
         #: Their announced sizes: name → bytes.
         self._arrival_sizes: dict[str, int] = {}
         self._arrived = threading.Condition()
+        #: Received files of the last hand-off to each target.
+        self._handed: dict[str, set[str]] = {}
         self._saved_play_queues: dict[str, dict[str, Any]] = {}
         self._desktop_queue_changed_ms = 0
         #: Profile and settings sync (link_preferences.py), set by the server.
@@ -220,7 +222,11 @@ class LinkConnect:
         from .link_subsonic import LinkSubsonic
         from .link_phone_library import LinkPhoneLibrary
         from .link_together import LinkTogether
+        from .link_file_requests import FileRequests
 
+        #: ``files.request`` in flight, for playback and transfers alike.
+        self.files = FileRequests(self._received_dir, send, connected)
+        self.files.wanted = self._wanted_received
         self.playlists = LinkPlaylists(
             send,
             connected,
@@ -252,7 +258,11 @@ class LinkConnect:
         )
         self.lyrics_translations = LinkLyricsTranslations(send, connected)
         self.phone_library = LinkPhoneLibrary(
-            self._received_dir().parent, self._received_dir, send, connected
+            self._received_dir().parent,
+            self._received_dir,
+            send,
+            connected,
+            self.files,
         )
         self.download_queue: Any = None
         self.download_api: Callable[[str | None], Any] | None = None
@@ -265,8 +275,11 @@ class LinkConnect:
         #: "Accept downloads from phones" (link_server.py): off, the
         #: ``downloads`` ops are not_found and nothing is pushed.
         self.accept_downloads: Callable[[], bool] = lambda: True
+        #: Whether a device has a permission here (link_server.py).
+        self.allows: Callable[[str, str], bool] = lambda _device, _permission: True
         self.transfers: Any = None
         self.library_jobs: Any = None
+        self.phone_library.may_receive = lambda d: self.allows(d, "transfers")
         self.router = LinkHostRouter()
         self._register_ops()
 
@@ -498,6 +511,9 @@ class LinkConnect:
         self._send(
             device_id, {"type": "player.state", "state": self.state_json(device_id)}
         )
+        self.files.resend(device_id)
+        if self.transfers is not None:
+            self.transfers.phone_back(device_id)
         kind = "mornye" if kind == "mornye" else "phone"
         if kind == "mornye":
             from .link_peers import peer_device_id
@@ -516,9 +532,9 @@ class LinkConnect:
             self._download_baselines.pop(device_id, None)
             self._download_job_baselines.pop(device_id, None)
         self.together.disconnected(device_id)
-        self.phone_library.disconnected(device_id)
         if self.transfers is not None:
             self.transfers.disconnected(device_id)
+        self.phone_library.disconnected(device_id)
         self.hub().unregister(phone_device_id(device_id))
 
     def phone_message(self, device_id: str, message: Any) -> None:
@@ -630,6 +646,30 @@ class LinkConnect:
             self._download_unlisten()
         self.download_queue = queue
         self.download_api = api_for
+        if self.transfers is not None:
+            self.transfers.close()
+            self.transfers = None
+        self.configure_transfers(api_for)
+        from .link_library_jobs import LinkLibraryJobs
+
+        self.library_jobs = LinkLibraryJobs(
+            self._send,
+            self._connected,
+            self._owner,
+            api_for,
+            self._catalog,
+            self._scan_library_after_job,
+            allowed=lambda device: self.allows(device, "files"),
+        )
+        listener = getattr(queue, "add_change_listener", None)
+        if callable(listener):
+            self._download_unlisten = listener(self._download_queue_changed)
+
+    def configure_transfers(self, api_for: Callable[[str | None], Any]) -> None:
+        """Song transfers both ways. Apart from the download queue: the
+        desktop window has transfers and no queue."""
+        if self.transfers is not None:
+            return
         from .link_transfers import LinkTransfers
 
         self.transfers = LinkTransfers(
@@ -640,20 +680,42 @@ class LinkConnect:
             api_for,
             self._catalog,
             self._scan_library_after_transfer,
+            requests=self.files,
+            device_name=self._phone_name,
+            may_stream=lambda device: self.allows(device, "stream"),
+            may_receive=lambda device: self.allows(device, "transfers"),
         )
-        from .link_library_jobs import LinkLibraryJobs
 
-        self.library_jobs = LinkLibraryJobs(
-            self._send,
-            self._connected,
-            self._owner,
-            api_for,
-            self._catalog,
-            self._scan_library_after_job,
-        )
-        listener = getattr(queue, "add_change_listener", None)
-        if callable(listener):
-            self._download_unlisten = listener(self._download_queue_changed)
+    def _phone_name(self, device_id: str) -> str:
+        device = self.hub().device(phone_device_id(device_id))
+        return device.name if device else "Phone"
+
+    def forget_device(self, device_id: str) -> None:
+        """Unpaired: what was under way with it ends."""
+        if self.transfers is not None:
+            self.transfers.forget(device_id)
+        if self.library_jobs is not None:
+            self.library_jobs.forget(device_id)
+        self.files.disconnected(device_id)
+
+    def permissions_changed(self, device_id: str, lost: set[str]) -> None:
+        """What the device lost ends here (file jobs check for themselves).
+        The player and the downloads are sent whole again: it missed what
+        changed while it might not see them."""
+        if "player" in lost:
+            self.together.disconnected(device_id)
+        if "transfers" in lost and self.transfers is not None:
+            self.transfers.stop_device(device_id)
+        with self._lock:
+            self._last_sent.pop(device_id, None)
+        with self._download_push_lock:
+            for baselines in (self._download_baselines, self._download_job_baselines):
+                if device_id in baselines:
+                    baselines[device_id] = None
+        if device_id in self._connected():
+            self._send(device_id, {"type": "devices", **self.devices_json(device_id)})
+            self.schedule_push()
+            self._send_download_snapshot(device_id)
 
     def _download_queue_changed(self, owner: str) -> None:
         if str(self._owner() or "") != str(owner or ""):
@@ -686,6 +748,42 @@ class LinkConnect:
             return {"transfers": []}
         return self.transfers.list_status()
 
+    def _transfers(self) -> Any:
+        if self.transfers is None:
+            raise CommandError("unavailable", "Transfers are not available")
+        return self.transfers
+
+    def cancel_transfer(self, transfer_id: str) -> None:
+        self._transfers().cancel(transfer_id)
+
+    def retry_transfer(self, transfer_id: str) -> None:
+        self._transfers().retry(transfer_id)
+
+    def clear_transfers(self) -> None:
+        self._transfers().clear_finished()
+
+    def save_phone_songs(self, paths: list[str]) -> dict[str, Any]:
+        """ "Save to this computer" for songs of phones' libraries."""
+        transfers = self._transfers()
+        by_device: dict[str, list[dict[str, Any]]] = {}
+        for path in paths:
+            found = self.phone_library.shared_song(path)
+            if found is not None:
+                by_device.setdefault(found[0], []).append(found[1])
+        saving = 0
+        refused: CommandError | None = None
+        for device, songs in by_device.items():
+            try:
+                saving += transfers.receive(device, songs)
+            except CommandError as error:
+                refused = error
+        if not saving:
+            raise refused or CommandError(
+                "not_found", "None of those songs can be saved"
+            )
+        left = len(paths) - saving
+        return {"saving": saving, **({"left": left} if left else {})}
+
     def _scan_library_after_transfer(self) -> None:
         from .. import subsonic
         from ...link_server import get_link_server
@@ -697,7 +795,9 @@ class LinkConnect:
         for device in self._connected():
             self._send(device, {"type": "catalog.changed"})
 
-    def file_progress(self, name: str, received: int, *, final: bool = False) -> None:
+    def file_progress(
+        self, name: str, received: int, *, final: bool = False, device_id: str = ""
+    ) -> None:
         with self._arrived:
             if name in self._arrivals:
                 if final:
@@ -706,8 +806,44 @@ class LinkConnect:
                 else:
                     self._arrivals[name] = time.monotonic()
                 self._arrived.notify_all()
+        self.files.progress(name, received, final=final, device_id=device_id)
+
+    def upload_full(self, name: str) -> None:
+        """The disk had no room for an upload of ``name``."""
+        self.files.fail(name, "no_space", "The computer has no room for the file")
+
+    def prune_received(self, keep: str) -> None:
+        """Keeps ``received/`` bounded, after ``keep`` arrived there."""
+        wanted = {keep}
         if self.transfers is not None:
-            self.transfers.file_progress(name, received, final=final)
+            wanted |= self.transfers.in_use()
+        self.files.prune(wanted)
+
+    def _wanted_received(self) -> set[str]:
+        """Received files of the play queues, the last hand-offs, where the
+        Player stopped and the songs still arriving."""
+        from ..listening import resume_paths
+        from .hub import all_hubs
+
+        folder = self._received_dir()
+        with self._arrived:
+            names = set(self._arrivals)
+        for handed in list(self._handed.values()):
+            names |= handed
+        ids: set[str] = set()
+        paths = resume_paths()
+        for hub in all_hubs():
+            for device in hub.snapshot()["devices"]:
+                paths += device.get("extra", {}).get("paths") or []
+                for ref in device.get("state", {}).get("queue") or []:
+                    ids.add(ref.get("fileId") or "")
+        for value in paths:
+            path = Path(str(value))
+            if str(value).startswith("phone://") or path.parent == folder:
+                ids.add(path.stem)
+        return names | {
+            p.name for p in folder.glob("*") if p.name.partition(".")[0] in ids
+        }
 
     # ── songs still arriving ──
     def _expect_arrivals(self, arriving: list[dict[str, Any]] | None) -> None:
@@ -1160,6 +1296,8 @@ class LinkConnect:
         self.together.close()
         if self.transfers is not None:
             self.transfers.close()
+        # After the transfers: a song being played is fetched too.
+        self.files.close()
         if self.library_jobs is not None:
             self.library_jobs.close()
         if self._download_unlisten is not None:
@@ -1334,7 +1472,22 @@ class LinkConnect:
             stem = str(a.get("name", "")).split(".", 1)[0]
             if is_file_id(stem):
                 received.setdefault(stem, str(self._received_dir() / a["name"]))
-        return catalog.resolve(refs, received)
+        resolved = catalog.resolve(refs, received)
+        folder = self._received_dir()
+        for item in resolved:
+            if item is not None and item.song is None:
+                path = Path(item.path)
+                if path.parent == folder:
+                    self.files.hold(path.name)
+        return resolved
+
+    def _received_names(self, resolved: list[Any]) -> set[str]:
+        folder = self._received_dir()
+        return {
+            Path(item.path).name
+            for item in resolved
+            if item is not None and Path(item.path).parent == folder
+        }
 
     def _handoff_play(self, args: dict[str, Any], device_id: str) -> dict[str, Any]:
         clean = validate_handoff(args)
@@ -1352,6 +1505,7 @@ class LinkConnect:
             k: v for k, v in args.items() if k not in ("check", "arriving", "target")
         }
         handoff.setdefault("playing", True)
+        self._handed[target] = self._received_names(resolved)
         self.hub().transfer(target, handoff=handoff)
         self._handoff_target = target
         self._handoff_id = f"{int(time.time() * 1000)}-{secrets.token_hex(4)}"
@@ -1373,10 +1527,14 @@ class LinkConnect:
         resolved = self._resolve_refs(queue)
         found = [q for q, r in zip(queue, resolved, strict=False) if r is not None]
         if found:
+            target = self._require_target(args, device_id)
+            self._handed.setdefault(target, set()).update(
+                self._received_names(resolved)
+            )
             self.hub().command(
                 "queue_add",
                 {"queue": found, "next": args.get("next") is True},
-                target=self._require_target(args, device_id),
+                target=target,
             )
         return {"resolved": len(found)}
 

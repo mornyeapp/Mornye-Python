@@ -159,6 +159,12 @@
 .np-queue-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 8px 8px; font-size: 13px; font-weight: 600; color: rgba(var(--media-ink-rgb), .6); text-transform: uppercase; letter-spacing: .04em; }
 .np-queue-save { border: 1px solid rgba(var(--media-ink-rgb), .3); border-radius: 999px; background: none; color: rgba(var(--media-ink-rgb), .9); font: inherit; font-size: 12px; text-transform: none; letter-spacing: 0; padding: 5px 12px; cursor: pointer; }
 .np-queue-save:hover { background: rgba(var(--media-ink-rgb), .1); }
+.np-queue-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+/* The sleep timer's "Custom…" (js/sleep-timer.js). */
+.sleep-dialog { margin: auto; border: 1px solid var(--rule); border-radius: 12px; padding: 18px; background: var(--raised); color: var(--text); font: inherit; }
+.sleep-dialog::backdrop { background: var(--scrim); }
+.sleep-dialog input { display: block; width: 100%; box-sizing: border-box; margin: 8px 0 14px; font: inherit; padding: 6px 8px; }
+.sleep-dialog div { display: flex; flex-direction: row-reverse; gap: 8px; }
 .np-queue-row { display: flex; gap: 12px; align-items: baseline; padding: 10px 8px; border-radius: 8px; cursor: pointer; }
 .np-queue-row:hover { background: rgba(var(--media-ink-rgb), .1); }
 .np-queue-row.active { background: rgba(var(--media-ink-rgb), .16); }
@@ -1177,11 +1183,15 @@ html:root #player-bar #pl-cast-btn.on:hover { color: var(--signal); }
    position: the seek bar, the times, shuffle and repeat go too, their space
    kept so the controls do not jump. */
 #np-view[data-spoken] .np-lyrics-toolbar,
-#np-view[data-spoken] #np-lyrics,
-#np-view[data-spoken] #np-tab-lyrics,
+#np-view[data-spoken]:not([data-transcript]) #np-lyrics,
+#np-view[data-spoken]:not([data-transcript]) #np-tab-lyrics,
 #np-view[data-spoken] .np-fav,
 #np-view[data-spoken] #np-queue-save,
-#player-bar[data-spoken] #pl-lyrics-btn { display: none !important; }
+#player-bar[data-spoken]:not([data-transcript]) #pl-lyrics-btn { display: none !important; }
+/* A transcript (js/now-playing.js) is read, and long: every row sharp, and
+   no compositor layer for each. */
+#np-view[data-transcript] .np-line { filter: none; will-change: auto; }
+.np-speaker { font-size: .5em; font-weight: 600; opacity: .7; margin-bottom: 2px; }
 #np-view[data-spoken="live"] .np-seek-wrap,
 #np-view[data-spoken="live"] #np-cur,
 #np-view[data-spoken="live"] #np-rem,
@@ -1271,6 +1281,7 @@ body.side-open { --side-w: 340px; }
 .sp-line.active { opacity: 1; }
 .sp-line.v2 { text-align: right; }
 .sp-line.gap { font-size: 13px; letter-spacing: 2px; }
+.sp-speaker { margin-bottom: 2px; font-size: 12px; font-weight: 600; opacity: .7; }
 .sp-sub { margin-top: 2px; font-size: 14px; font-weight: 500; }
 .sp-lyrics.plain .sp-line { opacity: .85; cursor: default; font-size: 16px; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .sp-line { transition: none; } }
@@ -1282,6 +1293,7 @@ body.side-open { --side-w: 340px; }
 .sp-sec:first-child { margin-top: 4px; }
 .sp-clear { border: 0; background: none; color: var(--signal); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; padding: 2px 4px; border-radius: 4px; }
 .sp-clear:hover { text-decoration: underline; }
+.sp-actions { display: flex; gap: 6px; }
 .sp-row {
   display: grid; grid-template-columns: 40px minmax(0, 1fr) auto 26px; align-items: center; gap: 10px;
   min-height: 52px; padding: 5px 6px; border-radius: 6px; cursor: default;
@@ -1370,3 +1382,10 @@ button.sp-from-link:focus-visible { outline: 2px solid var(--signal); outline-of
 .sp-row[data-r]:hover { background: var(--m-fill-2, var(--raised)); }
 .sp-row[data-r]:focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
 .sp-row[data-r] .sp-row-d { font-size: 12px; }
+
+/* "Found in the lyrics" under the search's matches (js/library-extras.js). */
+.pl-lyrics { display: flex; flex-direction: column; flex-shrink: 0; gap: 2px; margin-top: var(--space-2); }
+.pl-lyric { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.pl-lyric:hover { background: var(--m-fill-2); }
+.pl-lyric-line { color: var(--text-2); font-size: var(--text-sm); }
+.pl-lyrics-unread { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 6px 8px; color: var(--text-2); font-size: var(--text-sm); }

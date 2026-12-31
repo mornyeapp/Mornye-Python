@@ -18,11 +18,12 @@ import re
 import secrets
 import socket
 import threading
-import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from .link_file_requests import NOT_ALLOWED, FileRequests
 from .model import CommandError
 
 logger = logging.getLogger(__name__)
@@ -115,11 +116,18 @@ def _clean_song(raw: Any) -> dict[str, Any] | None:
 class LinkPhoneLibrary:
     """Catalog storage and phone requests, scoped to one Link server."""
 
-    def __init__(self, directory, received_dir, send, connected):
+    def __init__(self, directory, received_dir, send, connected, requests=None):
         self.directory = Path(directory) / "phone-catalogs"
         self.received_dir = received_dir
         self.send = send
         self.connected = connected
+        #: Whether a phone may send songs here (its "transfers" permission).
+        self.may_receive: Callable[[str], bool] = lambda _device: True
+        self.requests = requests or FileRequests(
+            received_dir,
+            lambda device, message: self.send(device, message),
+            lambda: self.connected(),
+        )
         self.lock = threading.RLock()
         self.pages: dict[str, dict[str, Any]] = {}
         self.waiters: dict[tuple[str, str, str], dict[str, Any]] = {}
@@ -472,7 +480,8 @@ class LinkPhoneLibrary:
         except (OSError, ValueError):
             return "", {}
 
-    def resolve(self, path: str, timeout: float = 90.0) -> Path:
+    def resolve(self, path: str, timeout: float | None = None) -> Path:
+        """The file to play; ``timeout`` is how long the phone may be silent."""
         parsed = self.source(path)
         if not parsed:
             raise CommandError("invalid", "Invalid phone song path")
@@ -484,35 +493,39 @@ class LinkPhoneLibrary:
             or (self.directory / phone_key / "deleted" / file_id).exists()
         ):
             raise CommandError("not_found", "That phone song is no longer shared")
-        target = self.received_dir() / f"{file_id}.{ext}"
-        if target.is_file() and target.stat().st_size:
-            return target
-        device_id = None
+        name = f"{file_id}.{ext}"
+        self.requests.hold(name)
+        # The smaller copy the phone sent before does as well.
+        for held in dict.fromkeys((name, f"{file_id}.mp4")):
+            target = self.received_dir() / held
+            if target.is_file() and target.stat().st_size:
+                self.requests.hold(held)
+                return target
         # A source ID maps back to a device only while that phone is connected.
-        for device in self.connected():
-            if _phone_key(device) == phone_key:
-                device_id = device
-                break
+        device_id = next(
+            (d for d in self.connected() if _phone_key(d) == phone_key), None
+        )
         if device_id is None:
             raise CommandError("unavailable", "That phone is not connected")
-        name = f"{file_id}.{ext}"
-        key = (device_id, "file", name)
-        waiter: dict[str, Any] = {"event": threading.Event(), "error": "", "name": name}
-        with self.lock:
-            self.waiters[key] = waiter
-        deadline = time.monotonic() + timeout
-        try:
-            self.send(device_id, {"type": "files.request", "name": waiter["name"]})
-            while time.monotonic() < deadline:
-                if target.is_file() and target.stat().st_size:
-                    return target
-                if waiter["event"].wait(0.25):
-                    if waiter["error"]:
-                        raise CommandError("unavailable", waiter["error"])
-            raise CommandError("timeout", "The phone did not send the song in time")
-        finally:
-            with self.lock:
-                self.waiters.pop(key, None)
+        if not self.may_receive(device_id):
+            raise CommandError("forbidden", NOT_ALLOWED)
+        arrived = self.requests.fetch(device_id, name, silence_s=timeout)
+        self.requests.hold(arrived.name)
+        return arrived
+
+    def shared_song(self, path: str) -> tuple[str, dict[str, Any]] | None:
+        """(device id, catalog entry) of a song of a connected phone."""
+        parsed = self.source(path)
+        if not parsed:
+            return None
+        phone_key, file_id, ext = parsed
+        song = self._catalog_for_key(phone_key)[1].get(file_id)
+        device_id = next(
+            (d for d in self.connected() if _phone_key(d) == phone_key), None
+        )
+        if device_id is None or song is None or song["suffix"] != ext:
+            return None
+        return device_id, song
 
     def lyrics(self, path: str, timeout: float = 6.0) -> str:
         parsed = self.source(path)
@@ -599,26 +612,11 @@ class LinkPhoneLibrary:
                 self.waiters.pop(key, None)
 
     def on_message(self, device_id: str, message: dict[str, Any]) -> bool:
+        if self.requests.on_message(device_id, message):
+            return True
         kind = message.get("type")
         with self.lock:
-            if kind in ("files.sending", "files.failed"):
-                name = message.get("name")
-                if isinstance(name, str):
-                    waiter = self.waiters.get((device_id, "file", name))
-                    if waiter:
-                        if kind == "files.failed":
-                            waiter["error"] = str(
-                                message.get("reason")
-                                or "The phone could not send that song"
-                            )
-                            waiter["event"].set()
-                        else:
-                            file = message.get("file")
-                            if file == waiter["name"]:
-                                waiter["file"] = file
-                                waiter["size"] = message.get("size")
-                        return True
-            elif kind == "files.lyrics":
+            if kind == "files.lyrics":
                 request_id = message.get("requestId")
                 waiter = (
                     self.waiters.get((device_id, "lyrics", request_id))
@@ -652,6 +650,7 @@ class LinkPhoneLibrary:
         return False
 
     def disconnected(self, device_id: str) -> None:
+        self.requests.disconnected(device_id)
         with self.lock:
             for key, waiter in list(self.waiters.items()):
                 if key[0] == device_id:

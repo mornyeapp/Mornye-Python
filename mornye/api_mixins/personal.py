@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import os
+from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from ..core import db
@@ -209,11 +210,12 @@ class PersonalMixin:
         except Exception as e:
             return {"status": "error", "error": str(e), "tracks": []}
 
-    def find_missing_album_songs(self) -> dict:
+    def find_missing_album_songs(self, path: str = "") -> dict:
         """The songs every incomplete album on Home is missing, looked up in
         the catalogue (core/album_completion.py) and kept as one tracklist:
         nothing is queued here. The page queues `tracks` under `list_id`,
-        as an album page's Download All does."""
+        as an album page's Download All does. `path`, a song of the caller's
+        library, limits it to that song's album."""
         from ..core import album_completion, personal_home
         from ..core.loop_runner import run_sync
         from ..core.metadata_fallback import get_url_with_fallback
@@ -229,9 +231,19 @@ class PersonalMixin:
             return list(result[1]) if result and len(result) > 1 else []
 
         try:
+            library = personal_home.library_songs(getattr(self, "account_roots", None))
+            if path:
+                song = next((s for s in library if s["path"] == path), None)
+                if song is None:
+                    return {
+                        "status": "error",
+                        "error": "That song is not in your library.",
+                    }
+                key = personal_home.album_key(song)
+                library = [s for s in library if personal_home.album_key(s) == key]
             plans = run_sync(
                 album_completion.plan_missing_songs_async(
-                    personal_home.library_songs(getattr(self, "account_roots", None)),
+                    library,
                     search,
                     fetch,
                 ),
@@ -341,6 +353,27 @@ class PersonalMixin:
         return {"status": "ok", "songs": songs}
 
     # ── Listener profile ────────────────────────────────────────────────────
+
+    def get_listening_rewind(self, year: int) -> dict:
+        """The caller's "year in music" (core/listener_profile.py
+        `rewind`)."""
+        from ..core import listener_profile
+
+        # bool is an int, and not a year.
+        if type(year) is not int or not 1970 <= year <= date.today().year:
+            return {"status": "error", "error": "Invalid year."}
+        try:
+            return {
+                "status": "ok",
+                **listener_profile.rewind(
+                    self._personal_owner(),
+                    year,
+                    roots=getattr(self, "account_roots", None),
+                ),
+            }
+        except Exception as e:
+            self.log(f"[rewind] could not read the listening record: {e}", "error")
+            return {"status": "error", "error": str(e)}
 
     def get_listener_profile(self) -> dict:
         """Totals and streaks, the last 30 days and 12 months, taste,

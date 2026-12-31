@@ -490,7 +490,8 @@ def test_upkeep_counts_only_checked_files_as_good(tmp_path, monkeypatch):
 
     def marks(path: Path):
         read.append(path.stem)
-        return path.stem == "good", path.stem == "good"
+        good = path.stem == "good"
+        return good, good, "la" if good else ""
 
     monkeypatch.setattr(upkeep, "_read_marks", marks)
     threads = set(threading.enumerate())
@@ -971,7 +972,7 @@ def test_a_check_started_right_after_cancel_runs(tmp_path, monkeypatch):
         reads.append(path)
         entered.set()
         release.wait(10)
-        return True, True
+        return True, True, "la"
 
     monkeypatch.setattr(upkeep, "_read_marks", marks)
     before = set(threading.enumerate())

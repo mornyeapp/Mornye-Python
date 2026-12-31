@@ -18,8 +18,10 @@ from __future__ import annotations
 
 import contextlib
 import ctypes.util
+import functools
 import json
 import logging
+import math
 import os
 import queue
 import re
@@ -68,6 +70,34 @@ PEQ_FREQ_HZ = (20.0, 20000.0)
 PEQ_GAIN_DB = 24.0
 PEQ_Q = (0.1, 20.0)
 PEQ_DEFAULT_Q = 0.707
+#: Headphone corrections (core/autoeq.py): at most this many outputs keep one,
+#: and the key of an output the system does not name.
+MAX_HEADPHONE_OUTPUTS = 50
+DEFAULT_OUTPUT = "default"
+#: How often, while a song plays, the output is looked at again.
+OUTPUT_POLL_S = 3.0
+#: The longest load() waits to learn an output never seen yet.
+OUTPUT_WAIT_S = 1.0
+#: Where the headroom is measured (js/equalizer.js has the same): the sample
+#: rates a file may be played at, and the points of a log scale from 1 Hz to
+#: just under half of each. A biquad's curve depends on the rate, and ffmpeg
+#: bypasses one above half of it, so the highest point over all of them counts.
+RESPONSE_RATES = (
+    8000,
+    11025,
+    16000,
+    22050,
+    24000,
+    32000,
+    44100,
+    48000,
+    96000,
+    192000,
+)
+RESPONSE_POINTS = 1500
+#: ffmpeg gives only NaN for a filter exactly at half the sample rate, and
+#: bypasses one above it: such a frequency is sent a hair higher.
+_HALF_RATES = frozenset(rate / 2 for rate in RESPONSE_RATES)
 
 #: ffmpeg codec names (``audio-codec-name``) and the bitstream settings
 #: that send them out compressed.
@@ -121,6 +151,31 @@ def clean_filters(raw: Any) -> list[dict]:
     return filters[:PEQ_MAX_FILTERS]
 
 
+def clean_headphones(raw: Any) -> dict[str, dict]:
+    """{output key: {model, source, filters, enabled}}, damaged entries left
+    out; past MAX_HEADPHONE_OUTPUTS the ones chosen longest ago go."""
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, dict] = {}
+    for key, value in raw.items():
+        if not isinstance(key, str) or not key or len(key) > 300:
+            continue
+        if not isinstance(value, dict):
+            continue
+        model, source = value.get("model"), value.get("source")
+        filters = clean_filters(value.get("filters"))
+        if not isinstance(model, str) or not model.strip() or not filters:
+            continue
+        enabled = value.get("enabled", True)
+        out[key] = {
+            "model": model[:200],
+            "source": source[:200] if isinstance(source, str) else "",
+            "filters": filters,
+            "enabled": enabled if isinstance(enabled, bool) else True,
+        }
+    return dict(list(out.items())[-MAX_HEADPHONE_OUTPUTS:])
+
+
 @dataclass
 class PlayerOptions:
     """What the Player settings store; applied to mpv as they change."""
@@ -148,6 +203,8 @@ class PlayerOptions:
     #: Windows: Dolby songs (E-AC-3, AC-4) play through Windows' own engine,
     #: which keeps Dolby Atmos (core/windows_media_player.py).
     windows_dolby: bool = True
+    #: A measured correction per audio output (see clean_headphones).
+    headphones: dict[str, dict] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, raw: Any) -> PlayerOptions:
@@ -213,6 +270,7 @@ class PlayerOptions:
             eq_mode=pick("eq_mode", EQ_MODES),
             eq_preamp=number("eq_preamp", -PEQ_GAIN_DB, PEQ_GAIN_DB),
             eq_filters=clean_filters(raw.get("eq_filters", base.eq_filters)),
+            headphones=clean_headphones(raw.get("headphones")),
         )
 
     def to_dict(self) -> dict:
@@ -242,29 +300,17 @@ def _db(value: float) -> str:
     return f"{value:g}"
 
 
-def filter_chain(options: PlayerOptions) -> list[str]:
-    """The ``af`` list for PCM playback: equalizer, upmix, normalization.
+def filter_chain(options: PlayerOptions, output: str = DEFAULT_OUTPUT) -> list[str]:
+    """The ``af`` list for PCM playback: the headphone correction of `output`
+    and the equalizer, upmix, normalization.
 
     Each entry is one mpv filter (``lavfi=[graph]``). Empty when nothing is
     on, so a plain file goes through no filter at all.
     """
     chain: list[str] = []
-    if options.eq_enabled and options.eq_mode == "parametric":
-        graph = _parametric_graph(options)
-        if graph:
-            chain.append(f"lavfi=[{graph}]")
-    elif options.eq_enabled and any(abs(g) > 0.01 for g in options.eq_gains):
-        # Headroom first: a band raised by +6 dB would clip a file mastered
-        # to 0 dBFS, so the whole signal is lowered by the largest boost.
-        headroom = max(0.0, max(options.eq_gains))
-        bands = [
-            f"equalizer=f={hz}:t=o:w=1:g={_db(g)}"
-            for hz, g in zip(EQ_BANDS_HZ, options.eq_gains, strict=True)
-            if abs(g) > 0.01
-        ]
-        if headroom:
-            bands.insert(0, f"volume=-{_db(headroom)}dB")
-        chain.append(f"lavfi=[{','.join(bands)}]")
+    graph = _equalizer_graph(options, output)
+    if graph:
+        chain.append(f"lavfi=[{graph}]")
     if options.upmix and options.channels in ("5.1", "7.1"):
         chain.append(f"lavfi=[surround=chl_out={options.channels}]")
     if options.normalize == "dynaudnorm":
@@ -287,18 +333,133 @@ def quiet_boost_active(options: PlayerOptions) -> bool:
 
 _PEQ_FILTER = {"peak": "equalizer", "lowshelf": "lowshelf", "highshelf": "highshelf"}
 
+#: One biquad as ffmpeg gets it: (type, frequency, gain dB, width, width_type),
+#: the width in octaves ("o", a graphic band) or a Q ("q").
+Biquad = tuple[str, float, float, float, str]
 
-def _parametric_graph(options: PlayerOptions) -> str:
-    """The lavfi graph of the parametric equalizer: the preamp as given (an
-    AutoEQ list brings its own, negative, to make room for its boosts),
-    then one biquad per filter that is on and changes something."""
-    parts = [
-        f"{_PEQ_FILTER[f['type']]}=f={_db(f['freq'])}:t=q:w={_db(f['q'])}:g={_db(f['gain'])}"
-        for f in options.eq_filters
+
+def _coefficients(biquad: Biquad, rate: int) -> tuple[list[float], list[float]]:
+    """ffmpeg's (b, a) for one filter (af_biquads.c, the RBJ cookbook)."""
+    kind, freq, gain, width, unit = biquad
+    a_ = 10 ** (gain / 40)
+    w0 = 2 * math.pi * freq / rate
+    sin, cos = math.sin(w0), math.cos(w0)
+    if unit == "o":
+        alpha = sin * math.sinh(math.log(2) / 2 * width * w0 / sin)
+    else:
+        alpha = sin / (2 * width)
+    if kind == "peak":
+        return (
+            [1 + alpha * a_, -2 * cos, 1 - alpha * a_],
+            [1 + alpha / a_, -2 * cos, 1 - alpha / a_],
+        )
+    root = 2 * math.sqrt(a_) * alpha
+    s = 1 if kind == "lowshelf" else -1
+    up, down = a_ + 1, a_ - 1
+    b = [
+        a_ * (up - s * down * cos + root),
+        s * 2 * a_ * (down - s * up * cos),
+        a_ * (up - s * down * cos - root),
+    ]
+    a = [
+        up + s * down * cos + root,
+        -s * 2 * (down + s * up * cos),
+        up + s * down * cos - root,
+    ]
+    return b, a
+
+
+def _power_terms(x: list[float]) -> tuple[float, float, float]:
+    """(t0, t1, t2) with |x0 + x1 z^-1 + x2 z^-2|^2 = t0 - p t1 + p^2 t2 and
+    p = sin^2(w/2). Written with cos(w) it loses every digit at low
+    frequencies."""
+    x0, x1, x2 = x
+    return (
+        (x0 + x1 + x2) ** 2,
+        4 * (x0 * x1 + 4 * x0 * x2 + x1 * x2),
+        16 * x0 * x2,
+    )
+
+
+@functools.cache
+def _grid(rate: int) -> tuple[float, ...]:
+    """p = sin^2(w/2) at each point of the log scale of `rate`."""
+    top = rate / 2 * 0.999
+    return tuple(
+        math.sin(math.pi * top ** (i / (RESPONSE_POINTS - 1)) / rate) ** 2
+        for i in range(RESPONSE_POINTS)
+    )
+
+
+@functools.lru_cache(maxsize=64)
+def peak_db(biquads: tuple[Biquad, ...]) -> float:
+    """The highest point of the response of all `biquads` together, in dB."""
+    highest = -math.inf
+    for rate in RESPONSE_RATES:
+        active = [f for f in biquads if f[1] < rate / 2]  # ffmpeg bypasses others
+        points = [*_grid(rate)]
+        points += [math.sin(math.pi * f[1] / rate) ** 2 for f in active]
+        power = [1.0] * len(points)
+        for biquad in active:
+            b, a = _coefficients(biquad, rate)
+            n0, n1, n2 = _power_terms(b)
+            d0, d1, d2 = _power_terms(a)
+            power = [
+                v * (n0 - p * (n1 - p * n2)) / (d0 - p * (d1 - p * d2))
+                for v, p in zip(power, points, strict=True)
+            ]
+        highest = max(highest, 10 * math.log10(max(max(power), 1e-30)))
+    return highest
+
+
+def _parametric_biquads(filters: list[dict]) -> list[Biquad]:
+    """The filters that are on and change something."""
+    return [
+        (f["type"], f["freq"], f["gain"], f["q"], "q")
+        for f in filters
         if f.get("enabled", True) and abs(f["gain"]) > 0.01
     ]
-    if abs(options.eq_preamp) > 0.01:
-        parts.insert(0, f"volume={_db(options.eq_preamp)}dB")
+
+
+def _biquad_text(biquad: Biquad) -> str:
+    kind, freq, gain, width, unit = biquad
+    at = f"{freq + 0.001:.3f}" if freq in _HALF_RATES else _db(freq)
+    return f"{_PEQ_FILTER[kind]}=f={at}:t={unit}:w={_db(width)}:g={_db(gain)}"
+
+
+def _equalizer_graph(options: PlayerOptions, output: str) -> str:
+    """The lavfi graph of the equalizer: the level, then one biquad per filter,
+    the headphones' correction before the listener's own.
+
+    The level is what keeps the chain from clipping: neighbouring filters add
+    up, so it is taken from the highest point of all of them together. A
+    parametric preamp is applied as given (an AutoEQ list brings its own,
+    negative, to make room for its boosts) unless that would still clip.
+    """
+    biquads: list[Biquad] = []
+    preamp: float | None = None  # None: only as much as the filters need
+    if options.eq_enabled and options.eq_mode == "parametric":
+        preamp = options.eq_preamp
+        biquads = _parametric_biquads(options.eq_filters)
+    elif options.eq_enabled:
+        biquads = [
+            ("peak", hz, g, 1, "o")
+            for hz, g in zip(EQ_BANDS_HZ, options.eq_gains, strict=True)
+            if abs(g) > 0.01
+        ]
+    headphones = options.headphones.get(output)
+    if headphones and headphones["enabled"]:
+        biquads = _parametric_biquads(headphones["filters"]) + biquads
+    # Up to the next hundredth of a dB, never below the measured peak.
+    peak = math.ceil((peak_db(tuple(biquads)) - 1e-6) * 100) / 100 if biquads else 0
+    level = -max(0.0, peak) if preamp is None else min(preamp, -peak)
+    parts = [_biquad_text(f) for f in biquads]
+    # A volume filter first makes ffmpeg run the whole graph in double
+    # precision: a boost that a later cut takes back does not clip in between,
+    # and a narrow filter at a low frequency keeps to its gain (in single
+    # precision +6 dB at 20 Hz came out as +9.4 dB at 192 kHz).
+    if biquads or abs(level) > 0.001:
+        parts.insert(0, f"volume={_db(level + 0.0)}dB:precision=double")
     return ",".join(parts)
 
 
@@ -630,12 +791,24 @@ class NativePlayer:
         options: PlayerOptions | None = None,
         mpv_factory: Callable[..., Any] | None = None,
         media_controls: bool = True,
+        output: Callable[[str], str | None] | None = None,
     ) -> None:
         self._emit = emit
+        # The key of the output playing with this audio_device setting, for
+        # the headphone corrections.
+        self._resolve_output = output
+        self._output = DEFAULT_OUTPUT
+        self._output_known = False
+        self._output_watch: threading.Thread | None = None
+        self._wake = threading.Event()  # look at the output now, or stop
+        #: Held over a read-modify-write of the options. Taken before _lock.
+        self.options_lock = threading.RLock()
         self._options = options if options is not None else load_options()
         self._mpv_factory = mpv_factory
         self._media_controls = media_controls
         self._mpv: Any = None
+        # Every use of mpv is made under this lock, with `self._mpv is player`
+        # checked: a terminated handle is NULL, and libmpv crashes on it.
         self._lock = threading.RLock()
         self._events: queue.Queue[dict | None] = queue.Queue()
         self._sender: threading.Thread | None = None
@@ -666,6 +839,53 @@ class NativePlayer:
     @property
     def options(self) -> PlayerOptions:
         return self._options
+
+    @property
+    def output(self) -> str:
+        """The key of the output last seen."""
+        return self._output
+
+    def refresh_output(self) -> None:
+        """Looks the output up again and applies its correction. A lookup that
+        fails keeps the last one. Nothing to do while no output has one."""
+        if not self._options.headphones or self._resolve_output is None:
+            return
+        try:
+            output = self._resolve_output(self._options.audio_device)
+        except Exception:
+            logger.debug("audio output lookup failed", exc_info=True)
+            return
+        if output is not None:
+            self.use_output(output)
+
+    def use_output(self, output: str) -> None:
+        with self._lock:
+            previous, self._output = self._output, output
+            self._output_known = True
+            if self._mpv is not None and self._chain(previous) != self._chain(output):
+                self._apply_filters(self._mpv, self._state.get("audio-codec-name"))
+
+    def _output_for_load(self) -> None:
+        """Only an output never seen is waited for; a known one is used and
+        the watcher corrects it."""
+        if self._output_known or not self._options.headphones:
+            return
+        self._output_known = True  # waited for once, also when it fails
+        lookup = threading.Thread(target=self.refresh_output, daemon=True)
+        lookup.start()
+        lookup.join(OUTPUT_WAIT_S)
+
+    def _watch_output(self) -> None:
+        while True:
+            self._wake.wait(OUTPUT_POLL_S)
+            self._wake.clear()
+            if self._closed:
+                return
+            if self._current is not None and not self._paused:
+                try:
+                    self.refresh_output()
+                except Exception:
+                    logger.debug("output watch failed", exc_info=True)
 
     def _player(self) -> Any:
         with self._lock:
@@ -740,6 +960,11 @@ class NativePlayer:
             target=self._send_loop, name="mornye-native-player-events", daemon=True
         )
         self._sender.start()
+        if self._resolve_output is not None:
+            self._output_watch = threading.Thread(
+                target=self._watch_output, name="mornye-audio-output", daemon=True
+            )
+            self._output_watch.start()
 
     def _on_now_playing(self, action: str, detail: dict) -> None:
         """A media key or a Now Playing command: the page owns the queue."""
@@ -756,7 +981,9 @@ class NativePlayer:
             self._now_playing = None
         with self._lock:
             self._closed = True
+            self._wake.set()
             player, self._mpv = self._mpv, None
+        # Outside the lock: it waits for mpv's event thread, which takes it.
         if player is not None:
             with contextlib.suppress(Exception):
                 player.terminate()
@@ -782,61 +1009,67 @@ class NativePlayer:
         }
 
     def devices(self) -> list[dict]:
-        player = self._player()
-        out = []
-        for d in player.audio_device_list or []:
-            name = str(d.get("name", ""))
-            if name:
-                out.append(
-                    {"name": name, "description": str(d.get("description") or name)}
-                )
-        return out
+        with self._lock:
+            player = self._player()
+            out = []
+            for d in player.audio_device_list or []:
+                name = str(d.get("name", ""))
+                if name:
+                    out.append(
+                        {"name": name, "description": str(d.get("description") or name)}
+                    )
+            return out
 
     def stats(self) -> dict:
         """What the Statistics panel shows."""
-        player = self._player()
+        with self._lock:
+            player = self._player()
 
-        def get(name: str) -> Any:
-            # Attribute access reads the live property; python-mpv's
-            # player[name] reads only the option of that name.
-            try:
-                return getattr(player, name.replace("-", "_"))
-            except Exception:
-                return None
+            def get(name: str) -> Any:
+                # Attribute access reads the live property; python-mpv's
+                # player[name] reads only the option of that name.
+                try:
+                    return getattr(player, name.replace("-", "_"))
+                except Exception:
+                    return None
 
-        codec = get("audio-codec-name")
-        params = get("audio-params")
-        out = get("audio-out-params")
-        cache = get("demuxer-cache-state")
-        filters = get("af")
-        return {
-            "path": self._current or "",
-            "codec": codec or "",
-            "codec_desc": get("audio-codec") or "",
-            "params": params if isinstance(params, dict) else {},
-            "out_params": out if isinstance(out, dict) else {},
-            "output": output_label(codec, params, out),
-            "bitstream": str((out or {}).get("format", "")).startswith("spdif"),
-            "ao": get("current-ao") or "",
-            "device": get("audio-device") or "",
-            "bitrate": get("audio-bitrate"),
-            "cache_s": get("demuxer-cache-duration"),
-            "cache_bytes": cache.get("fw-bytes") if isinstance(cache, dict) else None,
-            "speed": get("speed"),
-            "delay_ms": round((get("audio-delay") or 0) * 1000),
-            "ab_loop": [get("ab-loop-a"), get("ab-loop-b")],
-            "filters": [
-                str(f.get("name")) for f in filters or [] if isinstance(f, dict)
-            ],
-            "replaygain": self._options.replaygain,
-            "volume": get("volume"),
-        }
+            codec = get("audio-codec-name")
+            params = get("audio-params")
+            out = get("audio-out-params")
+            cache = get("demuxer-cache-state")
+            filters = get("af")
+            return {
+                "path": self._current or "",
+                "codec": codec or "",
+                "codec_desc": get("audio-codec") or "",
+                "params": params if isinstance(params, dict) else {},
+                "out_params": out if isinstance(out, dict) else {},
+                "output": output_label(codec, params, out),
+                "bitstream": str((out or {}).get("format", "")).startswith("spdif"),
+                "ao": get("current-ao") or "",
+                "device": get("audio-device") or "",
+                "bitrate": get("audio-bitrate"),
+                "cache_s": get("demuxer-cache-duration"),
+                "cache_bytes": (
+                    cache.get("fw-bytes") if isinstance(cache, dict) else None
+                ),
+                "speed": get("speed"),
+                "delay_ms": round((get("audio-delay") or 0) * 1000),
+                "ab_loop": [get("ab-loop-a"), get("ab-loop-b")],
+                "filters": [
+                    str(f.get("name")) for f in filters or [] if isinstance(f, dict)
+                ],
+                "replaygain": self._options.replaygain,
+                "volume": get("volume"),
+            }
 
     # ── commands ──
 
     def load(self, path: str, next_path: str | None = None) -> None:
-        player = self._player()
+        self._player()
+        self._output_for_load()
         with self._lock:
+            player = self._player()
             self._current = path
             self._next = None
             self._advancing = False
@@ -849,13 +1082,14 @@ class NativePlayer:
             player.pause = False
             self._paused = False
         self.set_next(next_path)
+        self._wake.set()
 
     def set_next(self, path: str | None) -> None:
         """Queues `path` after the current file, for a gapless change; None
         drops whatever was queued. The page owns the order: this is only
         ever the one file it expects next."""
-        player = self._player()
         with self._lock:
+            player = self._player()
             if path == self._next:
                 return
             with contextlib.suppress(Exception):
@@ -866,38 +1100,39 @@ class NativePlayer:
                 self._next = path
 
     def command(self, name: str, value: Any = None) -> None:
-        player = self._player()
-        if name == "play":
-            player.pause = False
-        elif name == "pause":
-            player.pause = True
-        elif name == "seek":
-            with self._lock:
-                if not self._loaded:
-                    self._pending_seek = float(value)
-                    return
-            player.command("seek", float(value), "absolute", "exact")
-        elif name == "volume":
-            player.volume = max(0.0, min(100.0, float(value) * 100.0))
-        elif name == "mute":
-            player.mute = bool(value)
-        elif name == "speed":
-            player.speed = max(0.25, min(4.0, float(value)))
-        elif name == "ab_loop":
-            a, b = (
-                value
-                if isinstance(value, (list, tuple)) and len(value) == 2
-                else (None, None)
-            )
-            player["ab-loop-a"] = "no" if a is None else float(a)
-            player["ab-loop-b"] = "no" if b is None else float(b)
-        elif name == "stop":
-            with self._lock:
-                self._current = None
-                self._next = None
-            player.command("stop")
-        else:
-            raise ValueError(f"Unknown command: {name}")
+        with self._lock:
+            player = self._player()
+            if name == "play":
+                player.pause = False
+            elif name == "pause":
+                player.pause = True
+            elif name == "seek":
+                with self._lock:
+                    if not self._loaded:
+                        self._pending_seek = float(value)
+                        return
+                player.command("seek", float(value), "absolute", "exact")
+            elif name == "volume":
+                player.volume = max(0.0, min(100.0, float(value) * 100.0))
+            elif name == "mute":
+                player.mute = bool(value)
+            elif name == "speed":
+                player.speed = max(0.25, min(4.0, float(value)))
+            elif name == "ab_loop":
+                a, b = (
+                    value
+                    if isinstance(value, (list, tuple)) and len(value) == 2
+                    else (None, None)
+                )
+                player["ab-loop-a"] = "no" if a is None else float(a)
+                player["ab-loop-b"] = "no" if b is None else float(b)
+            elif name == "stop":
+                with self._lock:
+                    self._current = None
+                    self._next = None
+                player.command("stop")
+            else:
+                raise ValueError(f"Unknown command: {name}")
 
     def set_options(self, raw: dict) -> PlayerOptions:
         """Stores new options and applies them to a running mpv at once.
@@ -905,22 +1140,31 @@ class NativePlayer:
         Choosing a preset (without gains) loads the preset's gains.
         """
         raw = raw if isinstance(raw, dict) else {}
-        merged = {**self._options.to_dict(), **raw}
-        if raw.get("eq_preset") in EQ_PRESETS and "eq_gains" not in raw:
-            merged["eq_gains"] = list(EQ_PRESETS[raw["eq_preset"]])
-        options = PlayerOptions.from_dict(merged)
-        save_options(options)
-        if options.spdif != self._options.spdif:
-            self._spdif_failed = False  # a new choice deserves a new try
-        before = self._output_properties(self._options)
-        self._options = options
-        with self._lock:
-            player = self._mpv
-        if player is not None:
-            self._apply(player, options, codec=self._state.get("audio-codec-name"))
-            if self._output_properties(options) != before:
-                self._reopen()
-        return options
+        with self.options_lock:
+            merged = {**self._options.to_dict(), **raw}
+            if raw.get("eq_preset") in EQ_PRESETS and "eq_gains" not in raw:
+                merged["eq_gains"] = list(EQ_PRESETS[raw["eq_preset"]])
+            options = PlayerOptions.from_dict(merged)
+            save_options(options)
+            if options.spdif != self._options.spdif:
+                self._spdif_failed = False  # a new choice deserves a new try
+            before = self._output_properties(self._options)
+            previous, self._options = self._options, options
+            if options.audio_device != previous.audio_device:
+                # The last output is no guess for the new choice.
+                self._output, self._output_known = DEFAULT_OUTPUT, False
+            if options.headphones and (
+                options.headphones != previous.headphones
+                or options.audio_device != previous.audio_device
+            ):
+                self.refresh_output()  # not under _lock: it may be slow
+            with self._lock:
+                if self._mpv is not None:
+                    codec = self._state.get("audio-codec-name")
+                    self._apply(self._mpv, options, codec=codec)
+                    if self._output_properties(options) != before:
+                        self._reopen()
+            return options
 
     def _effective(self, options: PlayerOptions) -> PlayerOptions:
         return replace(options, spdif=[]) if self._spdif_failed else options
@@ -957,53 +1201,62 @@ class NativePlayer:
     def _finish_resume(self, position: float, paused: bool) -> None:
         with self._lock:
             player = self._mpv
-        if player is None:
-            return
-        try:
-            if position > 0.5:
-                player.command("seek", position, "absolute", "exact")
-            player.pause = paused
-        except Exception:
-            logger.debug("Could not resume after reopening", exc_info=True)
+            if player is None:
+                return
+            try:
+                if position > 0.5:
+                    player.command("seek", position, "absolute", "exact")
+                player.pause = paused
+            except Exception:
+                logger.debug("Could not resume after reopening", exc_info=True)
 
     def _fall_back_to_pcm(self) -> None:
         with self._lock:
             player = self._mpv
-        if player is None:
-            return
-        try:
-            player["audio-spdif"] = ""
-            self._apply_filters(
-                player, self._options, self._state.get("audio-codec-name")
-            )
-            self._reopen()
-        except Exception:
-            logger.warning("Could not reopen the file as PCM", exc_info=True)
+            if player is None:
+                return
+            try:
+                player["audio-spdif"] = ""
+                self._apply_filters(player, self._state.get("audio-codec-name"))
+                self._reopen()
+            except Exception:
+                logger.warning("Could not reopen the file as PCM", exc_info=True)
 
     def _apply(self, player: Any, options: PlayerOptions, codec: str | None) -> None:
+        """The caller holds _lock and `player` is the live one."""
         for name, value in mpv_properties(self._effective(options)).items():
             try:
                 player[name] = value
             except Exception as exc:
                 logger.warning("mpv refused %s=%r: %s", name, value, exc)
-        self._apply_filters(player, options, codec)
+        self._apply_filters(player, codec)
 
-    def _apply_filters(
-        self, player: Any, options: PlayerOptions, codec: str | None
-    ) -> None:
-        # A compressed stream cannot be filtered: with bitstream on for
-        # this codec the chain stays empty, or mpv would decode it to PCM.
-        spdif = self._effective(options).spdif
-        chain = [] if is_bitstreamed(codec, spdif) else filter_chain(options)
+    def _chain(self, output: str) -> list[str]:
+        """filter_chain for `output`; a failure costs the filters, never the
+        playback."""
         try:
-            player["af"] = ",".join(chain)
-        except Exception as exc:
-            logger.warning("mpv refused the audio filters %r: %s", chain, exc)
-            with contextlib.suppress(Exception):
-                player["af"] = ""
-            self._post(
-                {"type": "warning", "message": f"Audio filters not applied: {exc}"}
-            )
+            return filter_chain(self._options, output)
+        except Exception:
+            logger.warning("could not build the audio filters", exc_info=True)
+            return []
+
+    def _apply_filters(self, player: Any, codec: str | None) -> None:
+        with self._lock:
+            if player is None or self._mpv is not player:
+                return
+            # A compressed stream cannot be filtered: with bitstream on for
+            # this codec the chain stays empty, or mpv would decode it to PCM.
+            spdif = self._effective(self._options).spdif
+            chain = [] if is_bitstreamed(codec, spdif) else self._chain(self._output)
+            try:
+                player["af"] = ",".join(chain)
+            except Exception as exc:
+                logger.warning("mpv refused the audio filters %r: %s", chain, exc)
+                with contextlib.suppress(Exception):
+                    player["af"] = ""
+                self._post(
+                    {"type": "warning", "message": f"Audio filters not applied: {exc}"}
+                )
 
     # ── events from mpv (mpv's own thread) ──
 
@@ -1027,6 +1280,8 @@ class NativePlayer:
                 self._post(
                     {"type": "pause" if paused else "play", "time": self._time()}
                 )
+            if not paused:
+                self._wake.set()  # another output may be on by now
         elif name == "duration":
             if value:
                 self._now_playing_update(duration=float(value), position=self._time())
@@ -1035,9 +1290,7 @@ class NativePlayer:
             self._now_playing_update(**_now_playing_tags(self._state))
         elif name == "audio-codec-name":
             with self._lock:
-                player = self._mpv
-            if player is not None:
-                self._apply_filters(player, self._options, value)
+                self._apply_filters(self._mpv, value)
             self._post_output()
         elif name in ("audio-params", "audio-out-params", "current-ao"):
             self._post_output()

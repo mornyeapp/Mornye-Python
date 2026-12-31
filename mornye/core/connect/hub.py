@@ -442,6 +442,12 @@ def get_connect_hub(owner: str | None = None) -> ConnectHub:
         return hub
 
 
+def all_hubs() -> list[ConnectHub]:
+    """Every account's hub."""
+    with _hubs_lock:
+        return list(_hubs.values())
+
+
 def reset_connect_hubs() -> None:
     """For tests."""
     with _hubs_lock:

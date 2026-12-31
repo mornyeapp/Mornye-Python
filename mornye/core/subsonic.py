@@ -122,25 +122,70 @@ def authenticate(params: dict[str, str]) -> str:
 # ---------------------------------------------------------------------------
 
 
-def artist_names(value: str) -> list[str]:
-    """The artists one tag credits, as the Player splits them.
+#: Artist names with a comma in them, kept whole (the mobile app's
+#: knownArtistNamesWithSeparators). "&" never splits, so no other name needs
+#: listing. js/library.js artistNames has the same list.
+_WHOLE_NAMES = (
+    "Blood, Sweat & Tears",
+    "Crosby, Stills & Nash",
+    "Crosby, Stills, Nash & Young",
+    "Dave Dee, Dozy, Beaky, Mick & Tich",
+    "Earth, Wind & Fire",
+    "Emerson, Lake & Palmer",
+    "Now, Now",
+    "Peter, Paul and Mary",
+    "Peter, Paul & Mary",
+    "Tyler, the Creator",
+)
+_WHOLE_RE = re.compile(
+    r"(?<![^\s,;/\x00])(?:"
+    + "|".join(map(re.escape, sorted(_WHOLE_NAMES, key=len, reverse=True)))
+    + r")(?![^\s,;/\x00])",
+    re.IGNORECASE,
+)
+_SPLIT_RE = re.compile(
+    r"\s*[;,\x00]\s*|\s+/\s+|\s+(?:featuring|feat\.?|ft\.?)\s+", re.IGNORECASE
+)
 
-    ";" and NUL always separate; "/" only inside a credit with spaces, so
-    "AC/DC" stays one name. A comma never does: "Tyler, The Creator".
+
+def _unique(names: Iterable[Any]) -> list[str]:
+    out: dict[str, str] = {}
+    for name in names:
+        name = str(name).strip()
+        if name:
+            out.setdefault(name.lower(), name)
+    return list(out.values())
+
+
+def artist_names(value: str) -> list[str]:
+    """The artists one tag's text credits, as the Player splits them.
+
+    ";", NUL, "," and "feat." separate, "/" only with a space on both sides
+    ("AC/DC" stays one name), "&" never.
     """
+    kept = _WHOLE_RE.sub(lambda m: m[0].replace(",", "\x01"), value or "")
+    kept = re.sub(r"(?<=\d),(?=\d)", "\x01", kept)  # "10,000 Maniacs"
+    return _unique(p.replace("\x01", ",") for p in _SPLIT_RE.split(kept))
+
+
+def _id_artists(value: str) -> list[str]:
+    """The split album ids are made from. It stays as it was, so that an
+    album keeps its id, and the stars a client gave it."""
     out: list[str] = []
     for part in re.split(r"\s*[;\x00]\s*", value or ""):
         pieces = re.split(r"\s*/\s*", part) if re.search(r"\s", part) else [part]
-        for piece in pieces:
-            piece = piece.strip()
-            if piece and piece.lower() not in {p.lower() for p in out}:
-                out.append(piece)
-    return out
+        out += pieces
+    return _unique(out)
 
 
 def _id(prefix: str, *parts: str) -> str:
     raw = "\x1f".join(p.lower() for p in parts)
     return prefix + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:20]
+
+
+def song_id(path: str) -> str:
+    """The id of the song stored at `path`."""
+    return _id("so-", path)
 
 
 _CONTENT_TYPES = {
@@ -242,6 +287,17 @@ def _int(value: Any) -> int:
         return 0
 
 
+def album_id_of(row: dict[str, Any]) -> str:
+    """The id of the album the library row `row` is listed in."""
+    owner = (
+        _id_artists(str(row.get("album_artist", "")))
+        or _id_artists(str(row.get("artist", "")))
+        or [UNKNOWN_ARTIST]
+    )
+    name = str(row.get("album", "")).strip() or UNKNOWN_ALBUM
+    return _id("al-", owner[0], name)
+
+
 def build_index(rows: list[tuple[str, int, dict[str, Any]]]) -> Index:
     """The Subsonic view of the stored library rows."""
     songs: dict[str, Song] = {}
@@ -252,12 +308,25 @@ def build_index(rows: list[tuple[str, int, dict[str, Any]]]) -> Index:
         # The placeholders Mornye's own Link host puts in empty tags: a phone
         # updating its saved copies (Link "Update metadata") knows them and
         # never writes them into a file.
-        track_artists = artist_names(str(row.get("artist", ""))) or [UNKNOWN_ARTIST]
-        album_artists = artist_names(str(row.get("album_artist", ""))) or track_artists
+        artist, album_artist = (
+            str(row.get("artist", "")),
+            str(row.get("album_artist", "")),
+        )
+        # The file's own list when its tag holds one, else the text split.
+        track_artists = (
+            _unique(row.get("artists") or [])
+            or artist_names(artist)
+            or [UNKNOWN_ARTIST]
+        )
+        album_artists = (
+            _unique(row.get("album_artists") or [])
+            or artist_names(album_artist)
+            or track_artists
+        )
         album_name = str(row.get("album", "")).strip() or UNKNOWN_ALBUM
-        album_id = _id("al-", album_artists[0], album_name)
+        album_id = album_id_of(row)
         song = Song(
-            id=_id("so-", path),
+            id=song_id(path),
             path=path,
             size=size,
             title=str(row.get("title", "")) or Path(path).stem,
@@ -607,6 +676,77 @@ def scrobble(user: str, song_ids: list[str], when: float | None = None) -> None:
                 " VALUES (?, ?, 1, ?) ON CONFLICT(username, song_id) DO UPDATE SET"
                 " plays = plays + 1, last_played = excluded.last_played",
                 (user, sid, now),
+            )
+
+
+def repoint_ids(conn, ids: dict[str, str]) -> None:
+    """Gives what clients keep the new ids of songs that moved (an id follows
+    from the path): stars, play counts, playlists and saved queues. `ids`
+    maps old to new. Where two rows meet, the star already there stays and
+    the plays add up. Runs in the caller's transaction
+    (core/library_reorganize.py)."""
+    ids = {old: new for old, new in ids.items() if old != new}
+    if not ids:
+        return
+    stars = [
+        r
+        for r in conn.execute("SELECT * FROM subsonic_starred").fetchall()
+        if r["item_id"] in ids
+    ]
+    counted = [
+        r
+        for r in conn.execute("SELECT * FROM subsonic_plays").fetchall()
+        if r["song_id"] in ids
+    ]
+    # Every old row goes first: one file may move to where another just was.
+    conn.executemany(
+        "DELETE FROM subsonic_starred WHERE username = ? AND item_id = ?",
+        [(r["username"], r["item_id"]) for r in stars],
+    )
+    conn.executemany(
+        "INSERT OR IGNORE INTO subsonic_starred (username, item_id, starred_at)"
+        " VALUES (?, ?, ?)",
+        [(r["username"], ids[r["item_id"]], r["starred_at"]) for r in stars],
+    )
+    conn.executemany(
+        "DELETE FROM subsonic_plays WHERE username = ? AND song_id = ?",
+        [(r["username"], r["song_id"]) for r in counted],
+    )
+    conn.executemany(
+        "INSERT INTO subsonic_plays (username, song_id, plays, last_played)"
+        " VALUES (?, ?, ?, ?) ON CONFLICT(username, song_id) DO UPDATE SET"
+        " plays = plays + excluded.plays,"
+        " last_played = MAX(last_played, excluded.last_played)",
+        [
+            (r["username"], ids[r["song_id"]], r["plays"], r["last_played"])
+            for r in counted
+        ],
+    )
+
+    def stored(text: str) -> list[str]:
+        value = db.loads(text, [])
+        if not isinstance(value, list):
+            return []
+        return [s for s in value if isinstance(s, str)]
+
+    for row in conn.execute("SELECT id, songs FROM subsonic_playlists").fetchall():
+        songs = stored(row["songs"])
+        if any(s in ids for s in songs):
+            conn.execute(
+                "UPDATE subsonic_playlists SET songs = ?, changed = ? WHERE id = ?",
+                (db.dumps([ids.get(s, s) for s in songs]), time.time(), row["id"]),
+            )
+    for row in conn.execute("SELECT * FROM subsonic_play_queue").fetchall():
+        songs = stored(row["songs"])
+        if row["current"] in ids or any(s in ids for s in songs):
+            conn.execute(
+                "UPDATE subsonic_play_queue SET current = ?, songs = ?"
+                " WHERE username = ?",
+                (
+                    ids.get(row["current"], row["current"]),
+                    db.dumps([ids.get(s, s) for s in songs]),
+                    row["username"],
+                ),
             )
 
 

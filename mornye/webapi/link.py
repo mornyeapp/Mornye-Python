@@ -12,13 +12,14 @@ import contextlib
 import json
 import logging
 import time
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
-from ..core import link, link_exchange
+from ..core import link, link_exchange, link_permissions
 from ..core import subsonic as sub
 from .body import BodyTooLarge, read_body
 from .subsonic import build_subsonic_router
@@ -186,48 +187,103 @@ def _open_incoming(path: Any) -> tuple[int, str]:
 async def _receive_file(
     server: LinkServer, request: Request, name: str
 ) -> JSONResponse:
-    """``PUT files/<32 hex>.<ext>``: a song the phone sends for a hand-off,
-    kept in ``received/`` where hand-offs find it by its file id."""
+    """``PUT files/<32 hex>.<ext>``: a song the phone sends, asked for
+    (``files.request``) or for a hand-off, kept in ``received/`` where it is
+    found by its file id. Disk work runs off the event loop."""
     import os
     import tempfile
 
-    from ..core.connect.link_bridge import MAX_UPLOAD
+    from ..core.connect.link_file_requests import MAX_UPLOAD, is_no_space
 
     target = server.connect.upload_path(name)
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > MAX_UPLOAD:
         return _error(413, "too_large")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = _open_incoming(server.connect.incoming_path(name))
-    growing = fd >= 0
-    if not growing:
-        fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".upload-")
+
+    def sender() -> Any:
+        header = request.headers.get("authorization")
+        return link.authenticate_bearer(server.store, header)
+
+    def narrowed(device_id: str) -> JSONResponse | None:
+        need = link_permissions.for_op(
+            f"files/{name}", "PUT", request.query_params.get("for", "")
+        )
+        refused = server.store.refusal(device_id, need)
+        if refused is None:
+            return None
+        return JSONResponse(link_permissions.forbidden(refused), status_code=403)
+
+    tmp = ""
+    growing = whole = False
+    out: Any = None
     size = 0
-    last_reported = 0
+    last_reported, reported_at = 0, 0.0
     try:
-        with os.fdopen(fd, "wb") as out:
-            async for chunk in request.stream():
-                size += len(chunk)
-                if size > MAX_UPLOAD:
-                    raise OverflowError
-                out.write(chunk)
-                if size - last_reported >= 1 << 20:
-                    server.connect.file_progress(name, size)
-                    last_reported = size
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = _open_incoming(server.connect.incoming_path(name))
+        growing = fd >= 0
+        if not growing:
+            fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".upload-")
+        out = os.fdopen(fd, "wb")
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > MAX_UPLOAD:
+                return _error(413, "too_large")
+            # Unpaired while it was sending: nothing of it stays.
+            device = sender()
+            if device is None:
+                return _error(401, "unauthorized")
+            if refusal := narrowed(device.deviceId):
+                return refusal
+            await run_in_threadpool(out.write, chunk)
+            # By time too: a slow phone is not a silent one.
+            now = time.monotonic()
+            if size - last_reported >= 1 << 20 or now - reported_at >= 0.25:
+                await run_in_threadpool(
+                    partial(
+                        server.connect.file_progress,
+                        name,
+                        size,
+                        device_id=device.deviceId,
+                    )
+                )
+                last_reported, reported_at = size, now
+        await run_in_threadpool(out.close)
+        device = sender()
+        if device is None:
+            return _error(401, "unauthorized")
+        if refusal := narrowed(device.deviceId):
+            return refusal
+        # A file here already stays unless this device was asked for it: it
+        # may be another device's song under the same name.
+        if target.is_file() and not server.connect.files.asked(device.deviceId, name):
+            return JSONResponse({"name": target.name, "size": size})
         os.replace(tmp, target)
-        server.connect.file_progress(name, size, final=True)
-    except OverflowError:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        if growing:
-            server.connect.upload_aborted(name)
-        return _error(413, "too_large")
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        if growing:
-            server.connect.upload_aborted(name)
-        raise
+        whole = True
+        await run_in_threadpool(
+            partial(
+                server.connect.file_progress,
+                name,
+                size,
+                final=True,
+                device_id=device.deviceId,
+            )
+        )
+    except OSError as exc:
+        if not is_no_space(exc):
+            raise
+        server.connect.upload_full(target.name)
+        return _error(507, "no_space", "The computer has no room for the file")
+    finally:
+        if not whole:
+            if out is not None:
+                with contextlib.suppress(OSError):
+                    out.close()
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+            if growing:
+                server.connect.upload_aborted(name)
+    await run_in_threadpool(server.connect.prune_received, target.name)
     return JSONResponse({"name": target.name, "size": size})
 
 
@@ -247,6 +303,14 @@ def build_link_app(server: LinkServer) -> FastAPI:
         # stars and plays as the person using it.
         return sub.username()
 
+    def refuse(method: str, params: dict[str, str]) -> str | None:
+        try:
+            device = link.authenticate_subsonic(server.store, params)
+        except link.LinkAuthError:  # unpaired since `authenticate`
+            return link_permissions.ALL
+        need = link_permissions.for_subsonic(method, params)
+        return server.store.refusal(device.deviceId, need)
+
     def _download_copy(song_id: str) -> Any:
         transfers = getattr(server.connect, "transfers", None)
         return transfers.download_copy(song_id) if transfers is not None else None
@@ -257,6 +321,7 @@ def build_link_app(server: LinkServer) -> FastAPI:
             authenticate,
             favorite_owner=lambda: server.connect_owner() or "",
             download_copy=_download_copy,
+            refuse=refuse,
         )
     )
 
@@ -368,7 +433,7 @@ def build_link_app(server: LinkServer) -> FastAPI:
             return _error(400, "invalid", "The body must be a JSON object")
 
         def store(device_id: str) -> link.Device:
-            return server.store.upsert(device_id, *_introduction(body, device_id))
+            return server.pair_device(device_id, *_introduction(body, device_id))
 
         try:
             record, confirm = await run_in_threadpool(
@@ -553,8 +618,18 @@ def build_link_app(server: LinkServer) -> FastAPI:
             "appVersion": str(hello.get("appVersion") or ""),
             "connectedMs": link.now_ms(),
         }
+        features = hello.get("features")
+        if isinstance(features, list) and link_permissions.FEATURE in features:
+            client["knowsPermissions"] = True
         # One connection per device: the newer one takes over.
-        replaced = server.register_client(device.deviceId, ws, client)
+        try:
+            replaced = server.register_client(
+                device.deviceId, ws, client, device.apiKey
+            )
+        except LookupError:  # unpaired, or paired again, before its hello
+            with contextlib.suppress(Exception):
+                await ws.close(code=CLOSE_UNAUTHORIZED, reason="revoked")
+            return
         if replaced is not None:
             with contextlib.suppress(Exception):
                 await replaced.close(code=CLOSE_REPLACED, reason="replaced")
@@ -566,6 +641,9 @@ def build_link_app(server: LinkServer) -> FastAPI:
                 "name": server.name,
                 "protocol": link.PROTOCOL,
             }
+            if client.get("knowsPermissions"):
+                granted = server.store.permissions(device.deviceId)
+                welcome["permissions"] = granted["permissions"]
             await ws.send_text(json.dumps(server.announce(welcome)))
             # The phone is a Connect device from here on, and is sent the
             # player's state at once (link_desktop_host.dart).
@@ -583,6 +661,18 @@ def build_link_app(server: LinkServer) -> FastAPI:
                 try:
                     message = json.loads(text)
                 except ValueError:
+                    continue
+                if not isinstance(message, dict):
+                    continue
+                kind = str(message.get("type") or "")
+                refused = server.store.refusal(
+                    device.deviceId, link_permissions.FRAMES.get(kind)
+                )
+                if refused:
+                    server.tell(
+                        device.deviceId,
+                        {"type": "refused", "about": kind, "permission": refused},
+                    )
                     continue
                 await run_in_threadpool(
                     server.connect.phone_message, device.deviceId, message
@@ -609,6 +699,19 @@ def build_link_app(server: LinkServer) -> FastAPI:
         from ..core.connect.model import CommandError
 
         method = request.method
+
+        def forbidden(body: dict[str, Any] | None = None) -> JSONResponse | None:
+            need = link_permissions.for_op(
+                op, method, request.query_params.get("for", ""), body
+            )
+            refused = server.store.refusal(device.deviceId, need)
+            if refused is None:
+                return None
+            return JSONResponse(link_permissions.forbidden(refused), status_code=403)
+
+        # Before the body is read; again after it, which may decide.
+        if refusal := forbidden():
+            return refusal
         try:
             if method == "PUT" and op.startswith("files/"):
                 return await _receive_file(server, request, op.removeprefix("files/"))
@@ -625,6 +728,8 @@ def build_link_app(server: LinkServer) -> FastAPI:
                     return _error(400, "invalid", "The body must be a JSON object")
                 if not isinstance(args, dict):
                     return _error(400, "invalid", "The body must be a JSON object")
+                if refusal := forbidden(args):
+                    return refusal
             args["_method"] = method
             result = await run_in_threadpool(
                 server.connect.op, op, method, args, device.deviceId

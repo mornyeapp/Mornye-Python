@@ -23,10 +23,13 @@ from .tagger import SUPPORTED_SUFFIXES, read_embedded_tags
 logger = logging.getLogger(__name__)
 
 THUMB_PX = 96
+M3U_SUFFIXES = (".m3u", ".m3u8")
 
 
 def iter_audio_files(
-    root: str | Path, on_found: Callable[[int], None] | None = None
+    root: str | Path,
+    on_found: Callable[[int], None] | None = None,
+    on_playlist: Callable[[Path], None] | None = None,
 ) -> Iterator[Path]:
     """Audio files under `root` (or `root` itself if it is a file), sorted, with
     hidden folders and backup files left out.
@@ -34,7 +37,8 @@ def iter_audio_files(
     The whole folder is listed before the first file is yielded (they come
     sorted). On a network share that listing is most of the wait, so
     `on_found`, when given, is called with the count of audio files found so
-    far as the listing goes."""
+    far as the listing goes. `on_playlist` is given each M3U file met on the
+    way (core/m3u_library.py), so a share is not listed a second time."""
     base = Path(root)
     if base.is_file():
         if base.suffix.lower() in SUPPORTED_SUFFIXES:
@@ -44,9 +48,14 @@ def iter_audio_files(
         return
     found: list[Path] = []
     for path in base.rglob("*"):
-        if path.suffix.lower() not in SUPPORTED_SUFFIXES:
+        suffix = path.suffix.lower()
+        playlist = on_playlist is not None and suffix in M3U_SUFFIXES
+        if suffix not in SUPPORTED_SUFFIXES and not playlist:
             continue
         if any(part.startswith(".") for part in path.relative_to(base).parts):
+            continue
+        if on_playlist is not None and playlist:
+            on_playlist(path)
             continue
         found.append(path)
         if on_found is not None:
@@ -122,12 +131,23 @@ def source_link(value: str) -> str:
     )
 
 
+def tag_list(values: Any) -> list[str]:
+    """The values of a tag that holds several (the artists), one by one; []
+    when it holds one, which is then read from the row's text."""
+    if not isinstance(values, (list, tuple)):
+        return []
+    found = [str(v).strip() for v in values if str(v).strip()]
+    return found if len(found) > 1 else []
+
+
 def read_track_row(path: Path) -> dict[str, Any]:
     """The row the Player shows for `path`. Never raises: an unreadable file
     still gets a row, named after the file."""
     tags: dict[str, str] = {}
+    multi: dict[str, list[str]] = {}
     try:
-        tags = read_embedded_tags(path, include_cover=False).tags
+        embedded = read_embedded_tags(path, include_cover=False)
+        tags, multi = embedded.tags, embedded.multi
     except Exception as exc:  # a broken tag block must not drop the file
         logger.debug("[library] tags unreadable for %s: %s", path.name, exc)
     duration_s, quality = _audio_info(path)
@@ -137,6 +157,9 @@ def read_track_row(path: Path) -> dict[str, Any]:
         "artist": tags.get("ARTIST", ""),
         "album": tags.get("ALBUM", ""),
         "album_artist": tags.get("ALBUMARTIST", ""),
+        # The texts above join or cut a list of artists; these keep it.
+        "artists": tag_list(multi.get("ARTIST")),
+        "album_artists": tag_list(multi.get("ALBUMARTIST")),
         "track": _num(tags.get("TRACKNUMBER", "")),
         "disc": _num(tags.get("DISCNUMBER", "")),
         # The album's song count, so Home can tell an album missing songs

@@ -23,6 +23,7 @@ this answers "what do I listen to". Times are milliseconds, days
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -763,3 +764,225 @@ def profile(
     if with_collection:
         out["collection"] = collection(owner, roots)
     return out
+
+
+# ── Rewind, a calendar year ─────────────────────────────────────────────────
+
+#: Listening a year needs before it has a Rewind (with one play).
+REWIND_MIN_MS = 60_000
+
+#: Songs, artists and albums a Rewind ranks.
+REWIND_TOP = 5
+
+
+def _year_before(day: date) -> date:
+    """The same date a year earlier; 29 February ends on the 28th."""
+    try:
+        return day.replace(year=day.year - 1)
+    except ValueError:
+        return date(day.year - 1, 2, 28)
+
+
+def _spelling_key(name: str) -> str:
+    """`name` without case, punctuation and Latin accents. The marks of other
+    scripts stay, unlike in listening.normalize: there they are letters."""
+    folded = unicodedata.normalize("NFKD", name).casefold()
+    kept = "".join(
+        (
+            c
+            if c.isalnum()
+            or unicodedata.combining(c)
+            or unicodedata.category(c) == "Mc"
+            else " "
+        )
+        for c in folded
+        if not "\u0300" <= c <= "\u036f"
+    )
+    return " ".join(kept.split()) or name
+
+
+def _one_spelling(rows: list[dict]) -> list[dict]:
+    """`rows` with every artist and album in its most heard spelling, so that
+    "BEYONCE" and "Beyoncé" count as one. A name of symbols only stays as is."""
+    heard: dict[tuple[str, ...], Counter] = {}
+    keys: dict[tuple[str, ...], tuple[str, ...]] = {}
+    for r in rows:
+        # An album is the one of its artist: others may spell theirs otherwise.
+        names = [("artist", n) for n in split_names(r["artist"])]
+        for name in [*names, ("album", r["artist"], r["album"].strip())]:
+            if not name[-1]:
+                continue
+            if name not in keys:
+                keys[name] = (name[0], *map(_spelling_key, name[1:]))
+            heard.setdefault(keys[name], Counter())[name[-1]] += r["milliseconds"]
+    best = {k: min(c, key=lambda n: (-c[n], n)) for k, c in heard.items()}
+    spelled = {name: best[key] for name, key in keys.items()}
+    # The separators are kept: every other part is a name.
+    separators = re.compile(f"({_SPLIT_RE.pattern})", re.IGNORECASE)
+
+    def artist(text: str) -> str:
+        parts = separators.split(text)
+        parts[::2] = [spelled.get(("artist", p.strip()), p) for p in parts[::2]]
+        return "".join(parts)
+
+    return [
+        {
+            **r,
+            "artist": artist(r["artist"]),
+            "album": spelled.get(
+                ("album", r["artist"], r["album"].strip()), r["album"]
+            ),
+        }
+        for r in rows
+    ]
+
+
+def rewind(
+    owner: str,
+    year: int | None = None,
+    now: datetime | None = None,
+    *,
+    roots: list[Path] | None = None,
+) -> dict:
+    """One calendar year of `owner`'s record: this year up to the day of
+    `now`, compared with the same dates a year before; a finished year with
+    the whole year before. `path` is "" for a song that cannot be played."""
+    today = (now or datetime.now()).date()
+    year = year or today.year
+    first, last = date(year, 1, 1), min(date(year, 12, 31), today)
+    start, end = first.isoformat(), last.isoformat()
+    # Sorted once, so that equals keep one order in every ranking.
+    every = sorted(
+        _one_spelling(
+            [r for r in listening.rows(owner) if r["day"] <= today.isoformat()]
+        ),
+        key=lambda r: (r["day"], r["track_key"]),
+    )
+    heard: Counter = Counter()
+    played: Counter = Counter()
+    for r in every:
+        heard[r["day"][:4]] += r["milliseconds"]
+        played[r["day"][:4]] += r["plays"]
+    years = sorted(
+        (int(y) for y, ms in heard.items() if ms >= REWIND_MIN_MS and played[y]),
+        reverse=True,
+    )
+    out: dict[str, Any] = {
+        "year": year,
+        "years": years,
+        "current": year == today.year,
+        "empty": year not in years,
+    }
+    if out["empty"]:
+        return out
+
+    rows = [r for r in every if start <= r["day"] <= end]
+    prev_first = date(year - 1, 1, 1).isoformat()
+    prev_last = _year_before(last).isoformat()
+    w = window(
+        rows,
+        [r for r in every if prev_first <= r["day"] <= prev_last],
+        [r for r in every if r["day"] < start] or None,
+    )
+    tracks = sorted(
+        (t for t in w.tracks.values() if t["milliseconds"] > 0),
+        key=lambda t: (
+            -t["milliseconds"],
+            str(t.get("title", "")).casefold(),
+            str(t.get("artist", "")).casefold(),
+            t["track_key"],
+        ),
+    )
+    months = [0] * last.month
+    month_artists: list[Counter] = [Counter() for _ in months]
+    artist_days: dict[str, set[str]] = {}
+    for r in rows:
+        ms = r["milliseconds"]
+        if ms <= 0:
+            continue
+        m = int(r["day"][5:7]) - 1
+        months[m] += ms
+        for name in split_names(r.get("artist")):
+            month_artists[m][name] += ms
+            artist_days.setdefault(name, set()).add(r["day"])
+    loyal = min(
+        artist_days,
+        key=lambda a: (-len(artist_days[a]), -w.artists[a], a),
+        default=None,
+    )
+    opening = min(
+        (r for r in rows if r["milliseconds"] > 0),
+        key=lambda r: (r["day"], -r["plays"], -r["milliseconds"]),
+        default=None,
+    )
+    albums = w.top_albums()[:REWIND_TOP]
+
+    from . import player_library
+
+    library = {path for path, _size, _row in player_library.all_rows(roots)}
+
+    def playable(path: str) -> str:
+        return path if path in library and Path(path).is_file() else ""
+
+    top_tracks = [
+        {**_track_out(t), "path": playable(t.get("path", ""))}
+        for t in tracks[:REWIND_TOP]
+    ]
+    for a in albums:
+        # Any of the album's songs still there gives the cover.
+        a["path"] = next(
+            (
+                p
+                for t in tracks
+                if str(t.get("album", "")).strip().lower() == a["album"].lower()
+                and str(t.get("artist", "")).lower() == a["artist"].lower()
+                and (p := playable(t.get("path", "")))
+            ),
+            "",
+        )
+    genre_list, genre_ms = genres(tracks)
+    peak_day, peak_ms = w.peak
+    weekdays = habits(w.days, last)["weekdays"]
+    new_artists = w.new_artists or []
+    return {
+        **out,
+        **_summary(w),
+        "previous_ms": w.previous_milliseconds,
+        "change_percent": w.change_percent,
+        "months": months,
+        "month_artists": [
+            min(c, key=lambda a: (-c[a], a), default=None) for c in month_artists
+        ],
+        "biggest_month": max(range(len(months)), key=lambda i: months[i]),
+        "top_artists": [
+            {"name": a, "milliseconds": v} for a, v in w.top_artists[:REWIND_TOP]
+        ],
+        "top_tracks": top_tracks,
+        "top_albums": albums,
+        "first_day": opening
+        and {
+            "title": opening["title"],
+            "artist": opening["artist"],
+            "day": opening["day"],
+            # The record keeps the day, not the hour: no "first song".
+            "songs": sum(
+                1 for r in rows if r["day"] == opening["day"] and r["milliseconds"] > 0
+            ),
+            "path": playable(opening["path"]),
+        },
+        "new_artists": new_artists[:REWIND_TOP],
+        "new_artist_count": len(new_artists),
+        "longest_streak": w.longest_streak(),
+        "peak_day": peak_day,
+        "peak_day_ms": peak_ms,
+        "favorite_weekday": (
+            max(range(7), key=lambda i: weekdays[i]) if any(weekdays) else None
+        ),
+        "loyal_artist": (
+            {"name": loyal, "days": len(artist_days[loyal])}
+            if loyal and len(artist_days[loyal]) > 1
+            else None
+        ),
+        "genre": genre_list[0] if genre_list else None,
+        "genre_ms": genre_ms,
+    }

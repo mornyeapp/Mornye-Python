@@ -9,7 +9,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from .. import db, player_favorites, player_playlists
+from .. import db, player_favorites, player_playlists, subsonic
 from .model import TrackRef
 from .link_sync import LinkSyncStore
 from .model import CommandError
@@ -90,9 +90,12 @@ class LinkCollections:
         for path in paths:
             song = catalog.song_for_path(path)
             if song is None:
-                continue
-            ref = catalog.ref_for_song(song)
-            key = _track_key(ref)
+                # A file moved away is no longer in the library, but the key
+                # it was loved under follows from its path.
+                key = "" if on else self._loved_key(owner, path)
+            else:
+                ref = catalog.ref_for_song(song)
+                key = _track_key(ref)
             if not key:
                 continue
             if on:
@@ -110,6 +113,20 @@ class LinkCollections:
             touched = True
         if touched:
             self.notify(PAGE_EVENT, {"latest": self.store.latest()})
+
+    def _loved_key(self, owner: str, path: str) -> str:
+        """The journal's live ``loved`` key for `path`, "" if it has none."""
+        key = f"l:{subsonic.song_id(path)}"
+        row = (
+            db.connection()
+            .execute(
+                "SELECT 1 FROM link_sync_changes WHERE owner=? AND kind='loved' "
+                "AND key=? AND deleted=0",
+                (owner, key),
+            )
+            .fetchone()
+        )
+        return key if row is not None else ""
 
     def _playlists_changed(
         self, changed_owner: str, ids: list[str], deleted: bool

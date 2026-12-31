@@ -165,6 +165,20 @@ def _error(params: dict[str, list[str]], code: int, message: str) -> Response:
     return _respond(params, {"error": {"code": code, "message": message}}, "failed")
 
 
+def _refused(params: dict[str, list[str]], name: str, permission: str) -> Response:
+    """Error 50 with the ``permission`` missing, over HTTP 403 where the
+    answer would have been a file."""
+    error = {
+        "code": 50,
+        "message": f"Not allowed: {permission}",
+        "permission": permission,
+    }
+    response = _respond(params, {"error": error}, "failed")
+    if name in ("stream", "download", "getCoverArt"):
+        response.status_code = 403
+    return response
+
+
 def _iso(ts: float | None) -> str | None:
     if not ts:
         return None
@@ -1131,6 +1145,7 @@ def build_subsonic_router(
     on_demand: OnDemand | None = None,
     favorite_owner: Callable[[], str | None] | None = None,
     download_copy: Callable[[str], Path | None] | None = None,
+    refuse: Callable[[str, dict[str, str]], str | None] | None = None,
 ) -> APIRouter:
     """The /rest routes. `roots` names the folders a scan syncs.
 
@@ -1144,7 +1159,10 @@ def build_subsonic_router(
 
     `download_copy`: the file a ``download`` of a song id gets in place of
     the song as stored (Mornye Link sends a phone a smaller copy when the
-    settings say so), or None; it may raise OSError."""
+    settings say so), or None; it may raise OSError.
+
+    `refuse(method, params)`: the permission the logged-in device lacks for
+    a method, or None (Mornye Link, core/link_permissions.py)."""
     router = APIRouter(prefix="/rest", include_in_schema=False)
     first_scan = {"done": False}
 
@@ -1182,16 +1200,17 @@ def build_subsonic_router(
                 "The Subsonic API is off: set MORNYE_SUBSONIC_PASSWORD "
                 "(or MORNYE_SUBSONIC_API_KEY) to turn it on.",
             )
+        first = {k: v[0] for k, v in params.items() if v}
         try:
-            user = (authenticate or sub.authenticate)(
-                {k: v[0] for k, v in params.items() if v}
-            )
+            user = (authenticate or sub.authenticate)(first)
         except sub.AuthError as exc:
             # OpenSubsonic: the extension list answers without credentials,
             # so a client can learn the supported auth methods first.
             if name == "getOpenSubsonicExtensions":
                 return _respond(params, handle(name, params, sub.username()))
             return _error(params, exc.code, str(exc))
+        if refuse is not None and (permission := refuse(name, first)):
+            return _refused(params, name, permission)
         try:
             ensure_library()
             if (

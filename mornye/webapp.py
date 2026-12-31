@@ -30,6 +30,7 @@ import logging
 import os
 import re
 import secrets
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -54,6 +55,7 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
+from .api_mixins import bulk_lyrics
 from .app import MornyeAPI
 
 logger = logging.getLogger(__name__)
@@ -147,6 +149,7 @@ ALLOWED_METHODS: set[str] = {
     "start_upkeep_check",
     "cancel_upkeep_check",
     "get_upkeep_files",
+    "search_library_lyrics",
     "patch_settings",
     "get_locked_settings",
     "get_latest_version",
@@ -236,6 +239,13 @@ ALLOWED_METHODS: set[str] = {
     "fetch_file_lyrics",
     "delete_phone_song",
     "save_file_tags",
+    # save_file_tags for many songs, lyrics only (api_mixins/bulk_lyrics.py).
+    "start_find_lyrics",
+    "cancel_find_lyrics",
+    # The same fields written into many songs (api_mixins/bulk_tags.py).
+    "start_bulk_tag_edit",
+    "start_bulk_tag_undo",
+    "cancel_bulk_tag_edit",
     "get_library_edits",
     "undo_library_edit",
     "analyze_audio_file",
@@ -254,6 +264,7 @@ ALLOWED_METHODS: set[str] = {
     "get_track_thumbs",
     "get_artist_photos",
     "get_player_playlists",
+    "get_file_playlists",
     "create_player_playlist",
     "update_player_playlist",
     "delete_player_playlist",
@@ -268,6 +279,9 @@ ALLOWED_METHODS: set[str] = {
     "export_backup",
     "preview_backup",
     "restore_backup",
+    "get_auto_backups",
+    "set_auto_backup",
+    "read_auto_backup",
     "fetch_player_playlist_import",
     "fetch_player_playlist_search_import",
     "preview_player_playlist_import",
@@ -299,6 +313,7 @@ ALLOWED_METHODS: set[str] = {
     "move_home_pin",
     "get_home_pin_songs",
     "get_listener_profile",
+    "get_listening_rewind",
     "get_similar_songs",
     "save_translated_lyrics",
     "get_dedup_status",
@@ -371,6 +386,7 @@ ALLOWED_METHODS: set[str] = {
     "link_begin_pairing",
     "link_end_pairing",
     "link_revoke_device",
+    "link_set_permissions",
     "link_answer_pair_request",
     "link_set_trust_network",
     "link_set_accept_downloads",
@@ -390,6 +406,10 @@ ALLOWED_METHODS: set[str] = {
     "link_set_profile",
     "link_set_synced_setting",
     "link_send_tracks",
+    "link_save_phone_songs",
+    "link_transfer_cancel",
+    "link_transfer_retry",
+    "link_transfers_clear",
     "link_transfer_status",
     "link_library_jobs",
     # The Radio tab (api_mixins/spoken.py): live radio, podcasts and
@@ -410,6 +430,7 @@ ALLOWED_METHODS: set[str] = {
     "podcast_show",
     "podcast_refresh",
     "podcast_chapters",
+    "podcast_transcript",
     "podcast_downloads_status",
     "podcast_set_auto_download",
     "podcast_set_download_limits",
@@ -478,6 +499,7 @@ LINK_ADMIN_METHODS = {
     "link_begin_pairing",
     "link_end_pairing",
     "link_revoke_device",
+    "link_set_permissions",
     "link_answer_pair_request",
     "link_set_trust_network",
     "link_set_accept_downloads",
@@ -497,6 +519,10 @@ LINK_ADMIN_METHODS = {
     "link_set_profile",
     "link_set_synced_setting",
     "link_send_tracks",
+    "link_save_phone_songs",
+    "link_transfer_cancel",
+    "link_transfer_retry",
+    "link_transfers_clear",
     "link_transfer_status",
     "link_library_jobs",
 }
@@ -514,6 +540,9 @@ BACKUP_ADMIN_METHODS = {
     "export_backup",
     "preview_backup",
     "restore_backup",
+    "get_auto_backups",
+    "set_auto_backup",
+    "read_auto_backup",
 }
 
 STORAGE_ADMIN_METHODS = {
@@ -579,6 +608,12 @@ EXTENSION_SETTINGS_ADMIN_METHODS = {
 #       Opens the native Save dialog and writes the file on the machine
 #       running Mornye. Over --web that would write wherever a remote caller
 #       says; the browser downloads the file itself (saveTextFile in app.js).
+#
+#   get_device_copy / choose_device_folder / start_device_copy /
+#   cancel_device_copy (api_mixins/device_copy.py)
+#       Copy songs to a disk of the machine running Mornye. Over --web the
+#       player is plugged into the listener's computer, and these would let a
+#       remote caller write files wherever the server can.
 #
 #   read_clipboard
 #       Backs the desktop window's right-click Paste (js/menus.js). Over
@@ -1960,13 +1995,22 @@ def create_app(token: str | None = None, multiuser: bool = False) -> FastAPI:
         # per instance: multi-user accounts each have their own, so there it
         # runs only from a scan the account starts itself.
         autofix_stop = None if multiuser else api._start_local_autofix_scheduler()
+        # Automatic backups hold one operator's data: not with accounts.
+        backup_stop = None if multiuser else api._start_auto_backup_scheduler()
         yield
         # Everything else here is process-lifetime state (threads, in-memory
         # sessions/queue) that dies with the process anyway; the scheduler is
         # stopped so an app torn down in-process stops checking.
         await run_in_threadpool(scheduler.stop)
+        # A transfer waiting on a phone would hold the process open.
+        await run_in_threadpool(link_server.connect.close)
         if autofix_stop is not None:
             autofix_stop.set()
+        if backup_stop is not None:
+            backup_stop.set()
+        # uvicorn raises a SIGTERM again once it has shut down, which would end
+        # the process in the middle of a lyrics write.
+        await run_in_threadpool(bulk_lyrics.stop_all)
 
     app = FastAPI(title="Mornye Web", lifespan=_lifespan)
     app.state.shared_api = app_state_api
@@ -2128,6 +2172,23 @@ def _warn_if_exposed(host: str, token: str | None) -> None:
         )
 
 
+def _web_server(config: Any) -> Any:
+    """uvicorn's server, ending what waits on a phone as soon as it is told to
+    stop: it lets open requests finish before the app's shutdown, and playing
+    a phone's song holds one for minutes."""
+    import uvicorn
+
+    from .link_server import close_link_transfers
+
+    class Server(uvicorn.Server):
+        def handle_exit(self, sig: int, frame: Any) -> None:
+            # Not in the signal handler: closing takes locks.
+            threading.Thread(target=close_link_transfers, daemon=True).start()
+            super().handle_exit(sig, frame)
+
+    return Server(config)
+
+
 async def run_async(
     host: str = "127.0.0.1",
     port: int = 8000,
@@ -2159,8 +2220,7 @@ async def run_async(
         port=port,
         log_level="info",
     )
-    server = uvicorn.Server(config)
-    await server.serve()
+    await _web_server(config).serve()
 
 
 def run(
@@ -2180,12 +2240,17 @@ def run(
 
     configure_console_logging(saved_log_level())
     _warn_if_exposed(host, token)
-    uvicorn.run(
+    config = uvicorn.Config(
         create_app(token=token, multiuser=multiuser),
         host=host,
         port=port,
         log_level="info",
     )
+    server = _web_server(config)
+    with contextlib.suppress(KeyboardInterrupt):
+        server.run()
+    if not server.started:
+        sys.exit(3)  # as uvicorn.run: a failed start is no clean exit
 
 
 if __name__ == "__main__":

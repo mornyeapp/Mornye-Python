@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import logging
 import re
 import struct
@@ -51,7 +52,9 @@ from mutagen.id3 import (
     TPUB,
     TRCK,
     TSO2,
+    TSOA,
     TSOP,
+    TSOT,
     TSRC,
     TXXX,
     UFID,
@@ -236,6 +239,8 @@ _M4A_MAP: dict[str, str] = {
     "ORGANIZATION": "----:com.apple.iTunes:LABEL",
     "LABEL": "----:com.apple.iTunes:LABEL",
     "BPM": "tmpo",
+    "TITLESORT": "sonm",
+    "ALBUMSORT": "soal",
     # MusicBrainz, spelled the way every reader of it expects. The
     # underscored "MUSICBRAINZ_ALBUMID" is the *Vorbis* spelling, right for
     # FLAC and OGG; handed to the freeform fallback below it produced
@@ -258,6 +263,10 @@ _M4A_MAP: dict[str, str] = {
     "RELEASETYPE": "----:com.apple.iTunes:MusicBrainz Album Type",
     "RELEASECOUNTRY": "----:com.apple.iTunes:MusicBrainz Release Country",
 }
+
+#: iTunes' artist sort atoms. Read, and written when a merge changes them;
+#: the download writer keeps its freeform atoms.
+_M4A_SORT = {"ARTISTSORT": "soar", "ALBUMARTISTSORT": "soaa"}
 
 # Vorbis tag → chiave ASF/WMA
 _ASF_MAP: dict[str, str] = {
@@ -400,6 +409,8 @@ _ID3_FRAME_MAP: dict[str, type] = {
     "ORIGINALDATE": TDOR,
     "ARTISTSORT": TSOP,
     "ALBUMARTISTSORT": TSO2,
+    "TITLESORT": TSOT,
+    "ALBUMSORT": TSOA,
 }
 
 _ID3_REVERSE_MAP: dict[str, str] = {
@@ -433,6 +444,53 @@ _ID3_TXXX_DESC: dict[str, str] = {
 _ID3_TXXX_REVERSE: dict[str, str] = {
     desc.upper(): name for name, desc in _ID3_TXXX_DESC.items()
 }
+
+
+def _asf_key(name: str) -> str:
+    """The ASF attribute the WMA writer uses for the tag `name`."""
+    up = name.upper()
+    return _ASF_MAP.get(up, f"WM/{up.title().replace('_', '')}")
+
+
+def _apev2_key(name: str) -> str:
+    """The APEv2 item the writer uses for the tag `name`."""
+    up = name.upper()
+    return _APEV2_MAP.get(up, up.title())
+
+
+#: ASF attribute → tag name, for every tag Mornye itself writes to a WMA.
+#: Other programs' attributes are not in it and are not read.
+_ASF_NAMES: dict[str, str] = {
+    _asf_key(name): name
+    for name in (
+        *sorted((_TXXX_TAGS | set(_ID3_TXXX_DESC)) - {"DESCRIPTION"}),
+        "MUSICBRAINZ_TRACKID",
+        "ACOUSTID_ID",
+        "REPLAYGAIN_TRACK_GAIN",
+        "REPLAYGAIN_TRACK_PEAK",
+        "REPLAYGAIN_REFERENCE_LOUDNESS",
+        "ARTISTSORT",
+        "ALBUMARTISTSORT",
+        "LYRICIST",
+        "PRODUCER",
+        "PERFORMER",
+        "REMIXER",
+        "WORKTITLE",
+        "RELEASEDATE",
+        "PACKAGING",
+        "RELEASEQUALITY",
+        "RELEASESECONDARYTYPE",
+        "DISAMBIGUATION",
+        "DURATIONMS",
+        "MIXER",
+        "ENGINEER",
+        # Only the Link editor's (connect/link_library_jobs.TAG_FIELDS).
+        "COMMENT",
+        "COMPILATION",
+        "ALBUMTYPE",
+    )
+} | {key: name for name, key in _ASF_MAP.items()}
+
 
 _ID3_SKIP = {
     "TRACKNUMBER",
@@ -521,6 +579,48 @@ def _apply_id3_frames(
         )
 
 
+#: Description of the blank USLT an edit leaves where it removed lyrics:
+#: ``mornye:removed:<digest of the other frames>:<the description they had>``.
+_REMOVED_LYRICS = "mornye:removed:"
+
+
+def _removed_mark(others: list[Any], desc: str) -> str:
+    frames = sorted((f.lang, f.desc, str(f.text)) for f in others)
+    return f"{_REMOVED_LYRICS}{hashlib.sha256(repr(frames).encode()).hexdigest()[:8]}:{desc}"
+
+
+def _lyrics_desc(desc: str) -> str:
+    """The description of a frame, without the mark of removed lyrics."""
+    return desc.split(":", 3)[3] if desc.startswith(_REMOVED_LYRICS) else desc
+
+
+def _is_stale_mark(frame: Any, frames: list[Any]) -> bool:
+    """A mark whose other frames are no longer those it was written among:
+    another program changed the lyrics since."""
+    if not frame.desc.startswith(_REMOVED_LYRICS):
+        return False
+    others = [f for f in frames if not f.desc.startswith(_REMOVED_LYRICS)]
+    return frame.desc != _removed_mark(others, _lyrics_desc(frame.desc))
+
+
+def _shown_lyrics(id3: ID3) -> Any:
+    """The one USLT the reader shows: the mark of removed lyrics while it
+    holds, else the first with text by description (none first) and language.
+    The order of the frames in the file changes with their size when it is
+    saved, so it cannot decide."""
+    frames = id3.getall("USLT")
+    marked = [
+        f
+        for f in frames
+        if f.desc.startswith(_REMOVED_LYRICS) and not _is_stale_mark(f, frames)
+    ]
+    return min(
+        marked or [f for f in frames if str(f.text).strip()],
+        key=lambda f: (f.desc, f.lang),
+        default=None,
+    )
+
+
 def _read_id3_container_tags(id3: ID3 | None) -> EmbeddedTags:
     """Reads back tags from an already-open ID3 instance (MP3 / WAV / AIFF)."""
     result = EmbeddedTags()
@@ -529,11 +629,16 @@ def _read_id3_container_tags(id3: ID3 | None) -> EmbeddedTags:
 
     for frame in id3.values():
         fid = frame.FrameID
+        name = next(iter(_id3_names(frame)), None)
+        values = getattr(frame, "text", None)
+        if name and fid != "USLT" and isinstance(values, list) and len(values) > 1:
+            name = "ORGANIZATION" if fid == "TPUB" else name
+            result.multi[name] = [str(v) for v in values]
+
         if fid == "APIC":
-            result.cover_data = frame.data
-            result.cover_mime = frame.mime or "image/jpeg"
-        elif fid == "USLT":
-            result.lyrics = str(frame.text)
+            if result.cover_data is None or frame.type == PictureType.COVER_FRONT:
+                result.cover_data = frame.data
+                result.cover_mime = frame.mime or "image/jpeg"
         elif fid == "TXXX":
             if frame.text:
                 desc = str(frame.desc).upper()
@@ -545,7 +650,7 @@ def _read_id3_container_tags(id3: ID3 | None) -> EmbeddedTags:
                 result.tags["MUSICBRAINZ_TRACKID"] = frame.data.decode(
                     "utf-8", "replace"
                 )
-        elif fid == "WXXX":
+        elif fid == "WXXX" and not frame.desc:
             result.tags["URL"] = frame.url
         elif fid == "TRCK":
             parts = str(frame.text[0]).split("/")
@@ -562,6 +667,9 @@ def _read_id3_container_tags(id3: ID3 | None) -> EmbeddedTags:
             if getattr(frame, "text", None):
                 result.tags[key] = str(frame.text[0])
 
+    shown = _shown_lyrics(id3)
+    if shown is not None:
+        result.lyrics = str(shown.text) or None  # blank: removed by an edit
     return result
 
 
@@ -805,6 +913,8 @@ def _read_vorbis_comment_tags(path: Path, file_cls: type) -> EmbeddedTags:
         if not values:
             continue
         key_up = key.upper()
+        if len(values) > 1 and key_up not in _LYRICS_TAGS:
+            result.multi[key_up] = list(values)
         if key_up in _LYRICS_TAGS:
             result.lyrics = values[0]
         elif key_up in _MULTI_VALUE_TAGS:
@@ -818,12 +928,19 @@ def _read_vorbis_comment_tags(path: Path, file_cls: type) -> EmbeddedTags:
     if pic_values:
         import base64
 
-        try:
-            pic = FlacPicture(base64.b64decode(pic_values[0]))
+        pictures = []
+        for value in pic_values:
+            try:
+                pictures.append(FlacPicture(base64.b64decode(value)))
+            except Exception as exc:
+                logger.debug("[tagger/ogg] could not decode cover: %s", exc)
+        if pictures:
+            pic = next(
+                (p for p in pictures if p.type == PictureType.COVER_FRONT),
+                pictures[0],
+            )
             result.cover_data = pic.data
             result.cover_mime = pic.mime or "image/jpeg"
-        except Exception as exc:
-            logger.debug("[tagger/ogg] could not decode cover: %s", exc)
 
     return result
 
@@ -906,8 +1023,7 @@ def _embed_asf(
         key_up = key.upper()
         if key_up in skip or not val:
             continue
-        asf_key = _ASF_MAP.get(key_up, f"WM/{key_up.title().replace('_', '')}")
-        audio.tags[asf_key] = str(val)
+        audio.tags[_asf_key(key_up)] = str(val)
 
     if lyrics and lyrics.strip():
         audio.tags["WM/Lyrics"] = lyrics
@@ -926,7 +1042,6 @@ def _read_asf_tags(path: Path) -> EmbeddedTags:
 
     audio = ASF(str(path))
     result = EmbeddedTags()
-    reverse = {v: k for k, v in _ASF_MAP.items()}
 
     for key, values in cast("dict[str, Any]", audio.tags or {}).items():
         if not values:
@@ -934,7 +1049,10 @@ def _read_asf_tags(path: Path) -> EmbeddedTags:
 
         if key == "WM/Picture":
             try:
-                raw = bytes(values[0].value)
+                raw = next(
+                    (bytes(v.value) for v in values if bytes(v.value)[:1] == b"\x03"),
+                    bytes(values[0].value),
+                )
                 img, mime = _parse_wm_picture(raw)
                 if img:
                     result.cover_data = img
@@ -955,10 +1073,12 @@ def _read_asf_tags(path: Path) -> EmbeddedTags:
             result.tags["DISCNUMBER"] = str(values[0])
             continue
 
-        name = reverse.get(key)
+        name = _ASF_NAMES.get(key)
         if name is None:
             continue
         result.tags[name] = str(values[0])
+        if len(values) > 1:
+            result.multi[name] = [str(v) for v in values]
 
     return result
 
@@ -1029,8 +1149,7 @@ def _embed_apev2(
         key_up = key.upper()
         if key_up in skip or not val:
             continue
-        ape_key = _APEV2_MAP.get(key_up, key_up.title())
-        audio.tags[ape_key] = str(val)
+        audio.tags[_apev2_key(key_up)] = str(val)
 
     if tags.get("URL"):
         audio.tags["Weblink"] = tags["URL"]
@@ -1059,6 +1178,8 @@ def _read_apev2_tags(path: Path, file_cls: type) -> EmbeddedTags:
         key_up = key.upper()
 
         if key_up.startswith("COVER ART"):
+            if result.cover_data is not None and key_up != "COVER ART (FRONT)":
+                continue
             raw = bytes(value)
             img = raw.split(b"\x00", 1)[1] if b"\x00" in raw else raw
             result.cover_data = img
@@ -1087,6 +1208,10 @@ def _read_apev2_tags(path: Path, file_cls: type) -> EmbeddedTags:
 
         name = reverse.get(key_up, key_up.replace(" ", ""))
         result.tags[name] = str(value)
+        if "\0" in str(value):
+            result.multi[name] = str(value).split("\0")
+            if name not in _MULTI_VALUE_TAGS:  # as the other readers show it
+                result.tags[name] = result.multi[name][0]
 
     return result
 
@@ -1269,6 +1394,9 @@ class EmbeddedTags:
     cover_data: bytes | None = None
     cover_mime: str = "image/jpeg"
     lyrics: str | None = None
+    #: All the values of the tags that hold more than one (`tags` shows the
+    #: first, or the artists joined). The tag editor's undo needs them.
+    multi: dict[str, list[str]] = field(default_factory=dict)
 
     def __bool__(self) -> bool:
         return bool(self.tags or self.cover_data or self.lyrics)
@@ -1283,6 +1411,8 @@ def _read_flac_tags(path: Path, *, include_cover: bool = True) -> EmbeddedTags:
         if not values:
             continue
         key_up = key.upper()
+        if len(values) > 1 and key_up not in _LYRICS_TAGS:
+            result.multi[key_up] = list(values)
         if key_up in _LYRICS_TAGS:
             result.lyrics = values[0]
         elif key_up in _MULTI_VALUE_TAGS:
@@ -1301,6 +1431,19 @@ def _read_flac_tags(path: Path, *, include_cover: bool = True) -> EmbeddedTags:
     return result
 
 
+def _cmt_is_comment(tags: Any) -> bool:
+    """Whether an MP4 comment atom holds a comment rather than the description:
+    the description has an atom of its own, or the comment is repeated in the
+    COMMENT one."""
+    if "----:com.apple.iTunes:DESCRIPTION" in tags:
+        return True
+    atom = {str(v) for v in tags.get("\xa9cmt", [])}
+    if atom == {""}:  # a removed comment
+        return True
+    repeated = tags.get("----:com.apple.iTunes:COMMENT", [])
+    return bool(atom) and atom <= {bytes(v).decode("utf-8", "ignore") for v in repeated}
+
+
 def _read_m4a_tags(path: Path, *, include_cover: bool = True) -> EmbeddedTags:
     from mutagen.mp4 import MP4, MP4Cover
 
@@ -1308,9 +1451,10 @@ def _read_m4a_tags(path: Path, *, include_cover: bool = True) -> EmbeddedTags:
     result = EmbeddedTags()
     # LABEL and ORGANIZATION share the same atom: ORGANIZATION wins on read
     reverse_map = {v: k for k, v in _M4A_MAP.items() if k != "LABEL"}
+    reverse_map |= {v: k for k, v in _M4A_SORT.items()}
 
     for key, value in cast("dict[str, Any]", audio.tags or {}).items():
-        if not value:
+        if not value or (key == "\xa9cmt" and _cmt_is_comment(audio.tags)):
             continue
 
         if key == "covr" and include_cover:
@@ -1342,10 +1486,13 @@ def _read_m4a_tags(path: Path, *, include_cover: bool = True) -> EmbeddedTags:
         if name is None:
             continue  # atom applicativo (encoder, purchase date, …)
 
-        raw = value[0]
-        if isinstance(raw, bytes):
-            raw = raw.decode("utf-8", errors="ignore")
-        result.tags[name] = str(raw)
+        values = [
+            v.decode("utf-8", errors="ignore") if isinstance(v, bytes) else str(v)
+            for v in (value if isinstance(value, list) else [value])
+        ]
+        result.tags[name] = values[0]
+        if len(values) > 1:
+            result.multi[name] = values
 
     return result
 
@@ -1405,29 +1552,730 @@ def read_embedded_tags(
     return EmbeddedTags()
 
 
+# ---------------------------------------------------------------------------
+# Keeping what a file has when only some of its tags change (the tag editor)
+# ---------------------------------------------------------------------------
+
+#: Stand-ins for the lyrics and the cover in a set of changed tag names.
+LYRICS_CHANGE = "\0lyrics"
+COVER_CHANGE = "\0cover"
+
+_NUMBER_PAIRS = {
+    "TRACK": {"TRACKNUMBER", "TRACKTOTAL"},
+    "DISC": {"DISCNUMBER", "DISCTOTAL"},
+}
+
+
+def _shared_names(table: dict[str, str], key: str) -> set[str]:
+    """Every tag name a mapping table sends to the native `key`."""
+    return {name for name, native in table.items() if native.upper() == key.upper()}
+
+
+def _id3_names(frame: Any) -> set[str]:
+    fid = frame.FrameID
+    if fid == "USLT":
+        return {LYRICS_CHANGE}
+    if fid == "TXXX":
+        desc = str(frame.desc).upper()
+        return {_ID3_TXXX_REVERSE.get(desc, desc)}
+    if fid == "UFID":
+        return {"MUSICBRAINZ_TRACKID"} if frame.owner == _MB_UFID_OWNER else set()
+    if fid == "WXXX":  # a described link ("Artist page") is not the URL
+        return set() if frame.desc else {"URL"}
+    if fid in ("TRCK", "TPOS"):
+        return _NUMBER_PAIRS["TRACK" if fid == "TRCK" else "DISC"]
+    if fid == "TPUB":
+        return {"LABEL", "ORGANIZATION"}
+    if fid in ("TYER", "TDAT", "TIME"):  # v2.3 dates
+        return {"DATE"}
+    if fid == "TORY":
+        return {"ORIGINALDATE"}
+    return {_ID3_REVERSE_MAP[fid]} if fid in _ID3_REVERSE_MAP else set()
+
+
+def _vorbis_names(key: str) -> set[str]:
+    return {LYRICS_CHANGE} if key.upper() in _LYRICS_TAGS else {key.upper()}
+
+
+def _mp4_names(key: str) -> set[str]:
+    if key == "\xa9lyr":
+        return {LYRICS_CHANGE}
+    if key in ("trkn", "disk"):
+        return _NUMBER_PAIRS["TRACK" if key == "trkn" else "DISC"]
+    names = _shared_names(_M4A_MAP | _M4A_SORT, key)
+    if not names and key.startswith("----:"):
+        names = {key.rsplit(":", 1)[-1].upper()}
+    return names
+
+
+def _asf_names(key: str, candidates: set[str]) -> set[str]:
+    if key == "WM/Lyrics":
+        return {LYRICS_CHANGE}
+    if key == "WM/TrackNumber":
+        return {"TRACKNUMBER"}
+    if key == "WM/PartOfSet":
+        return {"DISCNUMBER"}
+    return {n for n in candidates if _asf_key(n).casefold() == key.casefold()}
+
+
+def _apev2_names(key: str, candidates: set[str]) -> set[str]:
+    key_up = key.upper()
+    if key_up == "LYRICS":
+        return {LYRICS_CHANGE}
+    if key_up in _NUMBER_PAIRS:
+        return _NUMBER_PAIRS[key_up]
+    if key_up == "WEBLINK":
+        return {"WEBLINK", "URL"}
+    # Both the name the writer gives this item and the one the reader does.
+    return {n for n in candidates if _apev2_key(n).upper() == key_up} | (
+        _shared_names(_APEV2_MAP, key) or {key_up.replace(" ", "")}
+    )
+
+
+def _open_id3(path: Path, file_cls: Any) -> Any:
+    """Opens the ID3 tags of `path` with the frames as stored: translating
+    them drops frames and turns v2.3 dates into v2.4 ones."""
+    audio = file_cls(str(path), translate=False)
+    tags = audio if isinstance(audio, ID3) else audio.tags
+    if tags is None:
+        return audio
+    if tags.version[:2] == (2, 3):
+        # So that an ID3v1 trailer is read as v2.3 frames too.
+        audio = file_cls(str(path), translate=False, v2_version=3)
+    elif tags.version[1] != 4:
+        return file_cls(str(path), v2_version=3)  # v2.2 and v1 need translating
+    if file_cls is ID3:
+        # A year in the ID3v1 trailer must not join the one already there.
+        stored = ID3(str(path), translate=False, load_v1=False)
+        years = [fid for fid in ("TDRC", "TYER") if fid in stored]
+        for fid in ("TDRC", "TYER"):
+            if years and fid not in years:
+                audio.delall(fid)
+    return audio
+
+
+def open_native_tags(path: Path) -> Any:
+    """The mutagen object of `path` with its tags exactly as stored. Raises
+    when they cannot be read; a file with no tags gets an empty container."""
+    suffix = path.suffix.lower()
+    if suffix in _EXT_MP3:
+        try:
+            return _open_id3(path, ID3)
+        except ID3NoHeaderError:
+            empty = ID3()
+            empty.version = (2, 3, 0)
+            return empty
+    file_cls: Any
+    if suffix in _EXT_FLAC:
+        file_cls = FLAC
+    elif suffix in _EXT_M4A:
+        from mutagen.mp4 import MP4 as file_cls
+    elif suffix in _EXT_OGG_VORBIS:
+        from mutagen.oggvorbis import OggVorbis as file_cls
+    elif suffix in _EXT_OPUS:
+        from mutagen.oggopus import OggOpus as file_cls
+    elif suffix in _EXT_WAV:
+        from mutagen.wave import WAVE as file_cls
+    elif suffix in _EXT_AIFF:
+        from mutagen.aiff import AIFF as file_cls
+    elif suffix in _EXT_TTA:
+        from mutagen.trueaudio import TrueAudio as file_cls
+    elif suffix in _EXT_WMA:
+        from mutagen.asf import ASF as file_cls
+    else:
+        file_cls = _apev2_class_for(suffix)
+    if suffix in _EXT_WAV | _EXT_AIFF | _EXT_TTA:
+        audio = _open_id3(path, file_cls)
+    else:
+        audio = file_cls(str(path))
+    if audio.tags is None:
+        audio.add_tags()
+        if isinstance(audio.tags, ID3):
+            audio.tags.version = (2, 3, 0)
+    return audio
+
+
+def _native_entries(tags: Any, suffix: str) -> list[tuple[str, Any]]:
+    if isinstance(tags, ID3):
+        return list(tags.items())
+    if suffix in _EXT_M4A:
+        # One entry per picture, so each can be kept or dropped.
+        return [
+            (key, item)
+            for key, value in tags.items()
+            for item in (value if key == "covr" else [value])
+        ]
+    if suffix in _EXT_APEV2:
+        return list(tags.items())
+    return list(tags)  # Vorbis comments and ASF are lists of pairs
+
+
+def _picture(suffix: str, key: str, value: Any) -> tuple[int, bytes] | None:
+    """(picture type, image) of a native entry, None when it is not one."""
+    if key.startswith("APIC"):
+        return int(value.type), value.data
+    if key == "covr":
+        return 0, bytes(value)
+    if key.upper() == "METADATA_BLOCK_PICTURE":
+        import base64
+
+        try:
+            picture = FlacPicture(base64.b64decode(value))
+        except Exception:
+            return 0, b""
+        return int(picture.type), picture.data
+    if key == "WM/Picture":
+        raw = bytes(value.value)
+        return (raw or b"\x00")[0], _parse_wm_picture(raw)[0]
+    if suffix in _EXT_APEV2 and key.upper().startswith("COVER ART"):
+        front = key.upper() == "COVER ART (FRONT)"
+        return 3 if front else 4, bytes(value).split(b"\x00", 1)[-1]
+    return None
+
+
+def _replaced_pictures(types: list[int], removing: bool) -> set[int]:
+    """Which pictures go: all of them when the cover is removed. A new cover
+    takes the place of the front covers, else of an untyped one shown as the
+    cover; booklets and back covers stay."""
+    if removing:
+        return set(range(len(types)))
+    front = {i for i, kind in enumerate(types) if kind == PictureType.COVER_FRONT}
+    if not front and types and types[0] == 0:
+        return {0}
+    return front
+
+
+def _with_values(suffix: str, key: str, value: Any, values: list[str]) -> list:
+    """The writer's entry, holding all of `values`."""
+    if hasattr(value, "text"):  # an ID3 frame
+        value.text = values
+        return [(key, value)]
+    if suffix in _EXT_M4A:
+        if key.startswith("----"):
+            return [(key, [v.encode("utf-8") for v in values])]
+        return [(key, [int(v) for v in values] if key == "tmpo" else values)]
+    if suffix in _EXT_WMA:
+        from mutagen.asf import ASFUnicodeAttribute
+
+        return [(key, ASFUnicodeAttribute(v)) for v in values]
+    if suffix in _EXT_APEV2:
+        from mutagen.apev2 import TEXT, APEValue
+
+        return [(key, APEValue("\0".join(values), TEXT))]
+    if suffix in _EXT_FLAC | _EXT_OGG_VORBIS | _EXT_OPUS:
+        return [(key, v) for v in values]
+    return [(key, value)]
+
+
+def merge_native_tags(
+    original: Any,
+    written: Any,
+    path: Path,
+    changed: set[str],
+    tags: dict[str, str],
+    cover_data: bytes | None,
+    multi: dict[str, list[str]],
+) -> None:
+    """Saves to `path` its `original` tags (from open_native_tags()) with
+    only the `changed` ones taken from `written`: the same from a copy of
+    the file that a format writer has rewritten."""
+    suffix = path.suffix.lower()
+    old_tags = original if isinstance(original, ID3) else original.tags
+    new_tags = written if isinstance(written, ID3) else written.tags
+    candidates = changed | set(tags)
+
+    def names(key: str, value: Any) -> set[str]:
+        if isinstance(old_tags, ID3):
+            return _id3_names(value)
+        if suffix in _EXT_M4A:
+            return _mp4_names(key)
+        if suffix in _EXT_WMA:
+            return _asf_names(key, candidates)
+        if suffix in _EXT_APEV2:
+            return _apev2_names(key, candidates)
+        return _vorbis_names(key)
+
+    old = _native_entries(old_tags, suffix)
+    pictures = {
+        i: picture
+        for i, entry in enumerate(old)
+        if (picture := _picture(suffix, *entry)) is not None
+    }
+    dropped: set[int] = set()
+    if COVER_CHANGE in changed:
+        order = list(pictures)
+        types = [pictures[i][0] for i in order]
+        dropped = {order[n] for n in _replaced_pictures(types, cover_data is None)}
+    kept = [image for i, (_, image) in pictures.items() if i not in dropped]
+    if "URL" in changed and isinstance(old_tags, ID3):
+        # Mornye's writers repeat the link in a comment; it goes with the link.
+        links = {f.url for f in old_tags.getall("WXXX") if not f.desc}
+        dropped |= {
+            i
+            for i, (_, f) in enumerate(old)
+            if f.FrameID == "COMM" and not f.desc and str(f) in links
+        }
+    # Lyrics in further languages or descriptions are not the edited ones.
+    shown = None
+    if isinstance(old_tags, ID3) and LYRICS_CHANGE in changed:
+        shown = _shown_lyrics(old_tags)
+    others = {
+        i
+        for i, (key, frame) in enumerate(old)
+        if shown is not None
+        and key.startswith("USLT")
+        and key != shown.HashKey
+        and not frame.desc.startswith(_REMOVED_LYRICS)
+    }
+    # A comment atom that holds a comment is never the description's to
+    # change. It follows the COMMENT atom only when the two say the same.
+    comment_atom = suffix in _EXT_M4A and _cmt_is_comment(old_tags)
+    in_step = comment_atom and [v for v in old_tags.get("\xa9cmt", []) if v] == [
+        bytes(v).decode("utf-8", "ignore")
+        for v in old_tags.get("----:com.apple.iTunes:COMMENT", [])
+    ]
+
+    def old_names(key: str, value: Any) -> set[str]:
+        if comment_atom and key == "\xa9cmt":
+            return {"COMMENT"} if in_step else set()
+        return names(key, value)
+
+    result = [
+        entry
+        for i, entry in enumerate(old)
+        if i not in dropped
+        and (i in pictures or i in others or not old_names(*entry) & changed)
+    ]
+
+    if "URL" in changed and isinstance(old_tags, ID3):
+        # The writer's link comment, only where it takes no other's place:
+        # a file that had no link yet, or whose link comment just went.
+        had_link = any(not f.desc for f in old_tags.getall("WXXX"))
+        link_gone = any(old[i][1].FrameID == "COMM" for i in dropped)
+        if (link_gone or not had_link) and not any(
+            f.FrameID == "COMM" and not f.desc for _, f in result
+        ):
+            result += [
+                (k, f)
+                for k, f in new_tags.items()
+                if f.FrameID == "COMM" and not f.desc
+            ]
+
+    present = set(tags) | {LYRICS_CHANGE}
+    added: list[tuple[str, Any]] = []
+    done: set[str] = set()
+    for key, value in _native_entries(new_tags, suffix):
+        picture = _picture(suffix, key, value)
+        if picture is not None:
+            if COVER_CHANGE not in changed or cover_data is None:
+                continue
+            if key == "covr":
+                # MP4 pictures have no type: the first one is the cover.
+                result = [e for e in result if e[0] != key or bytes(e[1]) != picture[1]]
+                result.insert(0, (key, value))
+            elif picture[1] not in kept:
+                result.append((key, value))
+            continue
+        found = names(key, value)
+        # A writer also fills in what nobody set (track 0, disc 1).
+        if not (found & changed and found & present):
+            continue
+        if shown is not None and LYRICS_CHANGE in found:
+            value.lang, value.desc = shown.lang, _lyrics_desc(shown.desc)
+        if comment_atom and key == "\xa9cmt":  # the writer's description
+            key = "----:com.apple.iTunes:DESCRIPTION"
+            value = [v.encode("utf-8") for v in value]
+        several = next((multi[n] for n in found if n in multi), None)
+        if several is None:
+            added.append((key, value))
+        elif key not in done:
+            done.add(key)
+            added.extend(_with_values(suffix, key, value, several))
+    if (
+        shown is not None
+        and not any(key.startswith("USLT") for key, _ in added)
+        and (others or (shown.lang, _lyrics_desc(shown.desc)) != ("eng", ""))
+    ):
+        # Left blank rather than removed: another language would otherwise
+        # take its place, and an undo could not tell where to put it back.
+        desc = _removed_mark([old[i][1] for i in others], _lyrics_desc(shown.desc))
+        blank = USLT(encoding=shown.encoding, lang=shown.lang, desc=desc, text="")
+        added.append((blank.HashKey, blank))
+    if in_step and "COMMENT" in changed:
+        comment = [
+            bytes(v).decode("utf-8")
+            for key, value in added
+            if key == "----:com.apple.iTunes:COMMENT"
+            for v in value
+        ]
+        # Left empty when removed, so that an undo knows to fill it again.
+        added.append(("\xa9cmt", comment or [""]))
+    if isinstance(old_tags, ID3) and old_tags.version[1] == 3:
+        _keep_v23_dates(old_tags, added)
+    if suffix in _EXT_M4A:
+        # The writer fills in "of 1" for a disc whose total nobody has.
+        for i, (key, value) in enumerate(added):
+            if key in ("trkn", "disk"):
+                kind = "TRACK" if key == "trkn" else "DISC"
+                number, total = value[0]
+                if f"{kind}NUMBER" not in tags:
+                    number = 0
+                if f"{kind}TOTAL" not in tags:
+                    total = 0
+                added[i] = (key, [(number, total)])
+            for name, atom in _M4A_SORT.items():
+                if key == f"----:com.apple.iTunes:{name}":
+                    added[i] = (atom, [bytes(v).decode("utf-8") for v in value])
+    if (
+        suffix in _EXT_APEV2
+        and changed & _NUMBER_PAIRS["DISC"]
+        and "DISCNUMBER" in tags
+        and not any(key == "Disc" for key, _ in added)
+    ):
+        # The writer leaves out a disc with no total.
+        from mutagen.apev2 import TEXT, APEValue
+
+        disc = "/".join(filter(None, (tags["DISCNUMBER"], tags.get("DISCTOTAL"))))
+        added.append(("Disc", APEValue(disc, TEXT)))
+    result.extend(added)
+
+    if isinstance(old_tags, ID3):
+        old_tags.clear()
+        for _, frame in result:
+            # Two pictures can share a description.
+            while hasattr(frame, "desc") and frame.HashKey in old_tags:
+                frame.desc += " "
+            old_tags.add(frame)
+    elif suffix in _EXT_M4A:
+        old_tags.clear()
+        covers = [value for key, value in result if key == "covr"]
+        for key, value in result:
+            old_tags[key] = covers if key == "covr" else value
+    elif suffix in _EXT_APEV2:
+        old_tags.clear()
+        for key, value in result:
+            old_tags[key] = value
+    else:
+        old_tags[:] = result
+
+    if suffix in _EXT_FLAC and COVER_CHANGE in changed:
+        flac_pictures = list(original.pictures)
+        types = [p.type for p in flac_pictures]
+        gone = _replaced_pictures(types, cover_data is None)
+        original.clear_pictures()
+        for i, flac_picture in enumerate(flac_pictures):
+            if i not in gone:
+                original.add_picture(flac_picture)
+        if cover_data is not None:
+            new = written.pictures[-1]
+            if new.data not in [p.data for p in original.pictures]:
+                original.add_picture(new)
+
+    if isinstance(old_tags, ID3):
+        version = 4 if old_tags.version[1] == 4 else 3
+        original.save(str(path), v2_version=version, v23_sep=None)
+    else:
+        original.save(str(path))
+
+
+def _keep_v23_dates(old_tags: ID3, added: list[tuple[str, Any]]) -> None:
+    """Writes a changed date as TYER/TORY in a file that had those frames,
+    when they can hold all of it. `added` (the changed frames only) is
+    changed in place."""
+    had = {f.FrameID for f in old_tags.values()}
+    for new_id, old_id, lengths in (("TDRC", "TYER", (4, 10)), ("TDOR", "TORY", (4,))):
+        for entry in list(added):
+            frame = entry[1]
+            if old_id not in had or frame.FrameID != new_id:
+                continue
+            if len(frame.text) != 1 or len(str(frame.text[0])) not in lengths:
+                continue
+            converted = ID3()
+            converted.add(frame)
+            converted.update_to_v23()
+            added.remove(entry)
+            added.extend(converted.items())
+
+
+#: Formats that store tags the same way: their native entries move as they are.
+_TAG_FAMILIES = (
+    _EXT_MP3 | _EXT_WAV | _EXT_AIFF | _EXT_TTA,
+    _EXT_FLAC | _EXT_OGG_VORBIS | _EXT_OPUS,
+    _EXT_M4A,
+    _EXT_APEV2,
+)
+
+#: Names of entries that describe the encoded stream, not the song.
+_ENCODING_NAMES = {
+    "ENCODER",
+    "ENCODEDBY",
+    "ENCODERSETTINGS",
+    "ENCODERSOPTIONS",
+    "ENCODINGSETTINGS",
+    "ENCODINGPARAMS",
+    "ENCODINGTOOL",
+    "LENGTH",
+    "ITUNSMPB",
+    "SEEKTABLE",
+    "WAVEFORMATEXTENSIBLECHANNELMASK",
+    "MAJORBRAND",
+    "MINORVERSION",
+    "COMPATIBLEBRANDS",
+}
+_ENCODING_FRAMES = {
+    "TSSE",
+    "TENC",
+    "TLEN",
+    "TSIZ",
+    "TFLT",
+    "TDEN",
+    "MLLT",
+    "SEEK",
+    "ASPI",
+}
+
+
+def _describes_encoding(name: str) -> bool:
+    return re.sub(r"[^A-Z0-9]", "", name.upper()) in _ENCODING_NAMES
+
+
+def _copy_native_tags(source: Path, dest: Path) -> bool:
+    """Gives `dest` the native entries and pictures of `source`, both of one
+    tag family."""
+    src_suffix, suffix = source.suffix.lower(), dest.suffix.lower()
+    original = open_native_tags(source)
+    old = original if isinstance(original, ID3) else original.tags
+    audio = open_native_tags(dest)
+    new = audio if isinstance(audio, ID3) else audio.tags
+
+    if isinstance(old, ID3):
+        frames = [
+            f
+            for f in old.values()
+            if not (f.FrameID == "USLT" and _is_stale_mark(f, old.getall("USLT")))
+            and f.FrameID not in _ENCODING_FRAMES
+            and not _describes_encoding(getattr(f, "desc", ""))
+        ]
+        if not frames:
+            return False
+        new.clear()
+        for frame in frames:
+            new.add(frame)
+        version = 4 if old.version[1] == 4 else 3
+        audio.save(str(dest), v2_version=version, v23_sep=None)
+        return True
+
+    if src_suffix in _EXT_M4A:
+        entries = {
+            key: value
+            for key, value in old.items()
+            if key not in ("\xa9too", "\xa9enc")
+            and not _describes_encoding(key.rsplit(":", 1)[-1])
+        }
+    elif src_suffix in _EXT_APEV2:
+        entries = {k: v for k, v in old.items() if not _describes_encoding(k)}
+    else:
+        import base64
+
+        pictures = list(getattr(original, "pictures", []))
+        comments = []
+        for key, value in old:
+            if key.upper() == "METADATA_BLOCK_PICTURE":
+                try:
+                    pictures.append(FlacPicture(base64.b64decode(value)))
+                    continue
+                except Exception:
+                    logger.debug("[tagger] keeping an unreadable picture as it is")
+            if not _describes_encoding(key):
+                comments.append((key, value))
+        if not comments and not pictures:
+            return False
+        if suffix in _EXT_FLAC:
+            audio.clear_pictures()
+            for picture in pictures:
+                data = fit_cover(picture.data)
+                if data is None:
+                    continue
+                if data != picture.data:
+                    picture.data, picture.mime = data, "image/jpeg"
+                audio.add_picture(picture)
+        else:
+            comments += [
+                ("METADATA_BLOCK_PICTURE", base64.b64encode(p.write()).decode("ascii"))
+                for p in pictures
+            ]
+        new[:] = comments
+        audio.save()
+        return True
+
+    if not entries:
+        return False
+    new.clear()
+    for key, value in entries.items():
+        new[key] = value
+    audio.save()
+    return True
+
+
+def _plain_comments(path: Path) -> list[str]:
+    """The comments in the format's own comment field, where that is not the
+    tag the reader returns as COMMENT; without the copy of the track's link."""
+    suffix = path.suffix.lower()
+    if suffix not in _EXT_MP3 | _EXT_WAV | _EXT_AIFF | _EXT_TTA | _EXT_M4A | _EXT_WMA:
+        return []
+    try:
+        audio = open_native_tags(path)
+    except Exception as exc:
+        logger.debug("[tagger] no comments read from %s: %s", path.name, exc)
+        return []
+    tags = audio if isinstance(audio, ID3) else audio.tags
+    values: list[Any] = []
+    if isinstance(tags, ID3):
+        links = {f.url for f in tags.getall("WXXX") if not f.desc}
+        values = [
+            text
+            for f in tags.getall("COMM")
+            if not f.desc and str(f) not in links
+            for text in f.text
+        ]
+    elif suffix in _EXT_M4A:
+        values = tags.get("\xa9cmt", []) if _cmt_is_comment(tags) else []
+    else:
+        values = tags.get("Description", [])
+    return [str(v) for v in values if str(v)]
+
+
+def _finish_transfer(
+    dest: Path,
+    tags: dict[str, str],
+    cover_data: bytes | None,
+    multi: dict[str, list[str]],
+    comments: list[str],
+) -> None:
+    """Adds what the format writers leave out: further values and the comment."""
+    suffix = dest.suffix.lower()
+    several = set(multi) - set().union(*_NUMBER_PAIRS.values(), {"BPM"})
+    if several:
+        merge_native_tags(
+            open_native_tags(dest),
+            open_native_tags(dest),
+            dest,
+            several,
+            tags,
+            cover_data,
+            multi,
+        )
+    description = tags.get("DESCRIPTION") if suffix in _EXT_APEV2 else None
+    if not comments and not description:
+        return
+    audio = open_native_tags(dest)
+    native = audio if isinstance(audio, ID3) else audio.tags
+    if isinstance(native, ID3):
+        native.delall("COMM:")
+        native.add(COMM(encoding=3, lang="eng", desc="", text=comments))
+        version = 4 if native.version[1] == 4 else 3
+        audio.save(str(dest), v2_version=version, v23_sep=None)
+        return
+    if suffix in _EXT_M4A:
+        if not comments:
+            return
+        # The description moves to its own atom; the COMMENT one reads back.
+        if tags.get("DESCRIPTION"):
+            native["----:com.apple.iTunes:DESCRIPTION"] = [
+                tags["DESCRIPTION"].encode("utf-8")
+            ]
+        native["----:com.apple.iTunes:COMMENT"] = [v.encode("utf-8") for v in comments]
+        native["\xa9cmt"] = comments
+    elif suffix in _EXT_WMA:
+        native["Description"] = comments
+    elif suffix in _EXT_APEV2:
+        if description:  # the APEv2 writer has no place for it
+            native["Description"] = description
+        if comments:
+            native["Comment"] = "\0".join(comments)
+    else:
+        native["COMMENT"] = comments
+    audio.save()
+
+
+#: Formats that hold several artists as separate values.
+_VORBIS_SUFFIXES = _EXT_FLAC | _EXT_OGG_VORBIS | _EXT_OPUS
+#: Written by the encoder about its own stream: the destination keeps its own.
+_STREAM_TAG = "WAVEFORMATEXTENSIBLE_CHANNEL_MASK"
+
+
+def _stream_tag(path: Path) -> list[str]:
+    if path.suffix.lower() not in _VORBIS_SUFFIXES:
+        return []
+    return list(open_native_tags(path).tags.get(_STREAM_TAG) or [])
+
+
+def _restore_stream_tag(path: Path, value: list[str]) -> None:
+    audio = open_native_tags(path)
+    audio.tags[_STREAM_TAG] = value
+    audio.save()
+
+
 async def transfer_tags_async(
     source: str | Path,
     dest: str | Path,
 ) -> bool:
     """Copies tags, cover art and lyrics from `source` onto `dest`.
 
-    Works across any pair of supported formats (e.g. FLAC → OGG, M4A → MP3,
-    WAV → WMA, …). Returns True when tags were written, False when the
-    source carried nothing worth transferring.
+    Within one tag family (ID3, Vorbis comments, MP4, APEv2) every entry and
+    picture moves as it is. Across families (e.g. FLAC → MP3) go all the
+    values of the tags Mornye reads, the comments, the lyrics and the front
+    cover; several artists become one "A, B" string except in Vorbis comments;
+    ratings have no common scale and stay behind. Entries describing the old
+    encoding are never copied. Returns True when tags were written, False when
+    the source carried nothing worth transferring.
     """
-    embedded = await asyncio.to_thread(read_embedded_tags, source)
-    if not embedded:
+    src, dest_path = Path(source), Path(dest)
+    mask = await asyncio.to_thread(_stream_tag, dest_path)
+    written = await _transfer(src, dest_path)
+    if written and mask:
+        await asyncio.to_thread(_restore_stream_tag, dest_path, mask)
+    return written
+
+
+async def _transfer(src: Path, dest_path: Path) -> bool:
+    src_suffix, suffix = src.suffix.lower(), dest_path.suffix.lower()
+    if any(src_suffix in f and suffix in f for f in _TAG_FAMILIES):
+        return await asyncio.to_thread(_copy_native_tags, src, dest_path)
+
+    embedded = await asyncio.to_thread(read_embedded_tags, src)
+    plain = await asyncio.to_thread(_plain_comments, src)
+    if not embedded and not plain:
         return False
 
-    dest_path = Path(dest)
+    tags = {k: v for k, v in embedded.tags.items() if not _describes_encoding(k)}
+    multi = {k: v for k, v in embedded.multi.items() if k in tags}
+    if suffix not in _VORBIS_SUFFIXES:
+        for name in _MULTI_VALUE_TAGS & set(multi):
+            tags[name] = ", ".join(v for v in multi.pop(name) if v)
+    logical = multi.get("COMMENT") or ([tags["COMMENT"]] if "COMMENT" in tags else [])
+    comments = [*logical, *plain]
+    # A foreign MP4 comment is read as the description; ID3 players want it
+    # in the comment frame too.
+    description = tags.get("DESCRIPTION", "")
+    if (
+        src_suffix in _EXT_M4A
+        and suffix in _EXT_MP3 | _EXT_WAV | _EXT_AIFF | _EXT_TTA
+        and SOURCE_TAG not in description
+    ):
+        comments.append(description)
+    comments = list(dict.fromkeys(v for v in comments if v))
     await _write_tags_async(
         dest_path,
-        dict(embedded.tags),
+        dict(tags),
         embedded.cover_data,
         embedded.lyrics,
         "",
         True,
-        dest_path.suffix.lower(),
+        suffix,
+    )
+    await asyncio.to_thread(
+        _finish_transfer, dest_path, tags, embedded.cover_data, multi, comments
     )
     return True
 
@@ -1501,7 +2349,12 @@ async def embed_metadata_async(
     cover_data: bytes | None = None,
     session: Any | None = None,
     multi_artist: bool = True,
-) -> None:
+    write_to: str | Path | None = None,
+) -> dict[str, str]:
+    """Looks up and writes the tags of a track, and returns the track and disc
+    numbers something supplied (the others written are stand-ins). `write_to`
+    sends the write to that copy of the file, while the lookups still see
+    `filepath`; the metadata extensions are then the caller's to run."""
     path = Path(filepath)
     if not path.exists():
         raise MornyeError(ErrorKind.FILE_IO, f"File not found: {path}")
@@ -1510,7 +2363,7 @@ async def embed_metadata_async(
 
     if suffix not in SUPPORTED_SUFFIXES:
         logger.warning("[tagger] formato non supportato: %s — skip", path.suffix)
-        return
+        return {}
 
     # ── 1. Metadata enrichment ─────────────────────────────────────────────
     enriched_tags: dict[str, str] = {}
@@ -1704,9 +2557,10 @@ async def embed_metadata_async(
                 )
         effective_multi_artist = False
 
+    target = Path(write_to) if write_to else path
     try:
         await _write_tags_async(
-            path,
+            target,
             tags,
             cover_data,
             lyrics,
@@ -1727,10 +2581,23 @@ async def embed_metadata_async(
     # ── 6. Flacora metadata extensions ("flacora:<id>" in the list) ────────
     # They write their tags into the file themselves, so they come after
     # Mornye's, in the order the list gives them.
-    if opts.enrich and suffix == ".flac":
+    if opts.enrich and suffix == ".flac" and not write_to:
         await _run_flacora_metadata(
             path, metadata, opts.enrich_providers, opts.source_url
         )
+
+    extra = {key.upper() for key in merged_extra}
+    numbers = (
+        ("TRACKNUMBER", metadata.track_number > 0),
+        ("TRACKTOTAL", metadata.total_tracks > 0),
+        ("DISCNUMBER", metadata.disc_number > 1 or metadata.total_discs > 1),
+        ("DISCTOTAL", metadata.total_discs > 1),
+    )
+    return {
+        name: tags[name]
+        for name, known in numbers
+        if name in tags and (known or name in extra)
+    }
 
 
 async def _run_flacora_metadata(

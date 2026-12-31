@@ -226,6 +226,41 @@ def _save_pins(owner: str, pins: list[dict]) -> None:
     db.set_meta(_meta_key("pins", owner), db.dumps(pins))
 
 
+def repoint_paths(conn, new_path: Callable[[str], str | None]) -> None:
+    """Point every account's pin covers at files that moved. Runs in the
+    caller's transaction (core/library_reorganize.py)."""
+    for row in conn.execute(
+        "SELECT key, value FROM meta WHERE key LIKE 'home!_pins:%' ESCAPE '!'"
+    ).fetchall():
+        pins = decode_pins(db.loads(row["value"], []))
+        changed = False
+        for pin in pins:
+            if new := new_path(pin.get("cover_path", "")):
+                pin["cover_path"] = new
+                changed = True
+        if changed:
+            conn.execute(
+                "UPDATE meta SET value = ? WHERE key = ?",
+                (db.dumps(pins), row["key"]),
+            )
+
+
+def follow_albums(owner: str, moves: dict[str, tuple[str, dict]]) -> None:
+    """Moves album pins to the albums' new keys, after their tags were edited.
+    `moves` maps an old key to (new key, a library row of the album)."""
+    pins = load_pins(owner)
+    changed = False
+    for pin in pins:
+        if pin["kind"] != "album" or pin["id"] not in moves:
+            continue
+        key, row = moves[pin["id"]]
+        title = (row.get("album") or "").strip() or "Unknown album"
+        pin.update(id=key, title=title, subtitle=artist_of(row))
+        changed = True
+    if changed:
+        _save_pins(owner, decode_pins(pins))
+
+
 def add_pin(owner: str, pin: dict) -> tuple[bool, list[dict]]:
     """Pins `pin` after the others. False when Home already holds the limit
     (a pin already there is True)."""
@@ -1077,23 +1112,36 @@ def on_repeat(owner: str, library: list[dict], now: datetime, limit: int = 12) -
 # ── Finish your collection ──────────────────────────────────────────────────
 
 
+def _expected_songs(places: dict[int, set[int]], totals: dict[int, int]) -> int:
+    """How many songs an album has: the highest track number of each disc. A
+    single-disc album may also miss its last songs, which only the count its
+    tags give says; with several discs that count may be the disc's or the
+    album's, so it is not used."""
+    highest = sum(max(numbers) for numbers in places.values())
+    return max(highest, totals.get(1, 0)) if set(places) == {1} else highest
+
+
 def incomplete_albums(library: list[dict]) -> list[dict]:
-    """Albums whose track numbers leave gaps: fewer songs than the highest
-    track number on a disc."""
+    """Albums with fewer songs than their track numbers, or their tags' song
+    count, say they have."""
     discs: dict[str, dict[int, set[int]]] = {}
+    totals: dict[str, dict[int, int]] = {}
     cards: dict[str, dict] = {}
     for s in library:
         if not (s.get("album") or "").strip() or not s.get("track"):
             continue
         key = album_key(s)
-        discs.setdefault(key, {}).setdefault(int(s.get("disc") or 1), set()).add(
-            int(s["track"])
+        disc = int(s.get("disc") or 1)
+        discs.setdefault(key, {}).setdefault(disc, set()).add(int(s["track"]))
+        by_disc_total = totals.setdefault(key, {})
+        by_disc_total[disc] = max(
+            by_disc_total.get(disc, 0), int(s.get("track_total") or 0)
         )
         cards.setdefault(key, _album_card(s))
     out = []
     for key, by_disc in discs.items():
         present = sum(len(t) for t in by_disc.values())
-        expected = sum(max(t) for t in by_disc.values())
+        expected = _expected_songs(by_disc, totals[key])
         if present >= 2 and expected > present:
             out.append({**cards[key], "present": present, "expected": expected})
     out.sort(key=lambda a: (a["expected"] - a["present"], a["title"].lower()))

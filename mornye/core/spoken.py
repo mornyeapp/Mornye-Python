@@ -58,6 +58,10 @@ class SpokenError(Exception):
     """Something the page says in words."""
 
 
+class GoneError(SpokenError):
+    """The server says the file is not there (404, 410)."""
+
+
 # ── Storage ──────────────────────────────────────────────────────────────────
 
 
@@ -131,11 +135,16 @@ def _public_host(host: str) -> bool:
 
 
 def fetch(
-    url: str, *, allow_private: bool = True, limit: int = MAX_FEED_BYTES
+    url: str,
+    *,
+    allow_private: bool = True,
+    limit: int = MAX_FEED_BYTES,
+    deadline: float | None = None,
 ) -> bytes:
     """The body at `url` (http/https only), following up to five redirects.
     With `allow_private` off (a shared --web server) only public hosts are
-    reached, redirects included."""
+    reached, redirects included. Past `deadline` (time.monotonic) it gives
+    up."""
     import requests
 
     for _ in range(6):
@@ -159,12 +168,20 @@ def fetch(
                 url = urljoin(url, resp.headers.get("location", ""))
                 continue
             if resp.status_code >= 400:
-                raise SpokenError(f"{parts.hostname} answered {resp.status_code}.")
+                error = GoneError if resp.status_code in (404, 410) else SpokenError
+                raise error(f"{parts.hostname} answered {resp.status_code}.")
             body = bytearray()
-            for chunk in resp.iter_content(65536):
-                body.extend(chunk)
-                if len(body) > limit:
-                    raise SpokenError("The answer is too large.")
+            try:
+                for chunk in resp.iter_content(65536 if deadline is None else 4096):
+                    body.extend(chunk)
+                    if len(body) > limit:
+                        raise SpokenError("The answer is too large.")
+                    if deadline is not None and time.monotonic() > deadline:
+                        raise SpokenError(f"{parts.hostname} took too long.")
+            except requests.RequestException as exc:
+                raise SpokenError(
+                    f"The connection to {parts.hostname} was cut."
+                ) from exc
             return bytes(body)
     raise SpokenError("Too many redirects.")
 
@@ -487,6 +504,31 @@ def _text(node: Any, name: str) -> str:
     return "".join(child.itertext()).strip() if child is not None else ""
 
 
+#: How many transcript files of an episode are kept.
+MAX_TRANSCRIPTS = 5
+
+
+def _transcripts(item: Any, feed_url: str) -> list[dict[str, str]]:
+    """An episode's Podcasting 2.0 transcript files."""
+    out: list[dict[str, str]] = []
+    for node in item.findall(f"{{{_PODCAST}}}transcript"):
+        href = (node.get("url") or "").strip()
+        try:
+            url = urljoin(feed_url, href) if href else ""
+        except ValueError:
+            continue
+        if not url.startswith(("http://", "https://")):
+            continue
+        out.append(
+            {
+                "url": url,
+                "type": (node.get("type") or "").strip().lower(),
+                "language": (node.get("language") or "").strip(),
+            }
+        )
+    return out[:MAX_TRANSCRIPTS]
+
+
 def parse_feed(data: bytes, feed_url: str) -> dict[str, Any]:
     """An RSS 2.0 or Atom podcast feed: the show and its audio episodes,
     newest first. Items without an audio enclosure are left out; of items
@@ -571,6 +613,7 @@ def parse_feed(data: bytes, feed_url: str) -> dict[str, Any]:
                 "description": _plain(summary),
                 "image": ep_image.get("href", "") if ep_image is not None else "",
                 "chapters_url": urljoin(feed_url, chapters_url) if chapters_url else "",
+                "transcripts": _transcripts(item, feed_url),
             }
         )
     episodes.sort(key=lambda e: e["published_ms"], reverse=True)
@@ -581,6 +624,11 @@ def parse_feed(data: bytes, feed_url: str) -> dict[str, Any]:
         "author": author,
         "image": urljoin(feed_url, image) if image else "",
         "description": _plain(description),
+        "language": (
+            channel.get("{http://www.w3.org/XML/1998/namespace}lang", "")
+            if atom
+            else _text(channel, "language")
+        ),
         "episodes": episodes[:MAX_EPISODES],
     }
 

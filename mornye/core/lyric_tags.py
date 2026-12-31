@@ -30,6 +30,7 @@ from __future__ import annotations
 import base64
 import binascii
 import re
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -151,6 +152,13 @@ def _is_lyric(line: str) -> bool:
     return bool(s) and not (
         X_TAG_ROW_RE.match(s) or _ID_TAG_RE.match(s) or _BG_RE.match(s)
     )
+
+
+def plain_lyrics(lyrics: str) -> str:
+    """The sung words of `lyrics`, a line each, without times or tags."""
+    text = unicodedata.normalize("NFC", lyrics)
+    lines = (_lyric_text(line) for line in text.splitlines() if _is_lyric(line))
+    return "\n".join(line for line in lines if line)
 
 
 def _is_translation_or_header(line: str) -> bool:

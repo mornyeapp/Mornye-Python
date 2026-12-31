@@ -443,6 +443,7 @@ html:root .pl-detail-title { font-size: 26px; line-height: 1.15; }
 html:root :is(.pl-detail-artists, .pl-detail-artist) { font-size: 20px; font-weight: 500; color: var(--signal-text); }
 html:root .pl-detail-meta { font-size: 12px; color: var(--text-2); }
 html:root .pl-detail-actions { margin-top: 10px; }
+html:root .pl-detail-missing { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; font-size: 12px; color: var(--text-2); }
 /* The library toolbar (Play, Shuffle, search) on no band of its own: its
    flat --ground covered the page's cover tint and read as a black strip.
    It stays put (player.css: position static) and the rows scroll in their

@@ -884,7 +884,8 @@ function renderListenerProfile(doc) {
   const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   const count = n => (n || 0).toLocaleString('en-US');
   const parts = [`<header class="st-title"><h1>${regEscapeHtml(profileHeadline(month.milliseconds))}</h1>
-    <p>${doc.since ? `Listening recorded since ${regEscapeHtml(profileDayLabel(doc.since))}. ` : ''}${regEscapeHtml(profileSpoken(at.milliseconds))} in all.</p></header>`];
+    <p>${doc.since ? `Listening recorded since ${regEscapeHtml(profileDayLabel(doc.since))}. ` : ''}${regEscapeHtml(profileSpoken(at.milliseconds))} in all.</p>
+    <button type="button" class="act-btn secondary" data-onclick="openRewind()">Your ${rewindYear(new Date())}</button></header>`];
 
   const months = hab.months || [];
   if (months.some(v => v > 0)) {

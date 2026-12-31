@@ -415,7 +415,7 @@ def read_row(entry: RemoteFile, *, owner: str = "") -> dict[str, Any]:
 
     name = display_name(entry.key)
     stem, suffix = posixpath.splitext(name)
-    from .library_scan import quality_fields, source_link
+    from .library_scan import quality_fields, source_link, tag_list
 
     tags: Any = None
     info: Any = None
@@ -436,6 +436,10 @@ def read_row(entry: RemoteFile, *, owner: str = "") -> dict[str, Any]:
         "artist": _text(tags, "artist"),
         "album": _text(tags, "album"),
         "album_artist": _text(tags, "albumartist"),
+        "artists": tag_list(tags.get("artist") if tags is not None else None),
+        "album_artists": tag_list(
+            tags.get("albumartist") if tags is not None else None
+        ),
         "track": _num(_text(tags, "tracknumber")),
         "disc": _num(_text(tags, "discnumber")),
         "year": date[:4],

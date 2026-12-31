@@ -3,8 +3,8 @@ change can be undone.
 
 Before the tag editor or Fix Local Files (by hand or on its own) writes a
 file, its tags, lyrics and cover are read (:func:`capture`); after the
-write :func:`record` keeps both versions. :func:`undo` puts the earlier
-one back exactly: every tag as it was, and the very cover bytes, not a
+write :func:`record` keeps both versions. :func:`undo` gives back what differs
+between them: those tags as they were, and the very cover bytes, not a
 re-encoded copy.
 
 An edit can be undone while it is the latest one of its file that is not
@@ -26,6 +26,9 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
+import tempfile
+import threading
 import time
 from collections.abc import Callable, Coroutine
 from pathlib import Path
@@ -33,10 +36,12 @@ from typing import Any
 
 from . import db
 from .paths import data_path, inside_roots
+from .tag_lock import file_lock
 
 logger = logging.getLogger(__name__)
 
 MAX_ENTRIES = 2000
+_covers_lock = threading.RLock()
 #: Names shown for the fields that change most; others show as they are.
 FIELD_NAMES = {
     "TITLE": "Title",
@@ -80,6 +85,7 @@ def capture(path: str | Path) -> dict[str, Any] | None:
         "tags": {str(k): str(v) for k, v in current.tags.items()},
         "lyrics": current.lyrics or "",
         "cover": current.cover,
+        "multi": current.multi,
     }
 
 
@@ -94,9 +100,16 @@ def _store_cover(data: bytes | None) -> str:
     target = covers_dir() / digest
     if not target.exists():
         target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_suffix(".tmp")
-        tmp.write_bytes(data)
-        tmp.replace(target)
+        # A name of its own: songs of one album share a cover and are
+        # recorded from several threads.
+        handle, name = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
+        tmp = Path(name)
+        try:
+            with os.fdopen(handle, "wb") as out:
+                out.write(data)
+            tmp.replace(target)
+        finally:
+            tmp.unlink(missing_ok=True)
     return digest
 
 
@@ -125,14 +138,23 @@ def changes(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, str
     order = {k: i for i, k in enumerate(FIELD_NAMES)}  # as the editor shows them
     keys = sorted(set(a) | set(b), key=lambda k: (order.get(k, len(order)), k))
     for key in keys:
-        if a.get(key, "") != b.get(key, ""):
-            rows.append(
-                {
-                    "field": FIELD_NAMES.get(key, key.title()),
-                    "before": a.get(key, ""),
-                    "after": b.get(key, ""),
-                }
-            )
+        old, new = a.get(key, ""), b.get(key, "")
+        if old == new:
+            # The change may be in the further values only. Edits kept by
+            # an older version have no list of them to compare.
+            if "multi" not in before or "multi" not in after:
+                continue
+            was, now = before["multi"].get(key), after["multi"].get(key)
+            if was == now:
+                continue
+            old, new = "; ".join(was or [old]), "; ".join(now or [new])
+        rows.append(
+            {
+                "field": FIELD_NAMES.get(key, key.title()),
+                "before": old,
+                "after": new,
+            }
+        )
     if before["lyrics"] != after["lyrics"]:
         rows.append(
             {
@@ -171,17 +193,21 @@ def _stored(snapshot: dict[str, Any]) -> str:
             "tags": snapshot["tags"],
             "lyrics": snapshot["lyrics"],
             "cover": _store_cover(snapshot["cover"]),
+            "multi": snapshot["multi"],
         }
     )
 
 
 def _loaded(text: str) -> dict[str, Any]:
     data = json.loads(text or "{}")
-    return {
+    loaded = {
         "tags": dict(data.get("tags") or {}),
         "lyrics": str(data.get("lyrics") or ""),
         "cover": str(data.get("cover") or ""),
     }
+    if "multi" in data:
+        loaded["multi"] = dict(data["multi"])
+    return loaded
 
 
 # ── Recording ────────────────────────────────────────────────────────────────
@@ -201,7 +227,17 @@ def record(
     if not rows:
         return None
     summary = ", ".join(dict.fromkeys(r["field"] for r in rows))
-    return _insert(owner, path, source, summary, _stored(before), _stored(after))
+    try:
+        # Held from storing the covers to the row that names them, so that
+        # another thread does not delete them in between as unused.
+        with _covers_lock:
+            return _insert(
+                owner, path, source, summary, _stored(before), _stored(after)
+            )
+    except Exception:
+        # The edit itself is done; only its undo is lost.
+        logger.warning("[edit_history] could not record %s", path, exc_info=True)
+        return None
 
 
 def record_lyrics(
@@ -275,6 +311,11 @@ def _prune(owner: str) -> None:
 
 
 def _forget_unused_covers() -> None:
+    with _covers_lock:
+        _forget_unused_covers_locked()
+
+
+def _forget_unused_covers_locked() -> None:
     folder = covers_dir()
     if not folder.is_dir():
         return
@@ -288,6 +329,69 @@ def _forget_unused_covers() -> None:
     for file in folder.iterdir():
         if file.is_file() and file.name not in used:
             file.unlink(missing_ok=True)
+
+
+def repoint_paths(
+    conn,
+    new_path: Callable[[str], str | None],
+    replaced: Callable[[str], bool],
+    restamped: dict[str, tuple[int, int, int]],
+) -> Callable[[], None]:
+    """Follow files that moved, so their edits can still be undone.
+
+    Edits `replaced` answers for are at a path a moved file took over. Those
+    of a file that is gone are dropped, or they would block its Undo. One
+    that left the file as it is now is the moved file's own (it was there
+    before, or was edited during the run) and stays, with the older ones up
+    to the first edit that came along with the move. Call what this returns
+    after the commit, to remove the covers only the dropped ones used.
+
+    `restamped` gives, by the real new path, ``(mtime_ns before, mtime_ns
+    after, size)`` of a file whose move did not keep its time (another disk):
+    the edit that left it so is given the new time. Runs in the caller's
+    transaction (core/library_reorganize.py).
+    """
+    updates = []
+    arrived: dict[tuple[str, str], list[int]] = {}  # (owner, path) -> ids
+    there: dict[tuple[str, str], list[Any]] = {}  # the same, of rows found there
+    for row in conn.execute(
+        "SELECT id, owner, path, mtime_ns, size, undone FROM library_edits"
+        " ORDER BY id DESC"
+    ).fetchall():
+        new = new_path(row["path"])
+        if not new:
+            if replaced(row["path"]):
+                key = row["owner"], os.path.realpath(row["path"])
+                there.setdefault(key, []).append(row)
+            continue
+        real = os.path.realpath(new)
+        arrived.setdefault((row["owner"], real), []).append(row["id"])
+        mtime_ns = row["mtime_ns"]
+        stamp = restamped.get(real)
+        if stamp and (mtime_ns, row["size"]) == (stamp[0], stamp[2]):
+            mtime_ns = stamp[1]
+        updates.append((new, mtime_ns, row["id"]))
+    gone = []
+    for key, rows in there.items():
+        now = _stat(key[1])
+        stamp = restamped.get(key[1])
+        kept = None  # the latest of the rows that stay
+        for row in rows:  # newest first
+            left = row["mtime_ns"], row["size"]
+            if stamp and left == (stamp[0], stamp[2]):
+                left = stamp[1], stamp[2]
+            if not row["undone"] and left == now:
+                kept = row["id"]
+                updates.append((row["path"], now[0], row["id"]))
+            elif kept is None or any(
+                row["id"] < i < kept for i in arrived.get(key, ())
+            ):
+                gone.append((row["id"],))
+    conn.executemany("DELETE FROM library_edits WHERE id = ?", gone)
+    conn.executemany(
+        "UPDATE library_edits SET path = ?, mtime_ns = ? WHERE id = ?", updates
+    )
+    return _forget_unused_covers if gone else lambda: None
 
 
 # ── Reading and undoing ──────────────────────────────────────────────────────
@@ -359,6 +463,39 @@ def entries(
     return out
 
 
+def _to_restore(
+    path: str, before: dict[str, Any], after: dict[str, Any]
+) -> tuple[dict[str, str], str, bytes | None, dict[str, list[str]] | None]:
+    """The tags, lyrics, cover and value lists `path` gets back: `before`
+    for what the edit changed, what the file has now for the rest. A tag
+    the edit did not touch stays even if the version that recorded it read
+    it differently, or not at all."""
+    from .tag_editor import read_file_tags
+
+    current = read_file_tags(path)
+    listed = "multi" in before and "multi" in after  # not in older rows
+    tags = dict(current.tags)
+    multi = dict(current.multi)
+    for key in {*before["tags"], *after["tags"]}:
+        if before["tags"].get(key) == after["tags"].get(key) and (
+            not listed or before["multi"].get(key) == after["multi"].get(key)
+        ):
+            continue
+        tags.pop(key, None)
+        multi.pop(key, None)
+        if key in before["tags"]:
+            tags[key] = before["tags"][key]
+        if listed and key in before["multi"]:
+            multi[key] = before["multi"][key]
+    lyrics = current.lyrics
+    if before["lyrics"] != after["lyrics"]:
+        lyrics = before["lyrics"]
+    cover = current.cover
+    if before["cover"] != after["cover"]:
+        cover = _load_cover(before["cover"])
+    return tags, lyrics, cover, multi if listed else None
+
+
 def _undo_lyrics(path: str, values: list[str]) -> None:
     from . import local_autofix as af
     from .local_uncensor import write_lyrics
@@ -371,6 +508,19 @@ def _undo_lyrics(path: str, values: list[str]) -> None:
         af.mark_fixed(path)
 
 
+def path_of(owner: str, edit_id: int) -> str:
+    """The file edit `edit_id` of `owner` changed, or ""."""
+    row = (
+        db.connection()
+        .execute(
+            "SELECT path FROM library_edits WHERE id = ? AND owner = ?",
+            (int(edit_id), owner or ""),
+        )
+        .fetchone()
+    )
+    return row["path"] if row else ""
+
+
 def undo(
     owner: str,
     edit_id: int,
@@ -378,9 +528,16 @@ def undo(
     *,
     roots: list[Path] | None = None,
 ) -> dict[str, Any]:
-    """Puts back what the file had before edit `edit_id`. Raises UndoError
+    """Puts back what edit `edit_id` changed. Raises UndoError
     with the reason when it cannot be undone. `run` runs the write (the
     API's own runner, which works from any thread)."""
+    with file_lock(path_of(owner, edit_id)):
+        return _undo(owner, edit_id, run, roots)
+
+
+def _undo(
+    owner: str, edit_id: int, run: Runner, roots: list[Path] | None
+) -> dict[str, Any]:
     from .tag_editor import restore_file_tags_async
 
     row = (
@@ -400,13 +557,10 @@ def undo(
     if lyrics_only is not None:
         _undo_lyrics(row["path"], lyrics_only)
     else:
-        before = _loaded(row["before"])
-        cover = _load_cover(before["cover"])
-        run(
-            restore_file_tags_async(
-                row["path"], before["tags"], before["lyrics"], cover
-            )
+        restored = _to_restore(
+            row["path"], _loaded(row["before"]), _loaded(row["after"])
         )
+        run(restore_file_tags_async(row["path"], *restored))
     mtime_ns, size = _stat(row["path"])
     with db.transaction() as conn:
         conn.execute("UPDATE library_edits SET undone = 1 WHERE id = ?", (row["id"],))

@@ -19,7 +19,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -55,6 +55,8 @@ ROW_KEYS = (
     "sample_rate",
     "bitrate",
     "source_url",
+    "artists",
+    "album_artists",
 )
 
 
@@ -147,6 +149,36 @@ def store(entries: Iterable[tuple[str, int, int, dict[str, Any]]]) -> None:
         )
 
 
+def refresh(path: str) -> None:
+    """Reads the stored row of `path` again, after a change to the file; a
+    file the library does not hold is left out. Keeps when it was added."""
+    from .cue_play import with_cue_tracks
+    from .library_scan import read_track_row
+
+    try:
+        known = (
+            db.connection()
+            .execute(
+                "SELECT mtime_ns, size, row FROM player_library WHERE path = ?",
+                (path,),
+            )
+            .fetchone()
+        )
+        data = db.loads(known["row"], None) if known is not None else None
+        st = os.stat(path)
+    except Exception:
+        logger.debug("[player_library] could not refresh %s", path, exc_info=True)
+        return
+    if not isinstance(data, dict):
+        return
+    stored = Stored(int(known["mtime_ns"]), int(known["size"]), data)
+    row = with_cue_tracks(
+        {**read_track_row(Path(path)), "added": with_added(stored)["added"]},
+        Path(path),
+    )
+    store([(path, st.st_mtime_ns, st.st_size, row)])
+
+
 def sync(roots: Iterable[str]) -> dict[str, int]:
     """Brings the stored rows of `roots` in step with the disk, headless.
 
@@ -156,11 +188,18 @@ def sync(roots: Iterable[str]) -> dict[str, int]:
     the walk found nothing at all: a share that stopped answering). Used by
     the Subsonic API, which has no Player page to trigger a scan.
     """
+    from . import m3u_library
     from .library_scan import iter_audio_files, read_track_row
 
     folders = [str(r) for r in roots if r and Path(r).is_dir()]
     stored = stored_rows(folders)
-    files = list(dict.fromkeys(p for root in folders for p in iter_audio_files(root)))
+    listed: list[Path] = []
+    for root in folders:
+        playlists: list[Path] = []
+        before = len(listed)
+        listed.extend(iter_audio_files(root, on_playlist=playlists.append))
+        m3u_library.update(root, playlists, len(listed) > before)
+    files = list(dict.fromkeys(listed))
     batch: list = []
     read = 0
     for path in files:
@@ -248,3 +287,44 @@ def forget(paths: Iterable[str]) -> None:
         logger.debug(
             "[player_library] could not forget %d row(s)", len(values), exc_info=True
         )
+
+
+def repoint_paths(conn, new_path: Callable[[str], str | None]) -> Callable[[], None]:
+    """Moves the rows of moved files to their new paths, so that lookups by
+    path (Mornye Link's catalog) find them before the next scan.
+
+    `new_path` gives where a stored path points now (None: it stays). A row
+    already stored for the new path stays. Runs in the caller's transaction,
+    and unlike the rest of this module raises on error; call what it returns
+    after the commit, so that indexes built from the rows are rebuilt.
+    """
+    moved = {
+        row["path"]: new
+        for row in conn.execute("SELECT path FROM player_library").fetchall()
+        if (new := new_path(row["path"]))
+    }
+    # All read and deleted first: one file may move to where another just was.
+    rows = {
+        old: conn.execute(
+            "SELECT mtime_ns, size, row FROM player_library WHERE path = ?", (old,)
+        ).fetchone()
+        for old in moved
+    }
+    conn.executemany(
+        "DELETE FROM player_library WHERE path = ?", [(old,) for old in moved]
+    )
+    now = time.time()
+    for old, new in moved.items():
+        row = rows[old]
+        data = db.loads(row["row"], None)
+        if not isinstance(data, dict):
+            continue
+        added = data.get("added") or row["mtime_ns"] // 1_000_000_000
+        # mtime 0: the next scan reads the file again, as what it takes from
+        # the name (an untagged song's title) may have changed.
+        conn.execute(
+            "INSERT OR IGNORE INTO player_library "
+            "(path, mtime_ns, size, row, scanned_at) VALUES (?, 0, ?, ?, ?)",
+            (new, row["size"], db.dumps({**data, "path": new, "added": added}), now),
+        )
+    return _wrote if moved else lambda: None

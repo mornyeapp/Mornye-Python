@@ -19,6 +19,7 @@ otherwise be rewritten on every scheduled run.
 
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -75,6 +76,27 @@ def mark_censored_tried(path: str) -> None:
     stamp = _stamp(path)
     if stamp is not None:
         response_cache.put(_CENSORED_NAMESPACE, path, stamp)
+
+
+def repoint_marks(
+    moved: dict[str, str], restamped: dict[str, tuple[int, int, int]]
+) -> None:
+    """Carries "already fixed" and "censored lyrics tried" to files that moved
+    (`moved`: old path to new), so an undone change is not applied again. A
+    mark of a file that had changed since is left behind. `restamped` as
+    edit_history.repoint_paths."""
+    for namespace in (_NAMESPACE, _CENSORED_NAMESPACE):
+        # All read first: one file may move to where another just was.
+        marks = [
+            (new, mark)
+            for old, new in moved.items()
+            if (mark := response_cache.get(namespace, old, _REMEMBER_S))
+        ]
+        for new, mark in marks:
+            stamp = _stamp(new)
+            was = restamped.get(os.path.realpath(new)) if restamped else None
+            if stamp and (mark == stamp or was and mark == f"{was[0]}:{was[2]}"):
+                response_cache.put(namespace, new, stamp)
 
 
 def pick_censored(

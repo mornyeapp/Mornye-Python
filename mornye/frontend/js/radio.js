@@ -11,6 +11,8 @@ const spoken = {
   status: null,
   tab: 'stations',
   popular: {},        // country code ('' = the world) → its most played stations
+  chapters: {},       // chapters_url → an episode's chapters
+  transcripts: {},    // episode key → its transcript's rows
   countries: null,
   stationResults: null,
   stationQuery: '',
@@ -662,6 +664,7 @@ function spokenEpisodeItem(ep, show) {
     title: ep.title, artist: show?.title || ep.show || '', album: show?.title || ep.show || 'Podcast',
     cover: ep.image || show?.image || ep.show_image || '', duration_s: ep.duration_s || 0,
     resume: !prog.played && prog.position > 5 ? prog.position : 0,
+    ...(ep.chapters_url ? { chapters_url: ep.chapters_url } : {}),
   };
 }
 
@@ -715,7 +718,8 @@ async function toggleShowAutoDownload() {
 // Queued episodes of the open show whose files are gone stream again.
 function streamRemovedDownloads() {
   const keys = new Set((spoken.show?.episodes || []).map(ep => ep.key));
-  for (const item of playerQueue) {
+  const kept = typeof playerPrevious !== 'undefined' ? playerPrevious?.queue || [] : [];
+  for (const item of [...playerQueue, ...kept]) {
     if (keys.has(item.spokenKey) && !item.stream) item.path = item.stream = item.url;
   }
 }
@@ -944,6 +948,7 @@ function bookQueueItems(book) {
   return book.parts.map((p, i) => ({
     path: p.path, title: p.title, artist: book.author, album: book.title,
     duration_s: p.duration_s, kind: 'book', spokenKey: `book:${book.id}`, saved: book.progress, bookId: book.id, part: i,
+    chapters: (book.chapters || []).filter(c => (c.part || 0) === i),
   }));
 }
 
@@ -1002,11 +1007,43 @@ async function playSpokenStream(item) {
   const res = { title: item.title, artist: item.artist, album: item.album, cover: item.cover || '', lyrics: '', info: {}, quality: item.live ? 'Live radio' : 'Podcast' };
   playerSourceQuality = res.quality;
   playerShowQuality();
+  const halted = typeof sleepStoppedThis === 'function' && sleepStoppedThis();
   playerEngine.load(item.stream);
+  playerLoadedToken = playerToken;
   fillNowPlaying(item, res);
-  try { await playerEngine.play(); } catch (e) { /* the play button works */ }
+  if (halted) playerEngine.pause(); // the sleep timer went off (js/sleep-timer.js)
+  else {
+    try { await playerEngine.play(); } catch (e) { /* the play button works */ }
+  }
   playerMediaMetadata(item, res, item.artist);
   return true;
+}
+
+// An episode's chapters (Podcasting 2.0), read once; an answer that arrives
+// after something else was loaded is dropped.
+async function spokenLoadChapters(item) {
+  const url = item.chapters_url;
+  if (!url || spoken.chapters[url]) return;
+  const token = playerToken;
+  const res = await apiSafe(spokenApi()?.podcast_chapters?.(url));
+  if (token !== playerToken || res?.status !== 'ok') return;
+  spoken.chapters[url] = res.chapters || [];
+  if (!$('np-queue').classList.contains('hidden')) npRenderQueue();
+}
+
+// An episode's transcript, asked for by its key (the server keeps it). It is
+// shown only while that episode is still the one in the player: also when it
+// was opened again while the answer was on its way.
+async function spokenLoadTranscript(item) {
+  const key = item.kind === 'podcast' && item.spokenKey;
+  if (!key || spoken.transcripts[key]) return;
+  const res = await apiSafe(spokenApi()?.podcast_transcript?.(key));
+  // Asked twice (another episode in between): the first answer is enough.
+  if (res?.status !== 'ok' || !res.lines?.length || spoken.transcripts[key]) return;
+  spoken.transcripts[key] = res.lines;
+  // Else fillNowPlaying, still to come, shows it.
+  const shown = NP.song?.item;
+  if (shown?.spokenKey === key && playerQueue[playerIndex]?.spokenKey === key) npShowTranscript(shown);
 }
 
 // Where the item about to load starts: what was asked for (a chapter, a

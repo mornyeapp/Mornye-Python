@@ -28,6 +28,7 @@ from __future__ import annotations
 import logging
 import os
 import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -200,6 +201,48 @@ def _already_recorded(owner: str, file_path: str) -> bool:
     except Exception:
         logger.debug("[download_log] _already_recorded failed", exc_info=True)
         return False
+
+
+def references_for(owner: str, file_paths: Iterable[str]) -> dict[str, tuple[str, str]]:
+    """{path: (Spotify id, ISRC)} of `owner`'s latest download of each file,
+    reading the log once. The paths are resolved; the log may hold one
+    through a link."""
+    wanted = {os.path.normcase(p): p for p in file_paths}
+    if not wanted:
+        return {}
+    names = {os.path.basename(p) for p in wanted}
+    exact: dict[str, tuple[str, str]] = {}
+    linked: dict[str, tuple[str, str]] = {}
+    for row in db.connection().execute(
+        "SELECT spotify_id, isrc, file_path FROM downloads "
+        "WHERE owner = ? AND success = 1 ORDER BY id DESC",
+        (owner,),
+    ):
+        logged = row["file_path"] or ""
+        found, key = exact, os.path.normcase(logged)
+        if key not in wanted:
+            # Resolving touches the disk: only for a file of the same name.
+            if os.path.basename(key) not in names:
+                continue
+            found, key = linked, os.path.normcase(os.path.realpath(logged))
+        if key in wanted:
+            found.setdefault(wanted[key], (row["spotify_id"] or "", row["isrc"] or ""))
+    return {**linked, **exact}
+
+
+def repoint_paths(conn, new_path: Callable[[str], str | None]) -> None:
+    """Follow files that moved, so history and duplicate detection find them.
+    Runs in the caller's transaction (core/library_reorganize.py)."""
+    conn.executemany(
+        "UPDATE downloads SET file_path = ? WHERE id = ?",
+        [
+            (new, row["id"])
+            for row in conn.execute(
+                "SELECT id, file_path FROM downloads WHERE file_path != ''"
+            ).fetchall()
+            if (new := new_path(row["file_path"]))
+        ],
+    )
 
 
 def record_hook(owner: str = "") -> Any:

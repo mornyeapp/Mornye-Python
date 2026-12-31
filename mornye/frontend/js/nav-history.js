@@ -64,7 +64,7 @@ function navRestore(place) {
     if (navActiveView() !== place.view) switchView(place.view);
     if (navActiveView() !== place.view) return false;
     if (place.view === 'player') {
-      if (place.playlist && lib.playlists.some(p => p.id === place.playlist)) {
+      if (place.playlist && libPlaylistById(place.playlist)) {
         openPlayerPlaylist(place.playlist);
       } else if (place.album) {
         // openPlayerAlbum keeps the artist: Back from the album goes there.

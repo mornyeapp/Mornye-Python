@@ -15,6 +15,7 @@ Only files inside the podcasts folder are ever removed.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -24,7 +25,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
-from . import spoken
+from . import spoken, transcripts
+from .paths import data_path
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +113,23 @@ def usage(state: dict[str, Any]) -> dict[str, int]:
 
 def folder(base: str | Path) -> Path:
     return Path(base).expanduser() / "Podcasts"
+
+
+def episode_folders() -> set[Path]:
+    """The ``Podcasts`` folders that hold a downloaded episode of any account,
+    under the download folder of today or an earlier one."""
+    folders: set[Path] = set()
+    for file in data_path().glob("spoken*.json"):  # core/spoken.py
+        try:
+            state = json.loads(file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for entry in downloads(state if isinstance(state, dict) else {}).values():
+            # <folder>/<show>/<episode>
+            parents = Path(str(entry["path"])).parents
+            if len(parents) > 1 and parents[1].name.casefold() == "podcasts":
+                folders.add(parents[1])
+    return folders
 
 
 def local_path(state: dict[str, Any], key: str) -> str:
@@ -370,6 +389,17 @@ def _run(
             state["downloads"] = have
             spoken.save(owner, state)
         downloaded += 1
+        # Its transcript too, to be there offline.
+        try:
+            transcripts.load(
+                owner,
+                show["id"],
+                ep,
+                show.get("language", ""),
+                allow_private=allow_private,
+            )
+        except Exception as exc:  # whatever it is, the downloads go on
+            logger.warning("[podcasts] no transcript for %s: %s", ep["key"], exc)
     return {
         "busy": False,
         "downloaded": downloaded,

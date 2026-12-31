@@ -456,7 +456,8 @@ def test_phone_transfer_offer_waits_for_upload_then_reports_status(bridge, tmp_p
                 {
                     "fileId": file_id,
                     "suffix": "flac",
-                    "title": "Alpha",
+                    # Not in the library: one there is not asked for.
+                    "title": "Gamma",
                     "artist": "Ann",
                 }
             ],
