@@ -10,6 +10,7 @@ kept in memory only.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import filecmp
 import logging
 import re
@@ -154,6 +155,7 @@ class LinkTransfers:
         *,
         requests: FileRequests | None = None,
         device_name: Callable[[str], str] = lambda _device: "Phone",
+        may_stream: Callable[[str], bool] = lambda _device: True,
     ) -> None:
         self.send = send
         self.connected = connected
@@ -164,6 +166,7 @@ class LinkTransfers:
         self.scan = scan
         self.requests = requests or FileRequests(received_dir, send, connected)
         self.device_name = device_name
+        self.may_stream = may_stream
         self.window_s = WAIT_S
         self.lock = threading.RLock()
         self._executor = ThreadPoolExecutor(
@@ -537,6 +540,23 @@ class LinkTransfers:
             record["late"] = False
             self._end_outgoing(record, "cancelled", "unpaired")
 
+    def stop_device(self, device_id: str) -> None:
+        """It may not copy songs any more: as Stop on each of its transfers."""
+        with self.lock:
+            active = [
+                t.id
+                for t in self.transfers.values()
+                if t.device == device_id and t.state in _ACTIVE
+            ]
+            active += [
+                r["transferId"]
+                for r in self.outgoing.values()
+                if r["device"] == device_id and r["state"] in _ACTIVE
+            ]
+        for transfer_id in active:
+            with contextlib.suppress(CommandError):  # cleared meanwhile
+                self.cancel(transfer_id)
+
     def _lost(self, transfer: _Transfer) -> None:
         with self.lock:
             if transfer.state not in _ACTIVE or transfer.waiting:
@@ -604,7 +624,8 @@ class LinkTransfers:
         offered = []
         transfer_ids = []
         fmt = link_send_format.current()
-        direct = link_direct.current()
+        # A direct link opens for whoever holds it.
+        direct = link_direct.current() if self.may_stream(device_id) else None
         for start in range(0, len(selected), MAX_SONGS):
             songs = selected[start : start + MAX_SONGS]
             transfer_id = secrets.token_hex(16)

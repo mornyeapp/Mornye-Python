@@ -225,7 +225,7 @@
     'save_resume_state', 'get_resume_state', 'get_setup_state', 'finish_setup', 'get_library_presence', 'match_list_library', 'apply_csv_choices', 'get_upkeep_summary', 'start_upkeep_check', 'cancel_upkeep_check', 'get_upkeep_files', 'search_library_lyrics', 'patch_settings', 'get_locked_settings',
     // Each JS extension's own settings (api_mixins/extension_settings.py).
     // Mornye Link pairing (api_mixins/link.py; admin-only in multi-user).
-    'link_status', 'link_set_enabled', 'link_begin_pairing', 'link_end_pairing', 'link_revoke_device',
+    'link_status', 'link_set_enabled', 'link_begin_pairing', 'link_end_pairing', 'link_revoke_device', 'link_set_permissions',
     'link_computers', 'link_find_computers', 'link_pair_computer', 'link_remove_computer',
     'link_answer_pair_request', 'link_set_trust_network', 'link_set_accept_downloads', 'link_set_send_format', 'link_set_direct_source', 'link_check_direct_source', 'link_set_direct_serve', 'link_direct_serve_secret', 'link_sync_status', 'link_set_sync', 'link_set_profile', 'link_set_synced_setting', 'link_connect_computer', 'link_agree_computer',
     'link_send_tracks', 'link_transfer_status', 'link_library_jobs',

@@ -18,6 +18,7 @@ that uses it checks `features` first.
 | `downloads`, `open` | Queue downloads on the host and open an HTTP(S) link in its browser |
 | `downloads.jobs` | The download queue as whole jobs with their progress; pause, resume, cancel, retry |
 | `transfers.wait` | A phone's song transfer waits through a drop and goes on |
+| `permissions` | What this device may do here, sent on connection and at each change |
 
 `collections` is part of Link protocol 1 and is available without a feature
 flag.
@@ -56,6 +57,51 @@ Ops are `/mornye/v1/<op>` with `Authorization: Bearer <apiKey>`, JSON in and
 out, and the usual errors (`{"error": "<code>", "message": "…"}`: 400
 `invalid`, 404 `not_found`, 503 `unavailable`). A `GET` takes its arguments
 as query parameters.
+
+## Permissions: what each device may do
+
+A paired device may do everything until its owner narrows it in Settings ›
+Mornye Link › **Permissions**. Pairing again keeps the choices and closes the
+socket opened with the old key (4409); unpairing deletes them.
+`core/link_permissions.py` has the tables: every op, Subsonic method and
+socket frame, both ways, is listed there.
+
+| Name | What it covers | Needs |
+| --- | --- | --- |
+| `player` | The player, its queue, `devices`, `together/*`, `PUT files/…?for=player` | |
+| `catalog` | Browsing and search, covers, lyrics, `resolve` | |
+| `stream` | `/rest/stream` and `/rest/download` | `catalog` |
+| `transfers` | `transfers/offer`, `PUT files/…?for=transfers`, `phone/*`, `downloads*`, `open` | `catalog`, `stream` |
+| `collections` | Playlists, favorites, history, `scrobble`, `setRating`, starred album lists | `catalog` |
+| `settings` | `preferences*` | |
+| `files` | `library/jobs` | `catalog` |
+| `relay` | A phone's own setting: sent, but nothing here needs it | `player` |
+
+A permission whose requirement is off is kept but not in force. Only those in
+force are sent, in the order above.
+
+A `hello` with `permissions` in its `features` gets `"permissions": [...]` in
+the `welcome` and `{"type": "permissions", "permissions": [...]}` at each
+change, which applies at once. A regained permission is followed by whole
+snapshots, not deltas. What is refused:
+
+- `/mornye/v1`: 403 `{"error": "forbidden", "permission": "<name>",
+  "message": "…"}`, before the body is read. `permission` is `all` when no
+  single one would do, or for an op the tables do not list.
+- `/rest`: Subsonic error 50 with a `permission` field, HTTP 200; HTTP 403
+  for `stream`, `download` and `getCoverArt`.
+- A socket frame is dropped; an app with the feature is told
+  `{"type": "refused", "about": "<type>", "permission": "<name>"}`.
+- A push the device may not have is not sent, and nothing says so.
+
+`permissions.json`, next to `devices.json`, holds only the narrowed devices:
+`{"version": 1, "devices": {"<deviceId>": ["player", …]}}`. If it cannot be
+read, every paired device is left with nothing until the owner chooses again.
+
+Losing `player` ends Play together, losing `transfers` stops that device's
+transfers, and losing `files` or unpairing stops its library jobs after the
+current song. A song offered to a device without `stream` has no direct
+download link. A link already given works until it expires.
 
 ## Host dispatch and sync journal
 
@@ -635,7 +681,9 @@ accepts `id`, `action`, `songIds` and optional
 `options`; it permits up to 100 catalog IDs (`l:` or `d:`), never file paths.
 Retrying the same job ID and request returns the existing job. Reusing an ID
 with different work is rejected. `{"id":"…","cancel":true}` cancels queued
-work or stops the queue after its current file.
+work or stops the queue after its current file. Without the `files`
+permission a device can still read and cancel its own jobs with these
+requests, not start one; the socket frame `library.jobs` is refused whole.
 
 Jobs run serially and push `library.job` snapshots with queued/running/completed
 or cancelled status, per-file results and progress. Settings › Mornye Link also

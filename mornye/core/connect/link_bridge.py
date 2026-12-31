@@ -272,6 +272,8 @@ class LinkConnect:
         #: "Accept downloads from phones" (link_server.py): off, the
         #: ``downloads`` ops are not_found and nothing is pushed.
         self.accept_downloads: Callable[[], bool] = lambda: True
+        #: Whether a device has a permission here (link_server.py).
+        self.allows: Callable[[str, str], bool] = lambda _device, _permission: True
         self.transfers: Any = None
         self.library_jobs: Any = None
         self.router = LinkHostRouter()
@@ -653,6 +655,7 @@ class LinkConnect:
             api_for,
             self._catalog,
             self._scan_library_after_job,
+            allowed=lambda device: self.allows(device, "files"),
         )
         listener = getattr(queue, "add_change_listener", None)
         if callable(listener):
@@ -675,6 +678,7 @@ class LinkConnect:
             self._scan_library_after_transfer,
             requests=self.files,
             device_name=self._phone_name,
+            may_stream=lambda device: self.allows(device, "stream"),
         )
 
     def _phone_name(self, device_id: str) -> str:
@@ -685,7 +689,28 @@ class LinkConnect:
         """Unpaired: what was under way with it ends."""
         if self.transfers is not None:
             self.transfers.forget(device_id)
+        if self.library_jobs is not None:
+            self.library_jobs.forget(device_id)
         self.files.disconnected(device_id)
+
+    def permissions_changed(self, device_id: str, lost: set[str]) -> None:
+        """What the device lost ends here (file jobs check for themselves).
+        The player and the downloads are sent whole again: it missed what
+        changed while it might not see them."""
+        if "player" in lost:
+            self.together.disconnected(device_id)
+        if "transfers" in lost and self.transfers is not None:
+            self.transfers.stop_device(device_id)
+        with self._lock:
+            self._last_sent.pop(device_id, None)
+        with self._download_push_lock:
+            for baselines in (self._download_baselines, self._download_job_baselines):
+                if device_id in baselines:
+                    baselines[device_id] = None
+        if device_id in self._connected():
+            self._send(device_id, {"type": "devices", **self.devices_json(device_id)})
+            self.schedule_push()
+            self._send_download_snapshot(device_id)
 
     def _download_queue_changed(self, owner: str) -> None:
         if str(self._owner() or "") != str(owner or ""):

@@ -1305,14 +1305,94 @@ function renderLink(s) {
   $('link-send-format').value = s.sendFormat || '';
   renderLinkDirect(s);
 
-  $('link-devices').innerHTML = (s.devices || []).map(d => `
-    <div class="link-device">
-      <span class="link-device-dot${d.connected ? ' on' : ''}" aria-hidden="true"></span>
-      <span class="link-device-name">${escHtml(d.name)}<small>${escHtml(d.platform)} · ${d.connected ? 'connected' : `seen ${escHtml(linkAgo(d.lastSeenMs))}`}</small></span>
-      <button class="act-btn secondary" type="button" data-device="${escHtml(d.deviceId)}" data-name="${escHtml(d.name)}" data-onclick="revokeLinkDevice(this)">Unpair</button>
-    </div>`).join('');
+  renderLinkDevices(s.devices || []);
   loadLinkTransferStatus();
   loadLinkLibraryJobs();
+}
+
+// What a paired device may do here (core/link_permissions.py): the groups
+// of the page, and what each switch needs on first.
+const LINK_PERMISSIONS = [
+  { group: 'Playback', name: 'player', title: 'Control the player', needs: [],
+    hint: 'See what plays here, play, pause, skip, change the queue and play together' },
+  { group: 'Library', name: 'catalog', title: 'Browse the Library', needs: [],
+    hint: 'Browse and search the songs here, with their covers and lyrics' },
+  { group: 'Library', name: 'stream', title: 'Play songs', needs: ['catalog'],
+    hint: 'Play and download the songs here' },
+  { group: 'Library', name: 'transfers', title: 'Copy songs', needs: ['catalog', 'stream'],
+    hint: 'Copy songs between the devices, show its own songs here and send links here to download or open' },
+  { group: 'Sync', name: 'collections', title: 'Playlists, Loved songs and history', needs: ['catalog'],
+    hint: 'Keep playlists, Loved songs, favorite artists and listening history the same on both' },
+  { group: 'Sync', name: 'settings', title: 'Profile and settings', needs: [],
+    hint: 'Keep the name, picture, sound and app settings the same on both' },
+  { group: 'Files', name: 'files', title: 'Change and delete files', needs: ['catalog'],
+    hint: 'Edit tags, convert, rename and delete the song files here' },
+];
+const linkPermissionsOpen = new Set();
+let linkDevices = [];
+let linkDevicesHtml = '';
+
+function linkPermissionRows(d) {
+  let group = '';
+  return LINK_PERMISSIONS.map(p => {
+    const missing = LINK_PERMISSIONS.find(o => p.needs.includes(o.name) && !d.chosen.includes(o.name));
+    const heading = p.group === group ? '' : `<div class="link-permission-group">${p.group}</div>`;
+    group = p.group;
+    return `${heading}<label class="s-row">
+        <span class="s-label">${p.title}<small>${missing ? `Turn on ${missing.title} first` : p.hint}</small></span>
+        <span class="toggle">
+          <input type="checkbox" data-key="${escHtml(d.deviceId)} ${p.name}" data-device="${escHtml(d.deviceId)}" data-permission="${p.name}" data-onchange="setLinkPermission(this)"${d.permissions.includes(p.name) ? ' checked' : ''}${missing ? ' disabled' : ''}>
+          <span class="toggle-sl"></span>
+        </span>
+      </label>`;
+  }).join('');
+}
+
+function linkDeviceRow(d) {
+  const id = escHtml(d.deviceId);
+  const name = escHtml(d.name);
+  const open = linkPermissionsOpen.has(d.deviceId);
+  const limited = LINK_PERMISSIONS.some(p => !d.permissions.includes(p.name));
+  return `
+    <div class="link-device">
+      <span class="link-device-dot${d.connected ? ' on' : ''}" aria-hidden="true"></span>
+      <span class="link-device-name">${name}<small>${escHtml(d.platform)} · ${d.connected ? 'connected' : `seen ${escHtml(linkAgo(d.lastSeenMs))}`}${limited ? ' · Limited access' : ''}</small></span>
+      <span class="link-device-actions">
+        <button class="act-btn secondary" type="button" aria-expanded="${open}" aria-label="Permissions of ${name}" data-key="${id} permissions" data-device="${id}" data-onclick="toggleLinkPermissions(this)">Permissions</button>
+        <button class="act-btn secondary" type="button" data-key="${id} unpair" data-device="${id}" data-name="${name}" data-onclick="revokeLinkDevice(this)">Unpair</button>
+      </span>
+    </div>${open ? `
+    <div class="link-permissions" role="group" aria-label="Permissions of ${name}">
+      <p>What ${name} may do here. A change applies at once, also while it is connected.</p>
+      ${linkPermissionRows(d)}
+    </div>` : ''}`;
+}
+
+// Drawn again only when something changed, with the focus where it was: the
+// status comes every two seconds.
+function renderLinkDevices(devices) {
+  linkDevices = devices;
+  const html = devices.map(linkDeviceRow).join('');
+  const box = $('link-devices');
+  if (html === linkDevicesHtml) return;
+  linkDevicesHtml = html;
+  const key = box.contains(document.activeElement) ? document.activeElement.dataset.key : '';
+  box.innerHTML = html;
+  if (key) [...box.querySelectorAll('[data-key]')].find(el => el.dataset.key === key)?.focus();
+}
+
+function toggleLinkPermissions(btn) {
+  const id = btn.dataset.device;
+  if (!linkPermissionsOpen.delete(id)) linkPermissionsOpen.add(id);
+  renderLinkDevices(linkDevices);
+}
+
+async function setLinkPermission(input) {
+  const status = await linkCall('link_set_permissions', input.dataset.device, { [input.dataset.permission]: input.checked });
+  if (status) { renderLink(status); return; }
+  toastMgr.error('The permission was not changed.');
+  linkDevicesHtml = ''; // The switch moved: draw what is in force.
+  renderLinkDevices(linkDevices);
 }
 
 const LINK_TRANSFER_REASONS = {
@@ -1465,7 +1545,7 @@ async function answerLinkRequest(btn, allow) {
 
 async function toggleLinkTrust(on) {
   if (on) {
-    const ok = await askConfirm('New phones and computers on this network will connect without a PIN and without asking you. Anyone on it could then browse, download and play this library.',
+    const ok = await askConfirm('New phones and computers on this network will connect without a PIN and without asking you. Anyone on it could then browse, download and play this library, with full access until you limit it with its Permissions button.',
       { title: 'Trust this network?', ok: 'Trust it', danger: true });
     if (!ok) { $('link-trust').checked = false; return; }
   }

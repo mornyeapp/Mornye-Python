@@ -21,6 +21,8 @@ behind it; webapi/link.py is the HTTP side and link_server.py runs both.
   opens the Subsonic API (as ``apiKey``, as the password of a salted token,
   or as a plain/``enc:`` password, with any username) and the ``/mornye/v1``
   endpoints (``Authorization: Bearer``).
+- Permissions: what a device may do here (core/link_permissions.py), in
+  ``permissions.json``: only the devices narrowed from everything.
 
 Files are replaced atomically and are private to the user where the OS
 allows it.
@@ -44,7 +46,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, TypeVar
 
-from . import link_exchange
+from . import link_exchange, link_permissions
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +55,7 @@ CERT_FILE = "cert.pem"
 KEY_FILE = "key.pem"
 SERVER_FILE = "server.json"
 DEVICES_FILE = "devices.json"
+PERMISSIONS_FILE = "permissions.json"
 SUBJECT_NAME = "mornye.local"
 VALIDITY_DAYS = 20 * 365 + 5
 MAX_ATTEMPTS = 5
@@ -259,7 +262,8 @@ class Device:
 
 
 class LinkStore:
-    """``server.json`` (server ID, port, name, on/off) and ``devices.json``."""
+    """``server.json`` (server ID, port, name, on/off), ``devices.json`` and
+    ``permissions.json``."""
 
     def __init__(self, directory: Path) -> None:
         self.dir = directory
@@ -307,6 +311,8 @@ class LinkStore:
             except (KeyError, TypeError, ValueError):
                 continue
         self._saved_seen: dict[str, int] = {}
+        #: What the narrowed devices were left; the others may do everything.
+        self._narrowed = self._load_permissions()
 
     # -- server.json --------------------------------------------------------
 
@@ -478,7 +484,93 @@ class LinkStore:
                 return False
             self._devices = kept
             self._save_devices()
+            if self._narrowed.pop(device_id, None) is not None:
+                try:
+                    self._save_permissions(self._narrowed)
+                except OSError:
+                    # Left in the file it can only narrow the device again.
+                    logger.warning("[link] permissions not saved", exc_info=True)
             return True
+
+    # -- permissions.json ---------------------------------------------------
+
+    def _load_permissions(self) -> dict[str, list[str]]:
+        """What cannot be read narrows to nothing, never to everything: one
+        entry, or every paired device when the whole file is damaged."""
+        path = self.dir / PERMISSIONS_FILE
+        nothing: dict[str, list[str]] = {d.deviceId: [] for d in self._devices}
+        try:
+            data = path.read_bytes()
+        except FileNotFoundError:
+            return {}
+        except OSError:
+            logger.warning("[link] %s cannot be read", path.name, exc_info=True)
+            return nothing
+        try:
+            entries = json.loads(data)["devices"]
+            return {
+                device_id: (
+                    names
+                    if isinstance(names, list)
+                    and all(isinstance(name, str) for name in names)
+                    else []
+                )
+                for device_id, names in entries.items()
+            }
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            logger.warning(
+                "[link] %s is damaged: paired devices may do nothing until "
+                "their permissions are chosen again",
+                path.name,
+            )
+        try:
+            write_private(path.with_name(path.name + ".bad"), data)
+            self._save_permissions(nothing)
+        except OSError:
+            # Still damaged next time, so still nothing.
+            logger.warning("[link] permissions not saved", exc_info=True)
+        return nothing
+
+    def _save_permissions(self, narrowed: dict[str, list[str]]) -> None:
+        _write_json(self.dir / PERMISSIONS_FILE, {"version": 1, "devices": narrowed})
+
+    def permissions(self, device_id: str) -> dict[str, list[str]]:
+        """``permissions``: those in force; ``chosen``: also those waiting
+        for one they need."""
+        with self._lock:
+            chosen = self._narrowed.get(device_id, link_permissions.PERMISSIONS)
+        return {
+            "permissions": link_permissions.effective(chosen),
+            "chosen": [p for p in link_permissions.PERMISSIONS if p in chosen],
+        }
+
+    def set_permissions(self, device_id: str, changes: dict[str, bool]) -> bool:
+        """Turns the named permissions on or off; False for a device that is
+        not paired. When it cannot be saved nothing changes."""
+        with self._lock:
+            if not self.contains(device_id):
+                return False
+            chosen = {
+                **dict.fromkeys(self.permissions(device_id)["chosen"], True),
+                **changes,
+                # No switch: it must not keep a device narrowed.
+                "relay": True,
+            }
+            names = [p for p in link_permissions.PERMISSIONS if chosen.get(p)]
+            narrowed = {**self._narrowed, device_id: names}
+            if len(names) == len(link_permissions.PERMISSIONS):
+                del narrowed[device_id]
+            self._save_permissions(narrowed)
+            self._narrowed = narrowed
+            return True
+
+    def refusal(self, device_id: str, need: link_permissions.Need) -> str | None:
+        """None when the device may do what ``need`` names now; else the
+        permission its refusal names."""
+        with self._lock:
+            if not self.contains(device_id):
+                return link_permissions.ALL
+            return link_permissions.refusal(self._narrowed.get(device_id), need)
 
     def find(self, matches: Callable[[str], bool]) -> Device | None:
         """The device whose key ``matches``. Every key is tried, so the time
