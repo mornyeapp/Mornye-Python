@@ -61,7 +61,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .core import link
+from .core import link, link_permissions
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +84,7 @@ FEATURES: tuple[str, ...] = (
     "playlists",
     "pair.pake",
     "pair.compare",
+    link_permissions.FEATURE,
 )
 
 #: How `mornye link ...` reaches the running server (tools/link_cli.py):
@@ -273,6 +274,7 @@ class LinkServer:
         # device id → (websocket, client info from `hello`)
         self.clients: dict[str, tuple[Any, dict[str, Any]]] = {}
         self._clients_lock = threading.Lock()
+        self._permissions_lock = threading.Lock()
         self._life = threading.Lock()
         self._thread: threading.Thread | None = None
         self._server: Any = None
@@ -304,6 +306,7 @@ class LinkServer:
         )
         self.connect.preferences = self.preferences
         self.connect.accept_downloads = self.accepts_downloads
+        self.connect.allows = self._allows
         self._library_watcher: Any = None
 
     # -- Mornye Connect -------------------------------------------------------
@@ -330,9 +333,13 @@ class LinkServer:
             return list(self.clients)
 
     def _send_frame(self, device_id: str, message: dict[str, Any]) -> None:
-        """Writes a frame to a phone's socket, from any thread."""
+        """Writes a frame to a phone's socket, from any thread; nothing when
+        the phone may not have it."""
         import json
 
+        need = link_permissions.PUSHES.get(str(message.get("type")))
+        if self.store.refusal(device_id, need):
+            return
         with self._clients_lock:
             entry = self.clients.get(device_id)
         loop = self.loop
@@ -344,6 +351,34 @@ class LinkServer:
                 await entry[0].send_text(json.dumps(message))
 
         asyncio.run_coroutine_threadsafe(send(), loop)
+
+    # -- permissions (core/link_permissions.py) -----------------------------
+
+    def _allows(self, device_id: str, permission: str) -> bool:
+        return self.store.refusal(device_id, (permission,)) is None
+
+    def tell(self, device_id: str, message: dict[str, Any]) -> None:
+        """A ``permissions`` or ``refused`` frame, for an app that said in
+        its ``hello`` that it knows them."""
+        with self._clients_lock:
+            entry = self.clients.get(device_id)
+        if entry is not None and entry[1].get("knowsPermissions"):
+            self._send_frame(device_id, message)
+
+    def set_permissions(
+        self, device_id: str, changes: dict[str, bool]
+    ) -> dict[str, Any]:
+        """Turns permissions of a paired device on or off, at once also for
+        what it has under way."""
+        # One at a time, so the last frame a phone gets is the last choice.
+        with self._permissions_lock:
+            before = self.store.permissions(device_id)["permissions"]
+            if not self.store.set_permissions(device_id, changes):
+                return self.status()
+            now = self.store.permissions(device_id)["permissions"]
+            self.tell(device_id, {"type": "permissions", "permissions": now})
+        self.connect.permissions_changed(device_id, set(before) - set(now))
+        return self.status()
 
     # -- what the routes and the settings page read -----------------------
 
@@ -457,7 +492,11 @@ class LinkServer:
             "directServe": self.direct_serve_status(),
             "pairingEnded": self.pairing.last_ended,
             "devices": [
-                d.public(d.deviceId in connected) for d in self.store.devices()
+                {
+                    **d.public(d.deviceId in connected),
+                    **self.store.permissions(d.deviceId),
+                }
+                for d in self.store.devices()
             ],
         }
 
@@ -695,7 +734,7 @@ class LinkServer:
         """The status, with ``answered``: false when the request was over."""
 
         def store(req: link.PairRequest) -> link.Device:
-            return self.store.upsert(req.deviceId, req.name, req.platform)
+            return self.pair_device(req.deviceId, req.name, req.platform)
 
         answered = self.pair_requests.answer(str(request_id or ""), bool(allow), store)
         if answered:
@@ -860,6 +899,13 @@ class LinkServer:
         """The key a computer sending to phones needs to use this server."""
         return self.store.direct_serve["secret"]
 
+    def pair_device(self, device_id: str, name: str, platform: str) -> link.Device:
+        """Pairs a device, maybe again: a socket opened with its old key ends.
+        Not as unauthorized: a computer would drop the key it just got."""
+        record = self.store.upsert(device_id, name, platform)
+        self.disconnect(device_id, CLOSE_REPLACED, "paired again")
+        return record
+
     def revoke(self, device_id: str) -> dict[str, Any]:
         if self.store.revoke(device_id):
             self.connect.forget_device(device_id)
@@ -942,9 +988,15 @@ class LinkServer:
 
     # -- WebSocket clients --------------------------------------------------
 
-    def register_client(self, device_id: str, ws: Any, info: dict[str, Any]) -> Any:
-        """Records the device's socket; returns the one it replaces."""
+    def register_client(
+        self, device_id: str, ws: Any, info: dict[str, Any], key: str
+    ) -> Any:
+        """Records the device's socket; returns the one it replaces. Raises
+        LookupError when ``key`` opens nothing any more: checked under the
+        lock ``disconnect`` takes, so unpairing meanwhile misses no socket."""
         with self._clients_lock:
+            if self.store.by_key(key) is None:
+                raise LookupError("The key is no longer valid")
             old = self.clients.get(device_id)
             self.clients[device_id] = (ws, info)
         return old[0] if old else None

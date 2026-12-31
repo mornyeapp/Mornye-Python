@@ -190,6 +190,23 @@ class LinkMixin:
         """Unpairs a device: its key stops working at once."""
         return self._link().revoke(str(device_id or ""))
 
+    def link_set_permissions(
+        self, device_id: str, changes: dict[str, bool]
+    ) -> dict[str, Any]:
+        """Turns what a paired device may do here on or off:
+        ``{"files": false}`` (core/link_permissions.py)."""
+        from ..core.link_permissions import PERMISSIONS
+
+        if not isinstance(changes, dict) or not all(
+            name in PERMISSIONS and isinstance(on, bool) for name, on in changes.items()
+        ):
+            return {"error": "Unknown permission"}
+        try:
+            return self._link().set_permissions(str(device_id or ""), changes)
+        except OSError as exc:
+            self.log(f"The permissions were not saved: {exc}", "warn")
+            return {"error": "The permissions could not be saved"}
+
     def _link_transfer(self, run: Any) -> dict[str, Any]:
         """``run(connect)``, its refusal as ``{"error", "message"}``."""
         try:

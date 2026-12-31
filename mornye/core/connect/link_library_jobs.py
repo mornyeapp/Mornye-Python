@@ -93,13 +93,24 @@ RE_ENRICH_TAGS = {
 class LinkLibraryJobs:
     """Idempotent jobs scoped to their requesting paired device."""
 
-    def __init__(self, send, connected, owner, api_for, catalog, changed):
+    def __init__(
+        self,
+        send,
+        connected,
+        owner,
+        api_for,
+        catalog,
+        changed,
+        allowed=lambda _device: True,
+    ):
         self.send = send
         self.connected = connected
         self.owner = owner
         self.api_for = api_for
         self.catalog = catalog
         self.changed = changed
+        #: Whether a device may change files, asked again before each song.
+        self.allowed = allowed
         self.lock = threading.RLock()
         self.jobs: dict[str, dict[str, Any]] = {}
         self.previews: dict[tuple[str, str, str], dict[str, Any]] = {}
@@ -220,6 +231,15 @@ class LinkLibraryJobs:
         self._executor.submit(self._drain)
         return snapshot
 
+    def forget(self, device_id: str) -> None:
+        """Unpaired: its jobs stop, a running one after the current file."""
+        with self.lock:
+            for job in self.jobs.values():
+                if job["deviceId"] == device_id:
+                    job["cancelled"] = True
+                    if job["status"] == "queued":
+                        job["status"] = "cancelled"
+
     def on_message(self, device_id: str, message: Any) -> bool:
         if not isinstance(message, dict) or message.get("type") != "library.jobs":
             return False
@@ -300,6 +320,8 @@ class LinkLibraryJobs:
                 self._notify(job["deviceId"], self._snapshot(job))
                 for song_id in job["songIds"]:
                     with self.lock:
+                        if not self.allowed(job["deviceId"]):
+                            job["cancelled"] = True
                         if job["cancelled"] or self._closed:
                             break
                         try:

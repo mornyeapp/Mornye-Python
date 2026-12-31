@@ -19,7 +19,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
-from ..core import link, link_exchange
+from ..core import link, link_exchange, link_permissions
 from ..core import subsonic as sub
 from .body import BodyTooLarge, read_body
 from .subsonic import build_subsonic_router
@@ -290,6 +290,14 @@ def build_link_app(server: LinkServer) -> FastAPI:
         # stars and plays as the person using it.
         return sub.username()
 
+    def refuse(method: str, params: dict[str, str]) -> str | None:
+        try:
+            device = link.authenticate_subsonic(server.store, params)
+        except link.LinkAuthError:  # unpaired since `authenticate`
+            return link_permissions.ALL
+        need = link_permissions.for_subsonic(method, params)
+        return server.store.refusal(device.deviceId, need)
+
     def _download_copy(song_id: str) -> Any:
         transfers = getattr(server.connect, "transfers", None)
         return transfers.download_copy(song_id) if transfers is not None else None
@@ -300,6 +308,7 @@ def build_link_app(server: LinkServer) -> FastAPI:
             authenticate,
             favorite_owner=lambda: server.connect_owner() or "",
             download_copy=_download_copy,
+            refuse=refuse,
         )
     )
 
@@ -411,7 +420,7 @@ def build_link_app(server: LinkServer) -> FastAPI:
             return _error(400, "invalid", "The body must be a JSON object")
 
         def store(device_id: str) -> link.Device:
-            return server.store.upsert(device_id, *_introduction(body, device_id))
+            return server.pair_device(device_id, *_introduction(body, device_id))
 
         try:
             record, confirm = await run_in_threadpool(
@@ -596,8 +605,18 @@ def build_link_app(server: LinkServer) -> FastAPI:
             "appVersion": str(hello.get("appVersion") or ""),
             "connectedMs": link.now_ms(),
         }
+        features = hello.get("features")
+        if isinstance(features, list) and link_permissions.FEATURE in features:
+            client["knowsPermissions"] = True
         # One connection per device: the newer one takes over.
-        replaced = server.register_client(device.deviceId, ws, client)
+        try:
+            replaced = server.register_client(
+                device.deviceId, ws, client, device.apiKey
+            )
+        except LookupError:  # unpaired, or paired again, before its hello
+            with contextlib.suppress(Exception):
+                await ws.close(code=CLOSE_UNAUTHORIZED, reason="revoked")
+            return
         if replaced is not None:
             with contextlib.suppress(Exception):
                 await replaced.close(code=CLOSE_REPLACED, reason="replaced")
@@ -609,6 +628,9 @@ def build_link_app(server: LinkServer) -> FastAPI:
                 "name": server.name,
                 "protocol": link.PROTOCOL,
             }
+            if client.get("knowsPermissions"):
+                granted = server.store.permissions(device.deviceId)
+                welcome["permissions"] = granted["permissions"]
             await ws.send_text(json.dumps(server.announce(welcome)))
             # The phone is a Connect device from here on, and is sent the
             # player's state at once (link_desktop_host.dart).
@@ -626,6 +648,18 @@ def build_link_app(server: LinkServer) -> FastAPI:
                 try:
                     message = json.loads(text)
                 except ValueError:
+                    continue
+                if not isinstance(message, dict):
+                    continue
+                kind = str(message.get("type") or "")
+                refused = server.store.refusal(
+                    device.deviceId, link_permissions.FRAMES.get(kind)
+                )
+                if refused:
+                    server.tell(
+                        device.deviceId,
+                        {"type": "refused", "about": kind, "permission": refused},
+                    )
                     continue
                 await run_in_threadpool(
                     server.connect.phone_message, device.deviceId, message
@@ -652,6 +686,19 @@ def build_link_app(server: LinkServer) -> FastAPI:
         from ..core.connect.model import CommandError
 
         method = request.method
+
+        def forbidden(body: dict[str, Any] | None = None) -> JSONResponse | None:
+            need = link_permissions.for_op(
+                op, method, request.query_params.get("for", ""), body
+            )
+            refused = server.store.refusal(device.deviceId, need)
+            if refused is None:
+                return None
+            return JSONResponse(link_permissions.forbidden(refused), status_code=403)
+
+        # Before the body is read; again after it, which may decide.
+        if refusal := forbidden():
+            return refusal
         try:
             if method == "PUT" and op.startswith("files/"):
                 return await _receive_file(server, request, op.removeprefix("files/"))
@@ -668,6 +715,8 @@ def build_link_app(server: LinkServer) -> FastAPI:
                     return _error(400, "invalid", "The body must be a JSON object")
                 if not isinstance(args, dict):
                     return _error(400, "invalid", "The body must be a JSON object")
+                if refusal := forbidden(args):
+                    return refusal
             args["_method"] = method
             result = await run_in_threadpool(
                 server.connect.op, op, method, args, device.deviceId

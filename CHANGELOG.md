@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Permissions for each paired device** (Settings › Mornye Link): choose whether a phone or computer may control the player, browse the library, play songs, copy songs, sync playlists and settings, or change and delete files. A change applies at once. Devices already paired keep full access until you change it, and pairing again keeps your choices. Unpairing a device now also stops the file changes it had asked for.
 - **Headphone corrections** (Settings › Sound, desktop window): find your headphones among the measurements of [AutoEq](https://github.com/jaakkopasanen/AutoEq) and apply their correction under your own equalizer, which stays as it is. Each audio output keeps its own. The list is fetched from GitHub when you open it, and the correction you choose works offline. Not applied to streamed podcasts and radio, to Dolby songs played through Windows or on cast devices.
 - **Your year in music**: the minutes, months, artists, songs, album, discoveries and habits of a year, one page each, from Home › Stats. Home offers it from December to the end of January.
 - **Podcast transcripts** in Now Playing and in the side panel, for the shows that publish them: the text follows the episode, says who is speaking, and a click goes to that point. A downloaded episode keeps its transcript offline.
