@@ -201,6 +201,7 @@ test('the Player keys are silent behind the dialog and work after it closes', ()
   let keydown; let open = true; let toggled = 0;
   vm.runInContext(src.slice(start, src.indexOf('\n});', start) + 4), vm.createContext({
     Element: class {},
+    playerOff: () => false,
     playerEngine: { hasSource: true },
     playerShortcutAction: () => 'toggle',
     playerToggle: () => toggled++,

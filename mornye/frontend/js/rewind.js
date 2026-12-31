@@ -182,7 +182,7 @@ function rewindPagesFor(doc) {
   if (songs.length) {
     add('Top songs', `${songs[0].title} was your top song`, rewindCover(songs[0].path)
       + profileList('Top songs', songs.map((t, i) => ({
-        main: t.title, sub: t.artist, value: statsDuration(t.milliseconds), action: t.path ? `rewindPlay(${i})` : '',
+        main: t.title, sub: t.artist, value: statsDuration(t.milliseconds), action: t.path && !playerOff() ? `rewindPlay(${i})` : '',
       }))));
   }
   const album = (doc.top_albums || [])[0];

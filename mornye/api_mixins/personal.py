@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..core import db
 from ..core.owner_scope import owner_filter
+from ..core.player_off import player_off
 
 #: Longest position or duration kept (a week: audiobooks are long).
 _MAX_SECONDS = 7 * 24 * 3600
@@ -277,8 +278,13 @@ class PersonalMixin:
         from ..core import personal_home
 
         owner = self._personal_owner()
+        saved = personal_home.load_layout(owner)
+        if order is not None and player_off(owner):
+            order = personal_home.keep_places(
+                saved, order, personal_home.PLAYER_SECTIONS
+            )
         layout = personal_home.layout_with(
-            personal_home.load_layout(owner),
+            saved,
             list(order) if isinstance(order, list) else None,
             visible if isinstance(visible, dict) else None,
         )
@@ -288,8 +294,11 @@ class PersonalMixin:
     def reset_home_layout(self) -> dict:
         from ..core import personal_home
 
-        layout = personal_home.save_layout(self._personal_owner(), {})
-        return {"status": "ok", "layout": personal_home.layout_view(layout)}
+        owner = self._personal_owner()
+        view = personal_home.layout_view(personal_home.save_layout(owner, {}))
+        if player_off(owner):
+            view = [s for s in view if s["id"] not in personal_home.PLAYER_SECTIONS]
+        return {"status": "ok", "layout": view}
 
     def pin_to_home(self, pin: dict) -> dict:
         """Pins a Library album, playlist, artist, genre or folder (up to 12)."""

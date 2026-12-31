@@ -31,6 +31,7 @@ function playerSideToggle(tab) {
 }
 
 function openSidePanel(tab = side.tab) {
+  if (playerOff()) return;
   if (tab === 'lyrics' && sideSpoken()) tab = 'queue';
   side.open = true;
   side.wasOpen = true;
@@ -50,6 +51,14 @@ function closeSidePanel() {
   sideStopTick();
   sideSave();
   sideMarkButtons();
+}
+
+// Put away without forgetting that it was open.
+function sideHide() {
+  side.open = false;
+  document.body.classList.remove('side-open');
+  $('side-panel')?.classList.add('hidden');
+  sideStopTick();
 }
 
 function sideSave() {
@@ -283,8 +292,8 @@ function sideQueueMenu(anchor, n, at = null) {
   const q = playerQueue[playerOrder[n]];
   if (!q) return;
   const items = [
-    { label: 'Play Now', action: () => loadPlayerTrack(playerOrder[n]) },
-    { label: 'Play Next', disabled: n === playerPos + 1, action: () => sideMove(n, playerPos + 1) },
+    { label: 'Play Now', play: true, action: () => loadPlayerTrack(playerOrder[n]) },
+    { label: 'Play Next', disabled: n === playerPos + 1, play: true, action: () => sideMove(n, playerPos + 1) },
     { label: 'Remove from Up Next', action: () => sideRemove(n) },
   ];
   // The song's own menu (album, artist, playlists…) when it is in the Library.

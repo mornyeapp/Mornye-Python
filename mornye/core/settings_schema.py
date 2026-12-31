@@ -173,6 +173,7 @@ def schema(accents: Sequence[str], densities: Sequence[str]) -> dict[str, Valida
         "redownload_fake_hires",
         "check_clean_edits",
         "auto_rate_limit_cooldown",
+        "player_off",
     )
     return {
         **{key: _bool for key in booleans},

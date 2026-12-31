@@ -8,6 +8,7 @@ const SETTING_CONTROLS = {
   'config-accent': ['accent'],
   'config-density': ['density'],
   'config-start-page': ['start_page'],
+  'config-player-off': ['player_off'],
   'config-sound-enabled': ['sound_enabled', 'notification_sound'],
   'config-preview-volume': ['preview_volume'],
   'config-provider-fallback': ['fallback_services'],
@@ -97,12 +98,15 @@ function readSettings() {
     density: $('config-density')?.value,
     font: $('config-font')?.value,
     start_page: $('config-start-page')?.value,
+    player_off: $('config-player-off')?.checked,
     preview_volume: previewVolume,
   };
 }
 
 function initSettingsBaseline() {
   storedSettings = readSettings();
+  // What the backend already applies: saving it again changes nothing.
+  playerOffSavedAs = storedSettings.player_off; // js/player.js
   pendingSettings.clear();
   rejectedSettings.clear();
   settingsLoaded = true;
@@ -341,6 +345,7 @@ function settingsStored(changes) {
   if (changes.services) lastAppliedServices = changes.services;
   if (changes.lyrics_providers) lastAppliedLyrics = changes.lyrics_providers;
   if (changes.enrich_providers) lastAppliedEnrich = changes.enrich_providers;
+  if ('player_off' in changes) window.app_player_off?.(changes.player_off);
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) || '{}');
     localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ ...saved, ...changes }));
@@ -384,6 +389,7 @@ function syncSettingDependents() {
   onVerifyHiresChange();
   onDolbyAc3Change();
   updateArtistSeparatorState($('config-first-artist').checked);
+  if ($('config-player-off')) setPlayerOff($('config-player-off').checked);
   applyTheme($('config-theme').value);
   applyAccent($('config-accent').value);
   applyDensity($('config-density').value);

@@ -19,6 +19,7 @@ const TABLE = [
   ['config-accent', 'amber', 'blue', { accent: 'blue' }],
   ['config-density', 'comfortable', 'compact', { density: 'compact' }],
   ['config-start-page', 'home', 'downloads', { start_page: 'downloads' }],
+  ['config-player-off', false, true, { player_off: true }],
   ['config-sound-enabled', true, false, { sound_enabled: false, notification_sound: false }],
   ['config-preview-volume', '100', '40', { preview_volume: 40 }],
   ['config-provider-fallback', true, false, { fallback_services: false }],
@@ -93,7 +94,7 @@ function page(values = {}, { answer = true, reply = { status: 'ok' } } = {}) {
     onPostChange: noop, onTranscodeChange: noop, onVerifyHiresChange: noop,
     onDolbyAc3Change: noop, updateArtistSeparatorState: noop, applyTheme: noop,
     applyAccent: noop, applyDensity: noop, onNotificationSoundChange: noop,
-    changePreviewVolume: noop, clearTimeout, setTimeout,
+    changePreviewVolume: noop, setPlayerOff: noop, clearTimeout, setTimeout,
   });
   vm.runInContext([cut('delayRange'), cut('buildConfig'), source('js/settings-save.js')].join('\n'), ctx);
   vm.runInContext('initSettingsBaseline()', ctx);

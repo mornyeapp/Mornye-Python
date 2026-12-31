@@ -326,6 +326,11 @@ _controller: CastController | None = None
 _controller_lock = threading.Lock()
 
 
+def running_cast_controller() -> CastController | None:
+    """The controller when something made one; never makes it."""
+    return _controller
+
+
 def get_cast_controller(
     is_allowed: Callable[[Path], bool], push: Push
 ) -> CastController:

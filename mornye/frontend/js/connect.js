@@ -222,6 +222,7 @@ function castAvailable() {
 var connectPanelOpen = false;
 
 async function openCastPicker(button, refresh = false) {
+  if (playerOff()) return;
   if (!refresh && connectPanelOpen) { closeConnectPanel(); return; }
   const api = window.pywebview?.api;
   const cast = castAvailable();
@@ -396,7 +397,7 @@ async function stopCasting({ lost = false } = {}) {
   document.body.classList.remove('is-casting');
   castButtonsShow(false, 'Play on another device');
   if (lost) toastMgr.warning(`Stopped playing on ${name}`);
-  if (playerIndex >= 0) {
+  if (playerIndex >= 0 && !playerOff()) {
     await loadPlayerTrack(playerIndex);
     if (at > 1) playerEngine.currentTime = at;
     if (!wasPlaying) { playerBecause(`casting to ${name} stopped while the music was paused`); playerEngine.pause(); }
@@ -418,7 +419,7 @@ var CONNECT_REPORT_MS = 250;
 var CONNECT_HEARTBEAT_MS = 15000;
 var CONNECT_HANDOFF_MAX = 1000;                 // queue entries sent on a transfer
 var connect = {
-  id: '', name: '', kind: 'browser', ready: false, starting: false,
+  id: '', name: '', kind: 'browser', ready: false, starting: false, again: false,
   devices: [], activeId: null, remoteId: '', localEngine: null, applying: false,
   timer: 0, beat: 0, last: null, lastSig: '', lastAt: 0,
 };
@@ -556,7 +557,21 @@ async function connectInit() {
     console.warn('Connect unavailable', e);
   } finally {
     connect.starting = false;
+    if (connect.again) { connect.again = false; connectReregister(); }
   }
+}
+
+// The backend says what a page may do when it registers: register again.
+async function connectReregister() {
+  const api = connectApi();
+  // A registration on its way may carry the old answer: once more after it.
+  if (connect.starting) { connect.again = true; return; }
+  if (!api || !connect.ready) return;
+  connect.ready = false;
+  clearTimeout(connect.timer);
+  connect.last = null;
+  try { await api.connect_unregister(connect.id); } catch (e) { /* registering renews it */ }
+  await connectInit();
 }
 
 async function connectBeat() {
@@ -701,7 +716,7 @@ async function connectLeaveRemote({ lost = false, keep = true } = {}) {
 // Shows the remote device's queue and song here, without playing anything.
 async function connectFollow(id, state, extra) {
   const receivedAt = performance.now();
-  if (playerEngine.kind !== 'remote' && !connectEnterRemote()) return;
+  if (playerOff() || (playerEngine.kind !== 'remote' && !connectEnterRemote())) return;
   const changedDevice = connect.remoteId !== id;
   connect.remoteId = id;
   let paths = Array.isArray(extra?.paths) ? extra.paths : [];
@@ -787,7 +802,7 @@ async function connectSendRemote(action, args) {
 // app_connect_command: a remote's command for this page's player.
 async function connectRun(action, args = {}) {
   const audio = playerEngine;
-  if (audio.kind === 'remote' && action !== 'play_queue') return;
+  if (playerOff() || (audio.kind === 'remote' && action !== 'play_queue')) return;
   playerLog(`Connect: another device asked for ${action}`);
   playerBecause(`Connect: another device asked for ${action}`);
   switch (action) {

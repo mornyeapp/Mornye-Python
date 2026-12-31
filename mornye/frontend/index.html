@@ -175,7 +175,7 @@
     <nav id="section-tabs" aria-label="Section pages" data-current="listen">
       <div class="seg-tabs" data-section="listen" role="group" aria-label="Home">
         <button type="button" class="seg-tab active" data-view="home" data-onclick="switchView('home')" aria-current="page">Home</button>
-        <button type="button" class="seg-tab hidden" data-view="radio" id="nav-radio" data-onclick="openRadio()">Radio</button>
+        <button type="button" class="seg-tab hidden" data-view="radio" id="nav-radio" data-onclick="openRadio()"><span data-player>Radio</span><span class="player-off-only">Podcasts</span></button>
         <button type="button" class="seg-tab" data-view="stats" data-onclick="switchView('stats')">Stats</button>
       </div>
       <!-- The Library's pages; Edit Library reorders and hides them. -->
@@ -354,7 +354,7 @@
                  folder that is not there, where the Player stopped, and a
                  Library with nothing in it. -->
             <div id="listen-notice" class="listen-notice hidden" role="status"></div>
-            <section id="listen-hero" class="listen-hero hidden" aria-label="Continue listening"></section>
+            <section id="listen-hero" data-player class="listen-hero hidden" aria-label="Continue listening"></section>
             <section id="listen-empty" class="listen-empty hidden">
               <h2 id="listen-empty-title">Nothing in your library yet</h2>
               <p id="listen-empty-text">Paste a link at the top to download music, or choose the folder where you keep yours.</p>
@@ -418,7 +418,7 @@
       <div class="s-header">
         <div class="player-heading">
           <h1 id="player-title">Player</h1>
-          <p>Browse and play music from your local library.</p>
+          <p>Browse<span data-player> and play</span> music from your local library.</p>
           <p class="m-only" id="player-msub"></p>
         </div>
       </div>
@@ -474,7 +474,7 @@
         </div>
         <div id="player-toolbar" class="player-toolbar hidden">
           <div class="pt-row">
-            <div class="pt-group" id="player-play-controls" role="group" aria-label="Playback">
+            <div class="pt-group" id="player-play-controls" data-player role="group" aria-label="Playback">
               <button class="pt-btn primary" type="button" data-onclick="playAllFromLibrary(false)">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg><span>Play<span class="m-hide">&nbsp;all</span></span></button>
               <button class="pt-btn" type="button" data-onclick="playAllFromLibrary(true)">
@@ -1489,7 +1489,7 @@
           </div>
         </div>
         <div class="tc" id="tc-sound" data-title="Sound" role="tabpanel" aria-label="Sound">
-          <div class="s-section">
+          <div data-player class="s-section">
             <div class="s-title">Queue</div>
             <div class="s-row">
               <span class="s-label">Keep playing similar songs<small>When the queue ends, similar songs from your library follow. This device only.</small></span>
@@ -1497,8 +1497,8 @@
             </div>
           </div>
           <div id="sound-native">
-            <div id="np-engine-note" class="s-section np-engine-note hidden" role="status"></div>
-            <div class="s-section np-native-only">
+            <div id="np-engine-note" data-player class="s-section np-engine-note hidden" role="status"></div>
+            <div data-player class="s-section np-native-only">
               <div class="s-title">Output</div>
               <div class="s-row">
                 <span class="s-label">Output device<small>Where the music comes out.</small></span>
@@ -1517,7 +1517,7 @@
                 </select>
               </div>
             </div>
-            <div class="s-section np-native-only" id="np-eq-section">
+            <div class="s-section np-native-only" id="np-eq-section" data-player>
               <div class="s-title">Equalizer</div>
               <div class="s-row hidden" id="np-headphones-row">
                 <span class="s-label">Headphones<small id="np-headphones-state">A measured correction for your headphones, under the equalizer.</small></span>
@@ -1595,7 +1595,7 @@
           </div>
           <button type="button" class="act-btn secondary s-more" aria-expanded="false" aria-controls="more-sound" data-onclick="toggleSettingsMore(this)">Show more</button>
           <div class="s-extra" id="more-sound">
-            <div class="s-section">
+            <div data-player class="s-section">
               <div class="s-title">Audio engine</div>
               <div class="s-row">
                 <span class="s-label">Engine<small>Native (libmpv) is needed for the options here; the window's engine plays through the system mixer.</small></span>
@@ -1606,7 +1606,7 @@
                 </select>
               </div>
             </div>
-            <div class="s-section np-native-only">
+            <div data-player class="s-section np-native-only">
               <div class="s-title">Audio output</div>
               <div class="s-row">
                 <span class="s-label">Exclusive mode<small>Takes the device for itself (WASAPI exclusive, Core Audio hog mode): bit-perfect, and no other app is heard meanwhile.</small></span>
@@ -1641,7 +1641,7 @@
                 <label class="toggle"><input type="checkbox" id="np-opt-upmix" data-np-opt="upmix"><span class="toggle-sl"></span></label>
               </div>
             </div>
-            <div class="s-section np-native-only">
+            <div data-player class="s-section np-native-only">
               <div class="s-title">Levels and timing</div>
               <div class="s-row">
                 <span class="s-label">ReplayGain pre-amp<small>dB added on top of the tag's gain.</small></span>
@@ -1825,7 +1825,7 @@
                   </label>
                 </div>
               </div>
-              <div class="s-section">
+              <div class="s-section" data-player>
                 <div class="s-title">Other computers</div>
                 <div class="s-row" id="link-computers-row">
                   <span class="s-label">Other computers<small>Play on another computer running Mornye, and let it play here. Connect asks there to allow this computer; a PIN works too.</small></span>
@@ -1846,7 +1846,7 @@
                 <div id="link-computers" class="link-devices hidden"></div>
               </div>
             </div>
-            <div class="s-section hidden" id="connect-more">
+            <div class="s-section hidden" data-player id="connect-more">
               <div class="s-title">Server playback</div>
               <div class="s-row hidden" id="connect-speaker-row">
                 <span class="s-label">Use the server as a speaker<small id="connect-speaker-hint">The server plays out loud through its own audio output when picked in "Play on". Admins only.</small></span>
@@ -1929,6 +1929,10 @@
                 <option value="last">Last page</option>
               </select>
             </div>
+            <div class="s-row">
+              <span class="s-label">Turn off the player<small>For using Mornye only to download. Nothing plays on this computer; downloads, the Library, phone streaming and Subsonic apps keep working. Nothing is deleted.</small></span>
+              <label class="toggle"><input type="checkbox" id="config-player-off" data-onchange="setPlayerOff(this.checked)"><span class="toggle-sl"></span></label>
+            </div>
             <!-- One typeface now (redesign §2); kept hidden so app.js's reads of
             #config-font keep working. -->
             <div class="s-row hidden" aria-hidden="true">
@@ -2002,11 +2006,11 @@
           <div class="s-extra" id="more-app">
             <div class="s-section">
               <div class="s-title">Now Playing screen</div>
-              <div class="s-row">
+              <div class="s-row" data-player>
                 <span class="s-label">Canvas<small>Loops the short video saved with a track (Save Spotify Canvas) in place of its cover, as Spotify does. Saved on this device.</small></span>
                 <label class="toggle"><input type="checkbox" id="np-canvas-enabled" checked data-onchange="setCanvasEnabled(this.checked)"><span class="toggle-sl"></span></label>
               </div>
-              <div class="s-row">
+              <div class="s-row" data-player>
                 <span class="s-label">Moving background<small>The cover's colours drift slowly behind the player. Saved on this device.</small></span>
                 <label class="toggle"><input type="checkbox" id="np-moving-bg-enabled" data-onchange="setMovingBackground(this.checked)"><span class="toggle-sl"></span></label>
               </div>
@@ -2014,21 +2018,21 @@
                 <span class="s-label">Colour from the cover<small>The player bar, the side column and album and playlist pages take the colour of their cover. Saved on this device.</small></span>
                 <label class="toggle"><input type="checkbox" id="art-tint-enabled" checked data-onchange="setArtTintEnabled(this.checked)"><span class="toggle-sl"></span></label>
               </div>
-              <div class="s-row">
+              <div class="s-row" data-player>
                 <span class="s-label">Cover size<small>How large the cover is in Now Playing. Saved on this device.</small></span>
                 <div class="volume-control">
                   <input type="range" class="am-range" id="np-cover-size" min="60" max="100" step="5" value="100" data-oninput="setCoverSize(this.value)" aria-label="Cover size">
                   <span class="volume-value" id="np-cover-size-value">100%</span>
                 </div>
               </div>
-              <div class="s-row">
+              <div class="s-row" data-player>
                 <span class="s-label">Lyrics blur<small>How strongly the lines around the one being sung are blurred, as in the mobile app. Saved on this device.</small></span>
                 <div class="volume-control">
                   <input type="range" class="am-range" id="np-lyrics-blur" min="0" max="150" step="10" value="100" data-oninput="setLyricsBlur(this.value)" aria-label="Lyrics blur">
                   <span class="volume-value" id="np-lyrics-blur-value">100%</span>
                 </div>
               </div>
-              <div class="s-row">
+              <div class="s-row" data-player>
                 <span class="s-label">Lyrics text size<small>How large synced and plain lyrics are in Now Playing. Saved on this device.</small></span>
                 <div class="volume-control">
                   <input type="range" class="am-range" id="np-lyrics-size" min="80" max="140" step="5" value="100" data-oninput="setLyricsSize(this.value)" aria-label="Lyrics text size">
@@ -2036,7 +2040,7 @@
                 </div>
               </div>
             </div>
-            <div id="listening-services" class="hidden">
+            <div id="listening-services" data-player class="hidden">
               <h2 class="s-subhead">Listening services</h2>
               <div class="s-section hidden" id="lastfm-section">
                 <div class="s-title">Last.fm</div>
@@ -2435,9 +2439,9 @@
         <div id="radio-top">
           <h1 id="radio-title">Radio</h1>
           <div class="seg-tabs" role="tablist" aria-label="Radio">
-            <button type="button" class="seg-tab active" data-tab="stations" data-onclick="setRadioTab('stations')" role="tab" aria-selected="true"><span>Stations</span></button>
+            <button data-player type="button" class="seg-tab active" data-tab="stations" data-onclick="setRadioTab('stations')" role="tab" aria-selected="true"><span>Stations</span></button>
             <button type="button" class="seg-tab" data-tab="podcasts" data-onclick="setRadioTab('podcasts')" role="tab" aria-selected="false"><span>Podcasts</span></button>
-            <button type="button" class="seg-tab" data-tab="books" data-onclick="setRadioTab('books')" role="tab" aria-selected="false"><span>Audiobooks</span></button>
+            <button data-player type="button" class="seg-tab" data-tab="books" data-onclick="setRadioTab('books')" role="tab" aria-selected="false"><span>Audiobooks</span></button>
           </div>
         </div>
         <div id="radio-body" class="rd-body"></div>
@@ -2882,7 +2886,7 @@
     </div>
   </div>
     <!-- Lyrics and Up Next beside the page on a computer (js/side-panel.js). -->
-  <aside id="side-panel" class="side-panel hidden" aria-label="Lyrics, Up Next and Recent">
+  <aside id="side-panel" data-player class="side-panel hidden" aria-label="Lyrics, Up Next and Recent">
     <div class="sp-head">
       <div class="sp-tabs" role="tablist">
         <button type="button" id="sp-tab-lyrics" class="sp-tab" role="tab" aria-controls="sp-lyrics">Lyrics</button>
@@ -2973,7 +2977,7 @@
 <!-- Connect, as in Spotify (openCastPicker in js/connect.js): where the music plays
      on top, in the signal colour; the account's other devices and the
      receivers this computer can cast to below. A click moves playback. -->
-<aside id="connect-panel" class="connect-panel hidden" role="dialog" aria-labelledby="connect-panel-title">
+<aside id="connect-panel" data-player class="connect-panel hidden" role="dialog" aria-labelledby="connect-panel-title">
   <div class="cp-head">
     <h2 id="connect-panel-title">Connect</h2>
     <button type="button" class="cp-close" data-onclick="closeConnectPanel()" aria-label="Close" title="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
@@ -2981,7 +2985,7 @@
   <div id="connect-panel-body" class="cp-body"></div>
 </aside>
 
-<div id="player-bar" class="hidden" role="region" aria-label="Player">
+<div id="player-bar" data-player class="hidden" role="region" aria-label="Player">
   <audio id="player-audio" preload="metadata"></audio>
   <div class="pl-info u-cursor-pointer" role="button" tabindex="0" data-activate data-onclick="openNowPlaying()" title="Open the full player">
     <span id="pl-artwork" class="pl-artwork" aria-hidden="true">
@@ -3053,7 +3057,7 @@
   </div>
 </div>
 
-<div id="player-stats-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="player-stats-title">
+<div id="player-stats-modal" data-player class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="player-stats-title">
   <div class="modal-content player-stats">
     <div class="modal-header">
       <h2 id="player-stats-title">Playback statistics</h2>
@@ -3082,7 +3086,7 @@
   </div>
 </div>
 
-<div id="np-view" class="hidden" role="dialog" aria-modal="true" aria-label="Now playing">
+<div id="np-view" data-player class="hidden" role="dialog" aria-modal="true" aria-label="Now playing">
   <div id="np-bg"></div>
   <!-- The view covers the titlebar, so it brings its own strip to drag the
        frameless window by (pywebview's drag-region class). -->

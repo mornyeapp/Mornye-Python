@@ -60,6 +60,10 @@ document.write('<link rel="stylesheet" href="css/shell.css?_=' + Date.now() + '"
 // readable this early) and gui-settings.json server-side (survives a
 // restart even when the web view's storage does not — see save_theme()
 // in app.py). applyTheme() in app.js reconciles the two after load.
+// "Turn off the player" (js/player.js): no flash of the player bar.
+try {
+  if (localStorage.getItem('mornye-player-off') === '1') document.documentElement.classList.add('player-off');
+} catch (e) {}
 (function () {
   var mode = 'auto';
   try { mode = localStorage.getItem('mornye-theme-mode') || 'auto'; } catch (e) {}

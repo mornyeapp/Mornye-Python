@@ -22,6 +22,7 @@ from ..core.native_player import (
     load_options,
     parse_filter_list,
 )
+from ..core.player_off import MESSAGE as _PLAYER_OFF, player_off
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +48,12 @@ class NativePlayerMixin:
     def _desktop(self) -> bool:
         return getattr(self, "_window", None) is not None
 
+    def _player_off(self) -> bool:
+        return player_off(getattr(self, "owner", "") or "")
+
     def _native(self) -> NativePlayer:
+        if self._player_off():
+            raise NativePlayerUnavailable(_PLAYER_OFF)
         if not self._desktop():
             raise NativePlayerUnavailable(_DESKTOP_ONLY)
         with self._native_player_lock:
@@ -83,6 +89,8 @@ class NativePlayerMixin:
         """Whether the native engine can play here, and its stored options."""
         if not self._desktop():
             return {"status": "ok", "available": False, "reason": _DESKTOP_ONLY}
+        if self._player_off():
+            return {"status": "ok", "available": False, "reason": _PLAYER_OFF}
         return self._native_call(lambda: self._native().status())
 
     def _native_next(self, path: Any) -> str | None:
@@ -136,6 +144,8 @@ class NativePlayerMixin:
     def _windows(self) -> Any:
         from ..core.windows_media_player import WindowsMediaPlayer
 
+        if self._player_off():
+            raise NativePlayerUnavailable(_PLAYER_OFF)
         with self._native_player_lock:
             if self._windows_player is None:
                 self._windows_player = WindowsMediaPlayer(

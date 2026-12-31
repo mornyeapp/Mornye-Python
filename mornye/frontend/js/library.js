@@ -1846,7 +1846,7 @@ function libAlbumCardHtml(a) {
   const meta = [a.artist, a.year].filter(Boolean).join(' · ');
   return `<div class="pl-card" role="listitem" tabindex="0" data-activate data-album="${escHtml(a.key)}" title="${escHtml(a.title)} — ${escHtml(a.artist)}">
     <div class="pl-card-art">${libCoverHtml(a.tracks[0]?.path, 320)}
-      <button type="button" class="pl-card-play" data-play-album="${escHtml(a.key)}" aria-label="Play ${escHtml(a.title)}">${LIB_PLAY_SVG}</button></div>
+      <button type="button" data-player class="pl-card-play" data-play-album="${escHtml(a.key)}" aria-label="Play ${escHtml(a.title)}">${LIB_PLAY_SVG}</button></div>
     <div class="pl-card-t">${escHtml(a.title)}</div>
     <div class="pl-card-a">${escHtml(meta)}</div>
   </div>`;
@@ -1857,7 +1857,7 @@ function libArtistCardHtml(a) {
   const meta = `${plural(a.albums.size, 'album')} · ${plural(a.tracks.length, 'track')}`;
   return `<div class="pl-card artist" role="listitem" tabindex="0" data-activate data-artist="${escHtml(a.key)}" title="${escHtml(a.name)}">
     <div class="pl-card-art">${libCoverHtml((first?.tracks[0] || a.tracks[0])?.path, 320, '', a.name)}
-      <button type="button" class="pl-card-play" data-play-artist="${escHtml(a.key)}" aria-label="Play ${escHtml(a.name)}">${LIB_PLAY_SVG}</button></div>
+      <button type="button" data-player class="pl-card-play" data-play-artist="${escHtml(a.key)}" aria-label="Play ${escHtml(a.name)}">${LIB_PLAY_SVG}</button></div>
     <div class="pl-card-t">${escHtml(a.name)}</div>
     <div class="pl-card-a">${escHtml(meta)}</div>
   </div>`;
@@ -1930,8 +1930,8 @@ function libPlaylistHeaderHtml(playlist) {
         ${playlist.file ? `<div class="pl-playlist-description">${escHtml(playlist.path)}${playlist.missing ? ` · ${escHtml(plural(playlist.missing, 'song'))} not found` : ''}</div>` : ''}
         <div class="pl-detail-meta">${meta.join('<span aria-hidden="true"> · </span>')}</div>
         <div class="pl-detail-actions">
-          <button class="pt-btn primary" type="button" data-play-player-playlist="${escHtml(playlist.id)}">${LIB_PLAY_SVG}Play</button>
-          <button class="pt-btn" type="button" data-shuffle-player-playlist="${escHtml(playlist.id)}">${LIB_SHUFFLE_SVG}Shuffle</button>
+          <button data-player class="pt-btn primary" type="button" data-play-player-playlist="${escHtml(playlist.id)}">${LIB_PLAY_SVG}Play</button>
+          <button data-player class="pt-btn" type="button" data-shuffle-player-playlist="${escHtml(playlist.id)}">${LIB_SHUFFLE_SVG}Shuffle</button>
           ${missing ? `<button class="pt-btn" type="button" data-download-player-playlist="${escHtml(playlist.id)}" title="Download the songs that are not in your library">${LIB_DOWNLOAD_SVG}Download missing</button>` : ''}
           ${playlist.file ? `<button class="pt-btn" type="button" data-save-file-playlist="${escHtml(playlist.id)}">Save as playlist</button>` : libShareButton('playlist', playlist.id)}
           <button class="pt-btn pl-more-btn" type="button" data-group-menu="playlist" data-group-key="${escHtml(playlist.id)}" aria-haspopup="menu" aria-label="More" title="${playlist.file ? 'More' : "More: edit, export and the playlist's other actions"}">${LIB_MORE_SVG}</button>
@@ -1955,8 +1955,8 @@ function libShareButton(kind, key) {
 
 function libDetailActions(kind, key) {
   return `<div class="pl-detail-actions">
-    <button class="pt-btn primary" type="button" data-play-${kind}="${escHtml(key)}">${LIB_PLAY_SVG}Play</button>
-    <button class="pt-btn" type="button" data-shuffle-${kind}="${escHtml(key)}">${LIB_SHUFFLE_SVG}Shuffle</button>
+    <button data-player class="pt-btn primary" type="button" data-play-${kind}="${escHtml(key)}">${LIB_PLAY_SVG}Play</button>
+    <button data-player class="pt-btn" type="button" data-shuffle-${kind}="${escHtml(key)}">${LIB_SHUFFLE_SVG}Shuffle</button>
     ${kind === 'album' ? libShareButton(kind, key) : ''}
     <button class="pt-btn pl-more-btn" type="button" data-group-menu="${kind}" data-group-key="${escHtml(key)}" aria-haspopup="menu" aria-label="More" title="More">${LIB_MORE_SVG}</button>
   </div>`;
@@ -2094,12 +2094,12 @@ function libDiscographyHtml(albums, singles) {
               <button type="button" class="pl-disco-title" data-album="${escHtml(al.key)}">${escHtml(al.title)}</button>
               <span class="pl-disco-meta">${escHtml([al.year && String(al.year).slice(0, 4), plural(al.tracks.length, 'song'), libDuration(al.duration)].filter(Boolean).join(' · '))}</span>
             </div>
-            <button type="button" class="pl-round" data-shuffle-album="${escHtml(al.key)}" aria-label="Shuffle ${escHtml(al.title)}" title="Shuffle">${LIB_SHUFFLE_SVG}</button>
-            <button type="button" class="pl-round primary" data-play-album="${escHtml(al.key)}" aria-label="Play ${escHtml(al.title)}" title="Play">${LIB_PLAY_SVG}</button>
+            <button type="button" data-player class="pl-round" data-shuffle-album="${escHtml(al.key)}" aria-label="Shuffle ${escHtml(al.title)}" title="Shuffle">${LIB_SHUFFLE_SVG}</button>
+            <button type="button" data-player class="pl-round primary" data-play-album="${escHtml(al.key)}" aria-label="Play ${escHtml(al.title)}" title="Play">${LIB_PLAY_SVG}</button>
             <button type="button" class="pl-round" data-group-menu="album" data-group-key="${escHtml(al.key)}" aria-haspopup="menu" aria-label="More for ${escHtml(al.title)}" title="More">${LIB_MORE_SVG}</button>
           </div>
           <div class="pl-disco-songs" role="list">${al.tracks.map((t, i) => `
-            <div class="pl-disco-song" role="listitem" tabindex="0" data-activate data-disco-song="${escHtml(al.key)}" data-n="${i}" data-p="${escHtml(t.path)}" title="Play ${escHtml(t.title)}">
+            <div class="pl-disco-song" role="listitem" tabindex="0" data-activate data-disco-song="${escHtml(al.key)}" data-n="${i}" data-p="${escHtml(t.path)}" title="${playerOff() ? '' : 'Play '}${escHtml(t.title)}">
               <span class="pl-disco-n">${t.track || i + 1}</span>
               <span class="pl-disco-t">${escHtml(t.title)}${t.artist && t.artist !== al.artist ? `<span class="pl-disco-a"> · ${escHtml(t.artist)}</span>` : ''}</span>
               <span class="pl-disco-d">${t.duration_s ? fmtTime(t.duration_s) : ''}</span>
@@ -2153,7 +2153,7 @@ function libArtistHeaderHtml(a, albums) {
   const topHtml = top.tracks.length ? `<section class="pl-artist-sec">
       <h3 class="pl-sec-title"><button type="button" class="pl-sec-link" data-artist-songs="${escHtml(a.name)}" title="All songs">${top.ranked ? 'Top Songs' : 'Songs'}<span aria-hidden="true"> ›</span></button></h3>
       <div class="pl-top-list" role="list">${top.tracks.map((t, i) => `
-        <div class="pl-top-row" role="listitem" tabindex="0" data-activate data-artist-top="${i}" title="Play ${escHtml(t.title)}">
+        <div class="pl-top-row" role="listitem" tabindex="0" data-activate data-artist-top="${i}" title="${playerOff() ? '' : 'Play '}${escHtml(t.title)}">
           ${libCoverHtml(t.path, 120, 'pl-top-cover')}
           <div class="pl-top-info"><span class="pl-top-t">${escHtml(t.title)}</span><span class="pl-top-a">${escHtml([t.album, t.year].filter(Boolean).join(' · '))}</span></div>
           <span class="pl-top-dur">${t.duration_s ? fmtTime(t.duration_s) : ''}</span>
@@ -2168,8 +2168,8 @@ function libArtistHeaderHtml(a, albums) {
         <h2 class="pl-artist-name">${escHtml(a.name)}</h2>
         <div class="pl-artist-meta">${meta.map(escHtml).join('<span aria-hidden="true"> · </span>')}</div>
         <div class="pl-artist-actions">
-          <button type="button" class="pl-round" data-shuffle-artist="${escHtml(a.key)}" aria-label="Shuffle ${escHtml(a.name)}" title="Shuffle">${LIB_SHUFFLE_SVG}</button>
-          <button type="button" class="pl-round primary" data-play-artist="${escHtml(a.key)}" aria-label="Play ${escHtml(a.name)}" title="Play">${LIB_PLAY_SVG}</button>
+          <button type="button" data-player class="pl-round" data-shuffle-artist="${escHtml(a.key)}" aria-label="Shuffle ${escHtml(a.name)}" title="Shuffle">${LIB_SHUFFLE_SVG}</button>
+          <button type="button" data-player class="pl-round primary" data-play-artist="${escHtml(a.key)}" aria-label="Play ${escHtml(a.name)}" title="Play">${LIB_PLAY_SVG}</button>
           <button type="button" class="pl-round" data-group-menu="artist" data-group-key="${escHtml(a.key)}" aria-haspopup="menu" aria-label="More for ${escHtml(a.name)}" title="More">${LIB_MORE_SVG}</button>
         </div>
       </div>
@@ -2222,7 +2222,7 @@ function libRowHtml(t, i) {
     ? `<button type="button" class="pl-row-action pl-row-download" data-download-player-track="${i}" aria-label="Download ${escHtml(t.title)}" title="Download">${LIB_DOWNLOAD_SVG}</button>`
     : '';
   return `<div class="pl-row ${remote ? 'is-remote' : ''}" role="listitem" tabindex="0" data-activate data-i="${i}" data-p="${remote ? '' : escHtml(t.path)}" data-size="0">
-    <div class="pl-num"><span class="n">${num}</span><span class="pi" aria-hidden="true">${LIB_PLAY_SVG}</span><span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></div>
+    <div class="pl-num"><span class="n">${num}</span><span class="pi" data-player aria-hidden="true">${LIB_PLAY_SVG}</span><span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></div>
     <div class="pl-thumb"><img alt="" draggable="false"></div>
     <div class="pl-main"><div class="pl-main-info"><div class="pl-t">${escHtml(t.title)}${badge}</div>${art ? `<div class="pl-a">${escHtml(art)}</div>` : ''}</div>${download}${rowAction}${more}</div>
     <div class="pl-dur">${t.duration_s ? fmtTime(t.duration_s) : ''}</div>

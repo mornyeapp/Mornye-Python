@@ -115,6 +115,7 @@
  "config-metadata-delay-max",
  "config-metadata-delay-min",
  "config-network-destination",
+ "config-player-off",
  "config-playlist-sub",
  "config-post-action",
  "config-post-cmd",

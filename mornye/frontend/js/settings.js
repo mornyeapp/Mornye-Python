@@ -154,6 +154,7 @@ const DEFAULT_SETTINGS = {
   accent: 'amber',
   density: 'comfortable',
   start_page: 'home',
+  player_off: false,
   sound_enabled: true,
   notification_sound: true,
   preview_volume: 100,

@@ -103,7 +103,9 @@ function drawPersonalHome() {
   renderRewindHomeCard();
   rescueRecentSongs();
   const order = personalHome.order || [];
-  const all = (personalHome.layout || []).map(s => s.id);
+  // The drawn ones too: turning off the player takes sections off the layout.
+  const drawn = [...wrap.querySelectorAll('.m-home-sec')].map(el => el.dataset.sec);
+  const all = new Set([...(personalHome.layout || []).map(s => s.id), ...drawn]);
   all.forEach((id) => {
     const el = homeSectionEl(id);
     if (!el) return;
@@ -188,7 +190,7 @@ function drawHomeSection(id) {
       <div class="m-shortcut" role="listitem" tabindex="0" data-activate data-home-shortcut="${i}"${t.cover_path ? ` data-cover-path="${escHtml(t.cover_path)}"` : ''} title="${escHtml(t.title)}">
         <div class="explore-cover-blank" aria-hidden="true">${t.kind === 'playlist' ? '≡' : '♪'}</div>
         <span class="m-shortcut-title">${escHtml(t.title)}</span>
-        <button type="button" class="m-shortcut-play" data-home-shortcut-play="${i}" aria-label="Play ${escHtml(t.title)}" title="Play">${LIB_PLAY_SVG}</button>
+        <button type="button" class="m-shortcut-play" data-player data-home-shortcut-play="${i}" aria-label="Play ${escHtml(t.title)}" title="Play">${LIB_PLAY_SVG}</button>
       </div>`).join('')}</div>` : '';
     el.classList.toggle('hidden', !tiles.length);
     if (tiles.length) fillHomeCovers(el);
@@ -201,7 +203,8 @@ function drawHomeSection(id) {
         <span class="m-quick-text"><span class="m-quick-title">${escHtml(s.title)}</span><span class="m-quick-artist">${escHtml(s.artist)}</span></span>
       </button>`).join('')}</div>` : '';
   } else if (id === 'pins') {
-    const pins = personalHome.pins || [];
+    // With the player off a genre or folder pin has nothing to open.
+    const pins = (personalHome.pins || []).filter(p => !playerOff() || !['genre', 'folder'].includes(p.kind));
     const KIND = { album: 'Album', playlist: 'Playlist', artist: 'Artist', genre: 'Genre', folder: 'Folder' };
     html = pins.length ? `<div class="explore-grid">${pins.map(p => homeCard({
       title: p.title,
@@ -463,8 +466,8 @@ async function resetEditHome() {
       const mix = personalHome?.sections?.mixes?.[Number(mixMenu.dataset.homeMixMenu)];
       if (!mix) return;
       openActionMenu(mixMenu, [
-        { label: 'Play', action: () => playHomeSongs(mix.songs, 0, false, mix.title) },
-        { label: 'Shuffle', action: () => playHomeSongs(mix.songs, 0, true, mix.title) },
+        { label: 'Play', play: true, action: () => playHomeSongs(mix.songs, 0, false, mix.title) },
+        { label: 'Shuffle', play: true, action: () => playHomeSongs(mix.songs, 0, true, mix.title) },
         { label: 'Save as Playlist', submenu: () => playlistPickerItems(mix.songs.map(homeSongItem)) },
       ], mix.title);
       return;
@@ -472,7 +475,8 @@ async function resetEditHome() {
     const episode = t.closest('[data-home-episode]');
     if (episode) {
       const ep = personalHome?.sections?.newEpisodes?.[Number(episode.dataset.homeEpisode)];
-      if (ep) playNewEpisode(ep.key);
+      if (ep && playerOff()) openEpisodeShow(ep.show_id);
+      else if (ep) playNewEpisode(ep.key);
       return;
     }
     if (t.closest('[data-home-open-radio]')) { openRadio('podcasts'); return; }
@@ -673,6 +677,8 @@ function applySettings(settings = {}) {
   if ($('config-density')) $('config-density').value = density;
   applyDensity(density);
   if ($('config-start-page')) $('config-start-page').value = cfg.start_page || 'home';
+  if ($('config-player-off')) $('config-player-off').checked = cfg.player_off === true;
+  setPlayerOff(cfg.player_off === true);
   mountHomeFeed();
   const soundEnabled = cfg.sound_enabled !== false && cfg.notification_sound !== false;
   if ($('config-sound-enabled')) $('config-sound-enabled').checked = soundEnabled;

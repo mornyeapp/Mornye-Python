@@ -32,7 +32,7 @@ export function pick(names, globals = {}) {
     const end = app.indexOf('\n}\n', m.index);
     return app.slice(m.index, end + 2);
   });
-  const ctx = vm.createContext({ URL, window: { location: { href: 'http://localhost/' } }, ...globals });
+  const ctx = vm.createContext({ URL, window: { location: { href: 'http://localhost/' } }, playerOff: () => false, ...globals });
   vm.runInContext(parts.join('\n') + `\n;({ ${names.join(', ')} })`, ctx);
   return vm.runInContext(`({ ${names.join(', ')} })`, ctx);
 }

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from .. import __version__
 from ..core import backup, smart_playlists
 from ..core.atomic_io import write_json_atomic
+from ..core.player_off import player_off
 
 logger = logging.getLogger(__name__)
 
@@ -137,6 +138,7 @@ class BackupMixin:
             return {"status": "error", "error": "Choose what to restore."}
         try:
             parsed = backup.parse(text)
+            was_off = player_off(self.owner)
             restored = backup.restore(
                 parsed, sections, self.owner, apply_audio=self._restore_audio
             )
@@ -148,6 +150,8 @@ class BackupMixin:
                 "status": "error",
                 "error": f"The backup could not be restored: {exc}",
             }
+        if player_off(self.owner) != was_off:
+            getattr(self, "_player_off_changed", lambda: None)()
         # core/backup.py fills restored smart playlists from the whole library.
         roots = getattr(self, "account_roots", None)
         if roots is not None:
