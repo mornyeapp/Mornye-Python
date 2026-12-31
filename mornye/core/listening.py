@@ -221,6 +221,13 @@ def repoint_paths(conn, new_path: Callable[[str], str | None]) -> None:
             )
 
 
+def resume_paths() -> list[str]:
+    """The files every account's Player stopped on."""
+    query = "SELECT value FROM meta WHERE key LIKE 'resume:%'"
+    states = [db.loads(row["value"], None) for row in db.connection().execute(query)]
+    return [str(s.get("path") or "") for s in states if isinstance(s, dict)]
+
+
 def rows(owner: str, since: str | None = None, until: str | None = None) -> list[dict]:
     """The daily rows of `owner`, `since` (a day, inclusive) to `until` (a
     day, exclusive), oldest first. [] on error."""

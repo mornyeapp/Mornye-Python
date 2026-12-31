@@ -492,9 +492,12 @@ class LinkPhoneLibrary:
             raise CommandError("not_found", "That phone song is no longer shared")
         name = f"{file_id}.{ext}"
         self.requests.hold(name)
-        target = self.received_dir() / name
-        if target.is_file() and target.stat().st_size:
-            return target
+        # The smaller copy the phone sent before does as well.
+        for held in dict.fromkeys((name, f"{file_id}.mp4")):
+            target = self.received_dir() / held
+            if target.is_file() and target.stat().st_size:
+                self.requests.hold(held)
+                return target
         # A source ID maps back to a device only while that phone is connected.
         device_id = next(
             (d for d in self.connected() if _phone_key(d) == phone_key), None

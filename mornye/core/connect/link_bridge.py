@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from .hub import ConnectHub, get_connect_hub
+from .link_file_requests import MAX_UPLOAD as MAX_UPLOAD  # link_peers reads it
 from .model import (
     CommandError,
     PlayerState,
@@ -56,7 +57,6 @@ PUSH_DEBOUNCE_S = 0.25
 #: While something plays, the state is sent again this often.
 HEARTBEAT_S = 15.0
 #: An uploaded song may be at most this big.
-MAX_UPLOAD = 1 << 30
 #: A song still arriving for a hand-off that receives nothing for this long
 #: is given up on: its player stops waiting for it.
 ARRIVAL_STALL_S = 20.0
@@ -209,6 +209,8 @@ class LinkConnect:
         #: Their announced sizes: name → bytes.
         self._arrival_sizes: dict[str, int] = {}
         self._arrived = threading.Condition()
+        #: Received files of the last hand-off to each target.
+        self._handed: dict[str, set[str]] = {}
         self._saved_play_queues: dict[str, dict[str, Any]] = {}
         self._desktop_queue_changed_ms = 0
         #: Profile and settings sync (link_preferences.py), set by the server.
@@ -224,6 +226,7 @@ class LinkConnect:
 
         #: ``files.request`` in flight, for playback and transfers alike.
         self.files = FileRequests(self._received_dir, send, connected)
+        self.files.wanted = self._wanted_received
         self.playlists = LinkPlaylists(
             send,
             connected,
@@ -744,8 +747,9 @@ class LinkConnect:
             transfers.receive(device, songs) for device, songs in by_device.items()
         )
         if not saving:
-            raise CommandError("not_found", "Those songs are not on a connected phone")
-        return {"saving": saving}
+            raise CommandError("not_found", "None of those songs can be saved")
+        left = len(paths) - saving
+        return {"saving": saving, **({"left": left} if left else {})}
 
     def _scan_library_after_transfer(self) -> None:
         from .. import subsonic
@@ -758,7 +762,9 @@ class LinkConnect:
         for device in self._connected():
             self._send(device, {"type": "catalog.changed"})
 
-    def file_progress(self, name: str, received: int, *, final: bool = False) -> None:
+    def file_progress(
+        self, name: str, received: int, *, final: bool = False, device_id: str = ""
+    ) -> None:
         with self._arrived:
             if name in self._arrivals:
                 if final:
@@ -767,7 +773,7 @@ class LinkConnect:
                 else:
                     self._arrivals[name] = time.monotonic()
                 self._arrived.notify_all()
-        self.files.progress(name, received, final=final)
+        self.files.progress(name, received, final=final, device_id=device_id)
 
     def upload_full(self, name: str) -> None:
         """The disk had no room for an upload of ``name``."""
@@ -775,11 +781,36 @@ class LinkConnect:
 
     def prune_received(self, keep: str) -> None:
         """Keeps ``received/`` bounded, after ``keep`` arrived there."""
-        with self._arrived:
-            wanted = {keep, *self._arrivals}
+        wanted = {keep}
         if self.transfers is not None:
             wanted |= self.transfers.in_use()
         self.files.prune(wanted)
+
+    def _wanted_received(self) -> set[str]:
+        """Received files of the play queues, the last hand-offs, where the
+        Player stopped and the songs still arriving."""
+        from ..listening import resume_paths
+        from .hub import all_hubs
+
+        folder = self._received_dir()
+        with self._arrived:
+            names = set(self._arrivals)
+        for handed in list(self._handed.values()):
+            names |= handed
+        ids: set[str] = set()
+        paths = resume_paths()
+        for hub in all_hubs():
+            for device in hub.snapshot()["devices"]:
+                paths += device.get("extra", {}).get("paths") or []
+                for ref in device.get("state", {}).get("queue") or []:
+                    ids.add(ref.get("fileId") or "")
+        for value in paths:
+            path = Path(str(value))
+            if str(value).startswith("phone://") or path.parent == folder:
+                ids.add(path.stem)
+        return names | {
+            p.name for p in folder.glob("*") if p.name.partition(".")[0] in ids
+        }
 
     # ── songs still arriving ──
     def _expect_arrivals(self, arriving: list[dict[str, Any]] | None) -> None:
@@ -1415,6 +1446,14 @@ class LinkConnect:
                     self.files.hold(path.name)
         return resolved
 
+    def _received_names(self, resolved: list[Any]) -> set[str]:
+        folder = self._received_dir()
+        return {
+            Path(item.path).name
+            for item in resolved
+            if item is not None and Path(item.path).parent == folder
+        }
+
     def _handoff_play(self, args: dict[str, Any], device_id: str) -> dict[str, Any]:
         clean = validate_handoff(args)
         resolved = self._resolve_refs(clean["queue"], clean.get("arriving"))
@@ -1431,6 +1470,7 @@ class LinkConnect:
             k: v for k, v in args.items() if k not in ("check", "arriving", "target")
         }
         handoff.setdefault("playing", True)
+        self._handed[target] = self._received_names(resolved)
         self.hub().transfer(target, handoff=handoff)
         self._handoff_target = target
         self._handoff_id = f"{int(time.time() * 1000)}-{secrets.token_hex(4)}"
@@ -1452,10 +1492,14 @@ class LinkConnect:
         resolved = self._resolve_refs(queue)
         found = [q for q, r in zip(queue, resolved, strict=False) if r is not None]
         if found:
+            target = self._require_target(args, device_id)
+            self._handed.setdefault(target, set()).update(
+                self._received_names(resolved)
+            )
             self.hub().command(
                 "queue_add",
                 {"queue": found, "next": args.get("next") is True},
-                target=self._require_target(args, device_id),
+                target=target,
             )
         return {"resolved": len(found)}
 

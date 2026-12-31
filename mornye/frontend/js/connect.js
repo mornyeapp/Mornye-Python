@@ -950,7 +950,8 @@ function linkSendItems(tracks) {
     items.push({ label: 'Save to this computer', action: async () => {
       const res = await apiSafe(api.link_save_phone_songs(theirs));
       if (!res || res.error) toastMgr.error(res?.message || 'Could not save those songs.');
-      else toastMgr.success(`Saving ${res.saving} song${res.saving === 1 ? '' : 's'} to this computer.`);
+      else toastMgr.success(`Saving ${res.saving} song${res.saving === 1 ? '' : 's'} to this computer.`
+        + (res.left ? ` ${res.left} left out: too large, or no longer on a connected phone.` : ''));
     } });
   }
   return items;

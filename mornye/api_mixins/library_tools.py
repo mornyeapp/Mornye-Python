@@ -636,7 +636,8 @@ class LibraryToolsMixin:
                 received = phone.resolve_phone_song(path)
                 from ..core.paths import cache_path
 
-                cache = cache_path("playback") / "phone" / Path(path).name
+                # Its own extension: a phone may send a smaller copy.
+                cache = cache_path("playback") / "phone" / received.name
                 cache.parent.mkdir(parents=True, exist_ok=True)
                 if (
                     not cache.is_file()

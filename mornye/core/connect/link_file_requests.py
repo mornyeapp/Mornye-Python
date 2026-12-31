@@ -24,8 +24,15 @@ from .model import CommandError
 #: A request ends after this long without a sign of the phone: no answer, no
 #: ``files.preparing``, no bytes. Never a limit on the whole song.
 SILENCE_S = 60.0
-#: How long a phone may stay at "preparing" before it starts to send.
+#: How long a phone may take before it starts to send: converting a long
+#: lossless song gives no sign (``files.preparing`` comes only to hosts with
+#: ``upload.resume``). Upload bytes of its other songs start it again.
 PREPARING_LIMIT_S = 600.0
+#: A request the phone has not answered is sent again this often: a phone
+#: ignores one for a file it is still finishing.
+RESEND_S = 3.0
+#: The largest upload taken (files.rs of the app).
+MAX_UPLOAD = 2 << 30
 #: The received files kept, oldest first to go (files.rs of the app).
 MAX_RECEIVED = 4 << 30
 #: A temporary file of an upload or a save that is this old was left behind.
@@ -64,8 +71,8 @@ class _Request:
         self.file = name
         #: What was in the folder under that id before asking.
         self.before = {p.name: _stamp(p) for p in folder.glob(f"{self.file_id}.*")}
-        self.asked = self.heard = time.monotonic()
-        self.sending = False
+        self.asked = self.heard = self.sent = time.monotonic()
+        self.answered = self.sending = False
         self.received = 0
         self.error: tuple[str, str] | None = None
         self.waiters = 0
@@ -86,6 +93,9 @@ class FileRequests:
         self.silence_s = SILENCE_S
         self.preparing_limit_s = PREPARING_LIMIT_S
         self.max_bytes = MAX_RECEIVED
+        self.resend_s = RESEND_S
+        #: Names something else still wants (queues, hand-offs, resume).
+        self.wanted: Callable[[], set[str]] = set
         self._changed = threading.Condition()
         self._pending: dict[tuple[str, str], _Request] = {}
         #: Files last handed to the player: never pruned.
@@ -157,13 +167,19 @@ class FileRequests:
                     if request.error:
                         raise CommandError(*request.error)
                     now = time.monotonic()
-                    if now - request.heard > (silence_s or self.silence_s) or (
-                        not request.sending
-                        and now - request.asked > self.preparing_limit_s
-                    ):
+                    if request.sending or silence_s:
+                        since, limit = request.heard, silence_s or self.silence_s
+                    else:
+                        since, limit = request.asked, self.preparing_limit_s
+                    if now - since > limit:
                         raise CommandError(
                             "timeout", "The phone did not send the song in time"
                         )
+                    again = not request.answered and now - request.sent >= self.resend_s
+                    if again:
+                        request.sent = now
+                if again:
+                    self._ask(device_id, request)
                 if progress is not None and request.received:
                     progress(request.received, request.size)
                 with self._changed:
@@ -201,7 +217,6 @@ class FileRequests:
             )
             if request is None:
                 return True
-            request.heard = time.monotonic()
             if kind == "files.failed":
                 reason = str(message.get("reason") or "")[:200]
                 code = reason if reason in ("no_space", "forbidden") else "unavailable"
@@ -215,22 +230,46 @@ class FileRequests:
                         and match.group(1) in _AUDIO
                         and file.startswith(request.file_id)
                     ):
-                        request.sending = True
+                        # Only the first one is a sign of life: a phone
+                        # repeating itself must not hold the request.
+                        if not request.sending:
+                            request.heard = time.monotonic()
+                        request.answered = request.sending = True
                         request.file = file
                         if type(size) is int and size > 0:
                             request.size = size
+            elif not request.sending:  # files.preparing
+                request.heard = time.monotonic()
+                request.answered = True
             self._changed.notify_all()
         return True
 
-    def progress(self, name: str, received: int, *, final: bool = False) -> None:
-        """Bytes of an upload arrived (``PUT files/<name>``)."""
+    def asked(self, device_id: str, name: str) -> bool:
+        """Whether ``device_id`` owes a file of ``name``'s song."""
         file_id = name.partition(".")[0]
         with self._changed:
-            for request in self._pending.values():
+            return any(
+                device == device_id and request.file_id == file_id
+                for (device, _), request in self._pending.items()
+            )
+
+    def progress(
+        self, name: str, received: int, *, final: bool = False, device_id: str = ""
+    ) -> None:
+        """Bytes of an upload from ``device_id`` arrived
+        (``PUT files/<name>``)."""
+        file_id = name.partition(".")[0]
+        with self._changed:
+            for (device, _), request in self._pending.items():
+                if device_id and device != device_id:
+                    continue
                 if request.file_id != file_id:
+                    # Another of its songs: this one is queued behind it.
+                    if device_id and not request.sending:
+                        request.heard = request.asked = time.monotonic()
                     continue
                 request.heard = time.monotonic()
-                request.sending = True
+                request.answered = request.sending = True
                 request.received = received
                 if final:
                     # Whole, whatever size was announced for the offer.
@@ -253,7 +292,8 @@ class FileRequests:
         with self._changed:
             owed = [r for (d, _), r in self._pending.items() if d == device_id]
             for request in owed:
-                request.heard = time.monotonic()
+                request.heard = request.asked = request.sent = time.monotonic()
+                request.answered = request.sending
         for request in owed:
             self._ask(device_id, request)
 
@@ -276,8 +316,10 @@ class FileRequests:
             self._held.append(name)
 
     def in_use(self) -> set[str]:
+        """The received files that must stay."""
+        wanted = self.wanted()
         with self._changed:
-            wanted = set(self._held)
+            wanted |= set(self._held)
             for request in self._pending.values():
                 wanted |= {request.name, request.file}
         return wanted
@@ -311,4 +353,4 @@ class FileRequests:
                 total -= size
 
 
-__all__ = ["FileRequests", "is_no_space"]
+__all__ = ["MAX_UPLOAD", "FileRequests", "is_no_space"]

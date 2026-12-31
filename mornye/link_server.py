@@ -1033,6 +1033,14 @@ _SERVER: LinkServer | None = None
 _SERVER_LOCK = threading.Lock()
 
 
+def close_link_transfers() -> None:
+    """At exit: ends what the Link server, if there is one, still does."""
+    with _SERVER_LOCK:
+        server = _SERVER
+    if server is not None:
+        server.connect.close()
+
+
 def get_link_server(roots: Callable[[], list[str]] | None = None) -> LinkServer:
     """The process's Link server; `roots` (the library folders) is taken
     from the first caller that gives one. MORNYE_LINK_NAME, _PORT, _BIND and

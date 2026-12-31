@@ -12,6 +12,7 @@ import contextlib
 import json
 import logging
 import time
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
@@ -192,17 +193,16 @@ async def _receive_file(
     import os
     import tempfile
 
-    from ..core.connect.link_bridge import MAX_UPLOAD
-    from ..core.connect.link_file_requests import is_no_space
+    from ..core.connect.link_file_requests import MAX_UPLOAD, is_no_space
 
     target = server.connect.upload_path(name)
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > MAX_UPLOAD:
         return _error(413, "too_large")
 
-    def paired() -> bool:
+    def sender() -> Any:
         header = request.headers.get("authorization")
-        return link.authenticate_bearer(server.store, header) is not None
+        return link.authenticate_bearer(server.store, header)
 
     tmp = ""
     growing = whole = False
@@ -221,20 +221,41 @@ async def _receive_file(
             if size > MAX_UPLOAD:
                 return _error(413, "too_large")
             # Unpaired while it was sending: nothing of it stays.
-            if not paired():
+            device = sender()
+            if device is None:
                 return _error(401, "unauthorized")
             await run_in_threadpool(out.write, chunk)
             # By time too: a slow phone is not a silent one.
             now = time.monotonic()
             if size - last_reported >= 1 << 20 or now - reported_at >= 0.25:
-                await run_in_threadpool(server.connect.file_progress, name, size)
+                await run_in_threadpool(
+                    partial(
+                        server.connect.file_progress,
+                        name,
+                        size,
+                        device_id=device.deviceId,
+                    )
+                )
                 last_reported, reported_at = size, now
         await run_in_threadpool(out.close)
-        if not paired():
+        device = sender()
+        if device is None:
             return _error(401, "unauthorized")
+        # A file here already stays unless this device was asked for it: it
+        # may be another device's song under the same name.
+        if target.is_file() and not server.connect.files.asked(device.deviceId, name):
+            return JSONResponse({"name": target.name, "size": size})
         os.replace(tmp, target)
         whole = True
-        await run_in_threadpool(server.connect.file_progress, name, size, final=True)
+        await run_in_threadpool(
+            partial(
+                server.connect.file_progress,
+                name,
+                size,
+                final=True,
+                device_id=device.deviceId,
+            )
+        )
     except OSError as exc:
         if not is_no_space(exc):
             raise

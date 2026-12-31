@@ -90,3 +90,15 @@ test('each entry passes its own songs, and the id as Connect gives it', async ()
   for (const item of menu([phone], api).linkSendItems(songs)) await item.action();
   assert.deepEqual(calls, [['send', 'phone:p1', ['/a.flac']], ['save', [songs[1].path]]]);
 });
+
+test('saving says what it left out', async () => {
+  const said = [];
+  const { linkSendItems } = pick(['linkSendItems', 'linkSendPaths'], {
+    connect: { devices: [phone] },
+    window: { pywebview: { api: { link_send_tracks() {}, link_save_phone_songs: () => ({ saving: 1, left: 2 }) } } },
+    apiSafe: async (p) => p,
+    toastMgr: { error() {}, success: (text) => said.push(text) },
+  });
+  await linkSendItems([songs[1]])[0].action();
+  assert.match(said[0], /^Saving 1 song to this computer\. 2 left out: /);
+});

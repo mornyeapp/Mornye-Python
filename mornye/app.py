@@ -1741,6 +1741,9 @@ class MornyeAPI(
     def Quit(self) -> None:
         # os._exit below ends the process at once: not in the middle of a write.
         bulk_lyrics.stop_all()
+        from .link_server import close_link_transfers
+
+        close_link_transfers()
         # Before the window goes: Windows' progress is on its taskbar button.
         progress = getattr(self, "_desktop_progress", None)
         if progress is not None:
@@ -4478,6 +4481,9 @@ def run_gui() -> None:
         if api._desktop_progress is not None:
             api._desktop_progress.close()
         api._close_native_player()
+        from .link_server import close_link_transfers
+
+        close_link_transfers()
 
 
 if __name__ == "__main__":

@@ -384,13 +384,11 @@ def _is_file(path: str) -> bool:
         return False
 
 
-def _remove_leftovers(folder: str) -> None:
+def _remove_leftovers(folder: str, name: re.Pattern[str] = _TEMP_NAME) -> None:
     with suppress(OSError):
         with os.scandir(folder) as entries:
             for entry in entries:
-                if _TEMP_NAME.match(entry.name) and entry.is_file(
-                    follow_symlinks=False
-                ):
+                if name.match(entry.name) and entry.is_file(follow_symlinks=False):
                     with suppress(OSError):
                         os.unlink(entry.path)
 

@@ -4,6 +4,7 @@ uploads only when asked (``files.request``), as the app does
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import json
 import os
@@ -11,6 +12,7 @@ import queue
 import ssl
 import threading
 import time
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -129,6 +131,11 @@ class Phone:
         #: name → "fail", "silent", or a callable(phone, name)
         self.answers: dict[str, object] = {}
         self.puts: queue.Queue = queue.Queue()
+        #: As the app: a name asked for is ignored until it was answered
+        #: whole, ``linger`` being the way back of the PUT's answer.
+        self._requested: set[str] = set()
+        self._lock = threading.Lock()
+        self.linger = 0.0
         self.ws = None
         self.features: list[str] = []
         self.connect()
@@ -140,6 +147,7 @@ class Phone:
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
         url = self.base.replace("https", "wss") + "/ws"
+        self._requested = set()
         # A handshake on loopback now and then never completes (about 1 in
         # 400 here, with or without the transfer code): tried once more.
         for attempt in (1, 2):
@@ -151,6 +159,10 @@ class Phone:
             except TimeoutError:
                 if attempt == 2:
                     raise
+                warnings.warn(
+                    "a Link websocket handshake timed out; trying again",
+                    stacklevel=2,
+                )
         self.ws.send(
             json.dumps({"type": "hello", "deviceId": self.device_id, "name": "Pixel"})
         )
@@ -174,6 +186,22 @@ class Phone:
             pass
 
     def _asked(self, name: str) -> None:
+        from websockets.exceptions import ConnectionClosed
+
+        with self._lock:
+            requested = self._requested
+            if name in requested:
+                return
+            requested.add(name)
+        # Dropped, or closed at the end of the test, meanwhile.
+        with contextlib.suppress(ConnectionClosed, httpx.HTTPError):
+            self._answer(name)
+        # A silent phone is still on it.
+        if self.answers.get(name) != "silent":
+            time.sleep(self.linger)
+            requested.discard(name)
+
+    def _answer(self, name: str) -> None:
         answer = self.answers.get(name)
         if answer == "silent":
             return
@@ -297,7 +325,7 @@ def test_files_failed_fails_that_song_and_goes_on(host):
 
 
 def test_a_silent_phone_does_not_hold_the_worker(host):
-    host.connect.files.silence_s = 0.2
+    host.connect.files.preparing_limit_s = 0.2
     phone = host.phone()
     for n in range(1, 7):
         phone.answers[f"{fid(n)}.webm"] = "silent"
@@ -744,7 +772,11 @@ def test_the_controls_are_admin_only_web_methods():
 
 
 def test_a_song_to_keep_joining_a_play_is_asked_for_again(host):
+    host.connect.files.resend_s = 0.1
+    host.connect.files.preparing_limit_s = 3
     phone = host.phone()
+    # The phone still has the name while the second request arrives.
+    phone.linger = 0.4
     name = f"{fid(1)}.flac"
     held = threading.Event()
 
@@ -776,4 +808,359 @@ def test_a_song_to_keep_joining_a_play_is_asked_for_again(host):
         False: host.received / f"{fid(1)}.mp4",
         True: host.received / name,
     }
-    assert phone.requested() == [name, name]
+    assert len(phone.requested()) > 1 and set(phone.requested()) == {name}
+
+
+# -- found in review -----------------------------------------------------
+
+
+def _sending(phone, name: str, size: int = 9) -> None:
+    phone.say({"type": "files.sending", "name": name, "file": name, "size": size})
+
+
+def _file(host, n: int, suffix: str = "webm") -> Path:
+    host.received.mkdir(parents=True, exist_ok=True)
+    path = host.received / f"{fid(n)}.{suffix}"
+    path.write_bytes(audio(n))
+    return path
+
+
+def test_closing_ends_a_wait_on_a_silent_phone(host, monkeypatch):
+    import mornye.link_server as module
+
+    phone = host.phone()
+    phone.answers[f"{fid(1)}.webm"] = "silent"
+    phone.offer([offered(1), offered(2)])
+    until(lambda: phone.requested())
+    monkeypatch.setattr(module, "_SERVER", host.server)
+    started = time.monotonic()
+    module.close_link_transfers()
+    for thread in host.transfers._executor._threads:
+        thread.join(2)
+        assert not thread.is_alive()
+    assert time.monotonic() - started < 2
+
+
+def test_closing_lets_a_song_being_saved_finish(host, monkeypatch):
+    real = link_transfers.shutil.copyfile
+    saving = threading.Event()
+
+    def slow(source, target):
+        if Path(target).name.startswith(".mornye-link-"):
+            saving.set()
+            time.sleep(0.5)
+        return real(source, target)
+
+    monkeypatch.setattr(link_transfers.shutil, "copyfile", slow)
+    phone = host.phone()
+    phone.has(1, 2)
+    phone.offer([offered(1), offered(2)])
+    assert saving.wait(5)
+    host.connect.close()
+    # On return the song is whole, with nothing half written beside it.
+    assert saved(host) == {"Song 1 - Ann.webm": audio(1)}
+
+
+def test_every_exit_closes_the_link_transfers():
+    import inspect
+
+    from mornye import app, webapp
+
+    for code in (app.run_gui, app.MornyeAPI.Quit):
+        assert "close_link_transfers()" in inspect.getsource(code)
+    assert "link_server.connect.close" in inspect.getsource(webapp.create_app)
+
+
+def test_songs_of_a_hand_off_outlast_pruning_and_saving(host):
+    names = [_file(host, n).name for n in range(1, 101)]
+    phone = host.phone()
+    get_connect_hub(None).register("window-1", "Mac", "window")
+    queue_refs = [
+        {"title": f"Song {n}", "artist": "Ann", "fileId": fid(n)} for n in range(1, 101)
+    ]
+    host.connect.op(
+        "handoff/play", "POST", {"queue": queue_refs, "target": "window-1"}, "phone-1"
+    )
+    host.connect.files.max_bytes = 0
+    host.connect.prune_received("")
+    assert sorted(p.name for p in host.received.iterdir()) == names
+    phone.offer([offered(n) for n in (1, 70)])
+    assert phone.ended()["state"] == "done" and len(saved(host)) == 2
+    assert sorted(p.name for p in host.received.iterdir()) == names
+
+
+def test_queued_and_resumed_songs_are_wanted(host):
+    from mornye.core import db
+
+    page, state, gone = (_file(host, n) for n in (1, 2, 3))
+    hub = get_connect_hub("ann")
+    hub.register("window-1", "Mac", "window")
+    hub.report_state(
+        "window-1", {"playing": False, "queue": [], "index": -1}, {"paths": [str(page)]}
+    )
+    db.set_meta("resume:ann", db.dumps({"path": str(state)}))
+    try:
+        host.connect.files.max_bytes = 0
+        host.connect.prune_received("")
+        assert page.exists() and state.exists() and not gone.exists()
+    finally:
+        db.set_meta("resume:ann", "")
+
+
+def test_only_surely_the_same_recording_is_skipped(tmp_path, monkeypatch):
+    import mutagen
+
+    from mornye.core import tagger
+
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.write_bytes(b"one")
+    b.write_bytes(b"two")
+    tags = {"TITLE": "Interlude", "ARTIST": "Ann", "ALBUM": "LP", "ISRC": "X"}
+    found = {a: dict(tags), b: dict(tags)}
+    lengths = {a: 30.0, b: 30.0}
+    monkeypatch.setattr(
+        tagger,
+        "read_embedded_tags",
+        lambda path, **_: SimpleNamespace(tags=found[path]),
+    )
+    monkeypatch.setattr(
+        mutagen,
+        "File",
+        lambda path: SimpleNamespace(info=SimpleNamespace(length=lengths[path])),
+    )
+    same = link_transfers._same_song
+    assert same(a, b)
+    for key in ("TRACKNUMBER", "DISCNUMBER"):
+        found[b] = {**tags, key: "2"}
+        assert not same(a, b)
+    found[b] = dict(tags)
+    lengths[b] = 0.0
+    assert not same(a, b)
+    monkeypatch.setattr(mutagen, "File", lambda path: None)
+    assert not same(a, b)
+
+
+def test_a_copy_already_here_is_played_without_asking(host):
+    phone = host.phone()
+    phone.http.post(
+        f"{phone.base}/phone/catalog",
+        headers=phone.bearer,
+        json={
+            "version": "1",
+            "offset": 0,
+            "total": 1,
+            "songs": [offered(1, suffix="flac")],
+        },
+    )
+    path = host.connect.phone_library_rows()[0]["path"]
+    copy = _file(host, 1, "mp4")
+    assert host.connect.resolve_phone_song(path) == copy
+    assert phone.requested() == []
+    phone.drop()
+    assert host.connect.resolve_phone_song(path) == copy
+
+
+def test_the_player_cache_keeps_the_copys_extension(tmp_path, monkeypatch):
+    from mornye.app import MornyeAPI
+
+    copy = tmp_path / f"{fid(1)}.mp4"
+    copy.write_bytes(b"copy")
+    path = f"phone://link-phone-1/{fid(1)}.flac"
+    phone = SimpleNamespace(
+        growing_file=lambda p: None,
+        wait_for_arrival=lambda p: None,
+        phone_library=SimpleNamespace(source=lambda p: True),
+        resolve_phone_song=lambda p: copy,
+    )
+    api = MornyeAPI()
+    monkeypatch.setattr(api, "_phone_link_connect", lambda: phone)
+    result = api.prepare_playback(path, False)
+    assert result["status"] == "ok", result
+    assert result["path"].endswith(f"{fid(1)}.mp4")
+
+
+def test_other_uploads_keep_a_queued_request_alive(host):
+    files = host.connect.files
+    files.silence_s = 0.1
+    files.preparing_limit_s = 0.6
+    phone = host.phone()
+    name = f"{fid(1)}.webm"
+
+    def later(phone, name):
+        # Longer than both limits, behind other uploads of this phone.
+        for _ in range(12):
+            time.sleep(0.1)
+            host.connect.file_progress(f"{fid(9)}.webm", 1, device_id="phone-1")
+        phone.upload(name, audio(1))
+
+    phone.answers[name] = later
+    phone.offer([offered(1)])
+    assert phone.ended()["failed"] == []
+
+
+@pytest.mark.parametrize("again", ["files.preparing", "files.sending"])
+def test_a_phone_repeating_itself_does_not_hold_the_worker(host, again):
+    host.connect.files.silence_s = 0.3
+    phone = host.phone()
+    stop = threading.Event()
+
+    def chatter(phone, name):
+        _sending(phone, name)
+        while not stop.wait(0.05):
+            if again == "files.sending":
+                _sending(phone, name)
+            else:
+                phone.say({"type": again, "name": name})
+
+    phone.answers[f"{fid(1)}.webm"] = chatter
+    phone.offer([offered(1)])
+    try:
+        assert phone.ended()["failed"] == [0]
+    finally:
+        stop.set()
+
+
+def test_a_stop_survives_a_drop_until_the_phone_confirms(host):
+    phone = host.phone()
+    tid = _send(host, phone)
+    host.connect.cancel_transfer(tid)
+    until(lambda: any(f["type"] == "transfers.cancel" for f in phone.frames))
+    for _ in range(2):
+        phone.drop()
+        until(lambda: row(host, tid)["state"] == "cancelled")
+        phone.frames.clear()
+        phone.connect()
+        until(lambda: any(f["type"] == "transfers.cancel" for f in phone.frames))
+    _status(phone, tid, state="cancelled", index=0)
+    until(lambda: not host.transfers.unsent_cancels)
+
+
+def test_a_transfer_back_during_a_save_reads_running(host, monkeypatch):
+    real = host.transfers._save_song
+    saving, go = threading.Event(), threading.Event()
+
+    def slow(*args):
+        saving.set()
+        go.wait(5)
+        return real(*args)
+
+    monkeypatch.setattr(host.transfers, "_save_song", slow)
+    phone = host.phone()
+    for n in (1, 2):
+        _file(host, n)
+    phone.offer([offered(1), offered(2)])
+    assert saving.wait(5)
+    phone.drop()
+    until(lambda: row(host).get("waiting"))
+    phone.connect()
+    until(lambda: not row(host).get("waiting"))
+    assert row(host)["state"] == "running"
+    go.set()
+    assert phone.ended()["state"] == "done"
+
+
+def test_a_late_disconnect_changes_nothing(host):
+    phone = host.phone()
+    phone.answers[f"{fid(1)}.webm"] = "silent"
+    phone.offer([offered(1)])
+    until(lambda: phone.requested())
+    host.transfers.disconnected("phone-1")
+    time.sleep(0.2)
+    assert not row(host).get("waiting") and row(host)["failed"] == []
+    assert host.connect.files._pending
+
+
+def test_two_offers_at_once_make_one_transfer(host, monkeypatch):
+    both = threading.Barrier(2)
+    started: list[object] = []
+    monkeypatch.setattr(host.transfers, "device_name", lambda _d: str(both.wait(5)))
+    monkeypatch.setattr(host.transfers, "_schedule", started.append)
+    body = {"transferId": TID, "songs": [offered(1)]}
+    threads = [
+        threading.Thread(target=host.transfers.op, args=("POST", body, "phone-1"))
+        for _ in range(2)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(5)
+    assert len(started) == 1
+
+
+def test_a_received_file_that_cannot_be_removed_is_still_saved(host, monkeypatch):
+    real = Path.unlink
+
+    def unlink(path, *args, **kwargs):
+        if path == host.received / f"{fid(1)}.webm":
+            raise PermissionError("in use")
+        real(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    phone = host.phone()
+    phone.has(1)
+    phone.offer([offered(1)])
+    assert phone.ended()["failed"] == []
+
+
+def test_leftovers_of_a_crashed_save_are_removed(host):
+    host.music.mkdir()
+    left = host.music / f".mornye-link-{fid(7)}.part"
+    other = host.music / ".mornye-link-mine.part"
+    left.write_bytes(b"x")
+    other.write_bytes(b"x")
+    phone = host.phone()
+    phone.has(1)
+    phone.offer([offered(1)])
+    phone.ended()
+    assert not left.exists() and other.exists()
+
+
+def test_one_bad_song_does_not_refuse_the_offer(host):
+    from mornye.core.connect.link_file_requests import MAX_UPLOAD
+
+    assert MAX_UPLOAD == 2 << 30
+    phone = host.phone()
+    phone.has(1, 4)
+    songs = [
+        offered(1),
+        offered(2, size=MAX_UPLOAD + 1),
+        {"fileId": "nope"},
+        offered(4),
+    ]
+    assert phone.offer(songs) == {"accepted": 4}
+    end = phone.ended()
+    assert (end["state"], end["total"], end["failed"]) == ("done", 4, [1, 2])
+    assert phone.requested() == [f"{fid(n)}.webm" for n in (1, 4)]
+    assert len(saved(host)) == 2
+
+
+def test_saving_from_the_library_says_what_it_leaves_out(host):
+    phone = host.phone()
+    songs = [offered(1), offered(2, size=3 << 30)]
+    phone.http.post(
+        f"{phone.base}/phone/catalog",
+        headers=phone.bearer,
+        json={"version": "1", "offset": 0, "total": 2, "songs": songs},
+    )
+    paths = [r["path"] for r in host.connect.phone_library_rows()]
+    phone.has(1)
+    assert host.connect.save_phone_songs(paths) == {"saving": 1, "left": 1}
+
+
+def test_only_the_last_finished_transfers_are_kept(host):
+    for n in range(250):
+        tid = f"{n:032x}"
+        host.transfers.receive("phone-1", [offered(1)])
+        host.transfers.send("phone-1", {"type": "noop", "transferId": tid})
+    for transfer in list(host.transfers.transfers.values()):
+        host.transfers._finish(transfer, "done")
+    assert len(host.connect.transfer_status()["transfers"]) == 200
+
+
+def test_an_unasked_upload_does_not_replace_a_received_file(host):
+    theirs = _file(host, 1)
+    other = host.phone(device_id="phone-2")
+    other.upload(theirs.name, b"other song")
+    assert other.puts.get(timeout=5).status_code == 200
+    assert theirs.read_bytes() == audio(1)
+    assert not list(host.received.glob(".*"))

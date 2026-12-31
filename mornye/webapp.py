@@ -1999,6 +1999,8 @@ def create_app(token: str | None = None, multiuser: bool = False) -> FastAPI:
         # sessions/queue) that dies with the process anyway; the scheduler is
         # stopped so an app torn down in-process stops checking.
         await run_in_threadpool(scheduler.stop)
+        # A transfer waiting on a phone would hold the process open.
+        await run_in_threadpool(link_server.connect.close)
         if autofix_stop is not None:
             autofix_stop.set()
         if backup_stop is not None:

@@ -521,25 +521,37 @@ phone and file: `files.request` `{"name": "<fileId>.<suffix>"}`, with
 `files.preparing` (still getting it ready), `files.sending`
 `{"name", "file", "size"}` followed by `PUT files/<file>`, or `files.failed`
 `{"name", "reason"}`. `file` has the same id and may have another audio
-extension. A request ends after 60 seconds of silence (no answer, no
-`files.preparing`, no bytes) or 10 minutes of preparing; a whole song has no
-time limit while bytes arrive. Unstarted requests are sent again when the
-phone's socket returns.
+extension. Before `files.sending` a request waits up to 10 minutes: the phone
+converts a song whole before its first byte, and sends `files.preparing` only
+to hosts with `upload.resume`, which Mornye does not have. Any upload byte from
+that phone starts the 10 minutes again (the request may be queued behind other
+uploads); `files.preparing` does not. After `files.sending` it ends when no
+byte of that file arrives for 60 seconds; a repeated message does not count. A
+whole song has no time limit while bytes arrive. An unanswered request is sent
+again every 3 seconds (a phone ignores one for a file it is still on) and when
+the phone's socket returns.
 
 `PUT files/<name>` answers 507 `{"error": "no_space"}` on a full disk, and
-401 when the phone is unpaired while sending; nothing of the upload stays.
-`received/` keeps at most 4 GiB, oldest first to go; files being played,
-asked for or transferred stay.
+401 when the phone is unpaired while sending; nothing of the upload stays. An
+upload is at most 2 GiB. A file already in `received/` is replaced only by a
+device that was asked for it; other uploads of that name are answered 200 and
+dropped. `received/` keeps at most 4 GiB, oldest first to go; files in a play
+queue, the last hand-off, where the Player stopped, still arriving, asked for
+or waiting to be transferred stay. A song played from a phone's library uses
+the smaller `.mp4` copy when `received/` already has one.
 
 ### `POST transfers/offer` (phone to computer)
 
 `{"transferId", "songs", "wait"?}`: a 32-character lowercase hex id and up to
 1000 song records (`fileId`, `suffix`, `title` and metadata). The host replies
-`{"accepted": n}` and takes the songs one at a time. A song the library has is
+`{"accepted": n}` and takes the songs one at a time. A song that cannot be
+taken (malformed, or over 2 GiB) is `failed` and the others go on; only an
+offer with none is refused. A song the library has is
 `skipped` without being asked for. Each other one is requested with `keep`,
 tagged from the offer and put under the Link account's download folder with a
-name Windows accepts too. Nothing is overwritten: a different song of the
-same name is numbered. The socket receives `transfers.status`
+name Windows accepts too. Nothing is overwritten: a song of the same name is
+skipped only when it is surely the same (the same bytes, or the same tags,
+track, disc and length), and otherwise numbered. The socket receives `transfers.status`
 (`state`, `total`, `index`, `received`, `size`, `skipped`, `failed`,
 `reason`, `waiting`), with byte progress at most four times a second, and
 `catalog.changed` after saved files are scanned.
@@ -547,7 +559,8 @@ same name is numbered. The socket receives `transfers.status`
 A transfer fails as a whole with `reason` `no_space` (full disk),
 `forbidden` (the phone refused), `timeout` (three songs in a row unanswered)
 or `disconnected`. `transfers.cancel` from the phone, or Stop in Settings,
-ends it. Unpairing ends both directions.
+ends it. Unpairing ends both directions. The last 200 finished transfers each
+way are listed.
 
 ### `transfers.wait` (a feature flag)
 
@@ -567,8 +580,8 @@ offered: an interrupted song is sent whole again.
 **Play on** panel offer library songs in batches of at most 1000, with Link
 library IDs (`l:<song id>`). The phone fetches audio and covers through its
 paired Subsonic key and reports `transfers.status`. A phone that drops is
-waited for three minutes. **Stop** sends `transfers.cancel` (kept until the
-phone is back if it is away); **Retry** offers the failed or unreached songs
+waited for three minutes. **Stop** sends `transfers.cancel`, sent again each
+time the phone returns until it confirms; **Retry** offers the failed or unreached songs
 as a new transfer and cancels the old id. **Save to this computer**, on songs
 of a phone's library, is an incoming transfer the host starts itself, asking
 with `files.request`. Mornye accepts the `l:` prefix on Subsonic `getSong`,

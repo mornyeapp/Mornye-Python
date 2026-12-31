@@ -10,6 +10,7 @@ kept in memory only.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import filecmp
 import logging
 import re
@@ -24,10 +25,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from ..device_copy import _rename_new, safe_name
+from ..device_copy import _remove_leftovers, _rename_new, safe_name
 from ..models import MAX_FILENAME_BYTES
 from . import link_direct, link_send_format
-from .link_file_requests import FileRequests, is_no_space
+from .link_file_requests import MAX_UPLOAD, FileRequests, is_no_space
 from .model import CommandError
 
 logger = logging.getLogger(__name__)
@@ -66,6 +67,11 @@ MAX_SILENT = 3
 PROGRESS_S = 0.25
 #: How long a phone has to confirm a Stop before it is taken as stopped.
 CANCEL_S = 10.0
+#: Finished transfers kept, each way (the app keeps as many).
+MAX_FINISHED = 200
+#: How long closing waits for a song being saved.
+SAVE_GRACE_S = 30.0
+_LEFTOVER = re.compile(r"^\.mornye-link-[0-9a-f]{32}\.part$")
 _ACTIVE = ("queued", "running")
 
 
@@ -166,6 +172,8 @@ class LinkTransfers:
         self.device_name = device_name
         self.window_s = WAIT_S
         self.lock = threading.RLock()
+        #: Held while a song is written to the library.
+        self._saving = threading.Lock()
         self._executor = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="mornye-link-transfer"
         )
@@ -189,36 +197,44 @@ class LinkTransfers:
             or not isinstance(raw_songs, list)
         ):
             raise CommandError("invalid", "Pass transferId and songs")
-        songs = [self._parse_song(raw) for raw in raw_songs[:MAX_SONGS]]
-        if not songs or any(song is None for song in songs):
+        parsed = [self._parse_song(raw) for raw in raw_songs[:MAX_SONGS]]
+        if not any(parsed):
             raise CommandError("invalid", "No valid songs to receive")
-        accepted = [song for song in songs if song is not None]
-        file_ids = [song["fileId"] for song in accepted]
+        file_ids = [song["fileId"] for song in parsed if song is not None]
         if len(file_ids) != len(set(file_ids)):
             raise CommandError("invalid", "A transfer cannot repeat a file id")
+        # One that cannot be taken keeps its place and fails alone.
+        songs = [
+            song or self._refused(raw)
+            for song, raw in zip(parsed, raw_songs[:MAX_SONGS], strict=True)
+        ]
         wait = args.get("wait") is True
+        name = self.device_name(device_id)
         with self.lock:
             known = self.transfers.get(transfer_id)
             if transfer_id in self.outgoing or (known and known.device != device_id):
                 raise CommandError("invalid", "The transfer id is taken")
-            active = sum(t.state in _ACTIVE for t in self.transfers.values())
-            if known is None and active >= MAX_ACTIVE_TRANSFERS:
-                raise CommandError("unavailable", "Too many transfers are queued")
+            if known is None:
+                active = sum(t.state in _ACTIVE for t in self.transfers.values())
+                if active >= MAX_ACTIVE_TRANSFERS:
+                    raise CommandError("unavailable", "Too many transfers are queued")
+                transfer = _Transfer(
+                    transfer_id,
+                    device_id,
+                    songs,
+                    name=name,
+                    can_wait=wait,
+                    local=False,
+                )
+                self.transfers[transfer_id] = transfer
         if known is not None:
             # An offer sent again: a retry, or a phone back after a drop.
             if wait:
                 self._offered_again(known)
             return {"accepted": len(known.songs)}
-        transfer = _Transfer(
-            transfer_id,
-            device_id,
-            accepted,
-            name=self.device_name(device_id),
-            can_wait=wait,
-            local=False,
-        )
-        self._start(transfer)
-        return {"accepted": len(accepted)}
+        self._push(transfer)
+        self._schedule(transfer)
+        return {"accepted": len(songs)}
 
     def _offered_again(self, transfer: _Transfer) -> None:
         transfer.can_wait = True
@@ -264,6 +280,19 @@ class LinkTransfers:
                 self._executor.submit(self._run, transfer)
 
     @staticmethod
+    def _refused(raw: Any) -> dict[str, Any]:
+        """The place of a song that cannot be taken."""
+        song = raw if isinstance(raw, dict) else {}
+        return {
+            "invalid": True,
+            "fileId": "",
+            "suffix": "",
+            "size": 0,
+            "title": str(song.get("title") or "")[:500],
+            "artist": str(song.get("artist") or "")[:500],
+        }
+
+    @staticmethod
     def _parse_song(raw: Any) -> dict[str, Any] | None:
         if not isinstance(raw, dict):
             return None
@@ -280,7 +309,7 @@ class LinkTransfers:
             or isinstance(size, bool)
             or not isinstance(size, int)
             or size < 0
-            or size > 1 << 30
+            or size > MAX_UPLOAD
         ):
             return None
         cover_url = raw.get("coverUrl")
@@ -328,6 +357,12 @@ class LinkTransfers:
         raw_id = message.get("transferId")
         transfer_id = raw_id if isinstance(raw_id, str) else ""
         with self.lock:
+            # The phone says it stopped: no need to tell it again.
+            if self.unsent_cancels.get(transfer_id) == device_id and (
+                kind == "transfers.cancel"
+                or message.get("state") in ("done", "cancelled", "failed")
+            ):
+                del self.unsent_cancels[transfer_id]
             outgoing = self.outgoing.get(transfer_id)
             incoming = self.transfers.get(transfer_id)
         if outgoing is not None and outgoing["device"] == device_id:
@@ -399,6 +434,17 @@ class LinkTransfers:
             self._drop_timer(record)
             record.update(state=state, reason=reason, waiting=False, late=False)
         self._notify_outgoing(record)
+        self._trim()
+
+    def _trim(self) -> None:
+        """Keeps only the last finished transfers."""
+        with self.lock:
+            done = [k for k, t in self.transfers.items() if t.state not in _ACTIVE]
+            for key in done[:-MAX_FINISHED]:
+                del self.transfers[key]
+            done = [k for k, r in self.outgoing.items() if r["state"] not in _ACTIVE]
+            for key in done[:-MAX_FINISHED]:
+                del self.outgoing[key]
 
     # -- the user's controls --------------------------------------------
 
@@ -413,8 +459,12 @@ class LinkTransfers:
             raise CommandError("not_found", "No such transfer")
         elif record["state"] in _ACTIVE:
             device = record["device"]
-            if device not in self.connected():
+            # Kept until the phone confirms: a drop may eat the message.
+            with self.lock:
                 self.unsent_cancels[transfer_id] = device
+                while len(self.unsent_cancels) > MAX_FINISHED:
+                    del self.unsent_cancels[next(iter(self.unsent_cancels))]
+            if device not in self.connected():
                 self._end_outgoing(record, "cancelled")
                 return
             self.send(device, {"type": "transfers.cancel", "transferId": transfer_id})
@@ -475,6 +525,8 @@ class LinkTransfers:
 
     def disconnected(self, device_id: str) -> None:
         """Its transfers wait for the phone when they can."""
+        if device_id in self.connected():
+            return  # An old session ending after the phone came back.
         with self.lock:
             incoming = [
                 t
@@ -489,6 +541,9 @@ class LinkTransfers:
         for transfer in incoming:
             self._lost(transfer)
         for record in outgoing:
+            if record["transferId"] in self.unsent_cancels:
+                self._end_outgoing(record, "cancelled")
+                continue
             with self.lock:
                 if record.get("waiting"):
                     continue
@@ -515,7 +570,6 @@ class LinkTransfers:
                 record["waiting"] = False
                 self._notify_outgoing(record)
         for transfer_id in cancels:
-            self.unsent_cancels.pop(transfer_id, None)
             self.send(
                 device_id, {"type": "transfers.cancel", "transferId": transfer_id}
             )
@@ -570,7 +624,9 @@ class LinkTransfers:
             transfer.waiting = False
             if transfer.timer is not None:
                 transfer.timer.cancel()
-            transfer.state = "queued"
+            # A run still saving a song goes straight on.
+            if not transfer.scheduled:
+                transfer.state = "queued"
         self._push(transfer)
         self._schedule(transfer)
 
@@ -621,7 +677,6 @@ class LinkTransfers:
                 "failed": [],
                 "songs": wire_songs,
                 "deviceName": self.device_name(device_id),
-                "updatedMs": int(time.time() * 1000),
             }
             with self.lock:
                 self.outgoing[transfer_id] = record
@@ -735,7 +790,6 @@ class LinkTransfers:
             "failed",
             "reason",
             "waiting",
-            "updatedMs",
         )
         out: dict[str, Any] = {
             key: record[key] for key in fields if record.get(key) is not None
@@ -818,7 +872,10 @@ class LinkTransfers:
                     transfer.timer.cancel()
                 if transfer.state in _ACTIVE:
                     transfer.cancelled.set()
-        self._executor.shutdown(wait=False)
+        self._executor.shutdown(wait=False, cancel_futures=True)
+        # A song being saved is let finish: nothing half written is left.
+        if self._saving.acquire(timeout=SAVE_GRACE_S):
+            self._saving.release()
 
     def _finish(
         self, transfer: _Transfer, state: str, reason: str | None = None
@@ -833,6 +890,7 @@ class LinkTransfers:
             if state == "done":
                 transfer.index = len(transfer.songs)
         self._push(transfer)
+        self._trim()
         if transfer.saved:
             self._rescan()
 
@@ -902,6 +960,8 @@ class LinkTransfers:
     def _receive_song(self, transfer: _Transfer, song: dict[str, Any]) -> str | None:
         """saved, skipped, failed or no_space; None when the transfer stopped
         or waits."""
+        if song.get("invalid"):
+            return "failed"
         if self._library_has(song):
             return "skipped"
         name = f"{song['fileId']}.{song['suffix']}"
@@ -949,10 +1009,11 @@ class LinkTransfers:
             break
         transfer.silent = 0
         transfer.file = path.name
-        if cancel.is_set():
-            return None
         try:
-            return self._save_song(transfer.device, path, song)
+            with self._saving:
+                if cancel.is_set():
+                    return None
+                return self._save_song(transfer.device, path, song)
         except Exception as error:
             logger.warning("[link] could not save received song", exc_info=True)
             return "no_space" if is_no_space(error) else "failed"
@@ -1014,6 +1075,7 @@ class LinkTransfers:
         from ..tagger import SUPPORTED_SUFFIXES, EmbedOptions, read_embedded_tags
 
         folder.mkdir(parents=True, exist_ok=True)
+        _remove_leftovers(str(folder), _LEFTOVER)
         token = secrets.token_hex(16)
         # Tagged as a copy: the received file may be playing. Both temporary
         # names are ones no library scan shows.
@@ -1043,7 +1105,9 @@ class LinkTransfers:
             work.unlink(missing_ok=True)
             temp.unlink(missing_ok=True)
         if source.name not in self.requests.in_use():
-            source.unlink(missing_ok=True)
+            # The song is saved: a player holding it open changes nothing.
+            with contextlib.suppress(OSError):
+                source.unlink(missing_ok=True)
         return result
 
     @staticmethod
@@ -1067,8 +1131,11 @@ class LinkTransfers:
 
 
 def _same_song(existing: Path, new: Path) -> bool:
-    """Whether two files are the same recording: the same bytes, else the
-    same ISRC, else the same title, artist, album and length."""
+    """Whether two files are surely the same recording: the same bytes, else
+    the same track, disc and length, and the same ISRC or else title, artist
+    and album. In doubt they are not, and both are kept."""
+    import mutagen
+
     from ..tagger import read_embedded_tags
 
     try:
@@ -1076,24 +1143,22 @@ def _same_song(existing: Path, new: Path) -> bool:
             return True
         a = read_embedded_tags(existing, include_cover=False).tags
         b = read_embedded_tags(new, include_cover=False).tags
+        lengths = [mutagen.File(path).info.length for path in (existing, new)]
     except Exception:
         return False
-    if not a.get("TITLE") or not b.get("TITLE"):
+    if not a.get("TITLE") or not b.get("TITLE") or not all(lengths):
+        return False
+    if abs(lengths[0] - lengths[1]) > 2 or any(
+        str(a.get(key, "")) != str(b.get(key, ""))
+        for key in ("TRACKNUMBER", "DISCNUMBER")
+    ):
         return False
     if a.get("ISRC") and b.get("ISRC"):
         return a["ISRC"].upper() == b["ISRC"].upper()
-    if any(
-        str(a.get(key, "")).casefold() != str(b.get(key, "")).casefold()
+    return all(
+        str(a.get(key, "")).casefold() == str(b.get(key, "")).casefold()
         for key in ("TITLE", "ARTIST", "ALBUM")
-    ):
-        return False
-    import mutagen
-
-    try:
-        lengths = [mutagen.File(path).info.length for path in (existing, new)]
-    except Exception:
-        return True
-    return abs(lengths[0] - lengths[1]) <= 2
+    )
 
 
 __all__ = ["LinkTransfers"]
