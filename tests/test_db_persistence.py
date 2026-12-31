@@ -380,3 +380,28 @@ def test_history_keeps_most_recent_first_and_dedupes():
 
     assert manager.remove("t0") is True
     assert "t0" not in [e["id"] for e in manager.get_all()]
+
+
+def test_threads_opening_a_new_database_at_once_all_get_it(monkeypatch, tmp_path):
+    import threading
+
+    errors: list[Exception] = []
+    for n in range(40):
+        monkeypatch.setenv(db.DB_PATH_ENV, str(tmp_path / f"{n}.db"))
+        together = threading.Barrier(3)
+
+        def opens(together=together):
+            together.wait()
+            try:
+                db.connection().execute("SELECT 1 FROM failed_tracks").fetchall()
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                db.close_thread_connection()
+
+        threads = [threading.Thread(target=opens) for _ in range(3)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+    assert errors == []

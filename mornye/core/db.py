@@ -808,13 +808,14 @@ def connection() -> sqlite3.Connection:
         except sqlite3.Error:
             pass
 
-    try:
-        conn = _new_connection(path)
-    except sqlite3.Error as exc:
-        msg = f"Could not open the Mornye database at {path}: {exc}"
-        raise DatabaseError(msg) from exc
-
     with _init_lock:
+        # Opened under the lock too: switching a new file to WAL does not wait
+        # for another thread doing the same, it fails with "database is locked".
+        try:
+            conn = _new_connection(path)
+        except sqlite3.Error as exc:
+            msg = f"Could not open the Mornye database at {path}: {exc}"
+            raise DatabaseError(msg) from exc
         if key not in _migrated:
             try:
                 _apply_migrations(conn)

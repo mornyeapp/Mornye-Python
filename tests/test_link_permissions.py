@@ -976,7 +976,7 @@ def test_a_transfer_cleared_meanwhile_does_not_stop_the_change(
 def test_only_a_device_that_may_stream_gets_a_direct_url(
     host, phones, monkeypatch, streams
 ):
-    source = link_direct.DirectSource("http://nas:8765", "/m", "s" * 43)
+    source = link_direct.DirectSource("http://nas:8765", str(Path("/m")), "s" * 43)
     monkeypatch.setattr(link_direct, "current", lambda: source)
     phone = phones()
     if not streams:
