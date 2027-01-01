@@ -113,3 +113,12 @@ def test_set_page_zoom_rejects_junk_and_needs_a_window(api):
     api._window = None
     assert not api.set_page_zoom("big")["ok"]
     assert not api.set_page_zoom(1.15)["ok"]
+
+
+def test_the_zoomed_body_has_no_viewport_height():
+    """<body> is zoomed, and a viewport unit on it is scaled as well: on a
+    phone at 110% the page ended under the bottom bar."""
+    css = (FRONT / "css" / "layout.css").read_text(encoding="utf-8")
+    assert "html { height: 100dvh; }" in css
+    for selectors in re.findall(r"([^{};]+)\{[^{}]*height:\s*100[dsl]?vh", css):
+        assert "body" not in selectors.split("*/")[-1]

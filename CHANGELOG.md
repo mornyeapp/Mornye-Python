@@ -153,6 +153,7 @@
 ### Fixed
 
 - **Flacora extensions start their browser again after the container is recreated** or the computer changes name. A browser that was killed leaves a lock with the old name in its profile, and every later start failed with "CloakBrowser could not start (exit status: 21)". Mornye now removes such a lock first; cookies are kept.
+- **On a phone, the page no longer ends under the bottom bar** (web version) when Settings › Appearance › Zoom is above 100%, or short of it below 100%.
 - **Songs sent from a phone now arrive**: this computer accepted them but never asked for the files. **Send queue** to a phone works too, long songs no longer time out while they are arriving, and a full disk stops the transfer and says so.
 - **Songs sent from the phone app download again** when they come from a service this computer has no link for (Amazon Music, Deezer, Qobuz…): they stopped at "Nothing was downloaded — source_not_supported" before any extension was asked.
 - **Quality fallback asks TIDAL and Qobuz again for Lossless** when they have a song, but not in Hi-Res. Their "No hi-res" was taken for "the song is not there", so they were skipped and the download could fail (#326).

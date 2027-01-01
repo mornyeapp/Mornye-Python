@@ -233,9 +233,11 @@ body.has-dock #content { padding-bottom: var(--dock-h); }
   /* 100% of the initial containing block on a mobile browser is measured
      with the URL bar collapsed, so a bottom-anchored bar sits under it
      until you scroll. dvh is the viewport as it is right now. Guarded by
-     @supports so a browser without it keeps the height:100% it had. */
+     @supports so a browser without it keeps the height:100% it had. Only on
+     <html>: <body> carries the Zoom setting, which would scale a viewport
+     unit too, and the page would end under the bottom bar or short of it. */
   @supports (height: 100dvh) {
-    html, body { height: 100dvh; }
+    html { height: 100dvh; }
   }
 }
 
