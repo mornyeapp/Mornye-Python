@@ -1113,6 +1113,19 @@ class JSExtensionProvider(BaseProvider):
 
         if not avail.get("available"):
             reason = avail.get("reason", "not found")
+            wanted = requested_quality or normalize_quality(quality)
+            listed = avail.get("quality")
+            if (
+                not allow_fallback
+                and wanted in ("HI_RES_LOSSLESS", "HI_RES")
+                and isinstance(listed, dict)
+                and listed.get("hires") is False
+            ):
+                # The service has the track, only not in Hi-Res. "Not
+                # available" would leave it out of the Lossless pass too.
+                return DownloadResult.fail(
+                    self.name, f"Quality below requested: {reason}"
+                )
             return DownloadResult.fail(
                 self.name, f"Track not available: {reason}", _answer_kind(avail)
             )

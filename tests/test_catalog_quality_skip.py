@@ -12,6 +12,7 @@ import asyncio
 
 import pytest
 
+from mornye.application import download_engine as DE
 from mornye.application.download_engine import _definitive_failure, _is_tier_miss
 from mornye.core.catalog_quality import availability_hires, metadata_hires, service_of
 from mornye.core.models import TrackMetadata
@@ -277,3 +278,48 @@ def test_an_unknown_or_hires_quality_object_downloads(tmp_path, quality):
     _run(provider, tmp_path, quality="HI_RES_LOSSLESS", allow_fallback=False)
 
     assert provider.downloaded is True
+
+
+@pytest.mark.parametrize(
+    ("name", "answer", "asked_again"),
+    [
+        # qobuz-web and tidal-web turn a strict Hi-Res request down themselves.
+        (
+            "ext:qobuz-web",
+            {
+                "reason": "No hi-res on Qobuz (max 16-bit)",
+                "quality": {"max_bit_depth": 16, "hires": False},
+            },
+            True,
+        ),
+        (
+            "ext:tidal-web",
+            {
+                "reason": "No hi-res on TIDAL",
+                "quality": {"max_quality": "HI_RES", "hires": False},
+            },
+            True,
+        ),
+        ("ext:tidal-web", {"reason": "No verified TIDAL track match found"}, False),
+        ("ext:tidal-web", {"reason": "x", "quality": {"hires": None}}, False),
+    ],
+)
+def test_a_service_without_hires_is_asked_again_for_lossless(
+    tmp_path, monkeypatch, name, answer, asked_again
+):
+    """Its "no hi-res" was kept as "the track is not there" (#326)."""
+    monkeypatch.setattr(DE, "_NOT_THERE", {})
+    provider = _provider(name, None)
+    provider.check_availability = lambda **kwargs: {"available": False, **answer}
+
+    result = _run(provider, tmp_path, quality="HI_RES_LOSSLESS", allow_fallback=False)
+
+    assert not result.success and provider.downloaded is False
+    assert answer["reason"] in result.error
+    assert result.error.startswith("Quality below requested") is asked_again
+    hires = DE.DownloadOptions(output_dir=str(tmp_path), quality="HI_RES_LOSSLESS")
+    lossless = DE.DownloadOptions(output_dir=str(tmp_path), quality="LOSSLESS")
+    DE._remember_answers(
+        "song", hires, {name: DE.ProviderFailure(name, result.error or "")}
+    )
+    assert (name not in DE._carried_not_there("song", lossless)) is asked_again
