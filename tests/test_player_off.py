@@ -317,7 +317,10 @@ def test_a_connected_phone_hears_the_change(host, phones):
 # -- what stays ---------------------------------------------------------------
 
 
-def test_subsonic_answers_the_same(client):
+def test_subsonic_answers_the_same(client, monkeypatch):
+    # The play queue says when it was saved: both rounds must save at the same time.
+    clock = SimpleNamespace(time=lambda: 1_800_000_000.0)
+    monkeypatch.setattr("mornye.core.subsonic.time", clock)
     calls = [
         ("ping", {}),
         ("getArtists", {}),
