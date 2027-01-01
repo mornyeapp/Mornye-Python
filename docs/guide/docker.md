@@ -145,6 +145,32 @@ When `$HOME` is not writable (a read-only root, or a UID other than 1000) the en
 
 **Temporary files.** The Turnstile browser gets a throwaway profile in `/tmp` (`ts_profile_*`, a few tens of MB), deleted as soon as the browser exits — including when it has to be force-killed. Profiles left behind by a crash, a `docker stop` mid-download, or an older release are removed the next time a browser is launched. `/tmp` on `tmpfs`, as above, additionally guarantees nothing survives a restart, at the cost of that space coming out of RAM.
 
+### Turnstile Fails Without a GPU
+
+In a container without a GPU, Chromium has no WebGL and a Turnstile challenge can keep failing with `Turnstile token not obtained after 3 attempts`. If you see that error, turn on software WebGL (needs version 1.1.9 or later of the `utilities` extension).
+
+Software WebGL requires Chromium's own sandbox, which Docker blocks by default. The [seccomp profile published by Playwright](https://github.com/microsoft/playwright/blob/ae935a43d9e376e4759548f6b3c6905c7b282333/utils/docker/seccomp_profile.json) allows it. Download it next to your compose file:
+
+```bash
+curl -fsSL -o chromium-seccomp.json https://raw.githubusercontent.com/microsoft/playwright/ae935a43d9e376e4759548f6b3c6905c7b282333/utils/docker/seccomp_profile.json
+```
+
+Then add to the service, and recreate the container with `docker compose up -d`:
+
+```yaml
+    security_opt:
+      - seccomp=./chromium-seccomp.json
+    environment:
+      MORNYE_ALLOW_UNSAFE_SWIFTSHADER: "1"
+```
+
+- Set both. With the variable alone, Chromium does not start.
+- The profile replaces Docker's default one for the whole container and lets its processes create user namespaces. In exchange, Chromium runs in its sandbox, which is off in the image otherwise.
+- With `cap_drop: [ALL]`, also add `cap_add: [SYS_CHROOT]`, or Chromium does not start.
+- Some hosts do not allow unprivileged user namespaces. If Chromium still does not start, remove both settings.
+
+This does not help with an HTTP 403 or 429 from the gateway, which comes before the browser opens.
+
 ### Environment Variables
 
 Everything is optional except `MORNYE_REGISTRIES`. An empty value is the same as unset, so a compose file can pass `"${NAME:-}"` for all of them.
@@ -246,6 +272,7 @@ them.
 | `TS_BROWSER_SLOT_TIMEOUT` | `120` | Seconds to wait for a free slot when all are busy |
 | `TS_PROFILE_DIR` | unset | A persistent browser profile instead of a throwaway one. It is never cleaned up for you |
 | `CHROME_PATH` | `/opt/cloakbrowser/chrome` | Chromium-based browser to use. The image ships CloakBrowser, the Chromium build the Flacora extensions use (`CLOAKBROWSER_EXECUTABLE`), so one browser serves both |
+| `MORNYE_ALLOW_UNSAFE_SWIFTSHADER` | unset | `1` turns on software WebGL. Needs a seccomp profile, see [Turnstile Fails Without a GPU](#turnstile-fails-without-a-gpu) |
 | `TURNSTILE_SOLVER_URL` | unset | An external Turnstile solver service to use instead of the built-in browser |
 
 **Security escape hatches.** Each of these weakens a protection; all are off unless set to `1`/`true`/`yes`.
