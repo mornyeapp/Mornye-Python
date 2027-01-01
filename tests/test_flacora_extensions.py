@@ -6,6 +6,7 @@ import asyncio
 import io
 import json
 import os
+import socket
 import sys
 import zipfile
 
@@ -903,6 +904,35 @@ def test_only_orphaned_browsers_with_our_profile_are_closed(monkeypatch):
     monkeypatch.setattr(flacora.os, "killpg", lambda g, s: killed.append(g))
     assert flacora.kill_orphaned_browsers() == [300]
     assert killed == [300]
+
+
+def test_a_browser_lock_of_another_container_is_removed_first(tmp_path, monkeypatch):
+    from mornye.extensions import cloakbrowser
+
+    monkeypatch.setattr(cloakbrowser, "ensure", lambda timeout_s: tmp_path)
+    # Fails like Chromium does when it finds the lock of another host.
+    script = "#!/bin/sh\n[ ! -L cloakbrowser/old/SingletonLock ] || exit 21\n"
+    ext = install(tmp_path, manifest(browser=True), script)
+    profiles = flacora.extension_data_dir(ext.manifest.id) / "cloakbrowser"
+    locks = {"old": "8cc906649ebc-541", "own": f"{socket.gethostname()}-541"}
+    for name, owner in locks.items():
+        (profiles / name).mkdir(parents=True)
+        (profiles / name / "Cookies").write_text("kept")
+        (profiles / name / "SingletonLock").symlink_to(owner)
+
+    def run():
+        return asyncio.run(flacora.run_extension(ext, url="https://tidal.com/track/1"))
+
+    # Already running: the lock may be in use under the computer's old name.
+    monkeypatch.setitem(flacora._running, 1, str(ext.executable()))
+    assert run().error is not None
+    monkeypatch.delitem(flacora._running, 1)
+
+    assert run().error is None
+    assert not (profiles / "old" / "SingletonLock").is_symlink()
+    assert (profiles / "old" / "Cookies").read_text() == "kept"
+    # One of this host may be in use: Chromium decides.
+    assert (profiles / "own" / "SingletonLock").is_symlink()
 
 
 WORD_LYRICS = """#!/bin/sh

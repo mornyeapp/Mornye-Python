@@ -41,6 +41,7 @@ import platform as _platform
 import re
 import shutil
 import signal
+import socket
 import stat
 import sys
 import tempfile
@@ -929,6 +930,25 @@ def kill_orphaned_browsers() -> list[int]:
     return groups
 
 
+def clear_foreign_browser_locks(data_dir: Path) -> None:
+    """Remove the profile locks a browser left under another host name.
+
+    Chromium's lock is a link to ``<host>-<pid>``. It replaces one of its own
+    host when that process is gone, but refuses to start (exit status 21) on
+    one of another host: what a recreated container finds in its data volume
+    when the browser was killed. No such link on Windows.
+    """
+    host = socket.gethostname()
+    for profile in data_dir.glob("cloakbrowser/*"):
+        # Not in the pattern: Python 3.11's glob skips a link to nothing.
+        lock = profile / "SingletonLock"
+        with contextlib.suppress(OSError):
+            owner = os.readlink(lock).rpartition("-")[0]
+            if owner and owner != host:
+                lock.unlink()
+                logger.info("[flacora] removed a browser lock left by %s", owner)
+
+
 # ---------------------------------------------------------------------------
 # Nothing outlives Mornye
 # ---------------------------------------------------------------------------
@@ -1176,6 +1196,10 @@ async def run_extension(
             return result
     data_dir = extension_data_dir(manifest.id)
     data_dir.mkdir(parents=True, exist_ok=True)
+    # Not while it already runs: a computer that changed name meanwhile would
+    # take the lock in use for a foreign one.
+    if manifest.browser and str(executable) not in tuple(_running.values()):
+        await asyncio.to_thread(clear_foreign_browser_locks, data_dir)
     values = {
         "url": url,
         "file": file,
