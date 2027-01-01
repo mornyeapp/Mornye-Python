@@ -1551,7 +1551,7 @@ wheels = [
 
 [[package]]
 name = "mornye"
-version = "2.5.0"
+version = "2.5.1"
 source = { editable = "." }
 dependencies = [
     { name = "aiofiles" },

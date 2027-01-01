@@ -24,6 +24,7 @@ from typing import Any
 
 from ..core.connect.hub import ConnectHub, get_connect_hub
 from ..core.connect.model import MAX_QUEUE, CommandError, PlayerState, TrackRef, now_ms
+from ..core.player_off import MESSAGE as _PLAYER_OFF, player_off
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +52,10 @@ class ConnectMixin:
     # Provided by MornyeAPI.
     _push: Any
     _window: Any
+
+    def _require_player(self) -> None:
+        if player_off(getattr(self, "owner", "") or ""):
+            raise CommandError("unavailable", _PLAYER_OFF)
 
     # ── wiring ──
     def _connect_hub(self) -> ConnectHub:
@@ -201,6 +206,8 @@ class ConnectMixin:
         return is_admin(owner)
 
     def _connect_attach_server(self, hub: ConnectHub) -> None:
+        if player_off(getattr(self, "owner", "") or ""):
+            return
         if not self._connect_may_use_server():
             return
         from ..core.connect.speaker import attach_server_devices
@@ -209,7 +216,11 @@ class ConnectMixin:
 
     def _connect_page_plays(self, kind: str) -> bool:
         """A web page is somewhere to play unless the admin turned that off
-        (Settings → Mornye Connect); the desktop window always is."""
+        (Settings → Mornye Connect); the desktop window always is. Neither
+        is with the account's player off; it still registers, since that is
+        what makes the hub send it events."""
+        if player_off(getattr(self, "owner", "") or ""):
+            return False
         if kind != "browser" or not self._connect_web():
             return True
         from ..core.connect import speaker
@@ -227,7 +238,9 @@ class ConnectMixin:
 
             speaker.set_web_players_enabled(bool(enabled))
             hub = self._connect_hub()
-            plays = speaker.web_players_enabled()
+            plays = speaker.web_players_enabled() and not player_off(
+                getattr(self, "owner", "") or ""
+            )
             for device in hub.snapshot()["devices"]:
                 if device["kind"] == "browser" and device["canPlay"] != plays:
                     hub.register(
@@ -332,6 +345,7 @@ class ConnectMixin:
         self, action: str, args: Any = None, target: str | None = None
     ) -> dict:
         try:
+            self._require_player()
             if action == "play_queue":
                 args = self._connect_handoff(args)
             elif action == "queue_add" and isinstance(args, dict):
@@ -356,6 +370,7 @@ class ConnectMixin:
         """Moves playback to ``target``. A page that plays sends its whole
         queue as ``handoff``; without one the active device's window goes."""
         try:
+            self._require_player()
             args = self._connect_handoff(handoff) if handoff else None
             snap = self._connect_hub().transfer(
                 str(target or ""),

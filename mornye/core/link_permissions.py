@@ -34,6 +34,16 @@ REQUIRES = {
     "files": ("catalog",),
     "relay": ("player",),
 }
+#: The ops and Subsonic methods of a device's own play queue: "Turn off the
+#: player" here (core/player_off.py) does not withhold ``player`` from them.
+OWN_QUEUE = frozenset(
+    {
+        "subsonic/getPlayQueue",
+        "subsonic/savePlayQueue",
+        "getPlayQueue",
+        "savePlayQueue",
+    }
+)
 #: ``permission`` in a refusal for something not listed here, that any of
 #: several permissions allow, or from a device no longer paired.
 ALL = "all"

@@ -419,6 +419,7 @@
     'app_background_download_finished', 'app_update_progress', 'app_update_finished',
     'app_cover_download_finished',
     'app_csv_error',
+    'app_player_off',
     'app_csv_loaded',
     'app_csv_progress',
     'app_csv_rebuild',

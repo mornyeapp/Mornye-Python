@@ -23,6 +23,14 @@ function closeActionMenu() {
 
 // `at` ({ x, y }) opens the menu at that point (a right click) instead of
 // under the anchor.
+// With the player off a menu offers nothing that plays (items marked `play`),
+// and no separator is left without something on each side.
+function playerMenuItems(list) {
+  if (!playerOff()) return list;
+  const kept = list.filter(i => !i?.play);
+  return kept.filter((item, i) => item !== '-' || (i > 0 && i < kept.length - 1 && kept[i - 1] !== '-'));
+}
+
 function openActionMenu(anchor, items, title = '', at = null) {
   if (actionMenu?.anchor === anchor) { closeActionMenu(); return; }
   closeActionMenu();
@@ -47,7 +55,7 @@ function openActionMenu(anchor, items, title = '', at = null) {
     } else if (heading) {
       el.appendChild(Object.assign(document.createElement('div'), { className: 'am-title', textContent: heading }));
     }
-    for (const item of list) {
+    for (const item of playerMenuItems(list)) {
       if (item === '-') { el.appendChild(Object.assign(document.createElement('div'), { className: 'am-sep' })); continue; }
       if (item.note) { el.appendChild(Object.assign(document.createElement('div'), { className: 'am-note', textContent: item.note })); continue; }
       const b = document.createElement('button');
@@ -198,6 +206,7 @@ if (!window.__MORNYE_WEB_MODE__) {
 // Play Next / Add to Queue: the songs go into the running queue, right after
 // the song playing or at its end; with nothing playing they start it.
 function queueLibraryTracks(tracks, next) {
+  if (playerOff()) return;
   const items = libQueueItems(tracks.filter(t => !libTrackMissing(t)));
   if (!items.length) { toastMgr.info('None of these songs is downloaded yet.'); return; }
   if (playerEngine.kind === 'remote') {
@@ -384,8 +393,8 @@ function trackMenuItems(track, ctx = {}) {
   const t = libTrackFor(track);
   const playable = !libTrackMissing(t);
   const items = [
-    { label: 'Play Next', disabled: !playable, action: () => queueLibraryTracks([t], true) },
-    { label: 'Add to Queue', disabled: !playable, action: () => queueLibraryTracks([t], false) },
+    { label: 'Play Next', disabled: !playable, play: true, action: () => queueLibraryTracks([t], true) },
+    { label: 'Add to Queue', disabled: !playable, play: true, action: () => queueLibraryTracks([t], false) },
     { label: 'Add to Playlist', submenu: () => playlistPickerItems([t]) },
   ];
   if (playable) {
@@ -426,7 +435,9 @@ function trackMenuItems(track, ctx = {}) {
   };
   if (genre) pinItems.push(pinChoice({ kind: 'genre', id: homeGenreKey(genre), title: genre, subtitle: 'Genre', cover_path: t.path }, 'Genre'));
   if (folder) pinItems.push(pinChoice({ kind: 'folder', id: folder, title: folder.split(/[\\/]/).pop() || folder, subtitle: folder, cover_path: t.path }, 'Folder'));
-  if (pinItems.length) items.push({ label: 'Pin to Home', submenu: () => pinItems });
+  // With the player off a genre or folder pin opens nothing: only Unpin.
+  const pins = playerOff() ? pinItems.filter(i => i.label.startsWith('Unpin')) : pinItems;
+  if (pins.length) items.push({ label: 'Pin to Home', submenu: () => pins });
   if (ctx.nowPlaying) items.push({ label: 'Playback Statistics', action: () => openPlayerStats() });
   return items;
 }
@@ -438,8 +449,8 @@ function groupMenuItems(kind, key) {
     const tracks = album?.tracks || [];
     const owners = album ? libAlbumArtistNames(album) : [];
     const items = [
-      { label: 'Play Next', action: () => queueLibraryTracks(tracks, true) },
-      { label: 'Add to Queue', action: () => queueLibraryTracks(tracks, false) },
+      { label: 'Play Next', play: true, action: () => queueLibraryTracks(tracks, true) },
+      { label: 'Add to Queue', play: true, action: () => queueLibraryTracks(tracks, false) },
       { label: 'Add to Playlist', submenu: () => playlistPickerItems(tracks) },
       '-',
     ];
@@ -469,14 +480,14 @@ function groupMenuItems(kind, key) {
     const tracks = playlist?.tracks || [];
     // Read from an M3U file: nothing that would change it.
     if (playlist?.file) return [
-      { label: 'Play Next', action: () => queueLibraryTracks(tracks, true) },
-      { label: 'Add to Queue', action: () => queueLibraryTracks(tracks, false) },
+      { label: 'Play Next', play: true, action: () => queueLibraryTracks(tracks, true) },
+      { label: 'Add to Queue', play: true, action: () => queueLibraryTracks(tracks, false) },
       { label: 'Add to Another Playlist', submenu: () => playlistPickerItems(tracks) },
       { label: 'Save as Playlist', action: () => saveFilePlaylist(key) },
     ];
     return [
-      { label: 'Play Next', action: () => queueLibraryTracks(tracks, true) },
-      { label: 'Add to Queue', action: () => queueLibraryTracks(tracks, false) },
+      { label: 'Play Next', play: true, action: () => queueLibraryTracks(tracks, true) },
+      { label: 'Add to Queue', play: true, action: () => queueLibraryTracks(tracks, false) },
       { label: 'Add to Another Playlist', submenu: () => playlistPickerItems(tracks.filter(t => !libTrackMissing(t))) },
       '-',
       { label: 'Edit Playlist…', action: () => openPlayerPlaylistEditor(key) },
@@ -497,8 +508,8 @@ function groupMenuItems(kind, key) {
   const tracks = libArtistTracks(key);
   const artist = libAll().artists.find(a => a.key === key);
   return [
-    { label: 'Play Next', action: () => queueLibraryTracks(tracks, true) },
-    { label: 'Add to Queue', action: () => queueLibraryTracks(tracks, false) },
+    { label: 'Play Next', play: true, action: () => queueLibraryTracks(tracks, true) },
+    { label: 'Add to Queue', play: true, action: () => queueLibraryTracks(tracks, false) },
     { label: 'Add to Playlist', submenu: () => playlistPickerItems(tracks) },
     '-',
     { label: 'All Songs', action: () => { $('player-search').value = artist?.name || ''; setPlayerTab('songs'); } },
@@ -519,6 +530,19 @@ function markPlayingRow() {
   if (!cur) return;
   list.querySelectorAll('.pl-row').forEach(r => { if (r.dataset.p === cur.path) r.classList.add('playing'); });
   $('player-detail')?.querySelectorAll('.pl-disco-song').forEach(r => r.classList.toggle('playing', r.dataset.p === cur.path));
+}
+
+// A click (or Enter) on a song row plays it; with the player off it opens the
+// song's menu, where the pointer is.
+function libRowClick(e, row) {
+  const i = Number(row.dataset.i);
+  if (!playerOff()) { playFromLibrary(i); return; }
+  e.stopPropagation();
+  const track = lib.view[i];
+  if (!track) return;
+  const inPlaylist = lib.tab === 'playlists' && !!lib.playlist;
+  openActionMenu(row, trackMenuItems(track, inPlaylist ? { playlistIndex: i } : {}), '',
+    e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : null);
 }
 
 (function initPlayerList() {
@@ -567,7 +591,7 @@ function markPlayingRow() {
       return;
     }
     const row = e.target.closest('.pl-row');
-    if (row) playFromLibrary(Number(row.dataset.i));
+    if (row) libRowClick(e, row);
   });
   // A right click on a song opens its menu where the pointer is.
   list.addEventListener('contextmenu', e => {
@@ -600,6 +624,12 @@ function markPlayingRow() {
     if (discoSong) {
       const tracks = libAll().albums.find(a => a.key === discoSong.dataset.discoSong)?.tracks || [];
       const album = libAll().albums.find(a => a.key === discoSong.dataset.discoSong);
+      if (playerOff()) {
+        const t = tracks[Number(discoSong.dataset.n) || 0];
+        e.stopPropagation();
+        if (t) openActionMenu(discoSong, trackMenuItems(t));
+        return;
+      }
       if (tracks.length) startPlayback(libQueueItems(tracks), Number(discoSong.dataset.n) || 0, false, false, { label: album.title, kind: 'album', id: album.key });
       return;
     }
@@ -642,6 +672,11 @@ function markPlayingRow() {
     }
     if (d.artistTop != null) {
       const top = lib.artistTop || [];
+      if (playerOff()) {
+        e.stopPropagation();
+        if (top[Number(d.artistTop)]) openActionMenu(t, trackMenuItems(top[Number(d.artistTop)]));
+        return;
+      }
       if (top.length) startPlayback(libQueueItems(top), Number(d.artistTop) || 0, false, false);
       return;
     }

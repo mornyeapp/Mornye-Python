@@ -349,7 +349,7 @@ function renderUpkeepFiles() {
     const name = f.title || f.path.split(/[\\/]/).pop();
     const about = [f.artist, f.album].filter(Boolean).join(' · ') || f.path;
     return `<li data-path="${escHtml(f.path)}" data-title="${escHtml(name)}" data-artist="${escHtml(f.artist || '')}" data-album="${escHtml(f.album || '')}"><div class="up-song"><span class="up-song-title">${escHtml(name)}</span><span class="up-song-sub">${escHtml(about)}</span></div>
-      <button type="button" class="act-btn secondary" data-up="play" aria-label="Play ${escHtml(name)}">Play</button>
+      <button type="button" class="act-btn secondary" data-player data-up="play" aria-label="Play ${escHtml(name)}">Play</button>
       <button type="button" class="act-btn secondary" data-up="edit" aria-label="Edit tags of ${escHtml(name)}">Edit tags</button></li>`;
   }).join('') + '</ul>' + (open.files.length < open.total
     ? `<button type="button" class="act-btn secondary up-more" data-up="more">Show more (${upkeepNumber(open.total - open.files.length)} left)</button>` : '');

@@ -309,7 +309,8 @@ def build_link_app(server: LinkServer) -> FastAPI:
         except link.LinkAuthError:  # unpaired since `authenticate`
             return link_permissions.ALL
         need = link_permissions.for_subsonic(method, params)
-        return server.store.refusal(device.deviceId, need)
+        own = method in link_permissions.OWN_QUEUE
+        return server.store.refusal(device.deviceId, need, own_queue=own)
 
     def _download_copy(song_id: str) -> Any:
         transfers = getattr(server.connect, "transfers", None)
@@ -704,7 +705,8 @@ def build_link_app(server: LinkServer) -> FastAPI:
             need = link_permissions.for_op(
                 op, method, request.query_params.get("for", ""), body
             )
-            refused = server.store.refusal(device.deviceId, need)
+            own = op in link_permissions.OWN_QUEUE
+            refused = server.store.refusal(device.deviceId, need, own_queue=own)
             if refused is None:
                 return None
             return JSONResponse(link_permissions.forbidden(refused), status_code=403)

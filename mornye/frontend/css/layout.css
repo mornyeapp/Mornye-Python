@@ -607,3 +607,12 @@ body.player-idle #player-bar .pl-seek { visibility: hidden; }
 body.player-idle #player-bar .pl-info { cursor: default; }
 body.player-idle #player-bar .pl-title { color: var(--text-muted); }
 body.player-idle #player-bar .pl-btn[aria-label="Close player"] { visibility: hidden; }
+
+/* "Turn off the player" (js/player.js): everything that is only for playing. */
+html.player-off [data-player] { display: none !important; }
+html:not(.player-off) .player-off-only { display: none; }
+/* Settings > Sound keeps only the preview volume: shown without "Show more". */
+html.player-off #sound-native, html.player-off .s-more[aria-controls="more-sound"] { display: none !important; }
+html.player-off #more-sound { display: block !important; }
+/* A song row keeps its number where the play glyph would have shown. */
+html.player-off .pl-row:hover .pl-num .n, html.player-off .pl-row:focus-visible .pl-num .n { display: inline; }

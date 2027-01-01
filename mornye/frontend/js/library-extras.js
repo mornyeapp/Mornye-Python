@@ -124,5 +124,9 @@ async function libReadLyrics() {
 $('player-lyrics')?.addEventListener('click', e => {
   if (e.target.closest('[data-lyrics-read]')) { libReadLyrics(); return; }
   const row = e.target.closest('[data-lyric]');
-  if (row) startPlayback(libQueueItems(libLyrics.tracks), Number(row.dataset.lyric), false, false);
+  if (!row) return;
+  if (!playerOff()) { startPlayback(libQueueItems(libLyrics.tracks), Number(row.dataset.lyric), false, false); return; }
+  e.stopPropagation();
+  const track = libLyrics.tracks[Number(row.dataset.lyric)];
+  if (track) openActionMenu(row, trackMenuItems(track));
 });

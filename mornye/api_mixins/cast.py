@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from ..core.player_off import MESSAGE as _PLAYER_OFF, player_off
+
 
 class CastMixin:
     if TYPE_CHECKING:
@@ -21,6 +23,9 @@ class CastMixin:
 
     def _cast(self):
         from ..core.cast import get_cast_controller
+
+        if player_off(getattr(self, "owner", "") or ""):
+            raise RuntimeError(_PLAYER_OFF)
 
         def push(name: str, payload: Any) -> None:
             self._push(name, payload)
@@ -71,8 +76,16 @@ class CastMixin:
             return {"status": "error", "error": str(e)}
 
     def cast_status(self) -> dict:
-        return {"status": "ok", "cast": self._cast().status.snapshot()}
+        try:
+            return {"status": "ok", "cast": self._cast().status.snapshot()}
+        except Exception as e:
+            return {"status": "error", "error": str(e)}
 
     def cast_disconnect(self) -> dict:
-        self._cast().disconnect()
+        """Also with the player off: it only stops."""
+        from ..core.cast.controller import running_cast_controller
+
+        controller = running_cast_controller()
+        if controller is not None:
+            controller.disconnect()
         return {"status": "ok"}

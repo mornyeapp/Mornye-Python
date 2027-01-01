@@ -662,6 +662,7 @@ def test_patch_accepts_every_key_the_page_builds(tmp_path):
         "font",
         "preview_volume",
         "start_page",
+        "player_off",
     }
 
 

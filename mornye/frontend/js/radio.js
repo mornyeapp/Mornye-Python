@@ -87,7 +87,14 @@ function openRadio(tab) {
   if (tab) setRadioTab(tab);
 }
 
+// With the player off an episode opens its show.
+function openEpisodeShow(showId) {
+  openRadio('podcasts');
+  openPodcastShow(showId);
+}
+
 function setRadioTab(tab) {
+  if (playerOff()) tab = 'podcasts'; // stations and audiobooks only play
   spoken.tab = tab;
   spoken.asked++;
   spoken.show = null;
@@ -136,6 +143,7 @@ function radioHeading(tab, status, bookParts = {}) {
 
 function renderRadio() {
   if (!$('radio-body')) return;
+  if (playerOff() && spoken.tab !== 'podcasts') { setRadioTab('podcasts'); return; }
   const detail = (spoken.tab === 'podcasts' && spoken.show) || (spoken.tab === 'books' && spoken.book);
   $('radio-top')?.classList.toggle('hidden', !!detail);
   const title = $('radio-title');
@@ -608,7 +616,7 @@ function renderPodcastShow() {
     art: spokenArt(show.image, 'rd-head-art'), kind: 'Podcast', title: show.title, by: show.author,
     facts: [plural(episodes.length, 'episode'), show.auto_download ? 'Auto-download on' : ''],
     description: show.description, back: 'Podcasts',
-    actions: `${episodes.length ? '<button type="button" class="act-btn primary" data-k="play" data-onclick="playEpisode(\'show\', 0)">Play latest</button>' : ''}
+    actions: `${episodes.length ? '<button type="button" class="act-btn primary" data-player data-k="play" data-onclick="playEpisode(\'show\', 0)">Play latest</button>' : ''}
       ${radioMoreHtml('show', `More for ${show.title}`)}`,
   })}
     ${spoken.refreshError?.id === show.id ? radioErrorHtml(spoken.refreshError.text, 'refresh') : ''}
@@ -929,7 +937,7 @@ function renderAudiobook() {
   radioPaint(`<div data-cover-path="${escHtml(b.cover_path)}">${radioHeadHtml({
     art: '<span class="rd-head-art rd-art-blank" aria-hidden="true">📖</span>', kind: 'Audiobook', title: b.title, by: b.author,
     facts: [spokenDuration(b.duration_s), plural(b.parts.length, 'part'), bookState(b)], back: 'Audiobooks',
-    actions: `<button type="button" class="act-btn primary" data-k="play" data-onclick="resumeBook()">${resume ? 'Resume' : 'Play'}</button>
+    actions: `<button type="button" class="act-btn primary" data-player data-k="play" data-onclick="resumeBook()">${resume ? 'Resume' : 'Play'}</button>
       <button type="button" class="act-btn secondary" data-k="mark" data-onclick="addBookmark()">Add bookmark</button>
       ${resume ? radioMoreHtml('book', `More for ${b.title}`) : ''}`,
   })}</div>
@@ -999,6 +1007,7 @@ async function removeBookmark(id) {
 // and the receivers are for the files of this computer). Called by
 // loadPlayerTrack in place of prepare_playback; false when it cannot play.
 async function playSpokenStream(item) {
+  if (playerOff()) return false;
   if (playerEngine.kind === 'remote' || playerEngine.kind === 'cast') {
     toastMgr.info('Radio and podcasts play on this device.');
     return false;
@@ -1122,7 +1131,7 @@ function radioMenuItems(menu) {
     const [list, ...url] = rest;
     const st = stationByUrl(list, url.join('|'));
     return st ? [
-      { label: 'Play', action: () => playStation(st) },
+      { label: 'Play', play: true, action: () => playStation(st) },
       { label: stationSaved(st) ? 'Remove from saved' : 'Save station', action: () => toggleSaveStation(st) },
     ] : [];
   }
@@ -1131,7 +1140,7 @@ function radioMenuItems(menu) {
     const key = id.slice(id.indexOf('|') + 1);
     const ep = spoken.show?.episodes?.find(e => e.key === key);
     return ep ? [
-      { label: 'Play', action: () => playEpisode('show', spokenEpisodes('show').findIndex(e => e.key === key)) },
+      { label: 'Play', play: true, action: () => playEpisode('show', spokenEpisodes('show').findIndex(e => e.key === key)) },
       { label: episodeProgress(ep).played ? 'Mark as unplayed' : 'Mark as played', action: () => toggleEpisodePlayed(key) },
     ] : [];
   }
@@ -1143,11 +1152,11 @@ function radioMenuItems(menu) {
       { label: 'Unfollow', danger: true, action: unfollowOpenShow },
     ];
   }
-  if (kind === 'book') return [{ label: 'Start over', action: startBookOver }];
+  if (kind === 'book') return [{ label: 'Start over', play: true, action: startBookOver }];
   if (kind === 'mark') {
     const m = (spoken.book?.bookmarks || []).find(x => x.id === id);
     return m ? [
-      { label: 'Play from here', action: () => playBook(spoken.book, m.part, m.position) },
+      { label: 'Play from here', play: true, action: () => playBook(spoken.book, m.part, m.position) },
       { label: 'Remove bookmark', danger: true, action: () => removeBookmark(id) },
     ] : [];
   }
@@ -1244,6 +1253,13 @@ function radioEmptyAction(what) {
     if (ep) {
       const [list, ...rest] = ep.dataset.episodePlay.split(':');
       const key = rest.join(':');
+      if (playerOff()) {
+        if (list === 'show') { openActionMenu(ep, radioMenuItems(`episode|show|${key}`)); return; }
+        spoken.returnKey = ep.dataset.k;
+        const found = spokenEpisodes(list).find(x => x.key === key);
+        if (found) openPodcastShow(found.show_id);
+        return;
+      }
       if (spokenPlaying(cur => cur.spokenKey === key)) playerToggle();
       else playEpisode(list, spokenEpisodes(list).findIndex(e => e.key === key));
       return;

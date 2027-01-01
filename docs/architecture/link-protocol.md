@@ -104,6 +104,12 @@ transfers, and losing `files` or unpairing stops its library jobs after the
 current song. A song offered to a device without `stream` has no direct
 download link. A link already given works until it expires.
 
+While the computer's player is turned off (Settings › App), `player` is not in
+force for any device and is left out of the list sent, but nothing is written
+to `permissions.json`. `relay`, the phone's own setting, is still sent, and
+`subsonic/getPlayQueue` and `savePlayQueue` (also in `/rest`) keep working. A
+`PUT files/…` naming no `for` needs `transfers`.
+
 ## Host dispatch and sync journal
 
 The host registers each operation with `LinkHostRouter` in

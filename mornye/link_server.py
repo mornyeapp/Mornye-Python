@@ -62,6 +62,7 @@ from pathlib import Path
 from typing import Any
 
 from .core import link, link_permissions
+from .core.player_off import player_off
 
 logger = logging.getLogger(__name__)
 
@@ -286,6 +287,10 @@ class LinkServer:
         #: The account whose Connect devices a phone sees: the desktop app's
         #: (None); webapp.py points it at an admin in multi-user mode.
         self.connect_owner: Callable[[], str | None] = lambda: None
+        # "Turn off the player" of that account: no device may control it.
+        self.store.withheld = lambda: (
+            ("player",) if player_off(self.connect_owner() or "") else ()
+        )
         from .core.connect.link_bridge import LinkConnect
 
         self.connect = LinkConnect(
@@ -379,6 +384,18 @@ class LinkServer:
             self.tell(device_id, {"type": "permissions", "permissions": now})
         self.connect.permissions_changed(device_id, set(before) - set(now))
         return self.status()
+
+    def player_off_changed(self) -> None:
+        """The player of the account that owns Link was turned off or on:
+        every device hears what it may do now, and what it lost ends."""
+        lost = set(self.store.withheld())
+        devices = [d.deviceId for d in self.store.devices()]
+        with self._permissions_lock:
+            for device_id in devices:
+                now = self.store.permissions(device_id)["permissions"]
+                self.tell(device_id, {"type": "permissions", "permissions": now})
+        for device_id in devices:
+            self.connect.permissions_changed(device_id, lost)
 
     # -- what the routes and the settings page read -----------------------
 
@@ -491,6 +508,8 @@ class LinkServer:
             ),
             "directServe": self.direct_serve_status(),
             "pairingEnded": self.pairing.last_ended,
+            # "Control the player" is off for every device while this is.
+            "playerOff": "player" in self.store.withheld(),
             "devices": [
                 {
                     **d.public(d.deviceId in connected),

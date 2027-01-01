@@ -338,6 +338,19 @@ def attach_server_devices(hub: Any) -> None:
         logger.debug("cast discovery failed", exc_info=True)
 
 
+def detach_server_devices(hub: Any) -> None:
+    """Takes the server speaker and receivers out of `hub`; what no other hub
+    holds stops playing."""
+    with _lock:
+        if hub in _server_hubs:
+            _server_hubs.remove(hub)
+        players = [p for p in (_speaker, *_receivers.values()) if p is not None]
+    for player in players:
+        player.detach(hub)
+        if not player.attached:
+            player.handle("pause", {})
+
+
 def close_cast_receivers() -> None:
     with _lock:
         players = list(_receivers.values())

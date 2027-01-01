@@ -600,6 +600,10 @@ class LibraryToolsMixin:
         core/playback.plays_on_system_engine); ``engine`` in the answer then
         says ``"browser"`` and a URL is prepared as for that engine.
         """
+        from ..core.player_off import MESSAGE, player_off
+
+        if player_off(getattr(self, "owner", "") or ""):
+            return {"status": "error", "error": MESSAGE}
         from ..core.audio_analysis import probe_audio
         from ..core.media_server import get_media_server
         from ..core.native_player import load_options

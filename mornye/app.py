@@ -67,6 +67,7 @@ from .core.atomic_io import write_json_atomic
 from .core.http import AsyncHttpClient
 from .core.loop_runner import run_sync
 from .core.output_sink import CallbackLogHandler
+from .core.player_off import player_off
 from .core.paths import (
     cache_dir,
     cache_path,
@@ -148,6 +149,7 @@ _VERBOSE_CONSOLE_LOG_FORMAT = "%(levelname)s:%(name)s: %(message)s"
 #: write in save_settings() this is what stops a reader from ever seeing a
 #: half-written file ("Expecting value: line 1 column 1 (char 0)").
 _SETTINGS_LOCK = threading.RLock()
+_PEERS_LOCK = threading.Lock()
 
 
 def _settings_file(owner: str = "") -> Path:
@@ -1079,14 +1081,17 @@ class MornyeAPI(
     def save_settings(self, cfg: dict) -> None:
         owner = getattr(self, "owner", "") or ""
         try:
+            was_off = player_off(owner)
             with _SETTINGS_LOCK:
                 if not owner:
                     write_json_atomic(_settings_file(), cfg)
-                    return
-                server, own = split_settings(cfg)
-                write_json_atomic(_settings_file(owner), own)
-                if server and not self._is_limited_account():
-                    self._merge_settings_file(_settings_file(), server)
+                else:
+                    server, own = split_settings(cfg)
+                    write_json_atomic(_settings_file(owner), own)
+                    if server and not self._is_limited_account():
+                        self._merge_settings_file(_settings_file(), server)
+            if player_off(owner) != was_off:
+                self._player_off_changed()
         except Exception as e:
             self.log(f"Failed to save settings: {e}", "error")
 
@@ -1246,7 +1251,62 @@ class MornyeAPI(
         except Exception as e:
             self.log(f"Failed to save settings: {e}", "error")
             return {"status": "error", "error": str(e), "fields": {}}
+        if "player_off" in saved and saved["player_off"] != bool(
+            before.get("player_off")
+        ):
+            self._player_off_changed()
         return {"status": "ok", "saved": saved}
+
+    def _player_off_changed(self) -> None:
+        """Applies "Turn off the player" (core/player_off.py) to what is
+        already running, and tells the account's pages."""
+        owner = getattr(self, "owner", "") or ""
+        off = player_off(owner)
+        # First: the pages do not wait for what follows.
+        self._push("app_player_off", off)
+
+        def failed(e: Exception) -> None:
+            self.log(f"Could not apply the player setting at once: {e}", "warning")
+
+        if off:
+            try:
+                self._close_native_player()
+                if self._windows_player is not None:
+                    self._windows_player.stop()
+                if getattr(self, "_window", None) is not None:
+                    self.cast_disconnect()
+            except Exception as e:
+                failed(e)
+        try:
+            if off:
+                from .core.connect.speaker import detach_server_devices
+
+                detach_server_devices(self._connect_hub())
+            else:
+                self._connect_attach_server(self._connect_hub())
+        except Exception as e:
+            failed(e)
+        try:
+            link = self._link()
+            if (link.connect_owner() or "") == owner:
+                link.player_off_changed()
+                peers = self._link_peers()
+
+                def follow() -> None:
+                    # Stopping waits for each computer. One at a time, and by
+                    # the setting as it is then: the last change wins.
+                    try:
+                        with _PEERS_LOCK:
+                            if player_off(owner):
+                                peers.stop()
+                            else:
+                                peers.start()
+                    except Exception as e:
+                        failed(e)
+
+                threading.Thread(target=follow, daemon=True).start()
+        except Exception as e:
+            failed(e)
 
     def save_theme(self, mode: str) -> dict:
         """Persists just the colour mode, without touching anything else.

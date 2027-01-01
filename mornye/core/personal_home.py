@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from . import db, listening
+from .player_off import player_off
 
 logger = logging.getLogger(__name__)
 
@@ -143,6 +144,25 @@ def layout_with(layout: dict, order: list[str] | None, visible: dict | None) -> 
             else:
                 hidden.add(name)
             out["hidden"] = sorted(hidden)
+    return out
+
+
+#: Sections that are about playing here: gone with "Turn off the player"
+#: (core/player_off.py). A mix has no page of its own, only playing it.
+PLAYER_SECTIONS = ("recentlyPlayed", "quickPlay", "mixes", "onRepeat")
+#: Pins with no page to open: they can only be played.
+PLAY_ONLY_PINS = ("genre", "folder")
+
+
+def keep_places(layout: dict, order: list[str], omitted: Iterable[str]) -> list[str]:
+    """`order` with the `omitted` sections, which the person was not shown,
+    back after the section they followed."""
+    out = [name for name in _names(order) if name not in omitted]
+    before = layout_sections(layout)
+    for index, name in enumerate(before):
+        if name in omitted:
+            previous = [s for s in before[:index] if s in out]
+            out.insert(out.index(previous[-1]) + 1 if previous else 0, name)
     return out
 
 
@@ -1543,6 +1563,9 @@ def home(
     library = library_songs(roots)
     day = now.date().isoformat()
     shows = {s: layout_shows(layout, s) for s in SECTIONS}
+    off = player_off(owner)
+    if off:  # For this answer only: the saved layout stays.
+        shows.update(dict.fromkeys(PLAYER_SECTIONS, False))
     sections: dict[str, Any] = {}
     if shows["quickPlay"]:
         by_key: dict[str, dict] = {}
@@ -1556,10 +1579,15 @@ def home(
         plays = play_counts(owner, now, 90)
         past = play_counts(owner, now, 275, before_days=90)
         sections["mixes"] = build_mixes(library, plays, past, now)
-    if shows["recentlyPlayed"] or shows["shortcuts"]:
+    if shows["recentlyPlayed"] or (shows["shortcuts"] and not off):
         sections["recentlyPlayed"] = recently_played(owner, library, now)
     if shows["shortcuts"]:
-        sections["shortcuts"] = shortcuts(load_pins(owner), sections["recentlyPlayed"])
+        pins = load_pins(owner)
+        if off:
+            pins = [p for p in pins if p["kind"] not in PLAY_ONLY_PINS]
+        sections["shortcuts"] = shortcuts(
+            pins, [] if off else sections["recentlyPlayed"]
+        )
     if not shows["recentlyPlayed"]:
         sections.pop("recentlyPlayed", None)
     if shows["onRepeat"]:
@@ -1581,6 +1609,8 @@ def home(
     view = layout_view(layout)
     if not spoken_state["enabled"]:
         view = [s for s in view if s["id"] != "newEpisodes"]
+    if off:
+        view = [s for s in view if s["id"] not in PLAYER_SECTIONS]
     return {
         "layout": view,
         "order": [s for s in layout_sections(layout) if shows[s]],

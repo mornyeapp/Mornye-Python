@@ -944,7 +944,14 @@ class PeerLink:
 class LinkPeers:
     """The paired computers and their connections (one per process)."""
 
-    def __init__(self, directory: Path, local: Callable[[], Local]) -> None:
+    def __init__(
+        self,
+        directory: Path,
+        local: Callable[[], Local],
+        off: Callable[[], bool] = lambda: False,
+    ) -> None:
+        #: "Turn off the player": stay paired, connect to none.
+        self._off = off
         self.dir = directory
         self._local = local
         self._lock = threading.Lock()
@@ -1177,6 +1184,8 @@ class LinkPeers:
             return self._links.get(server_id)
 
     def _connect(self, peer: Peer) -> None:
+        if self._off():
+            return
         running = PeerLink(
             peer,
             self._local(),
@@ -1211,6 +1220,7 @@ def get_link_peers() -> LinkPeers:
     with _peers_lock:
         if _peers is None:
             from ...link_server import get_link_server
+            from ..player_off import player_off
             from .hub import get_connect_hub
             from .resolver import catalog
 
@@ -1226,5 +1236,9 @@ def get_link_peers() -> LinkPeers:
                     catalog=catalog,
                 )
 
-            _peers = LinkPeers(server.dir, local)
+            _peers = LinkPeers(
+                server.dir,
+                local,
+                off=lambda: player_off(server.connect_owner() or ""),
+            )
         return _peers

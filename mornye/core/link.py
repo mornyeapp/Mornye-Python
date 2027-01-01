@@ -534,13 +534,20 @@ class LinkStore:
     def _save_permissions(self, narrowed: dict[str, list[str]]) -> None:
         _write_json(self.dir / PERMISSIONS_FILE, {"version": 1, "devices": narrowed})
 
+    #: Permissions no device has for now, whatever was chosen for it; never
+    #: saved. The server says which (link_server.py).
+    withheld: Callable[[], tuple[str, ...]] = staticmethod(lambda: ())
+
     def permissions(self, device_id: str) -> dict[str, list[str]]:
         """``permissions``: those in force; ``chosen``: also those waiting
         for one they need."""
         with self._lock:
             chosen = self._narrowed.get(device_id, link_permissions.PERMISSIONS)
+        withheld = self.withheld()
         return {
-            "permissions": link_permissions.effective(chosen),
+            "permissions": [
+                p for p in link_permissions.effective(chosen) if p not in withheld
+            ],
             "chosen": [p for p in link_permissions.PERMISSIONS if p in chosen],
         }
 
@@ -564,12 +571,25 @@ class LinkStore:
             self._narrowed = narrowed
             return True
 
-    def refusal(self, device_id: str, need: link_permissions.Need) -> str | None:
+    def refusal(
+        self,
+        device_id: str,
+        need: link_permissions.Need,
+        *,
+        own_queue: bool = False,
+    ) -> str | None:
         """None when the device may do what ``need`` names now; else the
-        permission its refusal names."""
+        permission its refusal names. ``own_queue``: the device's own play
+        queue, which nothing withholds."""
+        withheld = () if own_queue or not need else self.withheld()
         with self._lock:
             if not self.contains(device_id):
                 return link_permissions.ALL
+            if need and withheld:
+                left = tuple(name for name in need if name not in withheld)
+                if not left:
+                    return need[0] if len(need) == 1 else link_permissions.ALL
+                need = left
             return link_permissions.refusal(self._narrowed.get(device_id), need)
 
     def find(self, matches: Callable[[str], bool]) -> Device | None:

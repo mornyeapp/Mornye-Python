@@ -872,7 +872,7 @@ function renderListenerProfile(doc) {
   if (doc.empty) {
     body.innerHTML = `<div class="st-empty"><h1>Nothing played yet</h1>
       <p>Your listening shows up here once you play some music in Mornye.</p>
-      <button type="button" class="act-btn primary" data-onclick="statsPlaySomething()">Play something</button></div>`;
+      <button type="button" class="act-btn primary" data-player data-onclick="statsPlaySomething()">Play something</button></div>`;
     return;
   }
   const at = doc.all_time || {};
@@ -898,7 +898,7 @@ function renderListenerProfile(doc) {
     profileList('Top albums', (doc.top_albums || []).map((a, i) => (
       { main: a.album, sub: a.artist, value: statsDuration(a.milliseconds), action: `statsOpenAlbum(${i})` }))),
     profileList('Top songs', (doc.top_tracks || []).map((t, i) => (
-      { main: t.title, sub: t.artist, value: `${t.plays} play${t.plays === 1 ? '' : 's'}`, action: t.path ? `statsPlaySong(${i})` : '' }))),
+      { main: t.title, sub: t.artist, value: `${t.plays} play${t.plays === 1 ? '' : 's'}`, action: t.path && !playerOff() ? `statsPlaySong(${i})` : '' }))),
   ].join('');
   if (tops) parts.push(`<div class="st-cols">${tops}</div>`);
 

@@ -109,11 +109,71 @@ function playerCycleRepeat() {
   updatePlayerModes();
 }
 
+// ── "Turn off the player" (Settings › App) ──────────────────────────────────
+// For using Mornye only to download: nothing plays on this computer. Markup
+// that is only for playing carries data-player, which css/layout.css hides
+// under html.player-off; boot-head.js sets that class from this key before the
+// first paint.
+const PLAYER_OFF_KEY = 'mornye-player-off';
+
+function playerOff() {
+  return document.documentElement.classList.contains('player-off');
+}
+
+// The page's side, at once: it does not wait for the save.
+function setPlayerOff(on) {
+  try {
+    if (on) localStorage.setItem(PLAYER_OFF_KEY, '1');
+    else localStorage.removeItem(PLAYER_OFF_KEY);
+  } catch (e) {}
+  if (on === playerOff()) return;
+  document.documentElement.classList.toggle('player-off', on);
+  if (on) playerStop();
+  playerShowIdle();
+  playerMediaSessionActive(playerEngine.kind !== 'native');
+}
+
+// Stops what plays on this computer, keeping where it was. Casting and remote
+// control are left first; closePlayer() saves the rest.
+function playerStop() {
+  // While this computer's engine still holds the song.
+  resumeSave(true);
+  listenFinish();
+  if (playerEngine.kind === 'cast') stopCasting();
+  if (playerEngine.kind === 'remote') connectLeaveRemote({ keep: false });
+  if (playerIndex >= 0) closePlayer();
+  sleepCancel();
+  closeNowPlaying();
+  closePlayerStats();
+  closeConnectPanel();
+  sideHide();
+}
+
+// Once the setting is stored: the backend answers by the file.
+let playerOffSavedAs = null;
+function playerOffSaved(on) {
+  if (on === playerOffSavedAs) return;
+  playerOffSavedAs = on;
+  if (!on) playerSetupEngine();
+  connectReregister();
+  renderPersonalHome({ force: true });
+  if (lib.items.length) filterPlayerLibrary(true);
+}
+
+// Changed by another page of this account, or by the save of this one.
+window.app_player_off = (on) => {
+  const box = $('config-player-off');
+  if (box) box.checked = on;
+  storedSettings.player_off = on;
+  setPlayerOff(on);
+  playerOffSaved(on);
+};
+
 // `shuffle`: true/false sets the mode (the Play all / Shuffle buttons); leave
 // it undefined to keep whatever the player is set to (clicking a row).
 // `context` names where the songs come from; without it, the page in view.
 function startPlayback(items, index, shuffle, openView, context) {
-  if (!items.length) return;
+  if (!items.length || playerOff()) return;
   playerKeepQueue(items);
   playerContext = context === undefined ? playerGuessContext() : context;
   if (playerEngine.kind === 'remote') {

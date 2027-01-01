@@ -664,7 +664,7 @@ function localRowElement(item, i) {
                     <div class="u-ff-jetbrains-mono-monospace u-fs-9_5 u-c-muted u-o-hidden u-text-overflow-ellipsis u-ws-nowrap u-mt-3" title="${escHtml(item.file_path)}">${escHtml(fileName)}</div>
                     ${localIssueBadgesHtml(item.issues)}
                     <div class="local-actions">
-                      <button type="button" class="local-convert-btn" title="Play this file as it is stored" data-onclick="playLocal(${i})">Play</button>
+                      <button type="button" class="local-convert-btn" data-player title="Play this file as it is stored" data-onclick="playLocal(${i})">Play</button>
                       <button type="button" class="local-convert-btn" title="Edit the tags, cover and lyrics of this file" data-onclick="openTagEditor(${i})">Edit</button>
                       <button type="button" class="local-convert-btn" title="Convert this file to another format" data-onclick="openConvertDialog([${i}])">Convert</button>
                       <button type="button" class="local-convert-btn" title="Show technical details and a spectrogram" data-onclick="openAnalyze(${i})">Analyze</button>

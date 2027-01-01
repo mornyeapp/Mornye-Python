@@ -144,7 +144,7 @@ function playerUseEngineFor(res) {
 
 async function loadPlayerTrack(index, { advanced = false } = {}) {
   const item = playerQueue[index];
-  if (!item) return;
+  if (!item || playerOff()) return;
   listenFinish();
   playerLog(`Loading "${item.title || item.path}"${advanced ? ' (the engine went on to it by itself)' : ''}`);
   if (!playerWhy) playerBecause(advanced ? 'the next song started' : 'a song was started');
@@ -315,6 +315,7 @@ function playerMediaIsEcho(last, action, source, now) {
 // Every media key, whichever way it came: 'session' (Media Session),
 // 'native' (mpv) or 'key' (a keydown).
 function playerMediaAction(action, source, detail) {
+  if (playerOff()) return false;
   const handler = playerMediaHandlers()[action];
   if (!handler) return false;
   const now = performance.now();
@@ -354,6 +355,7 @@ function playerMediaHandlers() {
 }
 
 function playerMediaSessionActive(on) {
+  on = on && !playerOff();
   playerMediaSessionOn = on;
   if (!('mediaSession' in navigator)) return;
   const session = navigator.mediaSession;
@@ -475,7 +477,8 @@ function closePlayer() {
 // idle it says so, and ✕ (which stops the music) brings it back here.
 function playerShowIdle() {
   $('player-bar').classList.remove('hidden');
-  document.body.classList.add('has-player', 'player-idle');
+  document.body.classList.add('player-idle');
+  document.body.classList.toggle('has-player', !playerOff());
   $('pl-title').textContent = 'Not playing';
   marqueeFit($('pl-title'));
   $('pl-quality').textContent = '';
@@ -1331,6 +1334,7 @@ const LINK_PERMISSIONS = [
 const linkPermissionsOpen = new Set();
 let linkDevices = [];
 let linkDevicesHtml = '';
+let linkPlayerOff = false; // of the account that owns Link (link_server.py)
 
 function linkPermissionRows(d) {
   let group = '';
@@ -1338,10 +1342,13 @@ function linkPermissionRows(d) {
     const missing = LINK_PERMISSIONS.find(o => p.needs.includes(o.name) && !d.chosen.includes(o.name));
     const heading = p.group === group ? '' : `<div class="link-permission-group">${p.group}</div>`;
     group = p.group;
+    const off = linkPlayerOff && p.name === 'player';
+    const hint = off ? 'Off because the player is turned off (Settings › App)'
+      : missing ? `Turn on ${missing.title} first` : p.hint;
     return `${heading}<label class="s-row">
-        <span class="s-label">${p.title}<small>${missing ? `Turn on ${missing.title} first` : p.hint}</small></span>
+        <span class="s-label">${p.title}<small>${hint}</small></span>
         <span class="toggle">
-          <input type="checkbox" data-key="${escHtml(d.deviceId)} ${p.name}" data-device="${escHtml(d.deviceId)}" data-permission="${p.name}" data-onchange="setLinkPermission(this)"${d.permissions.includes(p.name) ? ' checked' : ''}${missing ? ' disabled' : ''}>
+          <input type="checkbox" data-key="${escHtml(d.deviceId)} ${p.name}" data-device="${escHtml(d.deviceId)}" data-permission="${p.name}" data-onchange="setLinkPermission(this)"${d.permissions.includes(p.name) ? ' checked' : ''}${missing || off ? ' disabled' : ''}>
           <span class="toggle-sl"></span>
         </span>
       </label>`;
@@ -1352,7 +1359,8 @@ function linkDeviceRow(d) {
   const id = escHtml(d.deviceId);
   const name = escHtml(d.name);
   const open = linkPermissionsOpen.has(d.deviceId);
-  const limited = LINK_PERMISSIONS.some(p => !d.permissions.includes(p.name));
+  const limited = LINK_PERMISSIONS.some(p => !d.permissions.includes(p.name)
+    && !(linkPlayerOff && p.name === 'player'));
   return `
     <div class="link-device">
       <span class="link-device-dot${d.connected ? ' on' : ''}" aria-hidden="true"></span>
@@ -1928,6 +1936,7 @@ async function renderPlayerStats() {
 }
 
 function openPlayerStats() {
+  if (playerOff()) return;
   $('player-stats-modal').classList.remove('hidden');
   renderPlayerStats();
   clearInterval(playerStatsTimer);
@@ -1967,7 +1976,7 @@ function playerSetVolumePercent(value) {
 }
 
 document.addEventListener('keydown', (e) => {
-  if (!playerEngine.hasSource || e.defaultPrevented) return;
+  if (!playerEngine.hasSource || e.defaultPrevented || playerOff()) return;
   const t = e.target;
   if (t instanceof Element && (t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')
     || (t.closest('button, [data-activate]') && (e.key === ' ' || e.key === 'Enter')))) return;
@@ -2100,7 +2109,7 @@ function npCloseSync() {
 }
 
 function openNowPlaying() {
-  if (document.body.classList.contains('player-idle')) return;
+  if (playerOff() || document.body.classList.contains('player-idle')) return;
   $('np-view').classList.remove('hidden');
   if (typeof refreshPlaybackOutput === 'function') refreshPlaybackOutput();
   npStartTick();

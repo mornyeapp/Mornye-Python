@@ -56,7 +56,7 @@ function resumeArrived() {
 
 function resumePlay() {
   const state = resumeOffered;
-  if (!state) return;
+  if (!state || playerOff()) return;
   const item = { path: state.path, title: state.title || state.path.split(/[\\/]/).pop(), artist: state.artist, album: state.album };
   startPlayback([item], 0, false, false, { label: 'Home', kind: 'view', id: 'home' });
   resumeSeek = { path: state.path, position: state.position_s, token: playerToken };

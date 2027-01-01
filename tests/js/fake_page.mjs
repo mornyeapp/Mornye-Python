@@ -64,6 +64,7 @@ export function page(files, globals = {}) {
     artSized: (u) => u,
     formatDuration: () => '',
     toasts: [],
+    playerOff: () => false, // "Turn off the player" (player_off.test.mjs)
     ...globals,
   });
   ctx.window = ctx;
